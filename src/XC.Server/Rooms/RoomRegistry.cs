@@ -16,6 +16,11 @@ namespace XC.Server.Rooms
         private const int MaxCodeAttempts = 20;
         private const int MillisecondsPerSecond = 1000;
 
+        // Player list pings: often enough to be useful, rare enough to be free.
+        private const long PingBroadcastIntervalMs = 2000;
+
+        private long _nextPingBroadcastMs;
+
         private readonly Dictionary<string, Room> _rooms = new Dictionary<string, Room>();
         private readonly XcServerOptions _options;
         private readonly IPacketSink _sink;
@@ -109,9 +114,19 @@ namespace XC.Server.Rooms
         /// <summary>Runs room timeouts and deletes rooms that stayed empty too long.</summary>
         public void Tick(long nowMs)
         {
+            bool pingsDue = nowMs >= _nextPingBroadcastMs;
+            if (pingsDue)
+            {
+                _nextPingBroadcastMs = nowMs + PingBroadcastIntervalMs;
+            }
+
             foreach (Room room in _rooms.Values)
             {
                 room.Tick(nowMs);
+                if (pingsDue)
+                {
+                    room.BroadcastPings();
+                }
             }
 
             long timeoutMs = (long)_options.EmptyRoomTimeoutSec * MillisecondsPerSecond;

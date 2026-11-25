@@ -40,6 +40,7 @@ namespace XC.Multiplayer.Session
 
         private XcConnection? _connection;
         private (string Code, string HostKey)? _pendingJoin;
+        private bool _switchDifficultyPending;
         private UserInfo? _userInfo;
 
         public MultiplayerSession(IXcModuleState<MultiplayerModule> state, SiraLog log, JsonConfigStore configStore,
@@ -170,6 +171,26 @@ namespace XC.Multiplayer.Session
         /// <summary>Host only: asks the server to change the room settings (it clamps them).</summary>
         public void UpdateSettings(RoomSettings settings) => _connection?.Send(new RoomSettingsPacket { Settings = settings });
 
+        /// <summary>Host: changes the room settings (sent only if something changed; the server confirms).</summary>
+        public void ChangeSettings(Action<RoomSettings> change)
+        {
+            RoomSettings? current = Room?.Settings;
+            if (current == null || Room?.IsHost != true)
+            {
+                return;
+            }
+
+            RoomSettings updated = current.Copy();
+            change(updated);
+            if (updated.ResultsTimeoutSec != current.ResultsTimeoutSec || updated.AllowScoreSubmission != current.AllowScoreSubmission
+                || updated.IsPublic != current.IsPublic || updated.Layout != current.Layout || updated.MaxPlayers != current.MaxPlayers
+                || updated.CountdownSec != current.CountdownSec || updated.SkipResults != current.SkipResults || updated.SongSelection != current.SongSelection
+                || updated.PerPlayerDifficulty != current.PerPlayerDifficulty || updated.PerPlayerModifiers != current.PerPlayerModifiers)
+            {
+                UpdateSettings(updated);
+            }
+        }
+
         /// <summary>Host only: sets the mods that are forbidden in the room (#5).</summary>
         public void UpdateRules(System.Collections.Generic.IEnumerable<string> forbiddenModIds)
         {
@@ -247,6 +268,21 @@ namespace XC.Multiplayer.Session
         /// <summary>Joins the running round mid-song (#6).</summary>
         public void JoinRound() => _connection?.Send(new JoinRoundPacket());
 
+        /// <summary>Own difficulty/modifiers for the room's level (used when the room allows per-player options).</summary>
+        public void SetOwnOptions(PlayerOptions options) => _connection?.Send(new SetPlayerOptionsPacket { Options = options });
+
+        /// <summary>
+        /// In a running round: play on with another difficulty. The level is left and joined
+        /// again at the shared position (like jump-in) once the menu is back.
+        /// </summary>
+        public void SwitchDifficulty(Difficulty difficulty)
+        {
+            PlayerOptions current = Room?.Options.TryGetValue(Room.LocalPlayerId, out PlayerOptions? own) == true ? own! : new PlayerOptions();
+            SetOwnOptions(new PlayerOptions { HasDifficulty = true, Difficulty = difficulty, HasModifiers = current.HasModifiers, Modifiers = current.Modifiers });
+            _switchDifficultyPending = true;
+            _log.Info($"Switching to {difficulty}: leaving the level and joining again.");
+        }
+
         public void StartRound(bool force) => _connection?.Send(new StartRequestPacket { Force = force });
 
         public void SendLevelLoaded(bool success) => _connection?.Send(new LevelLoadedPacket { Success = success });
@@ -271,6 +307,12 @@ namespace XC.Multiplayer.Session
         internal void SetInLevel(bool inLevel)
         {
             IsInLevel = inLevel;
+            if (!inLevel && _switchDifficultyPending)
+            {
+                _switchDifficultyPending = false;
+                JoinRound();
+            }
+
             if (!inLevel)
             {
                 LevelEnded?.Invoke();

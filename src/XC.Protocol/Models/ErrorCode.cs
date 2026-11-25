@@ -60,6 +60,9 @@ namespace XC.Protocol.Models
         RoundCancelled = 21,
 
         /// <summary>Ready refused: a mod forbidden by the room rules is enabled (#5).</summary>
-        ForbiddenMods = 22
+        ForbiddenMods = 22,
+
+        /// <summary>The same user connected again; this older connection was closed.</summary>
+        Replaced = 23,
     }
 }

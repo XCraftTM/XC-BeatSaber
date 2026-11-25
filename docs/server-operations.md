@@ -19,7 +19,7 @@ Auf dem Rootserver (Stand 25.11.2026) sind 5180/tcp und 7650/udp frei.
 | `LoadTimeoutSec` | 15 | Ladezeit pro Runde |
 | `StartLeadMs` | 3500 | Vorlauf zwischen `LevelStart` und Song-Start (darin zeigen die Clients „Ready, Set, Go") |
 | `MapWaitSec` | 40 | Nach *Start*: so lange wird auf Map-Downloads gewartet |
-| `StartCountdownSec` | 5 | Lobby-Countdown danach (Unready/Verlassen gesperrt) |
+| `StartCountdownSec` | 5 | Standard-Lobby-Countdown neuer Räume (Host kann 0–30 s einstellen; Unready/Verlassen gesperrt) |
 | `QuickPlayPartialReadyWaitSec` | 30 | Quick Play: Start auch, wenn mindestens die Hälfte so lange bereit ist |
 | `HandshakeTimeoutSec` | 5 | Zeit bis `Hello` |
 | `EmptyRoomTimeoutSec` | 120 | Leere Räume löschen |

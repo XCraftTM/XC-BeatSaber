@@ -27,6 +27,10 @@ namespace XC.Server.Tests
 
         public void Disconnect(int sessionId, ErrorPacket reason) => Disconnects.Add((sessionId, reason));
 
+        public Dictionary<int, int> RoundTrips { get; } = new Dictionary<int, int>();
+
+        public int? GetRoundTripMs(int sessionId) => RoundTrips.TryGetValue(sessionId, out int ms) ? ms : (int?)null;
+
         public IEnumerable<T> To<T>(int sessionId) where T : IXcPacket =>
             Sent.Where(s => s.SessionId == sessionId).Select(s => s.Packet).OfType<T>();
 

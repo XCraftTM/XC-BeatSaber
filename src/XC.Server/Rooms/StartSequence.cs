@@ -12,7 +12,8 @@ namespace XC.Server.Rooms
     /// The way from "Start" to loading the level, for custom rooms and Quick Play:
     /// wait until every candidate has the map (download, at most
     /// <see cref="XcServerOptions.MapWaitSec"/>), then a short lobby countdown
-    /// (<see cref="XcServerOptions.StartCountdownSec"/>), then start with everybody who has it.
+    /// (room setting <see cref="RoomSettings.CountdownSec"/>, default <see cref="XcServerOptions.StartCountdownSec"/>),
+    /// then start with everybody who has it.
     /// </summary>
     /// <remarks>
     /// During the countdown players can neither unready nor leave in the UI (client side);
@@ -84,7 +85,7 @@ namespace XC.Server.Rooms
                     return;
                 }
 
-                SetStage(StartStage.Countdown, nowMs + (long)_options.StartCountdownSec * MillisecondsPerSecond);
+                SetStage(StartStage.Countdown, nowMs + (long)_room.Settings.CountdownSec * MillisecondsPerSecond);
             }
 
             if (Stage == StartStage.Countdown && nowMs >= EndServerMs)

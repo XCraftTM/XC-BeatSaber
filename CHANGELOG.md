@@ -15,6 +15,14 @@
 - Lobby: Rangliste des Levels rechts umschaltbar; BetterSongSearch direkt aus der Lobby.
 - Anordnung der Mitspieler im Level: *Lanes* (eigene Bahnen, rot bei Fehlern) oder *Gallery* (hinten links/rechts), auf einem gemeinsamen Ring, damit gegenseitige Blicke stimmen.
 - Core-API: `IXcPages.OpenFromMainMenu<T>()`.
+- Lobby nach MP+-Vorbild: Song-Karte über dem Titel (Werte der gewählten Schwierigkeit), Schwierigkeitsauswahl zwischen Modifiern und *Start*, Symbol-Knöpfe neben dem Titel, Ping je Spieler in der Spielerliste (Paket `PlayerPings` 39), kein doppelter Code, kein Ping/Clock unten.
+- Raumeinstellungen als eigener Tab rechts (Zahnrad) statt unter *Start*; Schwierigkeitsauswahl mit Hintergrund, kompaktere Song-Karte, breitere Bahnen.
+- Quick Play wählt per Abstimmung (meistgewünscht, bei Gleichstand der erste Vorschlag); Raum-Codes ohne anstößige Buchstabenfolgen (Ideen aus BeatUpRcelyte).
+- Behoben: Spielerliste konnte beim Beitritt eine NullReferenceException werfen (leere Zellentexte).
+- Raumoptionen: Song-Auswahl-Modi (Host, Abstimmung, reihum, zufälliger Spieler; Paket `PickerChanged` 40), eigene Schwierigkeit/Modifier pro Spieler (`SetPlayerOptions` 41/`PlayerOptions` 42), Schwierigkeit wechseln im Pausenmenü (Wiedereinstieg an der gemeinsamen Position), Countdown-Länge, Ergebnisse überspringen. `RoomSettings` v3, `RoomState` v4.
+- Server: Wiederverbinden mit derselben User-ID ersetzt die alte Sitzung sofort (Fehler `Replaced`, Host-Rechte bleiben 60 s), Posen/Live-Scores werden bei gestauter Verbindung ausgelassen.
+- Harness: Fehler anderer Mods lassen Szenarien nicht mehr scheitern; neue Befehle `set-setting`, `select-segment`; Namensprüfung umfasst `XC.Protocol` (Kollision `SongSelectionMode` → `SongPickMode`).
+- Live-Rangliste als Counters+-Zähler „XC Live“ (optional, frei positionierbar).
 - BetterSongSearch in der Lobby: „Play“ wird zu „Select“ und öffnet den XC-Song-Browser mit dem Song; Bahnen laufen parallel zur eigenen Plattform.
 - Behoben: Verlassen eines Raums warf eine NullReferenceException (Disconnect-Ereignis während `Leave`).
 - Original-Avatare: andere Spieler erscheinen mit ihrem im Spiel eingestellten Avatar (Pakete `SetAvatarLook` 7, `PlayerAvatarLook` 35).

@@ -89,6 +89,18 @@ namespace XC.Protocol.Packets
         /// <summary>Server → clients: Quick Play start countdown started or stopped.</summary>
         RoomCountdown = 38,
 
+        /// <summary>Server → clients: round-trip time of every player in the room.</summary>
+        PlayerPings = 39,
+
+        /// <summary>Server → clients: another player now chooses the level.</summary>
+        PickerChanged = 40,
+
+        /// <summary>Client → server: own difficulty/modifiers (per-player options).</summary>
+        SetPlayerOptions = 41,
+
+        /// <summary>Server → clients: a player's own difficulty/modifiers.</summary>
+        PlayerOptions = 42,
+
         /// <summary>Host → server: start the round (optionally forced).</summary>
         StartRequest = 60,
 

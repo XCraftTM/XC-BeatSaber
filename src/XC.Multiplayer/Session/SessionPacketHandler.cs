@@ -75,6 +75,19 @@ namespace XC.Multiplayer.Session
                 case PlayerSuggestionPacket suggestion:
                     room.SetSuggestion(suggestion.PlayerId, suggestion.Suggestion);
                     break;
+                case PickerChangedPacket picker:
+                    room.PickerPlayerId = picker.PlayerId;
+                    break;
+                case PlayerOptionsPacket options:
+                    room.SetOptions(options.PlayerId, options.Options);
+                    break;
+                case PlayerPingsPacket pings:
+                    foreach ((int playerId, ushort roundTripMs) in pings.Pings)
+                    {
+                        room.SetRoundTrip(playerId, roundTripMs);
+                    }
+
+                    break;
                 case RoomCodeChangedPacket code:
                     room.Code = code.RoomCode;
                     break;

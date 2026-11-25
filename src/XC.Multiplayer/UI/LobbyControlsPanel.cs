@@ -24,33 +24,27 @@ namespace XC.Multiplayer.UI
     /// </remarks>
     internal sealed class LobbyControlsPanel : INotifyPropertyChanged, ITickable
     {
-        private const string HiddenCode = "• • • • •";
-
-        /// <summary>Visible name of the room code text when hidden (harness checks it).</summary>
-        public const string HiddenCodeText = HiddenCode;
         private const float StatusRefreshSec = 0.5f;
 
         private static readonly string[] BoundProperties =
         {
-            nameof(CodeText), nameof(ShowCodeLabel), nameof(HasCode), nameof(CanReroll), nameof(StatusText), nameof(CanJoinRound),
-            nameof(ShowSettings), nameof(ShowSummary), nameof(SettingsSummary), nameof(ResultsTimeout), nameof(AllowSubmission),
-            nameof(Layout), nameof(ForbiddenMods), nameof(PublicIcon), nameof(PublicHint), nameof(IsHostCustom),
-            nameof(HasLevel), nameof(BoardIcon),
-        };
-
-        private static readonly Dictionary<PlayerLayout, string> LayoutNames = new Dictionary<PlayerLayout, string>
-        {
-            [PlayerLayout.Lanes] = "Lanes",
-            [PlayerLayout.Gallery] = "Gallery",
+            nameof(ShowCodeLabel), nameof(HasCode), nameof(CanReroll), nameof(StatusText), nameof(HasStatus), nameof(CanJoinRound),
+            nameof(PublicIcon), nameof(PublicHint), nameof(IsHostCustom),
+            nameof(HasLevel), nameof(BoardIcon), nameof(SettingsIcon),
         };
 
         private readonly MultiplayerSession _session;
         private const float GapBelowStartUnits = 2f;
         private const float PanelWidthUnits = 110f;
-        private const float PanelHeightUnits = 40f;
+        private const float PanelHeightUnits = 30f;
 
         private GameObject? _root;
+        private GameObject? _icons;
         private RectTransform? _placeBelow;
+
+        // Icon bar right of the title bar (title text is ~ ±45 units wide around the centre).
+        private static readonly Vector2 IconBarOffset = new Vector2(39f, 1.5f);
+        private static readonly Vector2 IconBarSize = new Vector2(46f, 8f);
         private bool _codeVisible;
         private float _nextStatusRefresh;
 
@@ -76,11 +70,14 @@ namespace XC.Multiplayer.UI
         /// <summary>Raised when the code was shown or hidden (the title shows it too).</summary>
         public event Action? CodeVisibilityChanged;
 
-        /// <summary>Raised when the right screen should switch between players and leaderboard.</summary>
+        /// <summary>Raised when the right screen should switch (players, leaderboard, room settings).</summary>
         public event Action? BoardToggled;
 
+        /// <summary>What the right screen shows.</summary>
+        public RightPanel Right { get; private set; } = RightPanel.Players;
+
         /// <summary>True while the right screen shows the level leaderboard instead of the players.</summary>
-        public bool ShowsLeaderboard { get; private set; }
+        public bool ShowsLeaderboard => Right == RightPanel.Leaderboard;
 
         [UIValue("has-level")]
         public bool HasLevel => _session.Room?.Selection != null;
@@ -89,31 +86,31 @@ namespace XC.Multiplayer.UI
         [UIValue("board-icon")]
         public string BoardIcon => ShowsLeaderboard ? "#FriendsIcon" : "#ScoresIcon";
 
+        [UIValue("settings-icon")]
+        public string SettingsIcon => Right == RightPanel.Settings ? "#FriendsIcon" : "#SettingsIcon";
+
         /// <summary>Back to the player list (e.g. new level, leaving the lobby screen).</summary>
         public void ResetBoard()
         {
-            ShowsLeaderboard = false;
+            Right = RightPanel.Players;
             Refresh();
         }
 
         [UIAction("toggle-board")]
-        private void ToggleBoard()
+        private void ToggleBoard() => Switch(RightPanel.Leaderboard);
+
+        [UIAction("toggle-settings")]
+        private void ToggleSettings() => Switch(RightPanel.Settings);
+
+        private void Switch(RightPanel panel)
         {
-            ShowsLeaderboard = !ShowsLeaderboard;
+            Right = Right == panel ? RightPanel.Players : panel;
             Refresh();
             BoardToggled?.Invoke();
         }
 
         /// <summary>True if the room code may be shown (title bar).</summary>
         public bool CodeVisible => _codeVisible;
-
-        [UIValue("code-text")]
-        public string CodeText => _session.Room switch
-        {
-            null => string.Empty,
-            RoomModel { IsQuickPlay: true } room => $"<color=#00E5FF>{DifficultyText(room.Difficulties)}</color>",
-            RoomModel room => $"<color=#00E5FF>{(_codeVisible ? room.Code : HiddenCode)}</color>",
-        };
 
         /// <summary>Label of the show/hide action (kept for tests and logs).</summary>
         public string ShowCodeLabel => _codeVisible ? "Hide" : "Show";
@@ -130,61 +127,30 @@ namespace XC.Multiplayer.UI
             get
             {
                 RoomModel? room = _session.Room;
-                if (room == null || _session.Connection == null)
-                {
-                    return string.Empty;
-                }
-
-                long secondsLeft = Math.Max(0, (room.CountdownEndServerMs - _session.ServerTimeMs + 999) / 1000);
-                string countdown = room.StartStage switch
-                {
-                    StartStage.WaitingForMaps => $"<color=#FFD54F>Waiting for downloads ({secondsLeft} s)</color> · ",
-                    StartStage.Countdown => $"<color=#FFD54F>Starting in {secondsLeft} s</color> · ",
-                    _ => room.IsQuickPlay && room.Phase == RoomPhase.Lobby ? "Suggest a level and press Ready · " : string.Empty,
-                };
-                return $"{countdown}ping {_session.Connection.PingMs} ms · clock ±{_session.Connection.Clock.SpreadMs} ms";
-            }
-        }
-
-        [UIValue("can-join-round")]
-        public bool CanJoinRound => _session.Room?.Phase == RoomPhase.Playing && _session.Round == null;
-
-        [UIValue("show-settings")]
-        public bool ShowSettings => _session.Room?.IsHost == true;
-
-        [UIValue("show-summary")]
-        public bool ShowSummary => _session.Room != null && !ShowSettings;
-
-        [UIValue("settings-summary")]
-        public string SettingsSummary
-        {
-            get
-            {
-                RoomModel? room = _session.Room;
                 if (room == null)
                 {
                     return string.Empty;
                 }
 
-                string rules = room.ForbiddenModIds.Count == 0 ? "no forbidden mods" : "forbidden: " + string.Join(", ", room.ForbiddenModIds);
-                return $"Players: {LayoutNames[room.Settings.Layout]} · results {room.Settings.ResultsTimeoutSec} s · " +
-                       $"upload {(room.Settings.AllowScoreSubmission ? "on" : "off")} · {rules}";
+                long secondsLeft = Math.Max(0, (room.CountdownEndServerMs - _session.ServerTimeMs + 999) / 1000);
+                return room.StartStage switch
+                {
+                    StartStage.WaitingForMaps => $"<color=#FFD54F>Waiting for downloads ({secondsLeft} s)</color>",
+                    StartStage.Countdown => $"<color=#FFD54F>Starting in {secondsLeft} s</color>",
+                    _ when room.IsQuickPlay && room.Phase == RoomPhase.Lobby => "Suggest a level and press Ready",
+                    _ when room.Phase == RoomPhase.Lobby && room.PickerPlayerId == room.LocalPlayerId && !room.IsHost => "<color=#00E5FF>Your turn: pick the song</color>",
+                    _ when room.Phase == RoomPhase.Lobby && room.PickerPlayerId != room.HostPlayerId && room.PickerPlayerId != 0 => $"{room.NameOf(room.PickerPlayerId)} picks the song",
+                    _ when room.Phase == RoomPhase.Lobby && room.Settings.SongSelection == SongPickMode.Vote => "Vote: suggest a song, the most wanted one is played",
+                    _ => string.Empty,
+                };
             }
         }
 
-        [UIValue("results-timeout")]
-        public int ResultsTimeout
-        {
-            get => _session.Room?.Settings.ResultsTimeoutSec ?? RoomSettings.DefaultResultsTimeoutSec;
-            set => ChangeSettings(s => s.ResultsTimeoutSec = (ushort)value);
-        }
+        [UIValue("has-status")]
+        public bool HasStatus => StatusText.Length > 0;
 
-        [UIValue("allow-submission")]
-        public bool AllowSubmission
-        {
-            get => _session.Room?.Settings.AllowScoreSubmission ?? false;
-            set => ChangeSettings(s => s.AllowScoreSubmission = value);
-        }
+        [UIValue("can-join-round")]
+        public bool CanJoinRound => _session.Room?.Phase == RoomPhase.Playing && _session.Round == null;
 
         [UIValue("is-host-custom")]
         public bool IsHostCustom => CanReroll;
@@ -205,34 +171,8 @@ namespace XC.Multiplayer.UI
             RoomModel room => room.Settings.IsPublic ? "Public" : "Private",
         };
 
-        [UIAction("format-seconds")]
-        private string FormatSeconds(int seconds) => $"{seconds} s";
-
         [UIAction("toggle-public")]
-        private void TogglePublic() => ChangeSettings(s => s.IsPublic = !s.IsPublic);
-
-        [UIValue("layout-options")]
-        public List<object> LayoutOptions => LayoutNames.Values.Cast<object>().ToList();
-
-        [UIValue("layout")]
-        public string Layout
-        {
-            get => LayoutNames[_session.Room?.Settings.Layout ?? PlayerLayout.Lanes];
-            set => ChangeSettings(s => s.Layout = LayoutNames.First(pair => pair.Value == value).Key);
-        }
-
-        [UIValue("forbidden-mods")]
-        public string ForbiddenMods
-        {
-            get => string.Join(", ", _session.Room?.ForbiddenModIds ?? Array.Empty<string>());
-            set
-            {
-                if (_session.Room?.IsHost == true)
-                {
-                    _session.UpdateRules(value.Split(',').Select(id => id.Trim()).Where(id => id.Length > 0));
-                }
-            }
-        }
+        private void TogglePublic() => _session.ChangeSettings(s => s.IsPublic = !s.IsPublic);
 
         /// <summary>Builds the panel inside <paramref name="lobbyView"/> once, below <paramref name="placeBelow"/>.</summary>
         public void AttachTo(RectTransform lobbyView, RectTransform placeBelow)
@@ -252,6 +192,16 @@ namespace XC.Multiplayer.UI
             _root.AddComponent<LayoutElement>().ignoreLayout = true;   // vanilla layout groups must not move it
 
             BSMLParser.Instance.Parse(Utilities.GetResourceContent(typeof(LobbyControlsPanel).Assembly, "XC.Multiplayer.UI.LobbyControlsView.bsml"), _root, this);
+
+            _icons = new GameObject("XcLobbyIcons", typeof(RectTransform));
+            var icons = (RectTransform)_icons.transform;
+            icons.SetParent(lobbyView, false);
+            icons.anchorMin = icons.anchorMax = new Vector2(0.5f, 1f);
+            icons.pivot = new Vector2(0f, 0f);
+            icons.anchoredPosition = IconBarOffset;
+            icons.sizeDelta = IconBarSize;
+            _icons.AddComponent<LayoutElement>().ignoreLayout = true;
+            BSMLParser.Instance.Parse(Utilities.GetResourceContent(typeof(LobbyControlsPanel).Assembly, "XC.Multiplayer.UI.LobbyIconBarView.bsml"), _icons, this);
         }
 
         /// <summary>Shows or hides the panel (only visible while the XC lobby is shown).</summary>
@@ -263,6 +213,7 @@ namespace XC.Multiplayer.UI
             }
 
             _root.SetActive(visible);
+            _icons?.SetActive(visible);
             if (visible)
             {
                 Place();
@@ -304,6 +255,7 @@ namespace XC.Multiplayer.UI
                 _nextStatusRefresh = Time.unscaledTime + StatusRefreshSec;
                 Place();
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusText)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasStatus)));
             }
         }
 
@@ -329,26 +281,5 @@ namespace XC.Multiplayer.UI
 
         [UIAction("leave")]
         private void Leave() => LeaveRequested?.Invoke();
-
-        private void ChangeSettings(Action<RoomSettings> change)
-        {
-            RoomSettings? current = _session.Room?.Settings;
-            if (current == null || _session.Room?.IsHost != true)
-            {
-                return;
-            }
-
-            RoomSettings updated = current.Copy();
-            change(updated);
-            if (updated.ResultsTimeoutSec != current.ResultsTimeoutSec || updated.AllowScoreSubmission != current.AllowScoreSubmission
-                || updated.IsPublic != current.IsPublic || updated.Layout != current.Layout)
-            {
-                _session.UpdateSettings(updated);
-            }
-        }
-
-        private static string DifficultyText(DifficultyMask mask) => mask == DifficultyMask.All
-            ? "All difficulties"
-            : string.Join(", ", Enum.GetValues(typeof(Difficulty)).Cast<Difficulty>().Where(d => mask.Contains(d)).Select(d => d == Difficulty.ExpertPlus ? "Expert+" : d.ToString()));
     }
 }

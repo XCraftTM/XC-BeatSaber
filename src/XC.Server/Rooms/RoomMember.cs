@@ -27,6 +27,12 @@ namespace XC.Server.Rooms
         /// <summary>The player's level/modifier suggestion for the host.</summary>
         public Suggestion Suggestion { get; set; } = new Suggestion();
 
+        /// <summary>Own difficulty/modifiers (per-player options), empty = the room's.</summary>
+        public PlayerOptions Options { get; set; } = new PlayerOptions();
+
+        /// <summary>Server time the current level suggestion was made (Quick Play vote tie-break).</summary>
+        public long SuggestedAtMs { get; set; }
+
         /// <summary>Converts to the wire model.</summary>
         public RoomPlayer ToRoomPlayer() => new RoomPlayer
         {

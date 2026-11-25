@@ -280,6 +280,15 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 - [ ] Test in VR durch Erik, Umzug auf den Rootserver
 - [ ] Optional: Verteilung über XC Conduit
 
+### Ideen aus BeatUpRcelyte (Unlicense, Bericht vom 25.11.2026)
+- [ ] Download-Fortschritt pro Spieler in der Spielerliste (Status + Prozent, unzuverlässig mit Sequenznummer, Endzustand zuverlässig)
+- [ ] Map-Weitergabe zwischen Spielern für Maps, die nicht auf BeatSaver sind (Blöcke + SHA-256, Größenlimit, nur Mod-Requirements von einer Positivliste)
+- [x] Schwierigkeit/Modifier pro Spieler (Raumoption) und „Schwierigkeit wechseln" im Pausenmenü (umgesetzt über Wiedereinstieg wie Jump-in)
+- [x] Weitere Song-Modi: Host, Abstimmung, reihum, zufälliger Spieler (Server-Pool offen)
+- [x] Posen/Scores an überlastete Verbindungen auslassen, wenn deren Reliable-Queue staut
+- [x] Wiederverbinden mit derselben User-ID ersetzt die alte Sitzung sofort
+- [x] Host-Option: Countdown-Länge, Ergebnisse überspringen · [ ] Option „Noten der anderen ausblenden" (mit Stufe B)
+
 ### Später
 - Port auf 1.44.1 (neue Adapter `Game/V1_44_1`), weitere XC-Module, Steam-Ticket-Auth, Democracy-/Abstimmungs-Modus, Replays speichern (fällt aus dem Zuschauen fast gratis ab), Noten der anderen auf ihren Bahnen (braucht den Noten-Ereignis-Stream aus Phase 8 Stufe B).
 

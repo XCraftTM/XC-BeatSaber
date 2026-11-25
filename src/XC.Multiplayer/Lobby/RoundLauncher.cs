@@ -1,4 +1,5 @@
 #nullable enable
+using System.Linq;
 using SiraUtil.Logging;
 using XC.Core.Api;
 using XC.Multiplayer.Game.Abstractions;
@@ -15,13 +16,15 @@ namespace XC.Multiplayer.Lobby
     {
         private readonly MultiplayerSession _session;
         private readonly ILevelLauncher _launcher;
+        private readonly ILevelInfoSource _levels;
         private readonly SiraLog _log;
 
-        public RoundLauncher(IXcModuleState<MultiplayerModule> state, MultiplayerSession session, ILevelLauncher launcher, SiraLog log)
+        public RoundLauncher(IXcModuleState<MultiplayerModule> state, MultiplayerSession session, ILevelLauncher launcher, ILevelInfoSource levels, SiraLog log)
             : base(state)
         {
             _session = session;
             _launcher = launcher;
+            _levels = levels;
             _log = log;
         }
 
@@ -31,10 +34,20 @@ namespace XC.Multiplayer.Lobby
 
         private void OnRoundLoading(ActiveRound round)
         {
-            _log.Info($"Loading {round.Selection.SongName} [{round.Selection.Level.Difficulty}]{(round.IsSpectating ? " to spectate" : string.Empty)}.");
+
+            // Each player's own difficulty/modifiers where the room allows them; spectators see
+            // the target's. A difficulty the local copy does not have falls back to the room's.
+            RoomModel? room = _session.Room;
+            int player = round.IsSpectating ? round.SpectateTargetId : room?.LocalPlayerId ?? 0;
+            LevelSelection selection = room?.SelectionFor(player, round.Selection) ?? round.Selection;
+            if (selection != round.Selection && !_levels.Difficulties(selection.Level.LevelId, selection.Level.Characteristic).Contains(selection.Level.Difficulty))
+            {
+                selection = round.Selection;
+            }
 
             // Spectators watch without notes (Zen mode) and cannot fail.
-            LevelSelection selection = round.IsSpectating ? WithoutNotes(round.Selection) : round.Selection;
+            selection = round.IsSpectating ? WithoutNotes(selection) : selection;
+            _log.Info($"Loading {selection.SongName} [{selection.Level.Difficulty}] ({selection.Modifiers}){(round.IsSpectating ? " to spectate" : string.Empty)}.");
             if (_launcher.Start(selection, round.JoinOffsetSec, outcome => OnLevelFinished(round, outcome)))
             {
                 _session.SetInLevel(true);

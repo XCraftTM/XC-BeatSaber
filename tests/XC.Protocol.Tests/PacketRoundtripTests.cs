@@ -118,14 +118,30 @@ namespace XC.Protocol.Tests
         }
     
         [Fact]
+        public void RoomStateV3_WithoutV4Fields_ReadsDefaults()
+        {
+            var serializer = _serializer;
+            var state = (RoomStatePacket)PacketSamples.Create(PacketId.RoomState, max: false);
+            byte[] v4 = serializer.Encode(state);
+            byte[] v3 = v4.Take(v4.Length - (RoomSettings.Extras2SizeBytes + 4)).ToArray();
+            v3[2] = 3;
+            var read = (RoomStatePacket)serializer.Decode(v3);
+
+            Assert.Equal(SongPickMode.HostPicks, read.Settings.SongSelection);
+            Assert.Equal(RoomSettings.DefaultCountdownSec, read.Settings.CountdownSec);
+            Assert.Equal(0, read.PickerPlayerId);
+            Assert.Equal(RoomKind.QuickPlay, read.Kind);
+        }
+
+        [Fact]
         public void RoomStateV2_WithoutV3Fields_ReadsDefaults()
         {
             var serializer = _serializer;
             var state = (RoomStatePacket)PacketSamples.Create(PacketId.RoomState, max: false);
             byte[] v3 = serializer.Encode(state);
 
-            // v3 appended settings extras (2), kind (1), difficulties (1), start stage (1), countdown end (8).
-            byte[] v2 = v3.Take(v3.Length - (RoomSettings.ExtrasSizeBytes + 1 + 1 + 1 + 8)).ToArray();
+            // v3 appended settings extras (2), kind (1), difficulties (1), start stage (1), countdown end (8); v4 more.
+            byte[] v2 = v3.Take(v3.Length - (RoomSettings.ExtrasSizeBytes + 1 + 1 + 1 + 8 + RoomSettings.Extras2SizeBytes + 4)).ToArray();
             v2[2] = 2;
             var read = (RoomStatePacket)serializer.Decode(v2);
 

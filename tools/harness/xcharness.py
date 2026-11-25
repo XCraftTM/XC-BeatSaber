@@ -192,8 +192,21 @@ class LogWatcher:
         raise StepFailed(f"log line /{pattern}/ not seen within {timeout} s")
 
     def errors(self):
-        return [l for l in self.new_text().splitlines()
-                if re.search(r"\[(CRITICAL|ERROR) @", l) and "BeatSaber.VisualTests" not in l]
+        """ERROR/CRITICAL entries that concern XC. Other mods (BeatSaberPlus, Heck on a
+        Noodle map, ...) log their own errors; those do not fail an XC scenario. An entry is
+        a run of consecutive error lines (message + stack trace); it counts when it comes
+        from an XC log source or mentions XC code."""
+        entries, current = [], []
+        for line in self.new_text().splitlines():
+            if re.search(r"\[(CRITICAL|ERROR) @", line):
+                current.append(line)
+            elif current:
+                entries.append(current)
+                current = []
+        if current:
+            entries.append(current)
+        return ["\n  ".join(e[:4]) for e in entries
+                if any(re.search(r"\| XC |XC\.(Core|Multiplayer|Sample|Protocol)", l) for l in e)]
 
 
 # ---------------------------------------------------------------- expectations

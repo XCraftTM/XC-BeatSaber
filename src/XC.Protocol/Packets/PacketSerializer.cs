@@ -112,6 +112,10 @@ namespace XC.Protocol.Packets
             Register(() => new RerollCodePacket());
             Register(() => new RoomCodeChangedPacket());
             Register(() => new RoomCountdownPacket());
+            Register(() => new PlayerPingsPacket());
+            Register(() => new PickerChangedPacket());
+            Register(() => new SetPlayerOptionsPacket());
+            Register(() => new PlayerOptionsPacket());
 
             Register(() => new StartRequestPacket());
             Register(() => new LoadLevelPacket());

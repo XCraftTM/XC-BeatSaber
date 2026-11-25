@@ -23,6 +23,9 @@ Alle 9 Harness-Szenarien laufen grün mit diesen zusätzlich installierten Mods 
 |---|---|---|
 | BetterSongList | 0.4.2 | ✅ |
 | BetterSongSearch | 0.8.1 | ✅ (Lobby-Knopf öffnet BSS, `mp-lobby-ui`) |
+| Counters+ | 2.3.11 (GitHub, für 1.40.0) | ✅ Zähler „XC Live“ (`mp-round`) |
+| BeatSaberPlus | 6.4.5 | installiert (Vergleich/Inspiration), Regression läuft mit |
+| Chroma / NoodleExtensions / MappingExtensions | 2.9.20 / 1.7.18 / 1.7.6 (+ Heck 1.7.14, CustomJSONData 2.6.8, LookupID 1.0.1) | installiert, Regression läuft mit; Noodle-/Chroma-Maps im MP noch nicht getestet |
 | PlaylistManager (+ BeatSaberPlaylistsLib 1.7.2, BeatSaverSharp 3.4.5, ImageSharp 2.0.0) | 1.7.3 | ✅ |
 | HitScoreVisualizer | 3.5.3 | ✅ |
 | SongPlayHistory (+ BS Utils 1.14.2, Ini Parser 2.5.9) | 2.2.3 | ✅ |

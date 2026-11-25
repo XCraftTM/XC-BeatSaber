@@ -84,7 +84,9 @@ namespace XC.Server.Rooms
         /// </summary>
         public ErrorCode? OnJoinRound(int playerId)
         {
-            if (Phase != RoomPhase.Playing || _selection == null || IsActiveParticipant(playerId))
+            // A participant who quit the level (e.g. to switch difficulty) may come back.
+            bool quitBefore = _results.TryGetValue(playerId, out PlayerResult? earlier) && earlier.EndReason == LevelEndReason.Quit;
+            if (Phase != RoomPhase.Playing || _selection == null || (IsActiveParticipant(playerId) && !quitBefore))
             {
                 return ErrorCode.InvalidState;
             }
@@ -323,6 +325,7 @@ namespace XC.Server.Rooms
             ResetRoundData();
             _room.ResetReadyStates();
             _room.ClearSuggestions();
+            _room.AdvancePicker();
         }
 
         private void ResetRoundData()

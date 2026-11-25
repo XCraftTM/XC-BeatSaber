@@ -180,6 +180,11 @@ namespace XC.FakeClient
                     bot.MakeRoomPublic();
                 }
 
+                if (options.OwnDifficulty != null)
+                {
+                    bot.SetOwnDifficulty((Difficulty)Enum.Parse(typeof(Difficulty), options.OwnDifficulty, true));
+                }
+
                 if (options.SuggestLevelId != null)
                 {
                     bot.Suggest(options.SuggestLevelId, options.SongName);

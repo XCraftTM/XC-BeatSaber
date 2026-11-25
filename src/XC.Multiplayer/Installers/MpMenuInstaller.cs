@@ -14,7 +14,6 @@ namespace XC.Multiplayer.Installers
     {
         public override void InstallBindings()
         {
-            Container.BindInterfacesAndSelfTo<LevelCatalog>().AsSingle();
             Container.Bind<ISongLibrary>().To<SongCoreLibrary>().AsSingle();
             Container.Bind<ILevelLauncher>().To<LevelLauncher>().AsSingle();
             Container.BindInterfacesTo<RoundLauncher>().AsSingle();
@@ -34,7 +33,10 @@ namespace XC.Multiplayer.Installers
             Container.Bind<VanillaViews>().AsSingle();
             Container.Bind<LobbyPresenter>().AsSingle();
             Container.BindInterfacesAndSelfTo<LobbyControlsPanel>().AsSingle();
+            Container.Bind<SongCard>().AsSingle();
+            Container.Bind<DifficultyPicker>().AsSingle();
             Container.Bind<StatusViewController>().FromNewComponentAsViewController().AsSingle();
+            Container.Bind<RoomSettingsViewController>().FromNewComponentAsViewController().AsSingle();
             Container.Bind<MultiplayerSettingsViewController>().FromNewComponentAsViewController().AsSingle();
             Container.Bind<XcLevelSelectionFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();
             Container.Bind<XcLobbyFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();

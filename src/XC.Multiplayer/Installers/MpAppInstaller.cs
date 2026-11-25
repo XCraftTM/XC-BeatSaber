@@ -10,6 +10,10 @@ namespace XC.Multiplayer.Installers
         public override void InstallBindings()
         {
             Container.BindInterfacesAndSelfTo<MultiplayerSession>().AsSingle();
+            Container.Bind<Gameplay.LiveRankingDisplays>().AsSingle();
+            // App context so levels (pause menu: switch difficulty) can read level data too.
+            Container.BindInterfacesAndSelfTo<Game.V1_40_8.LevelCatalog>().AsSingle();
+            Container.Bind<Game.Abstractions.ILevelInfoSource>().To<Game.V1_40_8.LevelInfoSource>().AsSingle();
             Container.Bind<Game.Abstractions.IPoseSource>().To<Game.V1_40_8.PoseSource>().AsSingle();
             Container.BindInterfacesAndSelfTo<Game.V1_40_8.VanillaAvatars>().AsSingle();
             Container.BindInterfacesTo<Avatars.PoseSender>().AsSingle();

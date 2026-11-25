@@ -125,7 +125,7 @@ docker build -f src/XC.Server/Dockerfile -t xc-server .
 ## 5. Code-Stil
 
 ### 5.1 Benennung & Struktur
-- **Namenskollisionen:** Das Spiel hat viele Typen im globalen Namespace (z. B. `MultiplayerMenuInstaller`), die gleichnamige eigene Typen überdecken. Vor jedem Commit `python3 tools/scripts/check_name_clashes.py` ausführen (prüft gegen das lokale Dekompilat). Bisherige Fälle: `MultiplayerMenuInstaller` (→ `Mp*Installer`), `ResultsViewController` (→ `RoundResultsViewController`, hatte das Hauptmenü des Spiels zerstört).
+- **Namenskollisionen:** Das Spiel hat viele Typen im globalen Namespace (z. B. `MultiplayerMenuInstaller`), die gleichnamige eigene Typen überdecken. Vor jedem Commit `python3 tools/scripts/check_name_clashes.py` ausführen (prüft gegen das lokale Dekompilat). Bisherige Fälle: `MultiplayerMenuInstaller` (→ `Mp*Installer`), `ResultsViewController` (→ `RoundResultsViewController`, hatte das Hauptmenü des Spiels zerstört), `SongSelectionMode` aus BGNetCore (→ `SongPickMode`; das Skript prüft deshalb auch `XC.Protocol`).
 - Methoden namens `Start`, `Update`, `Awake` usw. in MonoBehaviours (auch ViewControllern) **nie** für eigene Zwecke verwenden: Unity ruft sie automatisch auf.
 - C#-Standard: `PascalCase` (Typen, Methoden, Properties), `_camelCase` (private Felder), `I`-Präfix (Interfaces), `Async`-Suffix.
 - Keine ungarische Notation (`m_`, `l_`, `p_`).

@@ -68,6 +68,7 @@ namespace XC.Protocol.Tests
                         Difficulties = DifficultyMask.Expert | DifficultyMask.ExpertPlus,
                         StartStage = StartStage.WaitingForMaps,
                         CountdownEndServerMs = 5_000,
+                        PickerPlayerId = 3,
                     };
                     for (int i = 0; i < N(ProtocolInfo.MaxPlayersPerRoom, 3); i++)
                     {
@@ -178,6 +179,23 @@ namespace XC.Protocol.Tests
                     return new RerollCodePacket();
                 case PacketId.RoomCodeChanged:
                     return new RoomCodeChangedPacket { RoomCode = S(ProtocolInfo.RoomCodeLength, "FGHJK") };
+                case PacketId.SetPlayerOptions:
+                    return new SetPlayerOptionsPacket { Options = new PlayerOptions { HasDifficulty = true, Difficulty = Difficulty.Hard, HasModifiers = true, Modifiers = ModifierFlags.NoFail } };
+                case PacketId.PlayerOptions:
+                    return new PlayerOptionsPacket { PlayerId = 4, Options = new PlayerOptions { HasDifficulty = true, Difficulty = Difficulty.Expert } };
+                case PacketId.PickerChanged:
+                    return new PickerChangedPacket { PlayerId = 5 };
+                case PacketId.PlayerPings:
+                {
+                    var p = new PlayerPingsPacket();
+                    for (int i = 0; i < N(ProtocolInfo.MaxPlayersPerRoom, 2); i++)
+                    {
+                        p.Pings.Add((i + 1, (ushort)(20 + i)));
+                    }
+
+                    return p;
+                }
+
                 case PacketId.RoomCountdown:
                     return new RoomCountdownPacket { Stage = StartStage.Countdown, EndServerMs = 123_456 };
                 default:
@@ -212,7 +230,7 @@ namespace XC.Protocol.Tests
         }
 
         private static RoomSettings Settings() =>
-            new RoomSettings { MaxPlayers = 8, ResultsTimeoutSec = 15, AllowScoreSubmission = true, IsPublic = true, Layout = PlayerLayout.Gallery };
+            new RoomSettings { MaxPlayers = 8, ResultsTimeoutSec = 15, AllowScoreSubmission = true, IsPublic = true, Layout = PlayerLayout.Gallery, CountdownSec = 7, SkipResults = true, SongSelection = SongPickMode.RoundRobin, PerPlayerDifficulty = true, PerPlayerModifiers = true };
 
         private static RoomPlayer Player(int index, bool max) => new RoomPlayer
         {

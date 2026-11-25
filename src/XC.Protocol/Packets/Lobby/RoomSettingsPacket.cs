@@ -6,18 +6,18 @@ namespace XC.Protocol.Packets.Lobby
 {
     /// <summary>Host → server (request), server → clients (clamped, confirmed): Room settings change.</summary>
     /// <remarks>
-    /// Id: RoomSettings · Version: 2 · Channel: ReliableOrdered · Docs: docs/protocol.md#roomsettings
+    /// Id: RoomSettings · Version: 3 · Channel: ReliableOrdered · Docs: docs/protocol.md#roomsettings
     /// </remarks>
     public sealed class RoomSettingsPacket : IXcPacket
     {
         /// <summary>Upper bound of the encoded payload in bytes (checked by tests).</summary>
-        public const int MaxPayloadSizeBytes = RoomSettings.SizeBytes + RoomSettings.ExtrasSizeBytes;
+        public const int MaxPayloadSizeBytes = RoomSettings.SizeBytes + RoomSettings.ExtrasSizeBytes + RoomSettings.Extras2SizeBytes;
 
         /// <inheritdoc />
         public PacketId Id => PacketId.RoomSettings;
 
         /// <inheritdoc />
-        public byte Version => 2;
+        public byte Version => 3;
 
         /// <inheritdoc />
         public DeliveryChannel Channel => DeliveryChannel.ReliableOrdered;
@@ -30,6 +30,7 @@ namespace XC.Protocol.Packets.Lobby
         {
             Settings.Write(writer);
             Settings.WriteExtras(writer);   // v2
+            Settings.WriteExtras2(writer);  // v3
         }
 
         /// <inheritdoc />
@@ -39,6 +40,11 @@ namespace XC.Protocol.Packets.Lobby
             if (version >= 2)
             {
                 Settings.ReadExtras(reader);
+            }
+
+            if (version >= 3)
+            {
+                Settings.ReadExtras2(reader);
             }
         }
     }

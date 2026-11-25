@@ -31,7 +31,7 @@ namespace XC.TestHarness.Commands
         /// <summary>Error text the runner recognizes as "try again shortly".</summary>
         public const string BusyMessage = "busy: UI transition in progress";
 
-        private static readonly string[] UiActions = { "click", "toggle", "set-string", "select-cell", "set-input", "select-level", "back", "click-cell-button" };
+        private static readonly string[] UiActions = { "click", "toggle", "set-string", "set-setting", "select-segment", "select-cell", "set-input", "select-level", "back", "click-cell-button" };
 
         public JToken Execute(HarnessCommand command)
         {
@@ -55,6 +55,8 @@ namespace XC.TestHarness.Commands
             "pause" => Pause(),
             "start-level" => _levelStarter.Start(command),
             "set-string" => SetString(command),
+            "set-setting" => SetSetting(command),
+            "select-segment" => SelectSegment(command),
             "select-cell" => SelectCell(command),
             "set-input" => SetInput(command),
             "select-level" => SelectLevel(command),
@@ -116,6 +118,57 @@ namespace XC.TestHarness.Commands
         }
 
         /// <summary>Types into a BSML string-setting as if the keyboard's Enter was pressed.</summary>
+        /// <summary>Sets a BSML list or increment setting by its label (value as shown, e.g. "Round robin" or "2").</summary>
+        private JObject SetSetting(HarnessCommand command)
+        {
+            string label = command.Text("label");
+            string value = command.Text("value");
+            BeatSaberMarkupLanguage.Components.Settings.GenericSetting? setting = Resources
+                .FindObjectsOfTypeAll<BeatSaberMarkupLanguage.Components.Settings.GenericSetting>()
+                .Where(s => s.isActiveAndEnabled && s.gameObject.activeInHierarchy)
+                .FirstOrDefault(s => UiScanner.Clean(s.GetComponentsInChildren<TMPro.TMP_Text>().Select(t => t.text).FirstOrDefault())
+                    .StartsWith(label, StringComparison.OrdinalIgnoreCase));
+            switch (setting)
+            {
+                case BeatSaberMarkupLanguage.Components.Settings.ListSetting list:
+                    object? option = list.Values.Cast<object>().FirstOrDefault(o => string.Equals(o.ToString(), value, StringComparison.OrdinalIgnoreCase));
+                    list.Value = option ?? throw new InvalidOperationException($"'{label}' has no option '{value}'.");
+                    break;
+                case BeatSaberMarkupLanguage.Components.Settings.IncrementSetting increment:
+                    increment.Value = float.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+                    break;
+                default:
+                    throw new InvalidOperationException($"No visible list/increment setting '{label}'.");
+            }
+
+            setting.ApplyValue();
+            return new JObject { ["label"] = label, ["value"] = value };
+        }
+
+        /// <summary>Selects the segment with this text in a visible segmented control (e.g. difficulty tabs) like a click.</summary>
+        private JObject SelectSegment(HarnessCommand command)
+        {
+            string wanted = command.Text("text");
+            foreach (HMUI.TextSegmentedControl control in Resources.FindObjectsOfTypeAll<HMUI.TextSegmentedControl>().Where(c => c.isActiveAndEnabled))
+            {
+                TMPro.TMP_Text[] texts = control.GetComponentsInChildren<TMPro.TMP_Text>();
+                int index = Array.FindIndex(texts, t => string.Equals(UiScanner.Clean(t.text), wanted, StringComparison.OrdinalIgnoreCase));
+                if (index < 0)
+                {
+                    continue;
+                }
+
+                control.SelectCellWithNumber(index);
+                // Fire the same event as a real click (the select call alone is silent).
+                var handler = (MulticastDelegate?)typeof(HMUI.SegmentedControl)
+                    .GetField("didSelectCellEvent", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.GetValue(control);
+                handler?.DynamicInvoke(control, index);
+                return new JObject { ["selected"] = wanted, ["index"] = index };
+            }
+
+            throw new InvalidOperationException($"No visible segment '{wanted}'.");
+        }
+
         private JObject SetString(HarnessCommand command)
         {
             string label = command.Text("label");

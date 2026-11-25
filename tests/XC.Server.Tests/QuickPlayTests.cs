@@ -181,5 +181,52 @@ namespace XC.Server.Tests
             f.Send(2, new SuggestPacket { Suggestion = Demo() });   // members still routed to the room
             Assert.Equal(2, f.Sink.LastTo<PlayerSuggestionPacket>(1).PlayerId);
         }
+    
+        [Fact]
+        public void QuickPlay_PicksMostSuggestedLevel_TieGoesToTheFirst()
+        {
+            HubFixture f = Real();
+            JoinQuickPlay(f, 1, 2, 3);
+            LevelSelection other = HubFixture.DemoSelection();
+            other.Level.LevelId = "custom_level_OTHER";
+            other.SongName = "Other";
+            f.Send(1, new SuggestPacket { Suggestion = new Suggestion { Level = other } });   // first, but alone
+            f.Clock.Advance(1000);
+            f.Send(2, new SuggestPacket { Suggestion = Demo() });
+            f.Clock.Advance(1000);
+            f.Send(3, new SuggestPacket { Suggestion = Demo() });
+            Ready(f, 1, 2, 3);
+            f.Hub.Tick();
+
+            Assert.Equal("Demo", f.Sink.LastTo<SelectLevelPacket>(1).Selection.SongName);
+        }
+
+        [Fact]
+        public void QuickPlay_Tie_GoesToTheEarliestSuggestion()
+        {
+            HubFixture f = Real();
+            JoinQuickPlay(f, 1, 2);
+            LevelSelection other = HubFixture.DemoSelection();
+            other.Level.LevelId = "custom_level_OTHER";
+            other.SongName = "Other";
+            f.Send(2, new SuggestPacket { Suggestion = new Suggestion { Level = other } });
+            f.Clock.Advance(1000);
+            f.Send(1, new SuggestPacket { Suggestion = Demo() });
+            Ready(f, 1, 2);
+            f.Hub.Tick();
+
+            Assert.Equal("Other", f.Sink.LastTo<SelectLevelPacket>(1).Selection.SongName);
+        }
+
+        [Fact]
+        public void RoomCodes_NeverContainBlockedLetterGroups()
+        {
+            Assert.True(XC.Server.Rooms.RoomCodeGenerator.IsBlocked("XFUCK"));
+            Assert.False(XC.Server.Rooms.RoomCodeGenerator.IsBlocked("K7QXM"));
+            for (int i = 0; i < 2000; i++)
+            {
+                Assert.False(XC.Server.Rooms.RoomCodeGenerator.IsBlocked(XC.Server.Rooms.RoomCodeGenerator.CreateRoomCode()));
+            }
+        }
     }
 }

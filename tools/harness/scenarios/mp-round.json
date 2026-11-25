@@ -54,20 +54,37 @@
       }
     },
     {
+      "name": "open room settings (gear)",
+      "do": "click",
+      "text": "hint:Switch between players and the room settings"
+    },
+    {
       "name": "host enables leaderboard upload",
       "do": "toggle",
-      "label": "Upload",
+      "label": "Leaderboard upload",
       "value": true
     },
     {
       "name": "server confirmed the setting",
       "expect": {
         "toggle": {
-          "label": "Upload",
+          "label": "Leaderboard upload",
           "on": true
         }
       },
       "timeout": 5
+    },
+    {
+      "sleep": 1
+    },
+    {
+      "do": "screenshot",
+      "file": "mp-room-settings"
+    },
+    {
+      "name": "back to the players",
+      "do": "click",
+      "text": "hint:Switch between players and the room settings"
     },
     {
       "name": "two bots join",
@@ -249,6 +266,12 @@
         ]
       },
       "timeout": 10
+    },
+    {
+      "name": "live ranking as Counters+ counter (if Counters+ is installed)",
+      "expect_log": "Live ranking shown as Counters\\+ counter",
+      "timeout": 5,
+      "optional": true
     },
     {
       "do": "screenshot",

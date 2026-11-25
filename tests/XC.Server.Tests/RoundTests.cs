@@ -146,7 +146,7 @@ namespace XC.Server.Tests
         public void ResultsTimeout_EndsRoundWithDidNotFinish()
         {
             var f = ReadyRoom(2);
-            f.Send(1, new RoomSettingsPacket { Settings = new RoomSettings { ResultsTimeoutSec = 5 } });
+            f.Send(1, new RoomSettingsPacket { Settings = new RoomSettings { ResultsTimeoutSec = 5, CountdownSec = 0 } });
             f.Send(1, new StartRequestPacket());
             f.MakeReady(1, 2); // settings changes do not reset ready, but be explicit
             f.Send(1, new LevelLoadedPacket { Success = true });

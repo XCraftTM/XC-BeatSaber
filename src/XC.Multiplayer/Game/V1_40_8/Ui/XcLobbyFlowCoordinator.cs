@@ -35,9 +35,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private LobbyControlsPanel _controls = null!;
         private StatusViewController _status = null!;
         private MultiplayerSettingsViewController _settings = null!;
+        private RoomSettingsViewController _roomSettings = null!;
         private XcLevelSelectionFlowCoordinator _levelSelection = null!;
         private Multiplayer.Game.V1_40_8.LevelCatalog _catalog = null!;
         private Game.Abstractions.ISongBrowserMod _songSearch = null!;
+        private SongCard _songCard = null!;
+        private DifficultyPicker _difficulties = null!;
         private SiraLog _log = null!;
 
         private MultiplayerModeSelectionViewController _modeSelection = null!;
@@ -57,8 +60,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         [Inject]
         public void Construct(MultiplayerSession session, VanillaViews views, LobbyPresenter presenter, VanillaUiGuard guard,
-            LobbyControlsPanel controls, StatusViewController status, MultiplayerSettingsViewController settings, XcLevelSelectionFlowCoordinator levelSelection,
-            Multiplayer.Game.V1_40_8.LevelCatalog catalog, Game.Abstractions.ISongBrowserMod songSearch, SiraLog log)
+            LobbyControlsPanel controls, StatusViewController status, MultiplayerSettingsViewController settings, RoomSettingsViewController roomSettings, XcLevelSelectionFlowCoordinator levelSelection,
+            Multiplayer.Game.V1_40_8.LevelCatalog catalog, Game.Abstractions.ISongBrowserMod songSearch, SongCard songCard, DifficultyPicker difficulties, SiraLog log)
         {
             _session = session;
             _views = views;
@@ -67,9 +70,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _controls = controls;
             _status = status;
             _settings = settings;
+            _roomSettings = roomSettings;
             _levelSelection = levelSelection;
             _catalog = catalog;
             _songSearch = songSearch;
+            _songCard = songCard;
+            _difficulties = difficulties;
             _log = log;
         }
 
@@ -198,6 +204,10 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _browser = ServerBrowserPresenter.TryCreate(_views, _session, _log);
             _controls.AttachTo(_lobbySetup.rectTransform, FieldAccessor<LobbySetupViewController, Button>.Get(_lobbySetup, "_startGameReadyButton").GetComponent<UnityEngine.RectTransform>());
             _controls.SetVisible(false);
+            _songCard.AttachTo(_lobbySetup.rectTransform);
+            _difficulties.Attach(_lobbySetup.rectTransform,
+                (UnityEngine.RectTransform)FieldAccessor<LobbySetupViewController, EditableModifiersSelectionView>.Get(_lobbySetup, "_modifiersSelectionView").transform,
+                FieldAccessor<LobbySetupViewController, Button>.Get(_lobbySetup, "_startGameReadyButton").GetComponent<UnityEngine.RectTransform>());
         }
 
         private void Subscribe(bool on)
@@ -322,10 +332,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
 
             _controls.Refresh();
+            _difficulties.Refresh();
+            _songCard.Show(_session.Room?.Selection, topViewController == _lobbySetup);
             UpdateLobbyTitle();
-            if (_controls.ShowsLeaderboard)
+            if (_controls.Right != RightPanel.Players)
             {
-                ShowRightScreen();   // follows level changes
+                ShowRightScreen();   // follows level and settings changes
             }
         }
 
@@ -338,7 +350,17 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 return;
             }
 
-            if (_controls.ShowsLeaderboard && selection != null && _presenter.ToBeatmapKey(selection.Level) is BeatmapKey key)
+            if (_controls.Right == RightPanel.Settings)
+            {
+                if (rightScreenViewController != _roomSettings)
+                {
+                    _leaderboardLevel = string.Empty;
+                    SetRightScreenViewController(_roomSettings, ViewController.AnimationType.None);
+                }
+
+                _roomSettings.Refresh();
+            }
+            else if (_controls.ShowsLeaderboard && selection != null && _presenter.ToBeatmapKey(selection.Level) is BeatmapKey key)
             {
                 // SetData loads scores from the leaderboard services, so only when the level changed.
                 string shown = $"{selection.Level.LevelId}|{selection.Level.Characteristic}|{selection.Level.Difficulty}";
@@ -527,7 +549,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         {
             RoomModel? room = _session.Room;
             LevelSelection chosen = ToSelection(key, level, room?.Selection);
-            if (room?.IsHost == true)
+            if (room?.CanPick == true)
             {
                 _session.SelectLevel(chosen);
             }
@@ -629,6 +651,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             {
                 _session.SelectLevel(WithModifiers(room.Selection, flags, speed));
             }
+            else if (room != null && room.Settings.PerPlayerModifiers && room.Selection != null)
+            {
+                // Own modifiers for this room's level; song speed stays the room's.
+                PlayerOptions own = room.Options.TryGetValue(room.LocalPlayerId, out PlayerOptions? o) ? o : new PlayerOptions();
+                _session.SetOwnOptions(new PlayerOptions { HasDifficulty = own.HasDifficulty, Difficulty = own.Difficulty, HasModifiers = true, Modifiers = flags });
+            }
             else if (room != null)
             {
                 Suggestion own = OwnSuggestion(room);
@@ -666,6 +694,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         private void OnResults(ResultsPacket results)
         {
+            if (_session.Room?.Settings.SkipResults == true)
+            {
+                _log.Info("Results skipped (room setting).");
+                return;
+            }
+
             if (results.Results.Count > 0)
             {
                 _pendingResults = results;

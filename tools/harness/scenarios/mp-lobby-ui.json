@@ -15,13 +15,13 @@
       "text": "Create Server"
     },
     {
-      "name": "lobby with hidden code, private",
+      "name": "lobby: code hidden (title without code), private",
       "expect": {
         "texts_contain": [
           "Players",
-          "• • • • •",
           "XC Multiplayer · Private"
-        ]
+        ],
+        "texts_match": "^XC Multiplayer · Private$"
       },
       "timeout": 20
     },

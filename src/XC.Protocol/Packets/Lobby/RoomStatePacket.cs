@@ -7,20 +7,20 @@ namespace XC.Protocol.Packets.Lobby
 {
     /// <summary>Server → client: Full snapshot of a room. Sent to a player right after joining.</summary>
     /// <remarks>
-    /// Id: RoomState · Version: 3 · Channel: ReliableOrdered · Docs: docs/protocol.md#roomstate
+    /// Id: RoomState · Version: 4 · Channel: ReliableOrdered · Docs: docs/protocol.md#roomstate
     /// v2: appended ForbiddenModIds and RuleViolatorIds (#5).
     /// </remarks>
     public sealed class RoomStatePacket : IXcPacket
     {
         /// <summary>Upper bound of the encoded payload in bytes (checked by tests).</summary>
-        public const int MaxPayloadSizeBytes = 2 + ProtocolInfo.RoomCodeLength * 3 + 1 + 4 + RoomSettings.SizeBytes + 1 + LevelSelection.MaxSizeBytes + 2 + ProtocolInfo.MaxPlayersPerRoom * RoomPlayer.MaxSizeBytes + 8 /* v3: */ + RoomSettings.ExtrasSizeBytes + 1 + 1 + 1 + 8
+        public const int MaxPayloadSizeBytes = 2 + ProtocolInfo.RoomCodeLength * 3 + 1 + 4 + RoomSettings.SizeBytes + 1 + LevelSelection.MaxSizeBytes + 2 + ProtocolInfo.MaxPlayersPerRoom * RoomPlayer.MaxSizeBytes + 8 /* v3: */ + RoomSettings.ExtrasSizeBytes + 1 + 1 + 1 + 8 /* v4: */ + RoomSettings.Extras2SizeBytes + 4
             + 2 + ProtocolInfo.MaxForbiddenMods * (2 + ProtocolInfo.MaxModIdLength * 3) + 2 + ProtocolInfo.MaxPlayersPerRoom * 4;
 
         /// <inheritdoc />
         public PacketId Id => PacketId.RoomState;
 
         /// <inheritdoc />
-        public byte Version => 3;
+        public byte Version => 4;
 
         /// <inheritdoc />
         public DeliveryChannel Channel => DeliveryChannel.ReliableOrdered;
@@ -64,6 +64,9 @@ namespace XC.Protocol.Packets.Lobby
         /// <summary>v3: server time the current start stage ends, 0 if none runs.</summary>
         public long CountdownEndServerMs { get; set; }
 
+        /// <summary>v4: player who may choose the level (host, or the picker of RoundRobin/RandomPlayer).</summary>
+        public int PickerPlayerId { get; set; }
+
         /// <inheritdoc />
         public void Write(XcWriter writer)
         {
@@ -96,6 +99,8 @@ namespace XC.Protocol.Packets.Lobby
             writer.WriteByte((byte)Difficulties);
             writer.WriteByte((byte)StartStage);
             writer.WriteLong(CountdownEndServerMs);
+            Settings.WriteExtras2(writer);
+            writer.WriteInt(PickerPlayerId);
         }
 
         /// <inheritdoc />
@@ -142,6 +147,13 @@ namespace XC.Protocol.Packets.Lobby
             Difficulties = (DifficultyMask)reader.ReadByte() & DifficultyMask.All;
             StartStage = reader.ReadEnum<StartStage>();
             CountdownEndServerMs = reader.ReadLong();
+            if (version < 4)
+            {
+                return;   // v3 senders: host picks, defaults
+            }
+
+            Settings.ReadExtras2(reader);
+            PickerPlayerId = reader.ReadInt();
         }
     }
 }

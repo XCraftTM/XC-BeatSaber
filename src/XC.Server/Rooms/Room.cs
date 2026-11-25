@@ -25,6 +25,10 @@ namespace XC.Server.Rooms
     {
         private readonly List<RoomMember> _members = new List<RoomMember>();
         private readonly List<string> _forbiddenModIds = new List<string>();
+        private readonly Random _random = new Random();
+        private int _pickerId;
+        private long _selectedAtMs;
+        private long _lastNowMs;
         private readonly XcServerOptions _options;
         private readonly IPacketSink _sink;
         private readonly ILogger _logger;
@@ -40,7 +44,8 @@ namespace XC.Server.Rooms
             _options = options;
             _sink = sink;
             _logger = logger;
-            Settings = new RoomSettings().Clamped(options.MaxPlayersPerRoom);
+            Settings = new RoomSettings { CountdownSec = (byte)Math.Max(0, Math.Min(options.StartCountdownSec, RoomSettings.MaxCountdownSec)) }
+                .Clamped(options.MaxPlayersPerRoom);
             Round = new RoundCoordinator(this, options, logger);
             Start = new StartSequence(this, options, logger);
             QuickPlay = kind == RoomKind.QuickPlay ? new QuickPlayCoordinator(this, options) : null;
@@ -129,6 +134,12 @@ namespace XC.Server.Rooms
                 Broadcast(new PlayerAvatarLookPacket { PlayerId = member.PlayerId, Look = session.AvatarLook }, exceptPlayerId: member.PlayerId);
             }
 
+            // Per-player options of the others (not part of RoomState either).
+            foreach (RoomMember other in _members.Where(m => m != member && !m.Options.IsEmpty))
+            {
+                _sink.Send(member.PlayerId, new PlayerOptionsPacket { PlayerId = other.PlayerId, Options = other.Options });
+            }
+
             // RoomState has no suggestions; the joiner gets the current ones separately.
             foreach (RoomMember other in _members.Where(m => m != member && !m.Suggestion.IsEmpty))
             {
@@ -147,6 +158,7 @@ namespace XC.Server.Rooms
                 return;
             }
 
+            bool wasPicker = PickerPlayerId == playerId;
             _members.Remove(member);
             member.Session.RoomCode = null;
             Broadcast(new PlayerLeftPacket { PlayerId = playerId, Reason = reason });
@@ -166,6 +178,10 @@ namespace XC.Server.Rooms
 
             QuickPlay?.Tick(nowMs);
             Start.Tick(nowMs);
+            if (wasPicker && _members.Count > 0)
+            {
+                Broadcast(new PickerChangedPacket { PlayerId = PickerPlayerId });
+            }
         }
 
         /// <summary>Handles a player's ready/availability wish.</summary>
@@ -214,33 +230,51 @@ namespace XC.Server.Rooms
         /// <summary>Host selects a level; resets everybody's ready state and availability.</summary>
         public ErrorCode? SelectLevel(int playerId, LevelSelection selection)
         {
-            ErrorCode? error = RequireHostInLobby(playerId) ?? (Start.IsActive ? ErrorCode.InvalidState : (ErrorCode?)null);
+            ErrorCode? error = RequirePickerInLobby(playerId) ?? (Start.IsActive ? ErrorCode.InvalidState : (ErrorCode?)null);
             if (error != null)
             {
                 return error;
             }
 
             ApplySelection(selection, resetReady: true);
+            _selectedAtMs = _lastNowMs;
             _logger.LogInformation("Room {Code}: level {LevelId} ({Difficulty}) selected.", Code, selection.Level.LevelId, selection.Level.Difficulty);
             return null;
         }
 
         /// <summary>A player suggests a level and/or modifiers to the host (lobby only).</summary>
-        public ErrorCode? Suggest(int playerId, Suggestion suggestion)
+        public ErrorCode? Suggest(int playerId, Suggestion suggestion, long nowMs = 0)
         {
             if (Phase != RoomPhase.Lobby)
             {
                 return ErrorCode.InvalidState;
             }
 
+            _lastNowMs = Math.Max(_lastNowMs, nowMs);
             if (Kind == RoomKind.QuickPlay && suggestion.Level != null && !Difficulties.Contains(suggestion.Level.Level.Difficulty))
             {
                 return ErrorCode.InvalidState;   // outside the room's difficulty filter
             }
 
             RoomMember member = Find(playerId) ?? throw new InvalidOperationException("Member not in room.");
+            bool newLevel = suggestion.Level?.Level.LevelId != member.Suggestion.Level?.Level.LevelId
+                || suggestion.Level?.Level.Difficulty != member.Suggestion.Level?.Level.Difficulty;
+            if (newLevel)
+            {
+                member.SuggestedAtMs = nowMs;
+            }
+
             member.Suggestion = suggestion;
             Broadcast(new PlayerSuggestionPacket { PlayerId = playerId, Suggestion = suggestion });
+            return null;
+        }
+
+        /// <summary>A player's own difficulty/modifiers; relayed to everybody (spectators need them).</summary>
+        public ErrorCode? SetPlayerOptions(int playerId, PlayerOptions options)
+        {
+            RoomMember member = Find(playerId) ?? throw new InvalidOperationException("Member not in room.");
+            member.Options = options;
+            Broadcast(new PlayerOptionsPacket { PlayerId = playerId, Options = options });
             return null;
         }
 
@@ -302,7 +336,13 @@ namespace XC.Server.Rooms
                 return error;
             }
 
+            SongPickMode previousMode = Settings.SongSelection;
+            int previousPicker = PickerPlayerId;
             Settings = requested.Clamped(_options.MaxPlayersPerRoom);
+            if (Settings.SongSelection != previousMode)
+            {
+                _pickerId = HostPlayerId;   // a new mode starts with the host
+            }
 
             // Never drop below the current player count; nobody gets thrown out by a setting.
             if (Settings.MaxPlayers < _members.Count)
@@ -311,6 +351,11 @@ namespace XC.Server.Rooms
             }
 
             Broadcast(new RoomSettingsPacket { Settings = Settings });
+            if (PickerPlayerId != previousPicker)
+            {
+                Broadcast(new PickerChangedPacket { PlayerId = PickerPlayerId });
+            }
+
             return null;
         }
 
@@ -330,6 +375,75 @@ namespace XC.Server.Rooms
             _sink.Send(targetId, new ErrorPacket { Code = ErrorCode.Kicked, Message = "You were kicked by the host." });
             Remove(targetId, PlayerLeftReason.Kicked, nowMs);
             return null;
+        }
+
+        /// <summary>
+        /// Player who chooses the level: the host, or in RoundRobin/RandomPlayer the player whose
+        /// turn it is (the host may always choose too). 0 in Quick Play.
+        /// </summary>
+        public int PickerPlayerId => Settings.SongSelection == SongPickMode.RoundRobin || Settings.SongSelection == SongPickMode.RandomPlayer
+            ? (Find(_pickerId) != null ? _pickerId : HostPlayerId)
+            : HostPlayerId;
+
+        /// <summary>After a round: the next player picks (RoundRobin in join order, RandomPlayer at random).</summary>
+        public void AdvancePicker()
+        {
+            if (_members.Count == 0 || PickerPlayerId == 0)
+            {
+                return;
+            }
+
+            int previous = PickerPlayerId;
+            if (Settings.SongSelection == SongPickMode.RoundRobin)
+            {
+                int index = _members.FindIndex(m => m.PlayerId == previous);
+                _pickerId = _members[(index + 1) % _members.Count].PlayerId;
+            }
+            else if (Settings.SongSelection == SongPickMode.RandomPlayer)
+            {
+                _pickerId = _members[_random.Next(_members.Count)].PlayerId;
+            }
+
+            if (PickerPlayerId != previous)
+            {
+                Broadcast(new PickerChangedPacket { PlayerId = PickerPlayerId });
+                _logger.LogInformation("Room {Code}: player {PlayerId} picks the next level.", Code, PickerPlayerId);
+            }
+        }
+
+        /// <summary>
+        /// Vote mode: the level most players suggested (the host's current choice counts as one
+        /// vote; ties go to the earliest). Null if nobody suggested anything.
+        /// </summary>
+        private LevelSelection? VoteWinner()
+        {
+            var votes = _members.Where(m => m.Suggestion.Level != null && m.PlayerId != HostPlayerId)
+                .Select(m => (Level: m.Suggestion.Level!, At: m.SuggestedAtMs)).ToList();
+            if (votes.Count == 0)
+            {
+                return null;
+            }
+
+            if (Selection != null)
+            {
+                votes.Add((Selection, _selectedAtMs));
+            }
+
+            return votes
+                .GroupBy(v => (v.Level.Level.LevelId, v.Level.Level.Characteristic, v.Level.Level.Difficulty))
+                .OrderByDescending(g => g.Count())
+                .ThenBy(g => g.Min(v => v.At))
+                .First().OrderBy(v => v.At).First().Level;
+        }
+
+        /// <summary>A host who reconnected (same user) gets host rights back.</summary>
+        public void ReclaimHost(int playerId)
+        {
+            if (Kind == RoomKind.Custom && Find(playerId) != null && HostPlayerId != playerId)
+            {
+                SetHost(playerId);
+                _logger.LogInformation("Room {Code}: player {PlayerId} is host again after reconnecting.", Code, playerId);
+            }
         }
 
         /// <summary>Host passes host rights to another player.</summary>
@@ -352,6 +466,7 @@ namespace XC.Server.Rooms
         /// <summary>Host starts a round (optionally forced, feature #1).</summary>
         public ErrorCode? RequestStart(int playerId, bool force, long nowMs)
         {
+            _lastNowMs = nowMs;
             ErrorCode? error = RequireHostInLobby(playerId);
             if (error != null)
             {
@@ -366,6 +481,20 @@ namespace XC.Server.Rooms
             if (Start.IsActive)
             {
                 return ErrorCode.InvalidState;
+            }
+
+            if (Settings.SongSelection == SongPickMode.Vote && VoteWinner() is LevelSelection winner && winner != Selection)
+            {
+                ApplySelection(new LevelSelection
+                {
+                    Level = winner.Level,
+                    SongName = winner.SongName,
+                    SongAuthor = winner.SongAuthor,
+                    Mapper = winner.Mapper,
+                    Modifiers = Selection?.Modifiers ?? ModifierFlags.None,
+                    SongSpeed = Selection?.SongSpeed ?? SongSpeed.Normal,
+                }, resetReady: false);
+                _logger.LogInformation("Room {Code}: vote picked {LevelId}.", Code, winner.Level.LevelId);
             }
 
             // Force start (#1, vanilla "Start"): everybody without forbidden mods takes part;
@@ -385,9 +514,29 @@ namespace XC.Server.Rooms
             return null;
         }
 
+        /// <summary>Sends everybody the round-trip times of all members (player list).</summary>
+        public void BroadcastPings()
+        {
+            var pings = new PlayerPingsPacket();
+            foreach (RoomMember member in _members)
+            {
+                int? roundTripMs = _sink.GetRoundTripMs(member.PlayerId);
+                if (roundTripMs != null)
+                {
+                    pings.Pings.Add((member.PlayerId, (ushort)Math.Min(ushort.MaxValue, Math.Max(0, roundTripMs.Value))));
+                }
+            }
+
+            if (pings.Pings.Count > 0)
+            {
+                Broadcast(pings);
+            }
+        }
+
         /// <summary>Called periodically for timeouts.</summary>
         public void Tick(long nowMs)
         {
+            _lastNowMs = nowMs;
             Round.Tick(nowMs);
             QuickPlay?.Tick(nowMs);
             Start.Tick(nowMs);
@@ -493,6 +642,7 @@ namespace XC.Server.Rooms
                 Difficulties = Difficulties,
                 StartStage = Start.Stage,
                 CountdownEndServerMs = Start.EndServerMs,
+                PickerPlayerId = PickerPlayerId,
             };
             state.Players.AddRange(_members.Select(m => m.ToRoomPlayer()));
             state.ForbiddenModIds.AddRange(_forbiddenModIds);
@@ -501,6 +651,16 @@ namespace XC.Server.Rooms
         }
 
         private bool Violates(RoomMember member) => _forbiddenModIds.Any(id => member.Session.ModIds.Contains(id));
+
+        private ErrorCode? RequirePickerInLobby(int playerId)
+        {
+            if (playerId != PickerPlayerId && playerId != HostPlayerId)
+            {
+                return ErrorCode.NotHost;
+            }
+
+            return Phase == RoomPhase.Lobby ? (ErrorCode?)null : ErrorCode.InvalidState;
+        }
 
         private ErrorCode? RequireHostInLobby(int playerId)
         {

@@ -32,9 +32,15 @@ def global_game_types(decompiled):
     return names
 
 
+# Nested types of game classes (e.g. AuthenticationToken.Platform, PlayerSaveData.SongSpeed)
+# are matched by the simple regex but cannot shadow anything.
+NESTED_ONLY = {"Platform", "SongSpeed"}
+
+
 def our_types():
     found = {}
-    for project in ("src/XC.Core", "src/XC.Multiplayer", "src/XC.Sample", "tools/XC.TestHarness"):
+    # XC.Protocol too: its models are used inside the game client.
+    for project in ("src/XC.Protocol", "src/XC.Core", "src/XC.Multiplayer", "src/XC.Sample", "tools/XC.TestHarness"):
         for dirpath, _, files in os.walk(os.path.join(REPO, project)):
             if "/obj" in dirpath or "/bin" in dirpath:
                 continue
@@ -51,7 +57,7 @@ def main():
     if not os.path.isdir(decompiled):
         print(f"Decompiled game not found at {decompiled}; skipping check.")
         return 0
-    clashes = sorted(set(our_types()) & global_game_types(decompiled))
+    clashes = sorted((set(our_types()) & global_game_types(decompiled)) - NESTED_ONLY)
     for name in clashes:
         print(f"CLASH: {name} ({our_types()[name]}) shadows/is shadowed by the game's global type")
     print("No name clashes." if not clashes else f"{len(clashes)} clash(es).")

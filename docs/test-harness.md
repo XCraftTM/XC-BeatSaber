@@ -31,6 +31,8 @@ tools/harness/xcharness.py  ──schreibt──►  <Spiel>/UserData/XC.TestHar
 | `select-level` | `levelId` | wählt ein Level im sichtbaren Original-Song-Browser |
 | `click-cell-button` | `text`, `field` | klickt in der sichtbaren Tabellenzeile mit `text` den Knopf im privaten Feld `field` (z. B. `_useBeatmapButton` der Original-Spielerliste) |
 | `avatar-look` | – | eigenes Avatar-Aussehen des Spiels als `hash:hex;…` (asynchron: erst `ready=false`, dann der Wert) |
+| `set-setting` | `label`, `value` | setzt eine BSML-Listen- oder Zahlen-Einstellung über ihre Beschriftung (`"Round robin"`, `"2"`) |
+| `select-segment` | `text` | wählt das Segment mit diesem Text (z. B. Schwierigkeits-Tabs) wie ein Klick |
 | `back` | – | drückt den Zurück-Knopf (Handler des aktiven FlowCoordinators) |
 | `start-level` | `levelId`, `characteristic` (Standard), `difficulty` (Normal), `startTimeSec`, `noFail` (true) | startet ein Solo-Level wie die Song-Auswahl (game-hooks H2); das Ergebnis landet in `state.lastLevelResult` |
 
@@ -42,7 +44,7 @@ JSON-Dateien unter `tools/harness/scenarios/`. Schritte:
 | `{"expect": {…}, "timeout": s}` | `state` abfragen, bis alles passt: `context`, `buttons_contain`, `texts_contain`, `texts_match` (Regex), `texts_not_contain`, `flow_contains` (aktiver FlowCoordinator), `top_contains` (oberste Ansicht eines Flows), `toggle {label,on}`, `level_result {…}` |
 | `{"expect_log": "regex", "timeout": s}` | wartet auf eine Log-Zeile **nach** der letzten Markierung |
 | `{"mark_log": true}` | setzt die Log-Markierung auf „jetzt" |
-| `{"expect_no_errors": true}` | keine `ERROR`/`CRITICAL`-Zeilen seit der Markierung |
+| `{"expect_no_errors": true}` | keine `ERROR`/`CRITICAL`-Einträge seit der Markierung, die XC betreffen (XC-Logquelle oder XC im Stacktrace); Fehler anderer Mods zählen nicht |
 | `{"capture": {"regex": "…(x)…", "var": "name"}}` | wartet auf einen sichtbaren Text (mit `"source": "log"`: auf eine Zeile im Spiel-Log, letzte gewinnt) und speichert Gruppe 1 als `${name}` |
 | `{"spawn_bots": {"room": "${code}", "count": 2, "song_sec": 60}}` | startet `XC.FakeClient`-Bots gegen den Dev-Server (`xc-server-dev`), Log `bots-<name>.log` |
 | `{"expect_bot_log": "regex"}` | wartet auf eine Zeile im Bot-Log |
@@ -75,5 +77,6 @@ Voraussetzungen: Sealskin „Gaming Desktop" läuft, Steam ist darin angemeldet 
 | `mp-lobby-ui.json` | Lobby-Leiste: Code verdeckt, zeigen, neuer Code, öffentlich; Bot tritt bei, Spiel verlässt den Raum und tritt über den Original-Server-Browser wieder bei | ✅ 25.11.2026 |
 | `mp-quickplay.json` | Quick Play: Original-Auswahl (All), Bot tritt demselben Quick-Play-Raum bei und schlägt einen Song vor, alle bereit → Server wählt, wartet auf Maps, Countdown mit Gong, READY/SET/GO, synchroner Start | ✅ 25.11.2026 |
 | `mp-online-button.json` | Knopf „Online“ im Hauptmenü öffnet XC Multiplayer (XC-Einstellungen links), Zurück führt ins Hauptmenü | ✅ 25.11.2026 |
+| `mp-room-options.json` | Raumoptionen: reihum wählen, eigene Schwierigkeit (Bots Hard, Spiel wechselt im Pausenmenü auf Expert und steigt wieder ein), 2-s-Countdown, Ergebnisse überspringen, danach ist Bot1 dran | ✅ 25.11.2026 |
 | `mp-pause.json` | Pause in der Runde: XC-Pausenmenü, der Song läuft weiter; *Continue* schließt es, *Menu* verlässt das Level | ✅ 25.11.2026 |
 | `module-toggle.json` | XC-Menü, Live-An/Aus von XC.Sample, Solo-Level mit Modul aktiv, Verlassen per Pausenmenü, keine Fehler | ✅ 25.11.2026 |

@@ -9,7 +9,7 @@ namespace XC.Server.Rooms
 {
     /// <summary>
     /// Runs a Quick Play room without a host: when enough players are ready and somebody
-    /// suggested a level, it picks one of the suggestions at random and starts the room's
+    /// suggested a level, it picks the most suggested level (see <see cref="Vote"/>) and starts the room's
     /// <see cref="StartSequence"/> with the ready players.
     /// </summary>
     /// <remarks>
@@ -21,9 +21,20 @@ namespace XC.Server.Rooms
     {
         private const int MillisecondsPerSecond = 1000;
 
+        /// <summary>
+        /// The level most players suggested (same level and difficulty); ties go to the
+        /// suggestion made first (vote rule from BeatUpRcelyte).
+        /// </summary>
+        public static LevelSelection Vote(IReadOnlyCollection<RoomMember> suggesters) => suggesters
+            .GroupBy(m => (m.Suggestion.Level!.Level.LevelId, m.Suggestion.Level.Level.Characteristic, m.Suggestion.Level.Level.Difficulty))
+            .OrderByDescending(g => g.Count())
+            .ThenBy(g => g.Min(m => m.SuggestedAtMs))
+            .First()
+            .OrderBy(m => m.SuggestedAtMs)
+            .First().Suggestion.Level!;
+
         private readonly Room _room;
         private readonly XcServerOptions _options;
-        private readonly Random _random = new Random();
         private long? _partialReadySinceMs;
 
         public QuickPlayCoordinator(Room room, XcServerOptions options)
@@ -49,13 +60,13 @@ namespace XC.Server.Rooms
             bool waitedLongEnough = _partialReadySinceMs != null
                 && nowMs - _partialReadySinceMs.Value >= (long)_options.QuickPlayPartialReadyWaitSec * MillisecondsPerSecond;
 
-            List<Suggestion> candidates = _room.Members.Select(m => m.Suggestion).Where(s => s.Level != null).ToList();
-            if ((!everybodyReady && !waitedLongEnough) || candidates.Count == 0)
+            List<RoomMember> suggesters = _room.Members.Where(m => m.Suggestion.Level != null).ToList();
+            if ((!everybodyReady && !waitedLongEnough) || suggesters.Count == 0)
             {
                 return;
             }
 
-            LevelSelection level = candidates[_random.Next(candidates.Count)].Level!;
+            LevelSelection level = Vote(suggesters);
 
             // Quick Play plays without modifiers, like the vanilla Quick Play.
             _room.ApplySelection(new LevelSelection

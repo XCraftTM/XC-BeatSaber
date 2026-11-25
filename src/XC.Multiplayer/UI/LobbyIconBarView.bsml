@@ -1,0 +1,10 @@
+<!-- XC icon buttons right of the lobby title bar (like the MP+ icons): show code (in the title) · new code ·
+     song search · leaderboard · public/private. Details in the tooltips. Host = LobbyControlsPanel. -->
+<horizontal xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd' spacing='1.5' child-expand-width='false' child-align='MiddleLeft' pref-height='8'>
+    <icon-button icon='#ArcVisibilityIcon' on-click='toggle-code' active='~has-code' pref-width='8' pref-height='8' hover-hint='Show / hide the room code in the title bar (hidden by default, e.g. for streams)' />
+    <icon-button icon='#RandomIcon' on-click='reroll-code' active='~can-reroll' pref-width='8' pref-height='8' hover-hint='New room code (the old one stops working)' />
+    <icon-button icon='#SearchIcon' on-click='open-song-search' active='~has-song-search' pref-width='8' pref-height='8' hover-hint='Find and download songs (BetterSongSearch) without leaving the room' />
+    <icon-button icon='~board-icon' on-click='toggle-board' active='~has-level' pref-width='8' pref-height='8' hover-hint='Switch between players and the leaderboard of the level (ScoreSaber/BeatLeader if installed)' />
+    <icon-button icon='~settings-icon' on-click='toggle-settings' pref-width='8' pref-height='8' hover-hint='Switch between players and the room settings' />
+    <icon-button icon='~public-icon' on-click='toggle-public' active='~is-host-custom' pref-width='8' pref-height='8' hover-hint='~public-hint' />
+  </horizontal>

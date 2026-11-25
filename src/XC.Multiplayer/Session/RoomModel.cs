@@ -18,6 +18,8 @@ namespace XC.Multiplayer.Session
         private readonly HashSet<int> _ruleViolators = new HashSet<int>();
         private readonly Dictionary<int, Suggestion> _suggestions = new Dictionary<int, Suggestion>();
         private readonly Dictionary<int, AvatarLook> _avatarLooks = new Dictionary<int, AvatarLook>();
+        private readonly Dictionary<int, int> _roundTripsMs = new Dictionary<int, int>();
+        private readonly Dictionary<int, PlayerOptions> _options = new Dictionary<int, PlayerOptions>();
         private readonly Dictionary<int, (PlayerPose Pose, float ReceivedTime)> _poses = new Dictionary<int, (PlayerPose, float)>();
 
         internal RoomModel(RoomStatePacket state, int localPlayerId)
@@ -28,6 +30,7 @@ namespace XC.Multiplayer.Session
             Difficulties = state.Difficulties;
             StartStage = state.StartStage;
             CountdownEndServerMs = state.CountdownEndServerMs;
+            PickerPlayerId = state.PickerPlayerId;
             Phase = state.Phase;
             HostPlayerId = state.HostPlayerId;
             Settings = state.Settings;
@@ -79,6 +82,43 @@ namespace XC.Multiplayer.Session
         /// <summary>Avatar look per player (game avatar data, for vanilla avatars).</summary>
         public IReadOnlyDictionary<int, AvatarLook> AvatarLooks => _avatarLooks;
 
+        /// <summary>Player who chooses the level (host, or whose turn it is in RoundRobin/RandomPlayer).</summary>
+        public int PickerPlayerId { get; internal set; }
+
+        /// <summary>True if the local player may choose the level.</summary>
+        public bool CanPick => IsHost || PickerPlayerId == LocalPlayerId;
+
+        /// <summary>Own difficulty/modifiers per player (per-player options).</summary>
+        public IReadOnlyDictionary<int, PlayerOptions> Options => _options;
+
+        /// <summary>
+        /// The level as <paramref name="playerId"/> plays it: the room's selection with the
+        /// player's own difficulty/modifiers where the room allows them (never another song speed).
+        /// </summary>
+        public LevelSelection? SelectionFor(int playerId, LevelSelection? selection = null)
+        {
+            selection ??= Selection;
+            if (selection == null || !_options.TryGetValue(playerId, out PlayerOptions? own))
+            {
+                return selection;
+            }
+
+            bool difficulty = Settings.PerPlayerDifficulty && own.HasDifficulty;
+            bool modifiers = Settings.PerPlayerModifiers && own.HasModifiers;
+            return !difficulty && !modifiers ? selection : new LevelSelection
+            {
+                Level = new LevelRef { LevelId = selection.Level.LevelId, Characteristic = selection.Level.Characteristic, Difficulty = difficulty ? own.Difficulty : selection.Level.Difficulty },
+                SongName = selection.SongName,
+                SongAuthor = selection.SongAuthor,
+                Mapper = selection.Mapper,
+                Modifiers = modifiers ? own.Modifiers : selection.Modifiers,
+                SongSpeed = selection.SongSpeed,
+            };
+        }
+
+        /// <summary>Round-trip time per player in milliseconds (server measured, every 2 s).</summary>
+        public IReadOnlyDictionary<int, int> RoundTripsMs => _roundTripsMs;
+
         /// <summary>Current suggestion per player (level/modifiers for the host).</summary>
         public IReadOnlyDictionary<int, Suggestion> Suggestions => _suggestions;
 
@@ -116,6 +156,8 @@ namespace XC.Multiplayer.Session
             _poses.Remove(playerId);
             _suggestions.Remove(playerId);
             _avatarLooks.Remove(playerId);
+            _roundTripsMs.Remove(playerId);
+            _options.Remove(playerId);
         }
 
         internal void ApplyPlayerState(PlayerStateChangedPacket packet)
@@ -136,6 +178,10 @@ namespace XC.Multiplayer.Session
         }
 
         internal void SetAvatarLook(int playerId, AvatarLook look) => _avatarLooks[playerId] = look;
+
+        internal void SetRoundTrip(int playerId, int roundTripMs) => _roundTripsMs[playerId] = roundTripMs;
+
+        internal void SetOptions(int playerId, PlayerOptions options) => _options[playerId] = options;
 
         internal void SetSuggestion(int playerId, Suggestion suggestion)
         {

@@ -42,6 +42,9 @@ namespace XC.FakeClient
         /// <summary>Join Quick Play with this difficulty mask instead of a room code (0 = not used).</summary>
         public int QuickPlayMask { get; private set; }
 
+        /// <summary>Own difficulty every bot reports (per-player options), or null.</summary>
+        public string? OwnDifficulty { get; private set; }
+
         /// <summary>The creating bot makes its room public (server browser).</summary>
         public bool PublicRoom { get; private set; }
 
@@ -66,6 +69,7 @@ namespace XC.FakeClient
   --avatar-look <x>   Avatar look to send, ""hash:hex;hash:hex"" (from the harness 'avatar-look')
   --quickplay <mask>  Join Quick Play (difficulty mask: Easy=1 Normal=2 Hard=4 Expert=8 Expert+=16, 31 = all)
   --public            The creating bot makes its room public (server browser)
+  --own-difficulty <d> Every bot reports its own difficulty (Easy/Normal/Hard/Expert/ExpertPlus)
   --verbose           More logging";
 
         public static FakeClientOptions Parse(string[] args)
@@ -96,6 +100,7 @@ namespace XC.FakeClient
                     case "--avatar-look": options.AvatarLook = Next(); break;
                     case "--quickplay": options.QuickPlayMask = NextInt(); break;
                     case "--public": options.PublicRoom = true; break;
+                    case "--own-difficulty": options.OwnDifficulty = Next(); break;
                     default: throw new ArgumentException($"Unknown option {args[i]}.");
                 }
             }

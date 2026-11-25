@@ -98,6 +98,25 @@ namespace XC.FakeClient
             Connection.Connect(host, port, hello);
         }
 
+        /// <summary>Own difficulty for the room's level (per-player options).</summary>
+        public void SetOwnDifficulty(Difficulty difficulty)
+        {
+            Connection.Send(new SetPlayerOptionsPacket { Options = new PlayerOptions { HasDifficulty = true, Difficulty = difficulty } });
+            _log.Info($"Own difficulty: {difficulty}.");
+        }
+
+        private void OnPickerChanged(int playerId)
+        {
+            if (playerId != Connection.PlayerId)
+            {
+                return;
+            }
+
+            // Song selection modes: a bot whose turn it is picks its level right away.
+            _log.Info("My turn to pick: selecting the level.");
+            Connection.Send(new SelectLevelPacket { Selection = _hostSelection });
+        }
+
         public void Suggest(string levelId, string songName) => Connection.Send(new SuggestPacket
         {
             Suggestion = new Suggestion { Level = HostSelection(levelId, songName), HasModifiers = true, Modifiers = ModifierFlags.NoFail },
@@ -166,6 +185,10 @@ namespace XC.FakeClient
                 case PlayerJoinedPacket joined: _players[joined.Player.Info.PlayerId] = joined.Player; break;
                 case PlayerLeftPacket left: _players.Remove(left.PlayerId); break;
                 case HostChangedPacket host: _hostPlayerId = host.HostPlayerId; break;
+                case PickerChangedPacket picker: OnPickerChanged(picker.PlayerId); break;
+                case PlayerOptionsPacket options:
+                    _log.Info($"Options of player {options.PlayerId}: difficulty {(options.Options.HasDifficulty ? options.Options.Difficulty.ToString() : "room")}.");
+                    break;
                 case PlayerStateChangedPacket changed: ApplyPlayerState(changed); break;
                 case SelectLevelPacket selected: OnLevelSelected(selected.Selection); break;
                 case LoadLevelPacket load: OnLoadLevel(load); break;

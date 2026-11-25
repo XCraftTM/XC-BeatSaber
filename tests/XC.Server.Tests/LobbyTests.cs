@@ -222,5 +222,40 @@ namespace XC.Server.Tests
             Assert.NotNull(f.Hub.CreateRoom());
             Assert.Null(f.Hub.CreateRoom());
         }
+    
+        [Fact]
+        public void Pings_AreBroadcastToTheRoomEveryTwoSeconds()
+        {
+            var f = new HubFixture();
+            f.CreateRoomWithPlayers(2);
+            f.Sink.RoundTrips[1] = 12;
+            f.Sink.RoundTrips[2] = 80_000;   // capped at ushort.MaxValue
+            f.Hub.Tick();
+
+            XC.Protocol.Packets.Lobby.PlayerPingsPacket pings = f.Sink.LastTo<XC.Protocol.Packets.Lobby.PlayerPingsPacket>(2);
+            Assert.Contains((1, (ushort)12), pings.Pings);
+            Assert.Contains((2, ushort.MaxValue), pings.Pings);
+
+            int before = f.Sink.To<XC.Protocol.Packets.Lobby.PlayerPingsPacket>(1).Count();
+            f.Clock.Advance(1000);
+            f.Hub.Tick();
+            Assert.Equal(before, f.Sink.To<XC.Protocol.Packets.Lobby.PlayerPingsPacket>(1).Count());
+            f.Clock.Advance(1000);
+            f.Hub.Tick();
+            Assert.Equal(before + 1, f.Sink.To<XC.Protocol.Packets.Lobby.PlayerPingsPacket>(1).Count());
+        }
+    
+        [Fact]
+        public void Reconnect_SameUser_ReplacesOldSession_AndKeepsHost()
+        {
+            var f = new HubFixture();
+            string code = f.CreateRoomWithPlayers(2);   // user1 is host
+            f.Hub.OnConnected(7);
+            f.Hub.OnPacket(7, new XC.Protocol.Packets.Connection.HelloPacket { ProtocolVersion = XC.Protocol.ProtocolInfo.ProtocolVersion, UserId = "user1", UserName = "Again" });
+
+            Assert.Contains(f.Sink.Disconnects, d => d.SessionId == 1 && d.Reason.Code == ErrorCode.Replaced);
+            f.Send(7, new JoinRoomPacket { RoomCode = code });
+            Assert.Equal(7, f.Sink.LastTo<HostChangedPacket>(2).HostPlayerId);
+        }
     }
 }

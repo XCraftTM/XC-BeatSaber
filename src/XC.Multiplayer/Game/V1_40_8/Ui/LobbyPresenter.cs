@@ -103,6 +103,10 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             {
                 int id = player.Info.PlayerId;
                 string name = room.ViolatesRules(id) ? $"{player.Info.Name} <color=#FF5A5A>(forbidden mods)</color>" : player.Info.Name;
+                if (room.RoundTripsMs.TryGetValue(id, out int roundTripMs))
+                {
+                    name += $" <size=65%><color=#{PingColor(roundTripMs)}>{RoundedPing(roundTripMs)} ms</color></size>";
+                }
                 var connected = new XcConnectedPlayer(id, name, id == room.LocalPlayerId, id == room.HostPlayerId, index++);
                 players.Add(connected);
                 var playerData = new LobbyPlayerData
@@ -114,8 +118,19 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 };
 
                 // The vanilla cell shows these as the player's suggestion (host can "use" them).
-                // The host's own row shows what is actually selected, like in vanilla.
-                if (id == room.HostPlayerId && room.Selection != null)
+                // The host's own row shows what is actually selected, like in vanilla; with
+                // per-player options every row shows what that player will play.
+                bool ownOptions = (room.Settings.PerPlayerDifficulty || room.Settings.PerPlayerModifiers) && room.Options.ContainsKey(id);
+                if (room.Selection != null && ownOptions && room.SelectionFor(id) is LevelSelection played)
+                {
+                    if (ToBeatmapKey(played.Level) is BeatmapKey playedKey)
+                    {
+                        playerData.SetBeatmapKey(playedKey);
+                    }
+
+                    playerData.SetGameplayModifiers(ModifierMapper.ToGame(played.Modifiers, played.SongSpeed));
+                }
+                else if (id == room.HostPlayerId && room.Selection != null)
                 {
                     if (ToBeatmapKey(room.Selection.Level) is BeatmapKey selectedKey)
                     {
@@ -145,7 +160,24 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             GameServerPlayersTableView table = FieldAccessor<ServerPlayerListViewController, GameServerPlayersTableView>.Get(_playerList, "_gameServerPlayersTableView");
             bool hostInLobby = room.IsHost && room.Phase == RoomPhase.Lobby;
             table.SetData(players, _playersModel, room.IsHost, hostInLobby, true, true);
+
+            // The vanilla cells have rich text off; the name carries the ping colour and the rule hint.
+            foreach (TMPro.TMP_Text text in table.GetComponentsInChildren<TMPro.TMP_Text>(true))
+            {
+                if (!text.richText && text.text != null && text.text.IndexOf('<') >= 0)
+                {
+                    text.richText = true;
+                    text.ForceMeshUpdate();
+                }
+            }
         }
+
+        // Rounded so small jitter does not rebuild the player list every 2 s.
+        private const int PingRoundingMs = 5;
+
+        private static int RoundedPing(int roundTripMs) => (roundTripMs + PingRoundingMs / 2) / PingRoundingMs * PingRoundingMs;
+
+        private static string PingColor(int roundTripMs) => roundTripMs < 60 ? "7CFC8A" : roundTripMs < 120 ? "FFD54F" : "FF6B6B";
 
         private static string MissingLevelText(RoomModel room)
         {
@@ -195,7 +227,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private static string Signature(RoomModel room)
         {
             var s = new StringBuilder();
-            s.Append(room.HostPlayerId).Append('|').Append(room.Phase).Append('|').Append(room.StartStage).Append('|');
+            s.Append(room.HostPlayerId).Append('|').Append(room.Phase).Append('|').Append(room.StartStage).Append('|')
+                .Append(room.PickerPlayerId).Append(room.Settings.PerPlayerDifficulty).Append(room.Settings.PerPlayerModifiers).Append('|');
+            foreach (KeyValuePair<int, PlayerOptions> pair in room.Options)
+            {
+                s.Append('o').Append(pair.Key).Append(pair.Value.HasDifficulty).Append(pair.Value.Difficulty).Append(pair.Value.HasModifiers).Append((uint)pair.Value.Modifiers);
+            }
             foreach (KeyValuePair<int, Suggestion> pair in room.Suggestions)
             {
                 s.Append('s').Append(pair.Key).Append(pair.Value.Level?.Level.LevelId).Append(pair.Value.Level?.Level.Difficulty)
@@ -209,7 +246,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
             foreach (RoomPlayer p in room.Players)
             {
-                s.Append('|').Append(p.Info.PlayerId).Append(p.Info.Name).Append(p.IsReady).Append(p.MapAvailability).Append(room.ViolatesRules(p.Info.PlayerId));
+                s.Append('|').Append(p.Info.PlayerId).Append(p.Info.Name).Append(p.IsReady).Append(p.MapAvailability).Append(room.ViolatesRules(p.Info.PlayerId))
+                    .Append(room.RoundTripsMs.TryGetValue(p.Info.PlayerId, out int roundTripMs) ? RoundedPing(roundTripMs) : -1);
             }
 
             return s.ToString();

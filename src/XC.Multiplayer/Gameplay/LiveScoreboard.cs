@@ -26,17 +26,31 @@ namespace XC.Multiplayer.Gameplay
         private static readonly Quaternion ScreenRotation = Quaternion.Euler(0f, -35f, 0f);
 
         private readonly MultiplayerSession _session;
+        private readonly LiveRankingDisplays _displays;
+        private bool _wanted;
+        private float _createAfter;
+
+        // Counters+ starts its counters a moment after the level; the panel waits that long.
+        private const float CounterGraceSec = 1f;
         private FloatingScreen? _screen;
         private TextMeshProUGUI? _text;
         private float _nextRefreshTime;
 
-        public LiveScoreboard(IXcModuleState<MultiplayerModule> state, MultiplayerSession session) : base(state)
+        public LiveScoreboard(IXcModuleState<MultiplayerModule> state, MultiplayerSession session, LiveRankingDisplays displays) : base(state)
         {
             _session = session;
+            _displays = displays;
         }
 
         public void Tick()
         {
+            // Created after a short grace time: by then a Counters+ counter (if enabled) has
+            // started and the floating panel is not needed.
+            if (_wanted && _screen == null && !_displays.CounterActive && Time.unscaledTime >= _createAfter)
+            {
+                CreateScreen();
+            }
+
             if (_text == null || Time.unscaledTime < _nextRefreshTime)
             {
                 return;
@@ -48,11 +62,12 @@ namespace XC.Multiplayer.Gameplay
 
         protected override void OnModuleEnabled()
         {
-            if (_session.Round == null || _session.Room == null)
-            {
-                return;   // a normal solo level: no scoreboard
-            }
+            _wanted = _session.Round != null && _session.Room != null;   // false: a normal solo level
+            _createAfter = Time.unscaledTime + CounterGraceSec;
+        }
 
+        private void CreateScreen()
+        {
             _screen = FloatingScreen.CreateFloatingScreen(ScreenSize, false, ScreenPosition, ScreenRotation);
             _screen.name = "XC.Multiplayer.LiveScoreboard";
             _text = BeatSaberUI.CreateText((RectTransform)_screen.transform, string.Empty, Vector2.zero, ScreenSize);
@@ -63,6 +78,7 @@ namespace XC.Multiplayer.Gameplay
 
         protected override void OnModuleDisabled()
         {
+            _wanted = false;
             if (_screen != null)
             {
                 Object.Destroy(_screen.gameObject);
@@ -72,29 +88,6 @@ namespace XC.Multiplayer.Gameplay
             _text = null;
         }
 
-        private string BuildText()
-        {
-            RoomModel? room = _session.Room;
-            ActiveRound? round = _session.Round;
-            if (room == null || round == null)
-            {
-                return string.Empty;
-            }
-
-            var text = new StringBuilder("<color=#00E5FF>XC</color> Live\n");
-            var rows = round.Participants
-                .Select(id => (Id: id, Score: id == room.LocalPlayerId ? round.LastScore : room.LiveScores.TryGetValue(id, out ScoreSnapshot? s) ? s : null))
-                .OrderByDescending(r => r.Score?.Score ?? -1)
-                .Select((r, index) => (Rank: index + 1, r.Id, r.Score));
-            foreach ((int rank, int id, ScoreSnapshot? score) in rows)
-            {
-                bool highlight = id == room.LocalPlayerId || (round.IsSpectating && id == round.SpectateTargetId);
-                string name = highlight ? $"<color=#00E5FF>{room.NameOf(id)}</color>" : room.NameOf(id);
-                string values = score == null ? "–" : $"{score.Score}  {score.AccuracyBasisPoints / 100f:F1}%  {score.Combo}x";
-                text.AppendLine($"{rank}. {name}  {values}");
-            }
-
-            return text.ToString();
-        }
+        private string BuildText() => LiveRanking.Build(_session, withHeader: true);
     }
 }

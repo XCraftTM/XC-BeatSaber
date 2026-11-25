@@ -34,6 +34,10 @@ namespace XC.Server.Transport
         private readonly XcServerOptions _options;
         private readonly IServiceProvider _services;
         private readonly ILogger<UdpTransport> _logger;
+        // More waiting reliable packets than this means the connection cannot keep up.
+        private const int CongestedReliableQueue = 32;
+
+        private long _droppedForCongestion;
         private readonly ConcurrentDictionary<int, NetPeer> _peersBySession = new ConcurrentDictionary<int, NetPeer>();
 
         // Separate serializers: decode on the poll loop, encode under the hub lock.
@@ -65,8 +69,24 @@ namespace XC.Server.Transport
                 return;
             }
 
+            // Congestion control (idea from BeatUpRcelyte): while important (reliable) data
+            // queues up for a peer, its fire-and-forget updates (poses, live scores) are dropped;
+            // newer ones follow a moment later anyway.
+            if (packet.Channel == DeliveryChannel.Sequenced && peer.GetPacketsCountInReliableQueue(0, true) > CongestedReliableQueue)
+            {
+                Interlocked.Increment(ref _droppedForCongestion);
+                return;
+            }
+
             peer.Send(Encode(packet), ToDeliveryMethod(packet.Channel));
         }
+
+        /// <summary>Sequenced packets dropped because the peer's reliable queue was congested (diagnostics).</summary>
+        public long DroppedForCongestion => Interlocked.Read(ref _droppedForCongestion);
+
+        /// <inheritdoc />
+        public int? GetRoundTripMs(int sessionId) =>
+            _peersBySession.TryGetValue(sessionId, out NetPeer? peer) ? peer.RoundTripTime : (int?)null;
 
         /// <inheritdoc />
         public void Disconnect(int sessionId, ErrorPacket reason)

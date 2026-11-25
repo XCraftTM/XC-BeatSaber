@@ -13,10 +13,10 @@ namespace XC.Multiplayer.Avatars
     /// </remarks>
     internal sealed class PlayerLane
     {
-        private const float StartMetres = 1f;
-        private const float LengthMetres = 10f;
-        private const float WidthMetres = 1.6f;
-        private const float EdgeWidthMetres = 0.05f;
+        private const float StartMetres = 0.5f;
+        private const float LengthMetres = 16f;
+        private const float WidthMetres = 2.4f;
+        private const float EdgeWidthMetres = 0.07f;
         private const float FloorHeightMetres = 0.01f;
         private const float FlashSec = 0.35f;
 

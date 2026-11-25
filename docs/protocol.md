@@ -113,6 +113,10 @@ Die Spalte „Max. Payload" ist eine obere Schranke (alle Strings voll, 3-Byte-U
 | 36 | [`RerollCodePacket`](#rerollcode--roomcodechanged) | Host → server | ReliableOrdered |
 | 37 | [`RoomCodeChangedPacket`](#rerollcode--roomcodechanged) | Server → clients | ReliableOrdered |
 | 38 | [`RoomCountdownPacket`](#roomcountdown) | Server → clients | ReliableOrdered |
+| 39 | [`PlayerPingsPacket`](#playerpings) | Server → clients | ReliableOrdered |
+| 40 | [`PickerChangedPacket`](#pickerchanged) | Server → clients | ReliableOrdered |
+| 41 | [`SetPlayerOptionsPacket`](#setplayeroptions--playeroptions) | Client → server | ReliableOrdered |
+| 42 | [`PlayerOptionsPacket`](#setplayeroptions--playeroptions) | Server → clients | ReliableOrdered |
 | 60 | [`StartRequestPacket`](#startrequest) | Host → server | ReliableOrdered |
 | 61 | [`LoadLevelPacket`](#loadlevel) | Server → clients | ReliableOrdered |
 | 62 | [`LevelLoadedPacket`](#levelloaded) | Client → server | ReliableOrdered |
@@ -198,7 +202,7 @@ Join a room by its code. Rooms are created via REST (POST /rooms).
 
 ### RoomState
 
-**Id** 21 · **Version** 3 (v2: `ForbiddenModIds`, `RuleViolatorIds` angehängt; v3: Settings-Extras, `Kind`, `Difficulties`, `CountdownEndServerMs` angehängt; ältere Frames werden weiterhin gelesen) · **Richtung** Server → client · **Kanal** ReliableOrdered · **Klasse** `RoomStatePacket`
+**Id** 21 · **Version** 4 (v4: Settings-Extras 2 und `PickerPlayerId` angehängt; v2: `ForbiddenModIds`, `RuleViolatorIds` angehängt; v3: Settings-Extras, `Kind`, `Difficulties`, `CountdownEndServerMs` angehängt; ältere Frames werden weiterhin gelesen) · **Richtung** Server → client · **Kanal** ReliableOrdered · **Klasse** `RoomStatePacket`
 
 Full snapshot of a room. Sent to a player right after joining.
 
@@ -282,7 +286,7 @@ Level selection. Resets everybody's ready state and map availability.
 
 ### RoomSettings
 
-**Id** 28 · **Version** 2 (v2: Settings-Extras `IsPublic`, `Layout` angehängt) · **Richtung** Host → server (request), server → clients (clamped, confirmed) · **Kanal** ReliableOrdered · **Klasse** `RoomSettingsPacket`
+**Id** 28 · **Version** 3 (v2: Settings-Extras `IsPublic`, `Layout`; v3: Extras 2 angehängt) · **Richtung** Host → server (request), server → clients (clamped, confirmed) · **Kanal** ReliableOrdered · **Klasse** `RoomSettingsPacket`
 
 Room settings change.
 
@@ -434,7 +438,19 @@ IDs der aktivierten BSIPA-Plugins (≤ 200, je ≤ 48 Zeichen). Wird nach `Welco
 
 ### RoomCountdown
 
-**Id** 38 · **Version** 1 · **Kanal** ReliableOrdered. `Stage` `StartStage` (byte: `None` 0, `WaitingForMaps` 1, `Countdown` 2) + `EndServerMs` int64 (Frist bzw. Startzeit, 0 bei `None`). Gilt für eigene Räume (nach *Start*) und Quick Play: Quick Play startet, wenn alle bereit sind oder mindestens die Hälfte `QuickPlayPartialReadyWaitSec` (30 s) lang; der Server wählt zufällig einen Vorschlag (ohne Modifier), schickt `SelectLevel` und beginnt mit `WaitingForMaps` (Kandidaten = die Bereiten; wer dabei Unready drückt, fällt raus).
+**Id** 38 · **Version** 1 · **Kanal** ReliableOrdered. `Stage` `StartStage` (byte: `None` 0, `WaitingForMaps` 1, `Countdown` 2) + `EndServerMs` int64 (Frist bzw. Startzeit, 0 bei `None`). Gilt für eigene Räume (nach *Start*) und Quick Play: Quick Play startet, wenn alle bereit sind oder mindestens die Hälfte `QuickPlayPartialReadyWaitSec` (30 s) lang; der Server wählt per Abstimmung den meistgewünschten Vorschlag (gleiches Level und gleiche Schwierigkeit, bei Gleichstand der zuerst gemachte; ohne Modifier), schickt `SelectLevel` und beginnt mit `WaitingForMaps` (Kandidaten = die Bereiten; wer dabei Unready drückt, fällt raus).
+
+### PickerChanged
+
+**Id** 40 · **Version** 1. `PlayerId` int32: wer jetzt den Song wählt (Song-Auswahl-Modi). `RoomSettings.SongSelection` (`SongPickMode` byte): `HostPicks` 0 · `Vote` 1 (beim *Start* gewinnt der meistgewünschte Vorschlag, die Wahl des Hosts zählt als eine Stimme, bei Gleichstand der früheste) · `RoundRobin` 2 (nach jeder Runde der Nächste in Beitrittsreihenfolge) · `RandomPlayer` 3. `SelectLevel` dürfen Host und aktueller Picker.
+
+### SetPlayerOptions / PlayerOptions
+
+**Id** 41 / 42 · **Version** 1. `PlayerOptions`: bool `HasDifficulty` + byte `Difficulty` + bool `HasModifiers` + uint32 `Modifiers` (ohne Song-Geschwindigkeit). Der Client meldet seine eigene Wahl, der Server verteilt sie (auch an Neue beim Beitritt). Wirkt nur, wenn `RoomSettings.PerPlayerDifficulty`/`PerPlayerModifiers` an ist; jeder Client startet das Level dann mit seiner Wahl, Zuschauer mit der des Ziels. Ein Teilnehmer, der das Level mit `Quit` verlassen hat (z. B. Schwierigkeit wechseln), darf per `JoinRound` wieder einsteigen.
+
+### PlayerPings
+
+**Id** 39 · **Version** 1 · **Kanal** ReliableOrdered. Alle 2 s pro Raum: uint16 Anzahl (≤ MaxPlayersPerRoom) + je int32 `PlayerId` und uint16 Round-Trip-Zeit in ms (vom Server gemessen, LiteNetLib `RoundTripTime`, auf 65535 begrenzt). Anzeige in der Spielerliste.
 
 ### JoinRound
 
@@ -458,7 +474,7 @@ Kopf und Hände (Avatare, Phase 5), Standard 30 Hz (`PoseSendRateHz`). Der Serve
 | `RoomPlayer` | `Info` PlayerInfo · `IsReady` bool · `MapAvailability` byte |
 | `LevelRef` | `LevelId` string ≤ 128 (`custom_level_<HASH>` für Custom-Maps) · `Characteristic` string ≤ 32 · `Difficulty` byte |
 | `LevelSelection` | `Level` LevelRef · `SongName`/`SongAuthor`/`Mapper` string ≤ 96 · `Modifiers` uint32 (Flags) · `SongSpeed` byte |
-| `RoomSettings` | `MaxPlayers` byte (2–10, nie unter aktueller Spielerzahl) · `ResultsTimeoutSec` uint16 (0–120, Standard 10) · `AllowScoreSubmission` bool (E4). Extras (nur in Paketen, deren Version sie kennt, am Paketende): `IsPublic` bool · `Layout` `PlayerLayout` byte (`Lanes` = 0, `Gallery` = 1) |
+| `RoomSettings` | Extras 2 (RoomSettings v3, RoomState v4, am Ende): `CountdownSec` byte (0–30, Standard = Server-Option `StartCountdownSec`) · `SkipResults` bool · `SongSelection` byte · `PerPlayerDifficulty` bool · `PerPlayerModifiers` bool. Basis: `MaxPlayers` byte (2–10, nie unter aktueller Spielerzahl) · `ResultsTimeoutSec` uint16 (0–120, Standard 10) · `AllowScoreSubmission` bool (E4). Extras (nur in Paketen, deren Version sie kennt, am Paketende): `IsPublic` bool · `Layout` `PlayerLayout` byte (`Lanes` = 0, `Gallery` = 1) |
 | `ScoreSnapshot` | `Score` int32 · `AccuracyBasisPoints` uint16 (10000 = 100 %) · `Combo` int32 · `Misses` int32 · `SongTimeMs` int32 · `EnergyPercent` byte (0–100) |
 | `PlayerResult` | `PlayerId` int32 · `PlayerName` string ≤ 32 · `EndReason` byte · `Score` int32 · `AccuracyBasisPoints` uint16 · `Misses` int32 · `MaxCombo` int32 |
 
@@ -486,6 +502,9 @@ Kopf und Hände (Avatare, Phase 5), Standard 30 Hz (`PoseSendRateHz`). Der Serve
 | 20 | NoLevelSelected | Kein Level gewählt |
 | 21 | RoundCancelled | Niemand konnte laden, Runde abgebrochen |
 | 22 | ForbiddenMods | Ready verweigert: verbotene Mods aktiv (#5) |
+| 23 | Replaced | Derselbe Nutzer hat sich neu verbunden; diese ältere Verbindung wurde geschlossen (er bekommt beim Wiederbeitritt innerhalb von 60 s seine Host-Rechte zurück) |
+
+**Stau-Schutz:** Staut sich bei einer Verbindung die zuverlässige Warteschlange (> 32 Pakete), verwirft der Server für sie `Sequenced`-Pakete (Posen, Live-Scores), bis sie wieder frei ist.
 
 ## 5. REST
 

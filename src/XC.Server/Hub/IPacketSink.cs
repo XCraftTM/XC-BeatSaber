@@ -15,5 +15,8 @@ namespace XC.Server.Hub
 
         /// <summary>Closes a session; <paramref name="reason"/> is delivered with the disconnect.</summary>
         void Disconnect(int sessionId, ErrorPacket reason);
+
+        /// <summary>Round-trip time of the session in milliseconds, or null if unknown.</summary>
+        int? GetRoundTripMs(int sessionId);
     }
 }

@@ -40,6 +40,10 @@ namespace XC.Server.Hub
         private readonly ILogger<ServerHub> _logger;
         private readonly RoomRegistry _rooms;
 
+        // Host rights of replaced sessions, by user id (see ReplaceOlderSessionsOf).
+        private const long ReconnectHostGraceMs = 60_000;
+        private readonly Dictionary<string, (Room Room, long UntilMs)> _reconnectHosts = new Dictionary<string, (Room, long)>();
+
         /// <summary>Creates the hub; called by DI.</summary>
         public ServerHub(IOptions<XcServerOptions> options, IServerClock clock, IPacketSink sink, ILoggerFactory loggerFactory)
         {
@@ -266,7 +270,8 @@ namespace XC.Server.Hub
                 SelectLevelPacket p => room.SelectLevel(id, p.Selection),
                 RoomSettingsPacket p => room.UpdateSettings(id, p.Settings),
                 RoomRulesPacket p => room.UpdateRules(id, p.ForbiddenModIds),
-                SuggestPacket p => room.Suggest(id, p.Suggestion),
+                SuggestPacket p => room.Suggest(id, p.Suggestion, nowMs),
+                SetPlayerOptionsPacket p => room.SetPlayerOptions(id, p.Options),
                 KickPlayerPacket p => room.Kick(id, p.PlayerId, nowMs),
                 TransferHostPacket p => room.TransferHost(id, p.PlayerId),
                 StartRequestPacket p => room.RequestStart(id, p.Force, nowMs),
@@ -306,6 +311,7 @@ namespace XC.Server.Hub
 
             session.IsHandshakeDone = true;
             session.Info.UserId = hello.UserId.Trim();
+            ReplaceOlderSessionsOf(session);
             session.Info.Name = SanitizeName(hello.UserName);
             session.Info.Platform = hello.Platform;
 
@@ -317,6 +323,33 @@ namespace XC.Server.Hub
             });
             _logger.LogInformation("Session {SessionId}: hello from {UserId} (mod {ModVersion}).",
                 session.SessionId, ShortenUserId(session.Info.UserId), hello.ModVersion);
+        }
+
+        /// <summary>
+        /// A user who connects again (crash, network change) replaces the old connection at
+        /// once instead of waiting for its timeout (idea from BeatUpRcelyte). Host rights of
+        /// the old connection are kept for <see cref="ReconnectHostGraceMs"/>: rejoining the same
+        /// room makes the user host again.
+        /// </summary>
+        private void ReplaceOlderSessionsOf(PlayerSession session)
+        {
+            string userId = session.Info.UserId;
+            if (userId.Length == 0)
+            {
+                return;
+            }
+
+            foreach (PlayerSession old in _sessions.Values.Where(s => s != session && s.IsHandshakeDone && s.Info.UserId == userId).ToList())
+            {
+                Room? room = old.RoomCode == null ? null : _rooms.Find(old.RoomCode);
+                if (room != null && room.HostPlayerId == old.SessionId)
+                {
+                    _reconnectHosts[userId] = (room, _clock.NowMs + ReconnectHostGraceMs);
+                }
+
+                _logger.LogInformation("Session {Old}: replaced by session {New} (same user).", old.SessionId, session.SessionId);
+                DisconnectFatal(old, ErrorCode.Replaced, "You connected again from somewhere else.");
+            }
         }
 
         private void HandleClientMods(PlayerSession session, ClientModsPacket mods)
@@ -348,6 +381,16 @@ namespace XC.Server.Hub
             if (error != null)
             {
                 SendError(session, error.Value, "Cannot join room.");
+                return;
+            }
+
+            if (_reconnectHosts.TryGetValue(session.Info.UserId, out (Room Room, long UntilMs) reclaim))
+            {
+                _reconnectHosts.Remove(session.Info.UserId);
+                if (reclaim.Room == room && _clock.NowMs <= reclaim.UntilMs)
+                {
+                    room.ReclaimHost(session.SessionId);
+                }
             }
         }
 
