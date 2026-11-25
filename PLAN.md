@@ -265,7 +265,7 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 
 ### Phase 7 – #6 Einsteigen + #4 Lobby-Musik
 - [x] „Einsteigen" während eines laufenden Levels (Practice ab synchroner Zeit), Score-Upload aus – automatisch getestet (`mp-jump-in`)
-- [ ] Lobby-Musik synchron, Lautstärke/aus
+- [x] Lobby-Musik synchron, Lautstärke/aus (`LobbyMusicVolume`) – automatisch getestet
 
 ### Phase 8 – #3 Zuschauen (Live-Replay)
 - [ ] Noten-Ereignis-Stream, Zuschauer-Modus (eigene Säbel/Score aus), Puffer-Verzögerung

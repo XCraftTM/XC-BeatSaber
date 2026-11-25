@@ -61,6 +61,9 @@ So ruft das Spiel es selbst auf (`SinglePlayerLevelSelectionFlowCoordinator`): `
 - Startablauf (`StandardLevelGameplayManager`, private `Start()`-Coroutine): wartet auf `GameSongController.waitUntilIsReadyToStartTheSong` (= Audio geladen), dann `GameSongController.StartSong()`, danach `public event Action levelDidStartEvent`.
 - **Genutzt (synchroner Start):** Affinity-Prefix auf `GameSongController.StartSong(float songTimeOffset)` hält den Aufruf an (`XC.Multiplayer/Game/V1_40_8/Patches/SongStartPatch`). Freigabe ruft `StartSong(offset + Verspätung)`; `AudioTimeSyncController.StartSong` spult per `SeekTo` vor. Solange gehalten, steht die Song-Zeit still.
 
+## H5b Menü-Musik (#4)
+- `SongPreviewPlayer` (Main, im Menü injizierbar): `CrossfadeTo(AudioClip clip, float musicVolume, float startTime, float duration, Action onFadeOutCallback)`, `CrossfadeToDefault()`. Audio: `BeatmapLevel.previewMediaData.GetPreviewAudioClip()` (Task) + `BeatmapLevel.songTimeOffset`. **Genutzt:** `Game/V1_40_8/LobbyMusic`. Braucht Referenz `UnityEngine.AudioModule`. Verified 1.40.8.
+
 ## H6 Live-Score (Main.dll, alles public)
 - `ScoreController : IScoreController`: `multipliedScore`, `modifiedScore`, `immediateMaxPossibleModifiedScore`, `event Action<int,int> scoreDidChangeEvent` (multiplied, modified).
 - `ComboController : IComboController`: `maxCombo`, `event Action<int> comboDidChangeEvent`, `comboBreakingEventHappenedEvent`. Kein Property für die aktuelle Combo → aus dem Event mitzählen.

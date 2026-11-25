@@ -18,5 +18,8 @@ namespace XC.Multiplayer.Config
         /// current position, so loading never makes the player late.
         /// </summary>
         public float JumpInLoadBufferSec { get; set; } = 6f;
+
+        /// <summary>Volume of the round's song in the lobby (#4), 0..1; 0 turns it off.</summary>
+        public float LobbyMusicVolume { get; set; } = 0.8f;
     }
 }

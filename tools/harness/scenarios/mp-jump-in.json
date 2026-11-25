@@ -1,6 +1,6 @@
 {
   "name": "mp-jump-in",
-  "description": "#6: two bots are already playing; the game joins the room by code, presses 'Join round' and starts at the current song position.",
+  "description": "#6: two bots are already playing; the game joins the room by code, presses 'Join round' and starts at the current song position. Before jumping in, the lobby plays the song at the round position (#4).",
   "steps": [
     {
       "name": "bots host and start a round",
@@ -62,6 +62,11 @@
         "buttons_contain": "Join round"
       },
       "timeout": 20
+    },
+    {
+      "name": "lobby plays the round song in sync",
+      "expect_log": "Lobby music: playing Beat Saber at ([1-9]\\d|[1-9])\\.\\d s",
+      "timeout": 10
     },
     {
       "mark_log": true
