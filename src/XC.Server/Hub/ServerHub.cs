@@ -1,0 +1,344 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using XC.Protocol;
+using XC.Protocol.Models;
+using XC.Protocol.Packets;
+using XC.Protocol.Packets.Connection;
+using XC.Protocol.Packets.Gameplay;
+using XC.Protocol.Packets.Lobby;
+using XC.Server.Configuration;
+using XC.Server.Rooms;
+using XC.Server.Security;
+using XC.Server.Time;
+
+namespace XC.Server.Hub
+{
+    /// <summary>
+    /// Central game logic entry point: sessions, handshake, packet routing, rooms.
+    /// </summary>
+    /// <remarks>
+    /// The UDP poll thread and HTTP request threads both call into the hub, so
+    /// every public method takes one lock. Traffic is small (friends' rooms), so a
+    /// single lock is simpler and safer than fine-grained locking.
+    /// </remarks>
+    public sealed class ServerHub
+    {
+        private const int MaxInvalidPacketsBeforeDisconnect = 20;
+        private const int RateLimitNoticeIntervalMs = 5000;
+        private const int MillisecondsPerSecond = 1000;
+        private const string DefaultPlayerName = "Player";
+
+        private readonly object _gate = new object();
+        private readonly Dictionary<int, PlayerSession> _sessions = new Dictionary<int, PlayerSession>();
+        private readonly XcServerOptions _options;
+        private readonly IServerClock _clock;
+        private readonly IPacketSink _sink;
+        private readonly ILogger<ServerHub> _logger;
+        private readonly RoomRegistry _rooms;
+
+        /// <summary>Creates the hub; called by DI.</summary>
+        public ServerHub(IOptions<XcServerOptions> options, IServerClock clock, IPacketSink sink, ILoggerFactory loggerFactory)
+        {
+            _options = options.Value;
+            _clock = clock;
+            _sink = sink;
+            _logger = loggerFactory.CreateLogger<ServerHub>();
+            _rooms = new RoomRegistry(_options, sink, loggerFactory);
+        }
+
+        /// <summary>Server build version reported to clients.</summary>
+        public static string ServerVersion { get; } =
+            typeof(ServerHub).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+
+        /// <summary>A transport connection was established.</summary>
+        public void OnConnected(int sessionId)
+        {
+            lock (_gate)
+            {
+                long nowMs = _clock.NowMs;
+                var limiter = new TokenBucket(_options.PacketBurst, _options.PacketsPerSecond, nowMs);
+                _sessions[sessionId] = new PlayerSession(sessionId, nowMs, limiter);
+                _logger.LogDebug("Session {SessionId} connected.", sessionId);
+            }
+        }
+
+        /// <summary>A transport connection was closed.</summary>
+        public void OnDisconnected(int sessionId)
+        {
+            lock (_gate)
+            {
+                if (!_sessions.TryGetValue(sessionId, out PlayerSession? session))
+                {
+                    return;
+                }
+
+                LeaveCurrentRoom(session, PlayerLeftReason.Disconnected);
+                _sessions.Remove(sessionId);
+                _logger.LogInformation("Session {SessionId} disconnected.", sessionId);
+            }
+        }
+
+        /// <summary>A frame could not be decoded. Too many of them close the connection.</summary>
+        public void OnInvalidPacket(int sessionId, string reason)
+        {
+            lock (_gate)
+            {
+                if (!_sessions.TryGetValue(sessionId, out PlayerSession? session))
+                {
+                    return;
+                }
+
+                session.InvalidPacketCount++;
+                _logger.LogWarning("Session {SessionId}: invalid packet ({Reason}).", sessionId, reason);
+                if (session.InvalidPacketCount >= MaxInvalidPacketsBeforeDisconnect)
+                {
+                    DisconnectFatal(session, ErrorCode.InvalidPacket, "Too many invalid packets.");
+                }
+            }
+        }
+
+        /// <summary>A decoded packet arrived.</summary>
+        public void OnPacket(int sessionId, IXcPacket packet)
+        {
+            lock (_gate)
+            {
+                if (!_sessions.TryGetValue(sessionId, out PlayerSession? session) || !PassesRateLimit(session))
+                {
+                    return;
+                }
+
+                try
+                {
+                    Route(session, packet);
+                }
+                catch (Exception ex)
+                {
+                    // One bad packet must never take the server down (AGENTS.md rule 11).
+                    _logger.LogError(ex, "Session {SessionId}: handler for {PacketId} failed.", sessionId, packet.Id);
+                    SendError(session, ErrorCode.Unknown, "Internal server error.");
+                }
+            }
+        }
+
+        /// <summary>Periodic timeouts (handshake, loading, results, empty rooms).</summary>
+        public void Tick()
+        {
+            lock (_gate)
+            {
+                long nowMs = _clock.NowMs;
+                long handshakeTimeoutMs = (long)_options.HandshakeTimeoutSec * MillisecondsPerSecond;
+                foreach (PlayerSession session in _sessions.Values.Where(s => !s.IsHandshakeDone).ToList())
+                {
+                    if (nowMs - session.ConnectedAtMs >= handshakeTimeoutMs)
+                    {
+                        DisconnectFatal(session, ErrorCode.HandshakeRequired, "No Hello received in time.");
+                    }
+                }
+
+                _rooms.Tick(nowMs);
+            }
+        }
+
+        /// <summary>Creates a room for POST /rooms. Returns null if the server is full.</summary>
+        public CreatedRoom? CreateRoom()
+        {
+            lock (_gate)
+            {
+                Room? room = _rooms.Create(_clock.NowMs);
+                return room == null ? null : new CreatedRoom(room.Code, room.HostKey);
+            }
+        }
+
+        /// <summary>Public room summary for GET /rooms/{code}, or null.</summary>
+        public RoomSummary? GetRoomSummary(string code)
+        {
+            lock (_gate)
+            {
+                Room? room = _rooms.Find(code);
+                if (room == null)
+                {
+                    return null;
+                }
+
+                return new RoomSummary(room.Code, room.Members.Count, room.Settings.MaxPlayers, room.Phase.ToString(), room.Selection?.SongName);
+            }
+        }
+
+        /// <summary>Counters for GET /status.</summary>
+        public (int Rooms, int Players) GetCounts()
+        {
+            lock (_gate)
+            {
+                return (_rooms.Count, _sessions.Values.Count(s => s.IsHandshakeDone));
+            }
+        }
+
+        private void Route(PlayerSession session, IXcPacket packet)
+        {
+            if (!session.IsHandshakeDone)
+            {
+                if (packet is HelloPacket hello)
+                {
+                    HandleHello(session, hello);
+                }
+                else
+                {
+                    DisconnectFatal(session, ErrorCode.HandshakeRequired, "First packet must be Hello.");
+                }
+
+                return;
+            }
+
+            switch (packet)
+            {
+                case PingPacket ping:
+                    _sink.Send(session.SessionId, new PongPacket { ClientTimeMs = ping.ClientTimeMs, ServerTimeMs = _clock.NowMs });
+                    break;
+                case JoinRoomPacket join:
+                    HandleJoin(session, join);
+                    break;
+                case LeaveRoomPacket _:
+                    LeaveCurrentRoom(session, PlayerLeftReason.Left);
+                    break;
+                default:
+                    RouteRoomPacket(session, packet);
+                    break;
+            }
+        }
+
+        private void RouteRoomPacket(PlayerSession session, IXcPacket packet)
+        {
+            Room? room = session.RoomCode == null ? null : _rooms.Find(session.RoomCode);
+            if (room == null)
+            {
+                SendError(session, ErrorCode.NotInRoom, $"{packet.Id} requires a room.");
+                return;
+            }
+
+            int id = session.SessionId;
+            long nowMs = _clock.NowMs;
+            ErrorCode? error = packet switch
+            {
+                SetPlayerStatePacket p => room.SetPlayerState(id, p.IsReady, p.MapAvailability),
+                SelectLevelPacket p => room.SelectLevel(id, p.Selection),
+                RoomSettingsPacket p => room.UpdateSettings(id, p.Settings),
+                KickPlayerPacket p => room.Kick(id, p.PlayerId, nowMs),
+                TransferHostPacket p => room.TransferHost(id, p.PlayerId),
+                StartRequestPacket p => room.RequestStart(id, p.Force, nowMs),
+                LevelLoadedPacket p => room.Round.OnLevelLoaded(id, p.Success, nowMs),
+                ScoreUpdatePacket p => room.Round.OnScore(id, p.Score),
+                LevelFinishedPacket p => room.Round.OnLevelFinished(id, p.Result, nowMs),
+                _ => ErrorCode.InvalidPacket,
+            };
+
+            // Live scores are fire-and-forget: errors for late Sequenced packets
+            // (e.g. one arriving just after the round ended) would only be noise.
+            if (error != null && !(packet is ScoreUpdatePacket))
+            {
+                SendError(session, error.Value, $"{packet.Id} rejected.");
+            }
+        }
+
+        private void HandleHello(PlayerSession session, HelloPacket hello)
+        {
+            if (hello.ProtocolVersion != ProtocolInfo.ProtocolVersion)
+            {
+                DisconnectFatal(session, ErrorCode.IncompatibleProtocol,
+                    $"Server speaks protocol {ProtocolInfo.ProtocolVersion}, client {hello.ProtocolVersion}. Please update XC.");
+                return;
+            }
+
+            session.IsHandshakeDone = true;
+            session.Info.UserId = hello.UserId.Trim();
+            session.Info.Name = SanitizeName(hello.UserName);
+            session.Info.Platform = hello.Platform;
+
+            _sink.Send(session.SessionId, new WelcomePacket
+            {
+                PlayerId = session.SessionId,
+                ServerVersion = ServerVersion,
+                ServerTimeMs = _clock.NowMs,
+            });
+            _logger.LogInformation("Session {SessionId}: hello from {UserId} (mod {ModVersion}).",
+                session.SessionId, ShortenUserId(session.Info.UserId), hello.ModVersion);
+        }
+
+        private void HandleJoin(PlayerSession session, JoinRoomPacket join)
+        {
+            if (session.RoomCode != null)
+            {
+                SendError(session, ErrorCode.AlreadyInRoom, "Leave the current room first.");
+                return;
+            }
+
+            Room? room = _rooms.Find(join.RoomCode);
+            if (room == null)
+            {
+                SendError(session, ErrorCode.RoomNotFound, "Room not found.");
+                return;
+            }
+
+            ErrorCode? error = room.Join(session, join.HostKey, _clock.NowMs);
+            if (error != null)
+            {
+                SendError(session, error.Value, "Cannot join room.");
+            }
+        }
+
+        private void LeaveCurrentRoom(PlayerSession session, PlayerLeftReason reason)
+        {
+            if (session.RoomCode == null)
+            {
+                return;
+            }
+
+            _rooms.Find(session.RoomCode)?.Remove(session.SessionId, reason, _clock.NowMs);
+            session.RoomCode = null;
+        }
+
+        private bool PassesRateLimit(PlayerSession session)
+        {
+            long nowMs = _clock.NowMs;
+            if (session.RateLimiter.TryTake(nowMs))
+            {
+                return true;
+            }
+
+            if (session.LastRateLimitNoticeMs == null || nowMs - session.LastRateLimitNoticeMs.Value >= RateLimitNoticeIntervalMs)
+            {
+                session.LastRateLimitNoticeMs = nowMs;
+                _logger.LogWarning("Session {SessionId}: rate limit exceeded, dropping packets.", session.SessionId);
+                SendError(session, ErrorCode.RateLimited, "Too many packets.");
+            }
+
+            return false;
+        }
+
+        private void SendError(PlayerSession session, ErrorCode code, string message)
+        {
+            _sink.Send(session.SessionId, new ErrorPacket { Code = code, Message = message });
+        }
+
+        private void DisconnectFatal(PlayerSession session, ErrorCode code, string message)
+        {
+            _logger.LogWarning("Session {SessionId}: disconnecting ({Code}: {Message}).", session.SessionId, code, message);
+            LeaveCurrentRoom(session, PlayerLeftReason.Disconnected);
+            _sessions.Remove(session.SessionId);
+            _sink.Disconnect(session.SessionId, new ErrorPacket { Code = code, Message = message, IsFatal = true });
+        }
+
+        private static string SanitizeName(string name)
+        {
+            // Strip control characters so names cannot break UI layouts or logs.
+            string cleaned = new string(name.Where(c => !char.IsControl(c)).ToArray()).Trim();
+            return cleaned.Length == 0 ? DefaultPlayerName : cleaned;
+        }
+
+        private static string ShortenUserId(string userId) =>
+            userId.Length <= 4 ? userId : userId.Substring(0, 4) + "…";
+    }
+}

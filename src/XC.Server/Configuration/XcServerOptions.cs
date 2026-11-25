@@ -1,0 +1,77 @@
+#nullable enable
+using XC.Protocol;
+
+namespace XC.Server.Configuration
+{
+    /// <summary>
+    /// Server settings, bound from the "XcServer" configuration section
+    /// (appsettings.json or environment variables like XcServer__UdpPort).
+    /// </summary>
+    public sealed class XcServerOptions
+    {
+        /// <summary>Configuration section name.</summary>
+        public const string SectionName = "XcServer";
+
+        /// <summary>UDP port LiteNetLib listens on. 0 = any free port (tests).</summary>
+        public int UdpPort { get; set; } = ProtocolInfo.DefaultUdpPort;
+
+        /// <summary>
+        /// UDP port announced to clients via REST. Differs from <see cref="UdpPort"/>
+        /// when Docker or a router maps the port. 0 = same as <see cref="UdpPort"/>.
+        /// </summary>
+        public int PublicUdpPort { get; set; }
+
+        /// <summary>Maximum simultaneous UDP connections.</summary>
+        public int MaxConnections { get; set; } = 200;
+
+        /// <summary>Maximum number of rooms.</summary>
+        public int MaxRooms { get; set; } = 50;
+
+        /// <summary>Upper limit for a room's player count (hosts can only lower it).</summary>
+        public int MaxPlayersPerRoom { get; set; } = ProtocolInfo.MaxPlayersPerRoom;
+
+        /// <summary>
+        /// How long participants have to load a level. BeatTogether uses 15 s,
+        /// which works well in practice (PLAN.md 2.1).
+        /// </summary>
+        public int LoadTimeoutSec { get; set; } = 15;
+
+        /// <summary>
+        /// Delay between sending LevelStart and the actual song start, so the
+        /// packet reaches every client in time. BeatTogether uses 500 ms + buffer;
+        /// we start with 1500 ms and tune it with real measurements.
+        /// </summary>
+        public int StartLeadMs { get; set; } = 1500;
+
+        /// <summary>Connections that do not send Hello within this time are dropped.</summary>
+        public int HandshakeTimeoutSec { get; set; } = 5;
+
+        /// <summary>Empty (or never joined) rooms are deleted after this time.</summary>
+        public int EmptyRoomTimeoutSec { get; set; } = 120;
+
+        /// <summary>Safety net: a round is ended after this time even without results.</summary>
+        public int MaxRoundDurationMin { get; set; } = 30;
+
+        /// <summary>Sustained packet rate allowed per connection.</summary>
+        public int PacketsPerSecond { get; set; } = 120;
+
+        /// <summary>Short bursts allowed above <see cref="PacketsPerSecond"/>.</summary>
+        public int PacketBurst { get; set; } = 240;
+
+        /// <summary>How often timeouts are checked.</summary>
+        public int TickIntervalMs { get; set; } = 50;
+
+        /// <summary>
+        /// Trust X-Forwarded-For from the reverse proxy (needed for per-IP REST rate
+        /// limits behind Nginx Proxy Manager). Only enable when the HTTP port is not
+        /// reachable from the internet directly.
+        /// </summary>
+        public bool TrustForwardedHeaders { get; set; }
+
+        /// <summary>POST /rooms requests allowed per client IP and minute.</summary>
+        public int RoomCreationsPerMinute { get; set; } = 10;
+
+        /// <summary>Returns the UDP port clients should connect to.</summary>
+        public int GetPublicUdpPort(int actualPort) => PublicUdpPort > 0 ? PublicUdpPort : actualPort;
+    }
+}

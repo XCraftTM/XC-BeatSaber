@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Console bot client for testing the server without a second player (PLAN.md 5).
+    It compiles the game-independent networking code of XC.Core directly (linked
+    files), so bots use exactly the same connection and clock sync code as the game.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>XC.FakeClient</AssemblyName>
+    <RootNamespace>XC.FakeClient</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/XC.Protocol/XC.Protocol.csproj" />
+    <ProjectReference Include="../../third_party/LiteNetLib/XC.LiteNetLib.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../src/XC.Core/Networking/**/*.cs" Link="Linked/XC.Core/Networking/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../src/XC.Core/Time/LocalClock.cs" Link="Linked/XC.Core/Time/LocalClock.cs" />
+  </ItemGroup>
+</Project>

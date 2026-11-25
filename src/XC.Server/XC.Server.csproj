@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- XC server: REST API (rooms, status) + LiteNetLib UDP for real-time traffic. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>XC.Server</AssemblyName>
+    <RootNamespace>XC.Server</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../XC.Protocol/XC.Protocol.csproj" />
+    <ProjectReference Include="../../third_party/LiteNetLib/XC.LiteNetLib.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="XC.Server.Tests" />
+  </ItemGroup>
+</Project>

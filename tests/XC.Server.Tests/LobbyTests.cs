@@ -1,0 +1,226 @@
+#nullable enable
+using System.Linq;
+using XC.Protocol.Models;
+using XC.Protocol.Packets.Lobby;
+using XC.Server.Configuration;
+using Xunit;
+
+namespace XC.Server.Tests
+{
+    public sealed class LobbyTests
+    {
+        [Fact]
+        public void Joining_SendsSnapshotAndNotifiesOthers()
+        {
+            var f = new HubFixture();
+            f.CreateRoomWithPlayers(2);
+
+            RoomStatePacket state = f.Sink.LastTo<RoomStatePacket>(2);
+            Assert.Equal(2, state.Players.Count);
+            Assert.Equal(1, state.HostPlayerId);
+            Assert.Equal(2, f.Sink.LastTo<PlayerJoinedPacket>(1).Player.Info.PlayerId);
+            Assert.Empty(f.Sink.To<PlayerJoinedPacket>(2));
+        }
+
+        [Fact]
+        public void RoomCode_IsCaseInsensitive()
+        {
+            var f = new HubFixture();
+            string code = f.CreateRoomWithPlayers(1);
+            f.Connect(2);
+            f.Send(2, new JoinRoomPacket { RoomCode = code.ToLowerInvariant() });
+
+            Assert.Single(f.Sink.To<RoomStatePacket>(2));
+        }
+
+        [Fact]
+        public void UnknownRoom_IsRejected()
+        {
+            var f = new HubFixture();
+            f.Connect(1);
+            f.Send(1, new JoinRoomPacket { RoomCode = "ZZZZZ" });
+            Assert.Equal(new[] { ErrorCode.RoomNotFound }, f.ErrorsTo(1));
+        }
+
+        [Fact]
+        public void HostKey_GrantsHostEvenWhenJoiningLater()
+        {
+            var f = new HubFixture();
+            var room = f.Hub.CreateRoom()!;
+            f.Connect(1);
+            f.Send(1, new JoinRoomPacket { RoomCode = room.Code });
+            f.Connect(2);
+            f.Send(2, new JoinRoomPacket { RoomCode = room.Code, HostKey = room.HostKey });
+
+            Assert.Equal(2, f.Sink.LastTo<HostChangedPacket>(1).HostPlayerId);
+            Assert.Equal(2, f.Sink.LastTo<RoomStatePacket>(2).HostPlayerId);
+        }
+
+        [Fact]
+        public void HostLeaving_PassesHostToNextPlayer()
+        {
+            var f = new HubFixture();
+            f.CreateRoomWithPlayers(3);
+            f.Send(1, new LeaveRoomPacket());
+
+            Assert.Equal(2, f.Sink.LastTo<HostChangedPacket>(3).HostPlayerId);
+            Assert.Equal(PlayerLeftReason.Left, f.Sink.LastTo<PlayerLeftPacket>(3).Reason);
+        }
+
+        [Fact]
+        public void FullRoom_RejectsJoin()
+        {
+            var f = new HubFixture(new XcServerOptions { MaxPlayersPerRoom = 2 });
+            string code = f.CreateRoomWithPlayers(2);
+            f.Connect(3);
+            f.Send(3, new JoinRoomPacket { RoomCode = code });
+
+            Assert.Equal(new[] { ErrorCode.RoomFull }, f.ErrorsTo(3));
+        }
+
+        [Fact]
+        public void JoiningTwice_IsRejected()
+        {
+            var f = new HubFixture();
+            string code = f.CreateRoomWithPlayers(1);
+            f.Send(1, new JoinRoomPacket { RoomCode = code });
+            Assert.Equal(new[] { ErrorCode.AlreadyInRoom }, f.ErrorsTo(1));
+        }
+
+        [Fact]
+        public void RoomPacketsWithoutRoom_AreRejected()
+        {
+            var f = new HubFixture();
+            f.Connect(1);
+            f.MakeReady(1);
+            Assert.Equal(new[] { ErrorCode.NotInRoom }, f.ErrorsTo(1));
+        }
+
+        [Fact]
+        public void OnlyHost_CanSelectLevel()
+        {
+            var f = new HubFixture();
+            f.CreateRoomWithPlayers(2);
+            f.SelectDemoLevel(hostId: 2);
+            Assert.Equal(new[] { ErrorCode.NotHost }, f.ErrorsTo(2));
+        }
+
+        [Fact]
+        public void SelectingLevel_ResetsReadyStates()
+        {
+            var f = new HubFixture();
+            f.CreateRoomWithPlayers(2);
+            f.SelectDemoLevel();
+            f.MakeReady(2);
+            Assert.True(f.Sink.LastTo<PlayerStateChangedPacket>(1).IsReady);
+
+            f.SelectDemoLevel();
+
+            PlayerStateChangedPacket last = f.Sink.To<PlayerStateChangedPacket>(1).Last(p => p.PlayerId == 2);
+            Assert.False(last.IsReady);
+            Assert.Equal(MapAvailability.Unknown, last.MapAvailability);
+            Assert.Equal("Demo", f.Sink.LastTo<SelectLevelPacket>(2).Selection.SongName);
+        }
+
+        [Fact]
+        public void Ready_RequiresSelectionAndMap()
+        {
+            var f = new HubFixture();
+            f.CreateRoomWithPlayers(1);
+            f.MakeReady(1);
+            Assert.Equal(new[] { ErrorCode.NoLevelSelected }, f.ErrorsTo(1));
+
+            f.SelectDemoLevel();
+            f.Send(1, new SetPlayerStatePacket { IsReady = true, MapAvailability = MapAvailability.Downloading });
+            Assert.Equal(ErrorCode.MapNotReady, f.ErrorsTo(1).Last());
+
+            PlayerStateChangedPacket state = f.Sink.LastTo<PlayerStateChangedPacket>(1);
+            Assert.False(state.IsReady);
+            Assert.Equal(MapAvailability.Downloading, state.MapAvailability);
+        }
+
+        [Fact]
+        public void Settings_AreClampedAndBroadcast()
+        {
+            var f = new HubFixture();
+            f.CreateRoomWithPlayers(3);
+            f.Send(1, new RoomSettingsPacket { Settings = new RoomSettings { MaxPlayers = 1, ResultsTimeoutSec = 999, AllowScoreSubmission = true } });
+
+            RoomSettings applied = f.Sink.LastTo<RoomSettingsPacket>(2).Settings;
+            Assert.Equal(3, applied.MaxPlayers); // never below the current player count
+            Assert.Equal(RoomSettings.MaxResultsTimeoutSec, applied.ResultsTimeoutSec);
+            Assert.True(applied.AllowScoreSubmission);
+        }
+
+        [Fact]
+        public void Kick_RemovesTargetAndTellsEverybody()
+        {
+            var f = new HubFixture();
+            f.CreateRoomWithPlayers(3);
+            f.Send(1, new KickPlayerPacket { PlayerId = 3 });
+
+            Assert.Equal(new[] { ErrorCode.Kicked }, f.ErrorsTo(3));
+            Assert.Equal(PlayerLeftReason.Kicked, f.Sink.LastTo<PlayerLeftPacket>(2).Reason);
+
+            // The kicked player can join again (not banned) and is a normal room-less player now.
+            f.MakeReady(3);
+            Assert.Equal(ErrorCode.NotInRoom, f.ErrorsTo(3).Last());
+        }
+
+        [Fact]
+        public void NonHost_CannotKickOrTransfer()
+        {
+            var f = new HubFixture();
+            f.CreateRoomWithPlayers(2);
+            f.Send(2, new KickPlayerPacket { PlayerId = 1 });
+            f.Send(2, new TransferHostPacket { PlayerId = 2 });
+            Assert.Equal(new[] { ErrorCode.NotHost, ErrorCode.NotHost }, f.ErrorsTo(2));
+        }
+
+        [Fact]
+        public void TransferHost_ChangesHost()
+        {
+            var f = new HubFixture();
+            f.CreateRoomWithPlayers(2);
+            f.Send(1, new TransferHostPacket { PlayerId = 2 });
+            Assert.Equal(2, f.Sink.LastTo<HostChangedPacket>(1).HostPlayerId);
+
+            f.SelectDemoLevel(hostId: 1);
+            Assert.Equal(ErrorCode.NotHost, f.ErrorsTo(1).Last());
+        }
+
+        [Fact]
+        public void Disconnect_RemovesPlayerFromRoom()
+        {
+            var f = new HubFixture();
+            f.CreateRoomWithPlayers(2);
+            f.Hub.OnDisconnected(2);
+            Assert.Equal(PlayerLeftReason.Disconnected, f.Sink.LastTo<PlayerLeftPacket>(1).Reason);
+        }
+
+        [Fact]
+        public void EmptyRoom_IsDeletedAfterTimeout()
+        {
+            var f = new HubFixture();
+            string code = f.CreateRoomWithPlayers(1);
+            f.Send(1, new LeaveRoomPacket());
+
+            f.Clock.Advance(f.Options.EmptyRoomTimeoutSec * 1000 - 1);
+            f.Hub.Tick();
+            Assert.NotNull(f.Hub.GetRoomSummary(code));
+
+            f.Clock.Advance(1);
+            f.Hub.Tick();
+            Assert.Null(f.Hub.GetRoomSummary(code));
+        }
+
+        [Fact]
+        public void RoomLimit_IsEnforced()
+        {
+            var f = new HubFixture(new XcServerOptions { MaxRooms = 2 });
+            Assert.NotNull(f.Hub.CreateRoom());
+            Assert.NotNull(f.Hub.CreateRoom());
+            Assert.Null(f.Hub.CreateRoom());
+        }
+    }
+}

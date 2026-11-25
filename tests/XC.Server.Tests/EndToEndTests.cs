@@ -1,0 +1,177 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+using XC.Core.Networking;
+using XC.Protocol;
+using XC.Protocol.Models;
+using XC.Protocol.Packets;
+using XC.Protocol.Packets.Connection;
+using XC.Protocol.Packets.Lobby;
+using XC.Server.Transport;
+using Xunit;
+
+namespace XC.Server.Tests
+{
+    /// <summary>
+    /// Runs the real server (REST + UDP on free local ports) and talks to it with
+    /// the real client code (<see cref="XcConnection"/>).
+    /// </summary>
+    public sealed class EndToEndTests : IAsyncLifetime
+    {
+        private WebApplication? _app;
+        private HttpClient? _http;
+        private int _udpPort;
+
+        public async Task InitializeAsync()
+        {
+            _app = Program.Build(new[] { "--Urls=http://127.0.0.1:0", "--XcServer:UdpPort=0", "--Logging:LogLevel:Default=Warning" });
+            await _app.StartAsync();
+            _udpPort = await _app.Services.GetRequiredService<UdpTransport>().Started;
+            _http = new HttpClient { BaseAddress = new Uri(_app.Urls.First()) };
+        }
+
+        public async Task DisposeAsync()
+        {
+            _http?.Dispose();
+            if (_app != null)
+            {
+                await _app.StopAsync();
+                await _app.DisposeAsync();
+            }
+        }
+
+        [Fact]
+        public async Task Status_ReportsProtocolAndPort()
+        {
+            JsonElement status = await _http!.GetFromJsonAsync<JsonElement>("/status");
+            Assert.Equal(ProtocolInfo.ProtocolVersion, status.GetProperty("protocolVersion").GetInt32());
+            Assert.Equal(_udpPort, status.GetProperty("udpPort").GetInt32());
+        }
+
+        [Fact]
+        public async Task UnknownRoom_Returns404()
+        {
+            HttpResponseMessage response = await _http!.GetAsync("/rooms/ZZZZZ");
+            Assert.Equal(System.Net.HttpStatusCode.NotFound, response.StatusCode);
+        }
+
+        [Fact]
+        public async Task TwoClients_JoinRoomAndSyncClock()
+        {
+            JsonElement created = await CreateRoomAsync();
+            string code = created.GetProperty("code").GetString()!;
+
+            using var host = new TestClient("Host");
+            using var guest = new TestClient("Guest");
+            await host.ConnectAsync(_udpPort);
+            await guest.ConnectAsync(_udpPort);
+
+            host.Connection.Send(new JoinRoomPacket { RoomCode = code, HostKey = created.GetProperty("hostKey").GetString()! });
+            await host.WaitForAsync<RoomStatePacket>();
+            guest.Connection.Send(new JoinRoomPacket { RoomCode = code });
+            RoomStatePacket state = await guest.WaitForAsync<RoomStatePacket>();
+
+            Assert.Equal(2, state.Players.Count);
+            Assert.Equal(host.Connection.PlayerId, state.HostPlayerId);
+            Assert.Equal(guest.Connection.PlayerId, (await host.WaitForAsync<PlayerJoinedPacket>()).Player.Info.PlayerId);
+
+            await guest.WaitUntilAsync(() => guest.Connection.Clock.IsSynchronized);
+            Assert.True(guest.Connection.Clock.SpreadMs < 10, $"Spread {guest.Connection.Clock.SpreadMs} ms");
+
+            JsonElement summary = await _http!.GetFromJsonAsync<JsonElement>($"/rooms/{code}");
+            Assert.Equal(2, summary.GetProperty("playerCount").GetInt32());
+        }
+
+        [Fact]
+        public async Task WrongProtocol_IsReportedToClient()
+        {
+            using var client = new TestClient("Old");
+            ErrorPacket? reason = null;
+            client.Connection.Disconnected += r => reason = r;
+            client.Connection.Connect("127.0.0.1", _udpPort, new HelloPacket { ProtocolVersion = 999, UserName = "Old" });
+
+            await client.WaitUntilAsync(() => reason != null);
+            Assert.Equal(ErrorCode.IncompatibleProtocol, reason!.Code);
+        }
+
+        private async Task<JsonElement> CreateRoomAsync()
+        {
+            HttpResponseMessage response = await _http!.PostAsync("/rooms", null);
+            Assert.Equal(System.Net.HttpStatusCode.Created, response.StatusCode);
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        /// <summary>Wraps an <see cref="XcConnection"/> and collects received packets.</summary>
+        private sealed class TestClient : IDisposable
+        {
+            private const int TimeoutMs = 5000;
+            private readonly List<IXcPacket> _received = new List<IXcPacket>();
+            private readonly string _name;
+
+            public TestClient(string name)
+            {
+                _name = name;
+                Connection = new XcConnection(new NullLog());
+                Connection.PacketReceived += p => _received.Add(p);
+            }
+
+            public XcConnection Connection { get; }
+
+            public async Task ConnectAsync(int port)
+            {
+                Connection.Connect("127.0.0.1", port, new HelloPacket
+                {
+                    ProtocolVersion = ProtocolInfo.ProtocolVersion,
+                    UserId = "test-" + _name,
+                    UserName = _name,
+                });
+                await WaitUntilAsync(() => Connection.State == ConnectionState.Connected);
+            }
+
+            public async Task<T> WaitForAsync<T>() where T : IXcPacket
+            {
+                await WaitUntilAsync(() => _received.OfType<T>().Any());
+                return _received.OfType<T>().First();
+            }
+
+            public async Task WaitUntilAsync(Func<bool> condition)
+            {
+                DateTime deadline = DateTime.UtcNow.AddMilliseconds(TimeoutMs);
+                while (!condition())
+                {
+                    Assert.True(DateTime.UtcNow < deadline, $"{_name}: timed out.");
+                    Connection.Poll();
+                    await Task.Delay(5);
+                }
+            }
+
+            public void Dispose()
+            {
+                Connection.Disconnect();
+                Connection.Dispose();
+            }
+        }
+
+        private sealed class NullLog : IXcNetworkLog
+        {
+            public void Info(string message)
+            {
+            }
+
+            public void Warn(string message)
+            {
+            }
+
+            public void Debug(string message)
+            {
+            }
+        }
+    }
+}

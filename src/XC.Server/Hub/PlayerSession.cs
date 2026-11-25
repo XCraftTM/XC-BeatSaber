@@ -1,0 +1,42 @@
+#nullable enable
+using XC.Protocol.Models;
+using XC.Server.Security;
+
+namespace XC.Server.Hub
+{
+    /// <summary>One UDP connection and what the server knows about it.</summary>
+    internal sealed class PlayerSession
+    {
+        public PlayerSession(int sessionId, long connectedAtMs, TokenBucket rateLimiter)
+        {
+            SessionId = sessionId;
+            ConnectedAtMs = connectedAtMs;
+            RateLimiter = rateLimiter;
+            Info = new PlayerInfo { PlayerId = sessionId };
+        }
+
+        /// <summary>Transport session id; also used as player id.</summary>
+        public int SessionId { get; }
+
+        /// <summary>Server time of the connection.</summary>
+        public long ConnectedAtMs { get; }
+
+        /// <summary>True after a valid Hello.</summary>
+        public bool IsHandshakeDone { get; set; }
+
+        /// <summary>Identity (valid after the handshake).</summary>
+        public PlayerInfo Info { get; }
+
+        /// <summary>Code of the room the player is in, or null.</summary>
+        public string? RoomCode { get; set; }
+
+        /// <summary>Packet rate limiter of this connection.</summary>
+        public TokenBucket RateLimiter { get; }
+
+        /// <summary>Server time when the last RateLimited error was sent (to avoid spamming it), or null.</summary>
+        public long? LastRateLimitNoticeMs { get; set; }
+
+        /// <summary>Number of undecodable packets received.</summary>
+        public int InvalidPacketCount { get; set; }
+    }
+}

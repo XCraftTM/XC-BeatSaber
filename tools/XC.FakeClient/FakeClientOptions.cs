@@ -1,0 +1,72 @@
+#nullable enable
+using System;
+using System.Globalization;
+
+namespace XC.FakeClient
+{
+    /// <summary>Command line options of the fake client.</summary>
+    internal sealed class FakeClientOptions
+    {
+        public string HttpUrl { get; private set; } = "http://127.0.0.1:5180";
+
+        public string? UdpHost { get; private set; }
+
+        public int? UdpPort { get; private set; }
+
+        public string? RoomCode { get; private set; }
+
+        public int Bots { get; private set; } = 1;
+
+        public string NamePrefix { get; private set; } = "Bot";
+
+        public int SongSec { get; private set; } = 20;
+
+        public string Scenario { get; private set; } = "idle";
+
+        public bool Verbose { get; private set; }
+
+        public int TimeoutSec { get; private set; } = 60;
+
+        public static string Usage =>
+@"XC.FakeClient - bot players for testing XC.Server
+
+  --http <url>        Server REST base URL (default http://127.0.0.1:5180)
+  --host <host>       UDP host (default: host of --http)
+  --port <port>       UDP port (default: from GET /status)
+  --room <code>       Join this room. Without it a new room is created and bot 1 is host.
+  --bots <n>          Number of bots (default 1)
+  --name <prefix>     Bot name prefix (default Bot)
+  --song-sec <s>      Simulated song length in seconds (default 20)
+  --scenario <name>   idle  = stay connected and auto-play every round (default)
+                      smoke = create room, play one round with all bots, verify, exit 0/1
+  --timeout <s>       Smoke scenario timeout (default 60)
+  --verbose           More logging";
+
+        public static FakeClientOptions Parse(string[] args)
+        {
+            var options = new FakeClientOptions();
+            for (int i = 0; i < args.Length; i++)
+            {
+                string Next() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"Missing value for {args[i]}.");
+                int NextInt() => int.Parse(Next(), CultureInfo.InvariantCulture);
+
+                switch (args[i])
+                {
+                    case "--http": options.HttpUrl = Next().TrimEnd('/'); break;
+                    case "--host": options.UdpHost = Next(); break;
+                    case "--port": options.UdpPort = NextInt(); break;
+                    case "--room": options.RoomCode = Next().ToUpperInvariant(); break;
+                    case "--bots": options.Bots = Math.Max(1, NextInt()); break;
+                    case "--name": options.NamePrefix = Next(); break;
+                    case "--song-sec": options.SongSec = Math.Max(1, NextInt()); break;
+                    case "--scenario": options.Scenario = Next(); break;
+                    case "--timeout": options.TimeoutSec = Math.Max(5, NextInt()); break;
+                    case "--verbose": options.Verbose = true; break;
+                    default: throw new ArgumentException($"Unknown option {args[i]}.");
+                }
+            }
+
+            return options;
+        }
+    }
+}

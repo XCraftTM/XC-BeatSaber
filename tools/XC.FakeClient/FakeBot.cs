@@ -1,0 +1,311 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using XC.Core.Networking;
+using XC.Core.Time;
+using XC.Protocol;
+using XC.Protocol.Models;
+using XC.Protocol.Packets;
+using XC.Protocol.Packets.Connection;
+using XC.Protocol.Packets.Gameplay;
+using XC.Protocol.Packets.Lobby;
+
+namespace XC.FakeClient
+{
+    /// <summary>
+    /// One simulated player. Reacts to server packets like a cooperative human:
+    /// "has" every map, gets ready, loads, plays a fake song, reports a result.
+    /// </summary>
+    /// <remarks>Single-threaded: <see cref="Update"/> drives everything.</remarks>
+    internal sealed class FakeBot : IDisposable
+    {
+        private const int ScoreSendIntervalMs = 250;
+        private const int MinLoadDelayMs = 300;
+        private const int MaxLoadDelayMs = 1500;
+        private const int PointsPerSecond = 2_000;
+
+        private readonly Random _random;
+        private readonly ConsoleNetworkLog _log;
+        private readonly Dictionary<int, RoomPlayer> _players = new Dictionary<int, RoomPlayer>();
+        private readonly bool _autoHost;
+        private readonly int _songMs;
+        private readonly int _minPlayersToStart;
+
+        private long? _sendLoadedAtLocalMs;
+        private long? _startTimeServerMs;
+        private long _nextScoreLocalMs;
+        private bool _finishedRound;
+        private int _hostPlayerId;
+        private bool _hasSelection;
+
+        public FakeBot(string name, int index, bool autoHost, int songSec, int minPlayersToStart, bool verbose)
+        {
+            Name = name;
+            _autoHost = autoHost;
+            _songMs = songSec * 1000;
+            _minPlayersToStart = Math.Max(1, minPlayersToStart);
+            _random = new Random(index * 7919 + Environment.TickCount);
+            _log = new ConsoleNetworkLog(name, verbose);
+            Connection = new XcConnection(_log);
+            Connection.PacketReceived += OnPacket;
+        }
+
+        public string Name { get; }
+
+        public XcConnection Connection { get; }
+
+        public RoomPhase Phase { get; private set; } = RoomPhase.Lobby;
+
+        public bool InRoom { get; private set; }
+
+        public bool IsHost => InRoom && _hostPlayerId == Connection.PlayerId;
+
+        public int PlayerCount => _players.Count;
+
+        public int RoundsPlayed { get; private set; }
+
+        public ResultsPacket? LastResults { get; private set; }
+
+        public List<ErrorCode> Errors { get; } = new List<ErrorCode>();
+
+        /// <summary>Measured offset between the bot's local start and the server's start time (ms).</summary>
+        public long? LastStartErrorMs { get; private set; }
+
+        public void Connect(string host, int port)
+        {
+            var hello = new HelloPacket
+            {
+                ProtocolVersion = ProtocolInfo.ProtocolVersion,
+                ModVersion = "fakeclient-" + typeof(FakeBot).Assembly.GetName().Version?.ToString(3),
+                UserId = "fake-" + Name.ToLowerInvariant(),
+                UserName = Name,
+                Platform = Platform.Unknown,
+            };
+            hello.Capabilities.Add("XC.Multiplayer");
+            Connection.Connect(host, port, hello);
+        }
+
+        public void Join(string roomCode, string hostKey) =>
+            Connection.Send(new JoinRoomPacket { RoomCode = roomCode, HostKey = hostKey });
+
+        public void Update()
+        {
+            Connection.Poll();
+            long nowLocalMs = LocalClock.NowMs;
+
+            if (_sendLoadedAtLocalMs != null && nowLocalMs >= _sendLoadedAtLocalMs)
+            {
+                _sendLoadedAtLocalMs = null;
+                Connection.Send(new LevelLoadedPacket { Success = true });
+            }
+
+            if (_startTimeServerMs != null && !_finishedRound)
+            {
+                SimulatePlaying(nowLocalMs);
+            }
+
+            if (_autoHost && IsHost && Phase == RoomPhase.Lobby)
+            {
+                ActAsHost();
+            }
+        }
+
+        public void Dispose()
+        {
+            Connection.Disconnect();
+            Connection.Dispose();
+        }
+
+        private void OnPacket(IXcPacket packet)
+        {
+            switch (packet)
+            {
+                case RoomStatePacket state: ApplyRoomState(state); break;
+                case PlayerJoinedPacket joined: _players[joined.Player.Info.PlayerId] = joined.Player; break;
+                case PlayerLeftPacket left: _players.Remove(left.PlayerId); break;
+                case HostChangedPacket host: _hostPlayerId = host.HostPlayerId; break;
+                case PlayerStateChangedPacket changed: ApplyPlayerState(changed); break;
+                case SelectLevelPacket selected: OnLevelSelected(selected.Selection); break;
+                case LoadLevelPacket load: OnLoadLevel(load); break;
+                case LevelStartPacket start: OnLevelStart(start); break;
+                case ResultsPacket results: OnResults(results); break;
+                case ErrorPacket error: OnError(error); break;
+            }
+        }
+
+        private void ApplyRoomState(RoomStatePacket state)
+        {
+            InRoom = true;
+            Phase = state.Phase;
+            _hostPlayerId = state.HostPlayerId;
+            _players.Clear();
+            foreach (RoomPlayer player in state.Players)
+            {
+                _players[player.Info.PlayerId] = player;
+            }
+
+            _log.Info($"Joined room {state.RoomCode} ({state.Players.Count} player(s), host {state.HostPlayerId}).");
+            if (state.Selection != null)
+            {
+                OnLevelSelected(state.Selection);
+            }
+        }
+
+        private void ApplyPlayerState(PlayerStateChangedPacket changed)
+        {
+            if (_players.TryGetValue(changed.PlayerId, out RoomPlayer? player))
+            {
+                player.IsReady = changed.IsReady;
+                player.MapAvailability = changed.MapAvailability;
+            }
+
+            // After a round the server clears ready flags; a bot simply gets ready again.
+            if (changed.PlayerId == Connection.PlayerId && !changed.IsReady && _hasSelection && Phase == RoomPhase.Lobby
+                && changed.MapAvailability == MapAvailability.Ready)
+            {
+                Connection.Send(new SetPlayerStatePacket { IsReady = true, MapAvailability = MapAvailability.Ready });
+            }
+        }
+
+        private void OnLevelSelected(LevelSelection selection)
+        {
+            _hasSelection = true;
+            _log.Info($"Level selected: {selection.SongName} [{selection.Level.Difficulty}]. Getting ready.");
+            Connection.Send(new SetPlayerStatePacket { IsReady = true, MapAvailability = MapAvailability.Ready });
+        }
+
+        private void OnLoadLevel(LoadLevelPacket load)
+        {
+            Phase = RoomPhase.Loading;
+            if (!load.ParticipantIds.Contains(Connection.PlayerId))
+            {
+                _log.Info("Round loading without me (not a participant).");
+                return;
+            }
+
+            _sendLoadedAtLocalMs = LocalClock.NowMs + _random.Next(MinLoadDelayMs, MaxLoadDelayMs);
+        }
+
+        private void OnLevelStart(LevelStartPacket start)
+        {
+            Phase = RoomPhase.Playing;
+            if (!start.ParticipantIds.Contains(Connection.PlayerId))
+            {
+                return;
+            }
+
+            _startTimeServerMs = start.StartTimeServerMs;
+            _finishedRound = false;
+            _nextScoreLocalMs = 0;
+            LastStartErrorMs = null;
+            long waitMs = start.StartTimeServerMs - Connection.ServerTimeMs;
+            _log.Info($"Song starts in {waitMs} ms (clock offset {Connection.Clock.OffsetMs} ms, spread {Connection.Clock.SpreadMs} ms, rtt {Connection.Clock.RoundTripMs} ms).");
+        }
+
+        private void SimulatePlaying(long nowLocalMs)
+        {
+            long songTimeMs = Connection.ServerTimeMs - _startTimeServerMs!.Value;
+            if (songTimeMs < 0)
+            {
+                return;
+            }
+
+            if (LastStartErrorMs == null)
+            {
+                // How late this bot noticed the start (bounded by the update loop interval).
+                LastStartErrorMs = songTimeMs;
+            }
+
+            if (songTimeMs >= _songMs)
+            {
+                FinishRound();
+                return;
+            }
+
+            if (nowLocalMs >= _nextScoreLocalMs)
+            {
+                _nextScoreLocalMs = nowLocalMs + ScoreSendIntervalMs;
+                Connection.Send(new ScoreUpdatePacket { Score = BuildScore(songTimeMs) });
+            }
+        }
+
+        private ScoreSnapshot BuildScore(long songTimeMs) => new ScoreSnapshot
+        {
+            Score = (int)(songTimeMs * PointsPerSecond / 1000),
+            AccuracyBasisPoints = (ushort)_random.Next(8_500, 9_800),
+            Combo = (int)(songTimeMs / 500),
+            Misses = 0,
+            SongTimeMs = (int)songTimeMs,
+            EnergyPercent = 100,
+        };
+
+        private void FinishRound()
+        {
+            _finishedRound = true;
+            var result = new PlayerResult
+            {
+                EndReason = LevelEndReason.Cleared,
+                Score = _songMs / 1000 * PointsPerSecond + _random.Next(0, 1_000),
+                AccuracyBasisPoints = (ushort)_random.Next(8_500, 9_800),
+                Misses = _random.Next(0, 5),
+                MaxCombo = _songMs / 500,
+            };
+            Connection.Send(new LevelFinishedPacket { Result = result });
+            _log.Info($"Finished song with {result.Score} points.");
+        }
+
+        private void OnResults(ResultsPacket results)
+        {
+            Phase = RoomPhase.Lobby;
+            _startTimeServerMs = null;
+            _sendLoadedAtLocalMs = null;
+            LastResults = results;
+            RoundsPlayed++;
+            string ranking = string.Join(", ", results.Results.Select((r, i) => $"{i + 1}. {r.PlayerName} {r.Score} ({r.EndReason})"));
+            _log.Info($"Results: {(ranking.Length == 0 ? "(round cancelled)" : ranking)}");
+        }
+
+        private void OnError(ErrorPacket error)
+        {
+            Errors.Add(error.Code);
+            _log.Warn($"Server error {error.Code}: {error.Message}");
+
+            // A refused start request leaves the room in the lobby; try again later.
+            if (Phase == RoomPhase.Loading && _sendLoadedAtLocalMs == null && (error.Code == ErrorCode.NotAllReady || error.Code == ErrorCode.MapNotReady))
+            {
+                Phase = RoomPhase.Lobby;
+            }
+        }
+
+        private void ActAsHost()
+        {
+            if (!_hasSelection)
+            {
+                _hasSelection = true;
+                Connection.Send(new SelectLevelPacket { Selection = DemoLevel() });
+                return;
+            }
+
+            bool everybodyReady = _players.Count >= _minPlayersToStart && _players.Values.All(p => p.IsReady);
+            if (everybodyReady)
+            {
+                _log.Info("Everybody is ready, starting the round.");
+                Connection.Send(new StartRequestPacket { Force = false });
+
+                // Avoid sending start twice before LoadLevel arrives.
+                Phase = RoomPhase.Loading;
+            }
+        }
+
+        private static LevelSelection DemoLevel() => new LevelSelection
+        {
+            // Placeholder id: not a real BeatSaver map. Only bots understand it.
+            Level = new LevelRef { LevelId = LevelRef.CustomLevelPrefix + "XCFAKECLIENTDEMO", Characteristic = "Standard", Difficulty = Difficulty.Expert },
+            SongName = "XC Demo (FakeClient)",
+            SongAuthor = "XC",
+            Mapper = "FakeClient",
+            Modifiers = ModifierFlags.NoFail,
+        };
+    }
+}
