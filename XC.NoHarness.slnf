@@ -1,0 +1,16 @@
+{
+  "solution": {
+    "path": "XC.sln",
+    "projects": [
+      "third_party/LiteNetLib/XC.LiteNetLib.csproj",
+      "src/XC.Protocol/XC.Protocol.csproj",
+      "src/XC.Core/XC.Core.csproj",
+      "src/XC.Multiplayer/XC.Multiplayer.csproj",
+      "src/XC.Sample/XC.Sample.csproj",
+      "src/XC.Server/XC.Server.csproj",
+      "tests/XC.Protocol.Tests/XC.Protocol.Tests.csproj",
+      "tests/XC.Server.Tests/XC.Server.Tests.csproj",
+      "tools/XC.FakeClient/XC.FakeClient.csproj"
+    ]
+  }
+}

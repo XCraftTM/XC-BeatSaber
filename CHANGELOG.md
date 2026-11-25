@@ -2,6 +2,7 @@
 
 ## [Unveröffentlicht] – 0.1.0
 ### Behoben
+- Windows-Build: `XC.NoHarness.slnf` baut alles außer `XC.TestHarness`. `dotnet build XC.sln` brach ohne `XC.TestHarness.csproj.user` ab, die auf Spiel-PCs bewusst fehlt.
 - `LocalClock` lief auf Linux nach ~107 Tagen Uptime über (negative Zeit): Bots schickten keine Live-Scores. Jetzt überlauffreie Umrechnung + Tests.
 
 ### Neu

@@ -19,6 +19,7 @@ Arbeitsweise:
   Deployment auf den Rootserver, Löschen von Nutzerdaten, Pushen in fremde Repos).
 - Doku auf Deutsch, Code/Kommentare/Commits auf Englisch. Doku im selben Commit wie der Code.
 - Vor jedem Commit: tools/scripts/check_name_clashes.py, dotnet test XC.NoGame.slnf.
+- Bauen auf dem PC: dotnet build XC.NoHarness.slnf -c Debug (Spiel vorher schließen).
 - Git: vor der Arbeit `git pull`, nach jedem Commit `git push` (Remote = Homelab, per SSH).
 - Ich teste in VR auf diesem PC; sag mir genau, was ich im Spiel prüfen soll.
 
@@ -71,10 +72,19 @@ anlegen oder die DLL aus `Plugins\` löschen.
 
 ### 2.4 Bauen
 ```powershell
-dotnet build XC.sln -c Debug     # baut alles und kopiert XC.Core/XC.Multiplayer/XC.Sample nach Plugins\
-dotnet test XC.NoGame.slnf       # Protokoll- und Server-Tests (ohne Spiel), 221 + 97 Tests
+dotnet build XC.NoHarness.slnf -c Debug   # alles außer TestHarness; kopiert XC.Core/XC.Multiplayer/XC.Sample nach Plugins\
+dotnet test XC.NoGame.slnf                # Protokoll- und Server-Tests (ohne Spiel), 221 + 97 Tests
 ```
 Das Spiel muss beim Bauen geschlossen sein (sonst sind die DLLs gesperrt).
+`dotnet build XC.sln` braucht zusätzlich `XC.TestHarness.csproj.user` und bricht sonst ab; auf dem
+Spiel-PC deshalb immer `XC.NoHarness.slnf` verwenden.
+
+### 2.4a Andere Multiplayer-Mods
+XC ersetzt den Knopf *Online* und nutzt die Original-Multiplayer-Bildschirme. **Nicht getestet**
+ist das Zusammenspiel mit MultiplayerCore, BeatTogether, MultiplayerExtensions, MultiplayerInfo,
+MultiplayerMirror und BeatSaberPlus_Multiplayer: Sie patchen dieselben Bildschirme. Für den ersten
+VR-Test diese DLLs aus `Plugins\` in einen Ordner außerhalb des Spiels verschieben; danach
+gezielt einzeln wieder hinzunehmen, um Konflikte zu finden.
 
 ### 2.5 Server lokal
 ```powershell
