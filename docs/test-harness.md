@@ -49,6 +49,7 @@ JSON-Dateien unter `tools/harness/scenarios/`. Schritte:
 | `{"capture_bot_log": {"bots": "Host", "regex": "…(x)…", "var": "code"}}` | liest einen Wert aus dem Bot-Log (z. B. den Raum-Code, wenn ein Bot Host ist) |
 | `{"delete_custom_level": "43a1f"}` | löscht `CustomLevels/<key> (…)` im Testspiel (nur BeatSaver-Keys) |
 | `{"sleep": s}` / `{"restart": true}` | warten / Spiel neu starten |
+| `"optional": true` (an jedem Schritt) | Fehler wird als `SKIP` gemeldet statt abzubrechen (z. B. *Download*, wenn der Song schon da ist) |
 
 ## Benutzen
 ```bash

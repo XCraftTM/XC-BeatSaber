@@ -130,7 +130,61 @@
       "file": "lobby-bss"
     },
     {
-      "name": "close BSS",
+      "name": "download the selected song in BSS",
+      "do": "click",
+      "text": "Download",
+      "optional": true
+    },
+    {
+      "name": "BSS shows Select instead of Play",
+      "expect": {
+        "buttons_contain": "Select"
+      },
+      "timeout": 60
+    },
+    {
+      "do": "screenshot",
+      "file": "lobby-bss-select"
+    },
+    {
+      "mark_log": true
+    },
+    {
+      "name": "select it for the room",
+      "do": "click",
+      "text": "Select"
+    },
+    {
+      "name": "XC song browser opens with that song",
+      "expect_log": "Song from BetterSongSearch: custom_level_[0-9A-F]+ \\((?!not loaded)",
+      "timeout": 30
+    },
+    {
+      "capture": {
+        "source": "log",
+        "regex": "Song from BetterSongSearch: custom_level_\\w+ \\((.+)\\)\\.",
+        "var": "song"
+      }
+    },
+    {
+      "name": "song browser shows that song",
+      "expect": {
+        "flow_contains": "XcLevelSelectionFlowCoordinator",
+        "texts_contain": [
+          "${song}"
+        ]
+      },
+      "timeout": 10
+    },
+    {
+      "sleep": 1
+    },
+    {
+      "do": "screenshot",
+      "file": "lobby-bss-song-browser"
+    },
+    {
+      "name": "back to the lobby",
       "do": "back"
     },
     {

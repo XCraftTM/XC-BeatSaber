@@ -15,6 +15,7 @@
 - Lobby: Rangliste des Levels rechts umschaltbar; BetterSongSearch direkt aus der Lobby.
 - Anordnung der Mitspieler im Level: *Lanes* (eigene Bahnen, rot bei Fehlern) oder *Gallery* (hinten links/rechts), auf einem gemeinsamen Ring, damit gegenseitige Blicke stimmen.
 - Core-API: `IXcPages.OpenFromMainMenu<T>()`.
+- BetterSongSearch in der Lobby: „Play“ wird zu „Select“ und öffnet den XC-Song-Browser mit dem Song; Bahnen laufen parallel zur eigenen Plattform.
 - Behoben: Verlassen eines Raums warf eine NullReferenceException (Disconnect-Ereignis während `Leave`).
 - Original-Avatare: andere Spieler erscheinen mit ihrem im Spiel eingestellten Avatar (Pakete `SetAvatarLook` 7, `PlayerAvatarLook` 35).
 - Vorschläge wie im Original: Gäste schlagen Song/Modifier vor (Pakete `Suggest` 33, `PlayerSuggestion` 34), der Host übernimmt sie in der Spielerliste.

@@ -436,9 +436,13 @@ def run_scenario(path, restart, out_root):
             run_step(step, log, out_dir, variables, bots)
             status = "PASS"
         except StepFailed as ex:
-            status, failed = f"FAIL: {ex}", True
+            if step.get("optional"):
+                status = f"SKIP: {ex}"   # e.g. "Download" when the song is already there
+            else:
+                status, failed = f"FAIL: {ex}", True
         duration = time.time() - started
-        print(f"  {index:2d}. [{'OK ' if status == 'PASS' else 'ERR'}] {label} ({duration:.1f}s)"
+        mark = "OK " if status == "PASS" else "-- " if status.startswith("SKIP") else "ERR"
+        print(f"  {index:2d}. [{mark}] {label} ({duration:.1f}s)"
               + ("" if status == "PASS" else f"\n      {status}"))
         results.append({"step": index, "label": label, "status": status, "seconds": round(duration, 2)})
         if failed:

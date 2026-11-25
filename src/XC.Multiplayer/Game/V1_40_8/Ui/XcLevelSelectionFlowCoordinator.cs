@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Linq;
 using HMUI;
 
 namespace XC.Multiplayer.Game.V1_40_8.Ui
@@ -31,10 +32,20 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         protected override string mainTitle => "Select Song";
 
         /// <summary>Opens the browser on "All songs", optionally with a level preselected.</summary>
+        /// <remarks>
+        /// A custom level is only preselected together with SongCore's custom levels pack and a
+        /// concrete beatmap key (same as BetterSongSearch does for the vanilla song browser).
+        /// </remarks>
         public void Open(BeatmapLevel? preselected)
         {
-            Setup(new State(SelectLevelCategoryViewController.LevelCategory.All, null!, default, preselected!));
+            BeatmapLevelPack? pack = preselected != null && preselected.levelID.StartsWith(CustomLevelPrefix, StringComparison.Ordinal)
+                ? SongCore.Loader.CustomLevelsPack
+                : null;
+            BeatmapKey key = preselected?.GetBeatmapKeys().FirstOrDefault() ?? default;
+            Setup(new State(SelectLevelCategoryViewController.LevelCategory.All, pack!, in key, preselected!));
         }
+
+        private const string CustomLevelPrefix = "custom_level_";
 
         protected override void ActionButtonWasPressed() => LevelChosen?.Invoke(selectedBeatmapKey, selectedBeatmapLevel);
 

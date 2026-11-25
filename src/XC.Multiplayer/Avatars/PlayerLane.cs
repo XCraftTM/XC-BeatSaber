@@ -65,6 +65,12 @@ namespace XC.Multiplayer.Avatars
 
         public void SetVisible(bool visible) => _root.SetActive(visible);
 
+        /// <summary>
+        /// Runs the lane straight along the local platform (parallel to the own track) from the
+        /// player's position. Only the look of the lane; the player keeps the shared ring pose.
+        /// </summary>
+        public void AlignWithLocalTrack() => _root.transform.rotation = Quaternion.identity;
+
         public void Destroy() => Object.Destroy(_root);
 
         private Renderer Part(string name, Vector3 size, Vector3 localPosition, Material material, Color color)

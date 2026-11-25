@@ -174,6 +174,7 @@ namespace XC.Multiplayer.Avatars
             }
 
             lane.SetVisible(wanted);
+            lane.AlignWithLocalTrack();
             int misses = room.LiveScores.TryGetValue(playerId, out ScoreSnapshot? score) ? score.Misses : 0;
             if (wanted && lane.Update(misses))
             {

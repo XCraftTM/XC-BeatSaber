@@ -37,6 +37,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private MultiplayerSettingsViewController _settings = null!;
         private XcLevelSelectionFlowCoordinator _levelSelection = null!;
         private Multiplayer.Game.V1_40_8.LevelCatalog _catalog = null!;
+        private Game.Abstractions.ISongBrowserMod _songSearch = null!;
         private SiraLog _log = null!;
 
         private MultiplayerModeSelectionViewController _modeSelection = null!;
@@ -57,7 +58,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         [Inject]
         public void Construct(MultiplayerSession session, VanillaViews views, LobbyPresenter presenter, VanillaUiGuard guard,
             LobbyControlsPanel controls, StatusViewController status, MultiplayerSettingsViewController settings, XcLevelSelectionFlowCoordinator levelSelection,
-            Multiplayer.Game.V1_40_8.LevelCatalog catalog, SiraLog log)
+            Multiplayer.Game.V1_40_8.LevelCatalog catalog, Game.Abstractions.ISongBrowserMod songSearch, SiraLog log)
         {
             _session = session;
             _views = views;
@@ -68,6 +69,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _settings = settings;
             _levelSelection = levelSelection;
             _catalog = catalog;
+            _songSearch = songSearch;
             _log = log;
         }
 
@@ -218,6 +220,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _controls.LeaveRequested += AskToLeave;
                 _controls.CodeVisibilityChanged += UpdateLobbyTitle;
                 _controls.BoardToggled += ShowRightScreen;
+                _songSearch.LevelChosen += OnSongSearchChosen;
                 _quickPlay.didFinishEvent += OnQuickPlayFinished;
                 if (_browser != null)
                 {
@@ -245,6 +248,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _controls.LeaveRequested -= AskToLeave;
                 _controls.CodeVisibilityChanged -= UpdateLobbyTitle;
                 _controls.BoardToggled -= ShowRightScreen;
+                _songSearch.LevelChosen -= OnSongSearchChosen;
                 _quickPlay.didFinishEvent -= OnQuickPlayFinished;
                 if (_browser != null)
                 {
@@ -485,16 +489,38 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         }
 
         /// <summary>Host: choose the level. Others: suggest one (vanilla behaviour).</summary>
-        private void OpenLevelSelection()
+        private void OpenLevelSelection() => OpenLevelSelection(null);
+
+        private void OpenLevelSelection(BeatmapLevel? preselected)
         {
             if (_session.Room == null || _session.Room.Phase != RoomPhase.Lobby)
             {
                 return;
             }
 
-            BeatmapLevel? current = _session.Room.Selection == null ? null : _catalog.Find(_session.Room.Selection.Level.LevelId);
+            BeatmapLevel? current = preselected ?? (_session.Room.Selection == null ? null : _catalog.Find(_session.Room.Selection.Level.LevelId));
             _levelSelection.Open(current);
             PresentFlowCoordinator(_levelSelection);
+        }
+
+        /// <summary>"Select" in BetterSongSearch: our song browser opens on that song (difficulty is picked there).</summary>
+        private void OnSongSearchChosen(string levelId)
+        {
+            StartCoroutine(OpenWhenLobbyIsBack(levelId));
+        }
+
+        private System.Collections.IEnumerator OpenWhenLobbyIsBack(string levelId)
+        {
+            // BSS dismisses itself first; presenting during that transition would be ignored.
+            float giveUpAt = UnityEngine.Time.unscaledTime + 3f;
+            while ((isInTransition || topViewController != _lobbySetup || childFlowCoordinator != null) && UnityEngine.Time.unscaledTime < giveUpAt)
+            {
+                yield return null;
+            }
+
+            BeatmapLevel? level = _catalog.Find(levelId);
+            _log.Info($"Song from BetterSongSearch: {levelId} ({(level == null ? "not loaded" : level.songName)}).");
+            OpenLevelSelection(level);
         }
 
         private void OnLevelChosen(BeatmapKey key, BeatmapLevel level)
