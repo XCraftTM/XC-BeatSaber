@@ -129,9 +129,10 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             {
                 // Same arrangement as the vanilla lobby: settings left, players right. The
                 // game's own "Multiplayer" tab comes first and is selected (the tab bar
-                // selects its first tab whenever it is rebuilt).
+                // selects its first tab whenever it is rebuilt). Environments stay available:
+                // every player starts a solo level, which uses his environment override.
                 _guard.XcLobbyActive = true;
-                _gameplaySetup.Setup(false, false, true, true, PlayerSettingsPanelController.PlayerSettingsPanelLayout.Multiplayer);
+                _gameplaySetup.Setup(false, true, true, true, PlayerSettingsPanelController.PlayerSettingsPanelLayout.Multiplayer);
                 UseMultiplayerTab(true);
                 SetLeftScreenViewController(_gameplaySetup, animationType);
                 _view.ShowPlayers();
