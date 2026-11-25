@@ -2,31 +2,152 @@
   "name": "mp-join-download",
   "description": "Phase 3: a bot hosts a room with a real BeatSaver map; the game joins by code, downloads the missing map automatically, gets ready and plays the round.",
   "steps": [
-    { "name": "remove test map from earlier runs", "delete_custom_level": "43a1f" },
-    { "name": "restart so SongCore forgets it", "restart": true },
-    { "name": "bot host creates room", "spawn_bots": { "count": 2, "song_sec": 60, "name": "Host",
-      "args": ["--level", "custom_level_D265D40935983502AD6F05DDEB5417F3E37C2290", "--song-name", "Simplifi - you", "--min-players", "3"] } },
-    { "name": "read room code from bot", "capture_bot_log": { "bots": "Host", "regex": "Created room ([A-Z0-9]{5})", "var": "code" }, "timeout": 30 },
-    { "do": "click", "text": "XC" },
-    { "do": "click", "text": "Multiplayer" },
-    { "name": "enter room code", "do": "set-string", "label": "Room code", "value": "${code}" },
-    { "name": "join", "do": "click", "text": "Join room" },
-    { "name": "in the bots' room", "expect": { "texts_contain": ["${code}", "Host1", "Host2"] }, "timeout": 20 },
-    { "name": "selection from host bot", "expect": { "texts_contain": "Song: Simplifi - you" }, "timeout": 20 },
-    { "name": "download starts", "expect_log": "Downloading missing map D265D409", "timeout": 20 },
-    { "do": "screenshot", "file": "downloading" },
-    { "name": "map downloaded and loaded", "expect_log": "Map D265D409\\w+ is ready", "timeout": 120 },
-    { "name": "own map status Ready", "expect": { "texts_contain": "XCraftTM · not ready · map Ready" }, "timeout": 10 },
-    { "name": "get ready", "do": "click", "text": "Ready" },
-    { "name": "bot host starts the round", "expect": { "context": "gameplay" }, "timeout": 60 },
-    { "name": "synchronized start", "expect_log": "Releasing song start", "timeout": 30 },
-    { "sleep": 5 },
-    { "do": "screenshot", "file": "custom-level" },
-    { "do": "pause" },
-    { "sleep": 1 },
-    { "do": "click", "text": "Menu" },
-    { "name": "back in menu", "expect": { "context": "menu" }, "timeout": 40 },
-    { "name": "results", "expect": { "texts_contain": ["Results:", "Host1"] }, "timeout": 90 },
-    { "name": "no errors", "expect_no_errors": true }
+    {
+      "name": "remove test map from earlier runs",
+      "delete_custom_level": "43a1f"
+    },
+    {
+      "name": "restart so SongCore forgets it",
+      "restart": true
+    },
+    {
+      "name": "bot host creates room",
+      "spawn_bots": {
+        "count": 2,
+        "song_sec": 60,
+        "name": "Host",
+        "args": [
+          "--level",
+          "custom_level_D265D40935983502AD6F05DDEB5417F3E37C2290",
+          "--song-name",
+          "Simplifi - you",
+          "--min-players",
+          "3"
+        ]
+      }
+    },
+    {
+      "name": "read room code from bot",
+      "capture_bot_log": {
+        "bots": "Host",
+        "regex": "Created room ([A-Z0-9]{5})",
+        "var": "code"
+      },
+      "timeout": 30
+    },
+    {
+      "do": "click",
+      "text": "XC"
+    },
+    {
+      "do": "click",
+      "text": "Multiplayer"
+    },
+    {
+      "name": "enter room code",
+      "do": "set-string",
+      "label": "Room code",
+      "value": "${code}"
+    },
+    {
+      "name": "join",
+      "do": "click",
+      "text": "Join room"
+    },
+    {
+      "name": "in the bots' room",
+      "expect": {
+        "texts_contain": [
+          "${code}",
+          "Host1",
+          "Host2"
+        ]
+      },
+      "timeout": 20
+    },
+    {
+      "name": "selection from host bot",
+      "expect": {
+        "texts_contain": "Song: Simplifi - you"
+      },
+      "timeout": 20
+    },
+    {
+      "name": "download starts",
+      "expect_log": "Downloading missing map D265D409",
+      "timeout": 20
+    },
+    {
+      "do": "screenshot",
+      "file": "downloading"
+    },
+    {
+      "name": "map downloaded and loaded",
+      "expect_log": "Map D265D409\\w+ is ready",
+      "timeout": 120
+    },
+    {
+      "name": "own map status Ready",
+      "expect": {
+        "texts_contain": "XCraftTM · not ready · map Ready"
+      },
+      "timeout": 10
+    },
+    {
+      "name": "get ready",
+      "do": "click",
+      "text": "Ready"
+    },
+    {
+      "name": "bot host starts the round",
+      "expect": {
+        "context": "gameplay"
+      },
+      "timeout": 60
+    },
+    {
+      "name": "synchronized start",
+      "expect_log": "Releasing song start",
+      "timeout": 30
+    },
+    {
+      "sleep": 5
+    },
+    {
+      "do": "screenshot",
+      "file": "custom-level"
+    },
+    {
+      "do": "pause"
+    },
+    {
+      "sleep": 1
+    },
+    {
+      "do": "click",
+      "text": "Menu"
+    },
+    {
+      "name": "back in menu",
+      "expect": {
+        "context": "menu"
+      },
+      "timeout": 40
+    },
+    {
+      "name": "results",
+      "expect": {
+        "texts_contain": [
+          "Results",
+          "Host1",
+          "Back to lobby"
+        ]
+      },
+      "timeout": 90
+    },
+    {
+      "name": "no errors",
+      "expect_no_errors": true
+    }
   ]
 }
