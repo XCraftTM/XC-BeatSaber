@@ -1,0 +1,33 @@
+# Versions-Matrix
+
+| Spielversion | Status | BSIPA | SiraUtil | BSML | SongCore | Weitere | Adapter |
+|---|---|---|---|---|---|---|---|
+| **1.40.8** | Ziel, in Arbeit | 4.3.6 | 3.2.1 | 1.12.5 | 3.15.3 | System.IO.Compression 4.6.57 (SongCore-Abhängigkeit) | `Game/V1_40_8` (noch leer) |
+| 1.44.1 | später | – | – | – | – | – | – |
+
+Geprüft am 25.11.2026 über die BeatMods-API:
+`https://beatmods.com/api/mods?gameName=BeatSaber&gameVersion=1.40.8&status=verified&platform=steampc`
+Download-Muster: `https://beatmods.com/cdn/mod/<zipHash>.zip`
+
+| Mod | Download |
+|---|---|
+| BSIPA 4.3.6 | https://beatmods.com/cdn/mod/22ddb9499bf8b308ea30d2b555172baf.zip |
+| SiraUtil 3.2.1 | https://beatmods.com/cdn/mod/5b90d82d3a9c095747c0ec8cde199d4c.zip |
+| BSML 1.12.5 | https://beatmods.com/cdn/mod/ce406862c55fdc1b572f99f8e4dbd1eb.zip |
+| SongCore 3.15.3 | https://beatmods.com/cdn/mod/146b940124681179768738b8ab336103.zip |
+
+## Spiel-Download (Steam, nur lokal, nie ins Repo)
+- App `620980`, Depot `620981`, Manifest für 1.40.8: **`8437413909225671968`**
+  (Quelle: BSManager `assets/jsons/bs-versions.json`; nicht gegen SteamDB gegengeprüft).
+- DepotDownloader 3.4.0:
+  ```bash
+  ./DepotDownloader -app 620980 -depot 620981 -manifest 8437413909225671968 -qr -os windows -dir BeatSaber-1.40.8
+  ```
+  `-qr` zeigt einen QR-Code für die Steam-App, dann ist kein Passwort nötig.
+
+## Server / Werkzeuge
+| Teil | Version |
+|---|---|
+| .NET SDK | 10.0 (getestet mit 10.0.404) |
+| LiteNetLib | 1.2.0 (Quellcode, als `XC.LiteNetLib`) |
+| xUnit | 2.9.3, Runner 3.1.5, Test SDK 18.12.0 |
