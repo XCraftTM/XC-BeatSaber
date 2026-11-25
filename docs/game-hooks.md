@@ -118,6 +118,14 @@ So ruft das Spiel es selbst auf (`SinglePlayerLevelSelectionFlowCoordinator`): `
 - `BeatmapObjectManager.noteWasCutEvent` (`NoteWasCutDelegate(NoteController, in NoteCutInfo)`, `NoteCutInfo.allIsOK`), `noteWasMissedEvent`, `noteWasSpawnedEvent`, `noteWasDespawnedEvent`; `NoteData.time` (Sekunden), `lineIndex`, `noteLineLayer`, `colorType`, `gameplayType` (Bomb). `NoteController.Dissolve(float)` lässt eine Note beim Zuschauer verschwinden. **Genutzt:** `NoteEventSource`, `NoteReplay`. Verified 1.40.8.
 - SongCore: Ordner eines Custom-Levels über `Loader.CustomLevelLoader._loadedBeatmapSaveData[levelId].customLevelFolderInfo.folderPath` (privat, FieldAccessor). **Genutzt:** `SongCoreLibrary.FolderOf` (Map-Weitergabe).
 
+## H6c Level auf den Bahnen der anderen
+- `IReadonlyBeatmapData.GetBeatmapDataItems<NoteData>(0)` / `<ObstacleData>(0)` (Noten, Bomben, Wände: `time`, `duration`, `lineIndex`, `lineLayer`, `width`, `height`), `NoteCutDirectionExtensions.RotationAngle` + `NoteData.cutDirectionAngleOffset`, `AudioTimeSyncController.songTime`, `ColorManager.ColorForType(ColorType)` / `obstaclesColor`. **Genutzt:** `LaneNoteSource`.
+- Noten-Modelle: das Original hat eigene Prefabs für andere Spieler (`MultiplayerConnectedPlayerInstaller._multiplayerGameNoteControllerPrefab` usw.), die aber nur in der Multiplayer-Szene existieren. XC kopiert deshalb beim ersten lokalen Sprung (`BeatmapObjectManager.noteDidStartJumpEvent`) Mesh, Materialien und Property-Block aller `MeshRenderer` unter `NoteController.noteTransform`; Pfeil/Punkt aus `ColorNoteVisuals._arrowMeshRenderers` / `_circleMeshRenderers` (privat), Farbe über `_Color`, `_Cutout` auf 0. Verified 1.40.8.
+
+## H8f Säbel der anderen
+- `SaberModelContainer._saberModelControllerPrefab` und `._saber` (privat) der lokalen Säbel; Instanz über den Level-`DiContainer` (`ColorManager` wird injiziert), `SaberModelController.InitColor(SaberType)`, Leuchtspur über `SaberModelController._saberTrail` (privat) → `SaberTrail.Setup(Color, IBladeMovementData)` mit eigenem `SaberMovementData.AddNewData(top, bottom, TimeHelper.time)` pro Frame; Klingenpunkte aus `Saber._saberBladeTopTransform` / `_saberBladeBottomTransform`. Säbel-Mods, die das Prefab ersetzen, gelten damit auch für die anderen. **Genutzt:** `SaberModels`. Zuschauer blenden nur Säbel unter einem `Saber` aus (`SpectatorView`). Verified 1.40.8.
+- Zufalls-Avatar für Spieler ohne Avatar-Daten: `IAvatarSystem.__GetRandomizedMultiplayerAvatarsData()` mit `UnityEngine.Random.InitState(Seed aus dem Namen)` (Zustand wird danach wiederhergestellt), damit alle Clients denselben sehen. **Genutzt:** `VanillaAvatars.CreateRandomLookAsync`.
+
 ## H8b Zuschauen (#3)
 - Eigene Säbel ausblenden: `SaberModelController` (Main) → `gameObject.SetActive(false)` (Modell + Trail), die `Saber`-Logik bleibt aktiv. Noten weg über den Zen-Modus (`GameplayModifiers.zenMode`). **Genutzt:** `Game/V1_40_8/SpectatorView`. Verified 1.40.8.
 
@@ -133,6 +141,8 @@ So ruft das Spiel es selbst auf (`SinglePlayerLevelSelectionFlowCoordinator`): `
 ## H10 Pause
 - `PauseController`: Events `didPauseEvent`, `didStartToResumeEvent`, `didResumeEvent`, `didReturnToMenuEvent`, `event Action<Action<bool>> canPauseEvent`.
 - `IGamePause`: `isPaused`, `didPauseEvent`, `willResumeEvent`, `didResumeEvent`.
+- **Genutzt (`PausePatch`):** Prefix auf `PauseController.Pause()` ersetzt im Multiplayer den Körper ohne `IGamePause.Pause` (stoppt Song/Audio/Score) und ohne `BeatmapObjectManager.Hide/PauseAllBeatmapObjects`: setzt `_pauseChangedStateTime` und `_paused` (privat), `SaberManager.disableSabers = true`, `PauseMenuManager.ShowMenu()`. *Continue* läuft über die Original-Handler (`IGamePause.WillResume/Resume` sind dann No-ops, `didResumeEvent` feuert). Restart: `PauseMenuManager._restartButton` (privat) wird in einem Postfix auf `PauseMenuManager.Start` ausgeblendet, ein Prefix auf `PauseMenuManager.RestartButtonPressed` (privat, auch Taste R) blockiert. Verified 1.40.8.
+- Songzeit vs. Audio: `AudioTimeSyncController.songTime = Audiozeit − (songTimeOffset + _audioLatency)` (privat, Latenz-Kalibrierung aus den Einstellungen). **Genutzt:** `SongStartGate.DriftSec`.
 
 ## H11 Score-Upload (E4)
 - `SiraUtil.Submissions.Submission` (gebunden bei `Location.Player`): `Ticket DisableScoreSubmission(string source, string? subsource = null)`, `Remove(Ticket)`. Kein „Prolong"-API in 3.2.1.

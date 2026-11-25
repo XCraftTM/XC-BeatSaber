@@ -45,9 +45,13 @@ namespace XC.Multiplayer.Game.V1_40_8
             }
 
             _nextHideTime = Time.unscaledTime + HideIntervalSec;
+            // Only the own sabers (under a Saber); the other players' saber models stay.
             foreach (SaberModelController model in Object.FindObjectsOfType<SaberModelController>())
             {
-                model.gameObject.SetActive(false);
+                if (model.GetComponentInParent<Saber>(true) != null)
+                {
+                    model.gameObject.SetActive(false);
+                }
             }
         }
 

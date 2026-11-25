@@ -270,7 +270,7 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 
 ### Phase 8 – #3 Zuschauen (Live-Replay)
 - [x] Zuschauer-Modus Stufe A (eigene Säbel/Score aus, keine Noten, Avatar des Zielspielers) – automatisch getestet (`mp-spectate`)
-- [x] Stufe B: Noten-Ereignis-Stream (Live-Replay mit Noten) – automatisch getestet (`mp-spectate-replay`); Puffer-Verzögerung noch offen
+- [x] Stufe B: Noten-Ereignis-Stream (Live-Replay mit Noten) – automatisch getestet (`mp-spectate-replay`); mit Puffer-Verzögerung (0,75 s) und Level auf den Bahnen (echte Noten-Modelle, Wände)
 - [x] Positionierung hinter-rechts, Umschalten zwischen Spielern (*Previous*/*Next*)
 - [x] Tests mit Noodle/Chroma-Maps: 43a1f (Chroma + Noodle, v3) in Runde (`mp-map-share`) und beim Zuschauen mit Live-Replay (`mp-spectate-replay`) ohne Fehler; Maps mit Vivify werden bei der Weitergabe abgelehnt (lädt Asset-Bundles)
 
@@ -283,8 +283,8 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 ### Ideen aus BeatUpRcelyte (Unlicense, Bericht vom 25.11.2026)
 - [x] Download-Fortschritt pro Spieler in der Spielerliste (Status + Prozent, unzuverlässig mit Sequenznummer, Endzustand zuverlässig)
 - [x] Map-Weitergabe zwischen Spielern (über den Server per HTTP statt Peer-to-Peer) für Maps, die nicht auf BeatSaver sind (Blöcke + SHA-256, Größenlimit, nur Mod-Requirements von einer Positivliste)
-- [x] Schwierigkeit/Modifier pro Spieler (Raumoption) und „Schwierigkeit wechseln" im Pausenmenü (umgesetzt über Wiedereinstieg wie Jump-in)
-- [x] Weitere Song-Modi: Host, Abstimmung, reihum, zufälliger Spieler (Server-Pool offen)
+- [x] Schwierigkeit/Modifier pro Spieler (Raumoption) (gewählt in der Lobby; kein Wechsel während des Levels, Entscheidung 25.11.2026)
+- [x] Weitere Song-Modi: Host, Abstimmung, reihum, zufälliger Spieler + Server-Song-Pool für Quick Play
 - [x] Posen/Scores an überlastete Verbindungen auslassen, wenn deren Reliable-Queue staut
 - [x] Wiederverbinden mit derselben User-ID ersetzt die alte Sitzung sofort
 - [x] Host-Option: Countdown-Länge, Ergebnisse überspringen · [x] Option „Noten der anderen ausblenden" (*Others' notes*)

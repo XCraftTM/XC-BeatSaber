@@ -33,6 +33,7 @@ namespace XC.Multiplayer.UI
         private readonly ILevelInfoSource _levels;
         private GameObject? _root;
         private string _shownKey = string.Empty;
+        private bool _complete;
 
         [UIComponent("cover")]
         private ImageView _cover = null!;
@@ -112,6 +113,13 @@ namespace XC.Multiplayer.UI
             string key = $"{selection.Level.LevelId}|{selection.Level.Characteristic}|{selection.Level.Difficulty}";
             if (key == _shownKey)
             {
+                // Shown before the map was there (download, sharing): fill in once it is.
+                if (!_complete && _levels.Get(selection.Level) != null)
+                {
+                    Fill(selection);
+                    _ = LoadCoverAsync(selection.Level.LevelId, key);
+                }
+
                 return;
             }
 
@@ -123,6 +131,7 @@ namespace XC.Multiplayer.UI
         private void Fill(LevelSelection selection)
         {
             LevelDetails? details = _levels.Get(selection.Level);
+            _complete = details != null;
             Title = details == null ? selection.SongName
                 : string.IsNullOrEmpty(details.SongSubName) ? details.SongName : $"{details.SongName} <size=70%>{details.SongSubName}</size>";
             string mappers = details?.Mappers ?? selection.Mapper;

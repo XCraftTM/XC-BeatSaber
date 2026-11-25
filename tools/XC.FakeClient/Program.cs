@@ -164,7 +164,9 @@ namespace XC.FakeClient
                 // Only the creator's bot gets the host key and acts as host.
                 bool isCreator = i == 0 && hostKey.Length > 0;
                 var bot = new FakeBot($"{options.NamePrefix}{i + 1}", i, autoHost: isCreator, songSec, minPlayersToStart,
-                    FakeBot.HostSelection(options.LevelId, options.SongName), options.Verbose);
+                    FakeBot.HostSelection(options.LevelId, options.SongName,
+                        options.NoteMapZip != null && Enum.TryParse(options.NoteDifficulty, true, out Difficulty noteDifficulty) ? noteDifficulty : Difficulty.Normal),
+                    options.Verbose);
                 if (options.NoteMapZip != null)
                 {
                     bot.Notes = NoteMap.Load(options.NoteMapZip, options.NoteDifficulty);

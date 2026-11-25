@@ -18,6 +18,12 @@ namespace XC.Multiplayer.Game.Abstractions
         /// <summary>Raised when the local player edited their avatar.</summary>
         event Action? LocalLookChanged;
 
+        /// <summary>
+        /// A random game avatar look, the same on every client for the same <paramref name="seed"/>
+        /// (players without avatar data, e.g. test bots or other clients); null if unavailable.
+        /// </summary>
+        Task<AvatarLook?> CreateRandomLookAsync(int seed);
+
         /// <summary>Creates an avatar under <paramref name="parent"/>; null if the look cannot be shown.</summary>
         Task<IAvatarView?> CreateAsync(AvatarLook look, Transform parent);
     }

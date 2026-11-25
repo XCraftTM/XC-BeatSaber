@@ -1,4 +1,5 @@
 #nullable enable
+using System.Collections.Generic;
 using XC.Protocol;
 
 namespace XC.Server.Configuration
@@ -95,6 +96,12 @@ namespace XC.Server.Configuration
 
         /// <summary>Map sharing: how long the server waits for the asked player to upload, seconds.</summary>
         public int MapShareUploadTimeoutSec { get; set; } = 60;
+
+        /// <summary>
+        /// Quick Play: songs the server picks from when the players are ready but nobody
+        /// suggested one (only songs with a difficulty the room allows). Empty = wait for a suggestion.
+        /// </summary>
+        public List<PoolSong> SongPool { get; set; } = new List<PoolSong>();
 
         /// <summary>Returns the UDP port clients should connect to.</summary>
         public int GetPublicUdpPort(int actualPort) => PublicUdpPort > 0 ? PublicUdpPort : actualPort;

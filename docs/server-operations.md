@@ -22,6 +22,7 @@ Auf dem Rootserver (Stand 25.11.2026) sind 5180/tcp und 7650/udp frei.
 | `StartCountdownSec` | 5 | Standard-Lobby-Countdown neuer Räume (Host kann 0–30 s einstellen; Unready/Verlassen gesperrt) |
 | `MaxSharedMapMb` / `SharedMapCacheMb` / `SharedMapLifetimeMin` / `MapShareUploadTimeoutSec` | 50 / 300 / 60 / 60 | Map-Weitergabe: Größe pro Map, Speicher gesamt, Lebensdauer, Wartezeit auf den Upload |
 | `QuickPlayPartialReadyWaitSec` | 30 | Quick Play: Start auch, wenn mindestens die Hälfte so lange bereit ist |
+| `SongPool` | 6 BeatSaver-Maps | Quick Play: Liste (`LevelId`, `SongName`, `SongAuthor`, `Mapper`, `Difficulties`), aus der der Server zufällig wählt, wenn niemand einen Song vorschlägt (nur Schwierigkeiten, die der Raum erlaubt). Leer = auf einen Vorschlag warten. Hashes ändern sich, wenn ein Mapper seine Map aktualisiert. |
 | `HandshakeTimeoutSec` | 5 | Zeit bis `Hello` |
 | `EmptyRoomTimeoutSec` | 120 | Leere Räume löschen |
 | `MaxRoundDurationMin` | 30 | Sicherheitsnetz |
@@ -55,6 +56,8 @@ docker run -d --name xc-server --restart unless-stopped \
 ```
 - REST nur an `127.0.0.1` binden (oder ins Docker-Netz des Proxys hängen), damit es nur über den Proxy erreichbar ist.
 - Nginx Proxy Manager: Proxy-Host `xc.<domain>` → `http://<host>:5180`, SSL per Let's Encrypt. WebSockets sind nicht nötig.
+- Map-Weitergabe lädt Maps per `PUT /maps/{hash}` hoch (bis `MaxSharedMapMb`, 50 MB): im Proxy-Host unter *Advanced* `client_max_body_size 60m;` setzen, falls der Proxy kleinere Uploads begrenzt.
+- Checkliste Umzug: Ports wie oben, `ServerUrl` der Spieler auf `https://xc.<domain>`, `curl …/status`, Smoke-Test mit dem FakeClient, danach ein Spieltest in VR.
 - Container läuft als Nicht-Root-Benutzer `app`. Kein Zustand auf der Platte, ein Neustart löscht alle Räume.
 
 ## Prüfen

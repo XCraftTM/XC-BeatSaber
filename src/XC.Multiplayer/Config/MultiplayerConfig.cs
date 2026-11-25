@@ -19,6 +19,12 @@ namespace XC.Multiplayer.Config
         /// </summary>
         public float JumpInLoadBufferSec { get; set; } = 6f;
 
+        /// <summary>
+        /// Others in levels (spectating, avatars, lane notes) are shown this far behind real time,
+        /// so their note events have arrived when their notes get there (buffer, #3 stage B).
+        /// </summary>
+        public float ReplayDelaySec { get; set; } = 0.75f;
+
         /// <summary>Volume of the round's song in the lobby (#4), 0..1; 0 turns it off.</summary>
         public float LobbyMusicVolume { get; set; } = 0.8f;
 

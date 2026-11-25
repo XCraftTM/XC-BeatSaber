@@ -22,7 +22,7 @@ tools/harness/xcharness.py  ──schreibt──►  <Spiel>/UserData/XC.TestHar
 | `state` | – | `contexts`, aktive `flow`-Coordinators, sichtbare `buttons`, `toggles` (`label`, `on`), `texts`, `lastLevelResult` |
 | `click` | `text`, optional `index` | klickt den sichtbaren Button mit genau diesem Text (Groß/klein egal). Symbol-Knöpfe ohne Text heißen `hint:<Tooltip>`; `text` `hint:Anfang` trifft den Tooltip-Anfang |
 | `toggle` | `label`, `value` | setzt den sichtbaren Schalter, dessen Beschriftung mit `label` beginnt |
-| `screenshot` | `file` | PNG unter `screenshots/` (Unity `ScreenCapture`) |
+| `screenshot` | `file`, optional `yaw`/`pitch` (Grad) | PNG unter `screenshots/` (Unity `ScreenCapture`); mit `yaw`/`pitch` wird die Kamera für ein Bild gedreht (Seitenblick auf Avatare und Bahnen) |
 | `log` | `text` | schreibt `[MARK] text` ins Spiel-Log |
 | `pause` | – | pausiert das laufende Level (`PauseController.Pause()`) |
 | `set-string` | `label`, `value` | füllt ein BSML-Textfeld wie über die Tastatur |
@@ -77,6 +77,8 @@ Voraussetzungen: Sealskin „Gaming Desktop" läuft, Steam ist darin angemeldet 
 | `mp-suggest.json` | Bot schlägt Song + No Fail vor, Host übernimmt beides über die Original-Spielerliste | ✅ 25.11.2026 |
 | `mp-join-download.json` | Phase 3: Bot ist Host mit echter BeatSaver-Map, Spiel tritt per Code bei, lädt die Map automatisch, spielt die Runde | ✅ 25.11.2026 |
 | `mp-lobby-ui.json` | Lobby-Leiste: Code verdeckt, zeigen, neuer Code, öffentlich; Bot tritt bei, Spiel verlässt den Raum und tritt über den Original-Server-Browser wieder bei | ✅ 25.11.2026 |
+| `mp-sync.json` | Sync mit anderen: Bots hosten Gloom (d7fa, Hard) und schlagen ihre Noten wirklich (Schwünge zur Notenzeit, Notenereignisse); das Spiel spielt mit, Drift wird gemessen, Bahnen mit Noten-Modellen, Seitenblick-Screenshots, Original-Pausenmenü ohne Restart bei laufendem Song | – |
+| `mp-quickplay-pool.json` | Quick Play ohne Vorschlag: Server wählt einen Song aus seinem Pool, das Spiel lädt ihn von BeatSaver, Runde startet | ✅ 25.11.2026 |
 | `mp-quickplay.json` | Quick Play: Original-Auswahl (All), Bot tritt demselben Quick-Play-Raum bei und schlägt einen Song vor, alle bereit → Server wählt, wartet auf Maps, Countdown mit Gong, READY/SET/GO, synchroner Start | ✅ 25.11.2026 |
 | `mp-online-button.json` | Knopf „Online“ im Hauptmenü öffnet XC Multiplayer (XC-Einstellungen links), Zurück führt ins Hauptmenü | ✅ 25.11.2026 |
 | `mp-room-options.json` | Raumoptionen: reihum wählen, eigene Schwierigkeit (Bots Hard, Spiel wechselt im Pausenmenü auf Expert und steigt wieder ein), 2-s-Countdown, Ergebnisse überspringen, danach ist Bot1 dran | ✅ 25.11.2026 |

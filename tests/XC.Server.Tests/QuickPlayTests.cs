@@ -94,6 +94,36 @@ namespace XC.Server.Tests
         }
 
         [Fact]
+        public void QuickPlay_NoSuggestion_PicksFromServerPool_WithAllowedDifficulty()
+        {
+            var options = new XcServerOptions { MapWaitSec = 0, StartCountdownSec = 0 };
+            options.SongPool.Add(new PoolSong { LevelId = "custom_level_AA", SongName = "Only hard", Difficulties = { Difficulty.Hard } });
+            options.SongPool.Add(new PoolSong { LevelId = "custom_level_BB", SongName = "Easy one", Difficulties = { Difficulty.Easy, Difficulty.ExpertPlus } });
+            var f = new HubFixture(options);
+            string code = f.Hub.FindQuickPlayRoom(DifficultyMask.Easy)!;
+            foreach (int id in new[] { 1, 2 })
+            {
+                f.Connect(id);
+                f.Send(id, new JoinRoomPacket { RoomCode = code });
+            }
+
+            Ready(f, 1, 2);
+            f.Hub.Tick();
+
+            LevelSelection picked = f.Sink.LastTo<SelectLevelPacket>(2).Selection;
+            Assert.Equal("custom_level_BB", picked.Level.LevelId);
+            Assert.Equal(Difficulty.Easy, picked.Level.Difficulty);
+        }
+
+        [Fact]
+        public void Pool_SkipsSongsWithoutAllowedDifficulty()
+        {
+            var pool = new[] { new PoolSong { LevelId = "custom_level_AA", Difficulties = { Difficulty.Hard } } };
+            Assert.Null(Rooms.QuickPlayCoordinator.FromPool(pool, DifficultyMask.Easy | DifficultyMask.Normal, new System.Random(1)));
+            Assert.Equal(Difficulty.Hard, Rooms.QuickPlayCoordinator.FromPool(pool, DifficultyMask.All, new System.Random(1))!.Level.Difficulty);
+        }
+
+        [Fact]
         public void QuickPlay_HalfReady_StartsAfterWait()
         {
             HubFixture f = Real();

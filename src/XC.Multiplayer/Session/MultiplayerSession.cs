@@ -40,7 +40,6 @@ namespace XC.Multiplayer.Session
 
         private XcConnection? _connection;
         private (string Code, string HostKey)? _pendingJoin;
-        private bool _switchDifficultyPending;
         private UserInfo? _userInfo;
 
         public MultiplayerSession(IXcModuleState<MultiplayerModule> state, SiraLog log, JsonConfigStore configStore,
@@ -163,8 +162,13 @@ namespace XC.Multiplayer.Session
 
         public void SetReady(bool ready) => SendPlayerState(ready, Room?.LocalPlayer?.MapAvailability ?? MapAvailability.Unknown);
 
+        /// <summary>
+        /// Reports the map state. Custom rooms: ready needs the map. Quick Play: ready means
+        /// "start when you like", so it stays while the picked map downloads (the server waits).
+        /// </summary>
         public void ReportMapAvailability(MapAvailability availability) =>
-            SendPlayerState(Room?.LocalPlayer?.IsReady == true && availability == MapAvailability.Ready, availability);
+            SendPlayerState(Room?.LocalPlayer?.IsReady == true
+                && (availability == MapAvailability.Ready || (Room.Kind == RoomKind.QuickPlay && availability != MapAvailability.Unavailable)), availability);
 
         public void SelectLevel(LevelSelection selection) => _connection?.Send(new SelectLevelPacket { Selection = selection });
 
@@ -228,12 +232,15 @@ namespace XC.Multiplayer.Session
                 return;
             }
 
-            float nowSec = (ServerTimeMs - room.RoundStartTimeServerMs) / 1000f;
+            // Spectators run ReplayDelaySec behind the players: the watched player's note
+            // events are there before their notes reach the spectator (buffer).
+            long delayedStartMs = room.RoundStartTimeServerMs + (long)(Config.ReplayDelaySec * 1000f);
+            float nowSec = (ServerTimeMs - delayedStartMs) / 1000f;
             Round = new ActiveRound(room.Selection, participants, allowScoreSubmission: false)
             {
                 IsSpectating = true,
                 SpectateTargetId = participants[0],
-                StartTimeServerMs = room.RoundStartTimeServerMs,
+                StartTimeServerMs = delayedStartMs,
                 JoinOffsetSec = System.Math.Max(0f, nowSec + Config.JumpInLoadBufferSec),
             };
             _log.Info($"Spectating {room.NameOf(Round.SpectateTargetId)} from {Round.JoinOffsetSec:F1} s.");
@@ -312,18 +319,6 @@ namespace XC.Multiplayer.Session
             NotifyChanged();
         }
 
-        /// <summary>
-        /// In a running round: play on with another difficulty. The level is left and joined
-        /// again at the shared position (like jump-in) once the menu is back.
-        /// </summary>
-        public void SwitchDifficulty(Difficulty difficulty)
-        {
-            PlayerOptions current = Room?.Options.TryGetValue(Room.LocalPlayerId, out PlayerOptions? own) == true ? own! : new PlayerOptions();
-            SetOwnOptions(new PlayerOptions { HasDifficulty = true, Difficulty = difficulty, HasModifiers = current.HasModifiers, Modifiers = current.Modifiers });
-            _switchDifficultyPending = true;
-            _log.Info($"Switching to {difficulty}: leaving the level and joining again.");
-        }
-
         public void StartRound(bool force) => _connection?.Send(new StartRequestPacket { Force = force });
 
         public void SendLevelLoaded(bool success) => _connection?.Send(new LevelLoadedPacket { Success = success });
@@ -348,12 +343,6 @@ namespace XC.Multiplayer.Session
         internal void SetInLevel(bool inLevel)
         {
             IsInLevel = inLevel;
-            if (!inLevel && _switchDifficultyPending)
-            {
-                _switchDifficultyPending = false;
-                JoinRound();
-            }
-
             if (!inLevel)
             {
                 LevelEnded?.Invoke();

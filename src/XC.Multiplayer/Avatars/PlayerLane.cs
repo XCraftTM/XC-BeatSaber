@@ -43,6 +43,9 @@ namespace XC.Multiplayer.Avatars
             };
         }
 
+        /// <summary>The lane's root (parallel to the local track, starting at the player).</summary>
+        public Transform Root => _root.transform;
+
         /// <summary>True while the miss flash is shown (tests/logs).</summary>
         public bool IsFlashing => Time.unscaledTime < _flashUntil;
 

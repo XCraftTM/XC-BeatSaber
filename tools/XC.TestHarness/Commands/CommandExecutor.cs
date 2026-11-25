@@ -328,9 +328,84 @@ namespace XC.TestHarness.Commands
             string name = command.Text("file", DateTime.Now.ToString("HHmmss"));
             string path = Path.Combine(_host.ScreenshotDir, name + ".png");
 
+            // Optional view direction (degrees): turns the camera for this one frame.
+            float yaw = command.Args.Value<float?>("yaw") ?? 0f;
+            float pitch = command.Args.Value<float?>("pitch") ?? 0f;
+            if (yaw != 0f || pitch != 0f)
+            {
+                Camera? camera = Camera.main;
+                if (camera == null)
+                {
+                    throw new InvalidOperationException("No main camera.");
+                }
+
+                new GameObject("XC.Harness.TurnedScreenshot").AddComponent<TurnedScreenshot>().Run(camera.transform, yaw, pitch, path);
+                return new JObject { ["path"] = path };
+            }
+
             // Written at the end of the frame; the runner waits for the file.
             ScreenCapture.CaptureScreenshot(path);
             return new JObject { ["path"] = path };
+        }
+
+        /// <summary>Turns the camera after everything else moved it, captures the frame, turns it back.</summary>
+        private sealed class TurnedScreenshot : MonoBehaviour
+        {
+            private Transform? _camera;
+            private Quaternion _turn;
+            private string _path = string.Empty;
+            private int _frames;
+
+            public void Run(Transform camera, float yaw, float pitch, string path)
+            {
+                _camera = camera;
+                _turn = Quaternion.Euler(pitch, yaw, 0f);
+                _path = path;
+            }
+
+            private void LateUpdate()
+            {
+                if (_camera == null)
+                {
+                    Destroy(gameObject);
+                    return;
+                }
+
+                // Two frames turned so bloom/trails settle, the second one is captured.
+                Quaternion original = _camera.rotation;
+                _camera.rotation = _turn * original;
+                if (++_frames == 2)
+                {
+                    StartCoroutine(CaptureAndRestore(original));
+                }
+                else
+                {
+                    StartCoroutine(Restore(original));
+                }
+            }
+
+            private System.Collections.IEnumerator Restore(Quaternion original)
+            {
+                yield return new WaitForEndOfFrame();
+                if (_camera != null)
+                {
+                    _camera.rotation = original;
+                }
+            }
+
+            private System.Collections.IEnumerator CaptureAndRestore(Quaternion original)
+            {
+                yield return new WaitForEndOfFrame();
+                Texture2D shot = ScreenCapture.CaptureScreenshotAsTexture();
+                File.WriteAllBytes(_path, shot.EncodeToPNG());
+                Destroy(shot);
+                if (_camera != null)
+                {
+                    _camera.rotation = original;
+                }
+
+                Destroy(gameObject);
+            }
         }
 
         private JObject Mark(HarnessCommand command)

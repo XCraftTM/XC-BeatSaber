@@ -179,7 +179,13 @@ namespace XC.FakeClient
             if (InRoom && nowLocalMs >= _nextPoseLocalMs)
             {
                 _nextPoseLocalMs = nowLocalMs + PoseSendIntervalMs;
-                Connection.Send(new PoseUpdatePacket { Pose = SimulatedPose(nowLocalMs / 1000.0) });
+                PlayerPose pose = SimulatedPose(nowLocalMs / 1000.0);
+                if (Notes != null && _startTimeServerMs != null && !_finishedRound)
+                {
+                    SwingAtNotes(pose, (Connection.ServerTimeMs - _startTimeServerMs.Value) / 1000.0);
+                }
+
+                Connection.Send(new PoseUpdatePacket { Pose = pose });
             }
 
             if (_autoHost && IsHost && Phase == RoomPhase.Lobby)
@@ -393,6 +399,90 @@ namespace XC.FakeClient
             };
         }
 
+        // Bot swings: the hand reaches the note in this time and the blade sweeps through it.
+        private const double ReachSec = 0.45;
+        private const double SwingBeforeSec = 0.2;
+        private const double SwingAfterSec = 0.15;
+        private const float SwingRad = 1.1f;
+
+        // Game cut direction (0 up … 8 any) → rotation of the cut around the flight axis (degrees, like the game).
+        private static readonly float[] CutAngleDeg = { 180f, 0f, -90f, 90f, -135f, 135f, -45f, 45f, 0f };
+
+        /// <summary>
+        /// With a note map the bot plays its notes: each hand moves to its next note of its
+        /// colour and swings through it in the cut direction at the note's time (sync tests:
+        /// the swings must line up with the notes on the bot's lane).
+        /// </summary>
+        private void SwingAtNotes(PlayerPose pose, double songSec)
+        {
+            for (byte color = 0; color <= 1; color++)
+            {
+                int index = NextNote(color, songSec - SwingAfterSec);
+                if (index < 0)
+                {
+                    continue;
+                }
+
+                NoteEvent note = Notes!.Notes[index];
+                double until = note.NoteTimeSec - songSec;
+                float reach = (float)Math.Max(0.0, Math.Min(1.0, 1.0 - (until - SwingBeforeSec) / ReachSec));
+                float[] rest = color == 0 ? pose.LeftHand : pose.RightHand;
+                float x = (Math.Min(3, (int)note.LineIndex) - 1.5f) * 0.45f;
+                float y = 0.85f + Math.Min(2, (int)note.LineLayer) * 0.35f;
+                const float z = 0.55f;
+
+                // Blade: wound up before the note, sweeping through it in the cut direction.
+                float phase = (float)Math.Max(-1.0, Math.Min(1.0, -until / (until > 0 ? SwingBeforeSec : SwingAfterSec)));
+                float pitch = reach * SwingRad * phase;
+                float roll = CutAngleDeg[Math.Min(8, Math.Max(0, Notes.CutDirections[index]))] * (float)Math.PI / 180f;
+                float[] q = Multiply(AxisAngle(0f, 0f, 1f, roll), AxisAngle(1f, 0f, 0f, pitch));
+                float[] hand =
+                {
+                    Lerp(rest[0], x, reach), Lerp(rest[1], y, reach), Lerp(rest[2], z, reach),
+                    q[0], q[1], q[2], q[3],
+                };
+                if (color == 0)
+                {
+                    pose.LeftHand = hand;
+                }
+                else
+                {
+                    pose.RightHand = hand;
+                }
+            }
+        }
+
+        private int NextNote(byte color, double fromSec)
+        {
+            var notes = Notes!.Notes;
+            for (int i = 0; i < notes.Count; i++)
+            {
+                if (notes[i].Color == color && notes[i].NoteTimeSec >= fromSec)
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        private static float Lerp(float a, float b, float t) => a + (b - a) * t;
+
+        private static float[] AxisAngle(float x, float y, float z, float angle)
+        {
+            float s = (float)Math.Sin(angle / 2);
+            return new[] { x * s, y * s, z * s, (float)Math.Cos(angle / 2) };
+        }
+
+        /// <summary>Quaternion product a·b (xyzw): b first, then a.</summary>
+        private static float[] Multiply(float[] a, float[] b) => new[]
+        {
+            a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+            a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+            a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+            a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+        };
+
         /// <summary>Position + rotation from Euler angles (radians) as xyz + quaternion xyzw.</summary>
         private static float[] Transform(float x, float y, float z, float pitch, float yaw, float roll)
         {
@@ -481,9 +571,9 @@ namespace XC.FakeClient
         }
 
         /// <summary>Selection the host bot makes (the default id is fake and only bots understand it).</summary>
-        public static LevelSelection HostSelection(string levelId, string songName) => new LevelSelection
+        public static LevelSelection HostSelection(string levelId, string songName, Difficulty difficulty = Difficulty.Normal) => new LevelSelection
         {
-            Level = new LevelRef { LevelId = levelId, Characteristic = "Standard", Difficulty = Difficulty.Normal },
+            Level = new LevelRef { LevelId = levelId, Characteristic = "Standard", Difficulty = difficulty },
             SongName = songName,
             SongAuthor = "XC",
             Mapper = "FakeClient",

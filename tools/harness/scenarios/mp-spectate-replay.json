@@ -2,29 +2,156 @@
   "name": "mp-spectate-replay",
   "description": "Spectating stage B: two bots play the BeatSaber map 43a1f and send real note events for its notes (every tenth a miss). The game joins, watches Host1 and plays the map locally in sync without sabers; Host1's cuts are replayed (matching local notes dissolve).",
   "steps": [
-    {"name": "map for the bots' note events", "download_map": {"key": "43a1f", "var": "mapzip"}},
-    {"name": "bots host and start a round", "spawn_bots": {"count": 2, "song_sec": 200, "name": "Host", "args": ["--level", "custom_level_D265D40935983502AD6F05DDEB5417F3E37C2290", "--song-name", "you", "--note-map", "${mapzip}", "--note-difficulty", "Normal", "--min-players", "2"]}},
-    {"name": "read room code", "capture_bot_log": {"bots": "Host", "regex": "Created room ([A-Z0-9]{5})", "var": "code"}, "timeout": 30},
-    {"name": "bots are playing", "expect_bot_log": "Song starts in", "bots": "Host", "timeout": 30},
-    {"do": "click", "text": "XC"},
-    {"do": "click", "text": "Multiplayer"},
-    {"do": "click", "text": "Join via Code"},
-    {"do": "set-input", "value": "${code}"},
-    {"do": "click", "text": "Ok"},
-    {"name": "in the room", "expect": {"texts_contain": ["Players"]}, "timeout": 20},
-    {"name": "map present (downloads if missing)", "expect_log": "Map D265D409\\w+ is ready", "timeout": 15, "optional": true},
-    {"name": "spectate offered", "expect": {"buttons_contain": "Watch"}, "timeout": 20},
-    {"mark_log": true},
-    {"do": "click", "text": "Watch"},
-    {"name": "level loads", "expect": {"context": "gameplay"}, "timeout": 40},
-    {"name": "watching Host1", "expect_log": "Spectating Host1 from \\d+\\.\\d s", "timeout": 10},
-    {"name": "Host1's notes are replayed", "expect_log": "Spectator replay: \\d+ note event\\(s\\) of Host1 applied", "timeout": 40},
-    {"sleep": 2},
-    {"do": "screenshot", "file": "spectate-replay"},
-    {"do": "pause"},
-    {"sleep": 1},
-    {"do": "click", "text": "Menu"},
-    {"name": "back in the lobby", "expect": {"context": "menu"}, "timeout": 40},
-    {"name": "no errors", "expect_no_errors": true}
+    {
+      "name": "map for the bots' note events",
+      "download_map": {
+        "key": "43a1f",
+        "var": "mapzip"
+      }
+    },
+    {
+      "name": "bots host and start a round",
+      "spawn_bots": {
+        "count": 2,
+        "song_sec": 200,
+        "name": "Host",
+        "args": [
+          "--level",
+          "custom_level_D265D40935983502AD6F05DDEB5417F3E37C2290",
+          "--song-name",
+          "you",
+          "--note-map",
+          "${mapzip}",
+          "--note-difficulty",
+          "Normal",
+          "--min-players",
+          "2"
+        ]
+      }
+    },
+    {
+      "name": "read room code",
+      "capture_bot_log": {
+        "bots": "Host",
+        "regex": "Created room ([A-Z0-9]{5})",
+        "var": "code"
+      },
+      "timeout": 30
+    },
+    {
+      "name": "bots are playing",
+      "expect_bot_log": "Song starts in",
+      "bots": "Host",
+      "timeout": 30
+    },
+    {
+      "do": "click",
+      "text": "XC"
+    },
+    {
+      "do": "click",
+      "text": "Multiplayer"
+    },
+    {
+      "do": "click",
+      "text": "Join via Code"
+    },
+    {
+      "do": "set-input",
+      "value": "${code}"
+    },
+    {
+      "do": "click",
+      "text": "Ok"
+    },
+    {
+      "name": "in the room",
+      "expect": {
+        "texts_contain": [
+          "Players"
+        ]
+      },
+      "timeout": 20
+    },
+    {
+      "name": "map present (downloads if missing)",
+      "expect_log": "Map D265D409\\w+ is ready",
+      "timeout": 15,
+      "optional": true
+    },
+    {
+      "name": "spectate offered",
+      "expect": {
+        "buttons_contain": "Watch"
+      },
+      "timeout": 20
+    },
+    {
+      "mark_log": true
+    },
+    {
+      "do": "click",
+      "text": "Watch"
+    },
+    {
+      "name": "level loads",
+      "expect": {
+        "context": "gameplay"
+      },
+      "timeout": 40
+    },
+    {
+      "name": "watching Host1",
+      "expect_log": "Spectating Host1 from \\d+\\.\\d s",
+      "timeout": 10
+    },
+    {
+      "name": "Host1's notes are replayed",
+      "expect_log": "Spectator replay: \\d+ note event\\(s\\) of Host1 applied",
+      "timeout": 40
+    },
+    {
+      "sleep": 2
+    },
+    {
+      "name": "Host2's notes fly down their lane",
+      "expect_log": "Lane notes shown for Host2",
+      "timeout": 10
+    },
+    {
+      "do": "screenshot",
+      "file": "spectate-replay"
+    },
+    {
+      "do": "screenshot",
+      "file": "spectate-replay-left",
+      "yaw": -40
+    },
+    {
+      "do": "screenshot",
+      "file": "spectate-replay-right",
+      "yaw": 40
+    },
+    {
+      "do": "pause"
+    },
+    {
+      "sleep": 1
+    },
+    {
+      "do": "click",
+      "text": "Menu"
+    },
+    {
+      "name": "back in the lobby",
+      "expect": {
+        "context": "menu"
+      },
+      "timeout": 40
+    },
+    {
+      "name": "no errors",
+      "expect_no_errors": true
+    }
   ]
 }

@@ -30,6 +30,11 @@ namespace XC.Multiplayer.Gameplay
         private bool _countdownShown;
         private bool _released;
         private long _nextScoreSendServerMs;
+        private long _nextDriftCheckServerMs;
+        private int _driftChecks;
+        private const float DriftCheckSec = 2f;
+        private const float MaxDriftSec = 0.03f;
+        private const int DriftLogEvery = 5;
 
         public RoundGameplayController(IXcModuleState<MultiplayerModule> state, MultiplayerSession session, ISongStartGate gate,
             IScoreSource scores, Game.V1_40_8.ScoreSubmissionBlocker submissionBlocker, IStartCountdown countdown, SiraLog log)
@@ -62,6 +67,8 @@ namespace XC.Multiplayer.Gameplay
                 _gate.ReleaseAtRoundTime((nowServerMs - startServerMs) / MillisecondsPerSecond);
             }
 
+            CheckDrift(startServerMs, nowServerMs);
+
             if (_released && !_round.IsSpectating && nowServerMs >= _nextScoreSendServerMs)
             {
                 _nextScoreSendServerMs = nowServerMs + (long)(MillisecondsPerSecond / System.Math.Max(1, _session.Config.ScoreSendRateHz));
@@ -69,6 +76,36 @@ namespace XC.Multiplayer.Gameplay
                 snapshot.SongTimeMs = (int)System.Math.Max(0, nowServerMs - startServerMs);
                 _round.LastScore = snapshot;
                 _session.SendScore(snapshot);
+            }
+        }
+
+        /// <summary>
+        /// Keeps the song on the shared clock: measures the drift every <see cref="DriftCheckSec"/>
+        /// and seeks back when it is larger than <see cref="MaxDriftSec"/> (e.g. after audio hiccups).
+        /// </summary>
+        private void CheckDrift(long startServerMs, long nowServerMs)
+        {
+            if (!_released || nowServerMs < _nextDriftCheckServerMs)
+            {
+                return;
+            }
+
+            _nextDriftCheckServerMs = nowServerMs + (long)(DriftCheckSec * MillisecondsPerSecond);
+            float roundSec = (nowServerMs - startServerMs) / MillisecondsPerSecond;
+            float? drift = _gate.DriftSec(roundSec);
+            if (drift == null)
+            {
+                return;
+            }
+
+            if (System.Math.Abs(drift.Value) > MaxDriftSec)
+            {
+                _gate.Resync(roundSec);
+                _log.Info($"Song drifted {drift.Value * MillisecondsPerSecond:+0;-0} ms from the round clock, corrected.");
+            }
+            else if (++_driftChecks % DriftLogEvery == 1)
+            {
+                _log.Info($"Sync: song {drift.Value * MillisecondsPerSecond:+0;-0} ms from the round clock.");
             }
         }
 

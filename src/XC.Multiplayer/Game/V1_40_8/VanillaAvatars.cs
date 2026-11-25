@@ -75,6 +75,38 @@ namespace XC.Multiplayer.Game.V1_40_8
             return look;
         }
 
+        public async Task<AvatarLook?> CreateRandomLookAsync(int seed)
+        {
+            if (_collection == null || _playerData == null)
+            {
+                return null;
+            }
+
+            await _collection.anyAvatarCreated;
+            IAvatarSystem system = _collection.GetAvatarSystem(_playerData.playerData.selectedAvatarSystemTypeId);
+
+            // The game's randomizer uses UnityEngine.Random: seed it for a stable look, then restore.
+            UnityEngine.Random.State saved = UnityEngine.Random.state;
+            MultiplayerAvatarData entry;
+            try
+            {
+                UnityEngine.Random.InitState(seed);
+                entry = await system.__GetRandomizedMultiplayerAvatarsData();
+            }
+            finally
+            {
+                UnityEngine.Random.state = saved;
+            }
+
+            var look = new AvatarLook();
+            if (entry.data != null && entry.data.Length <= AvatarLook.MaxEntryBytes)
+            {
+                look.Entries.Add((entry.avatarTypeIdentifierHash, entry.data));
+            }
+
+            return look.Entries.Count > 0 ? look : null;
+        }
+
         public async Task<IAvatarView?> CreateAsync(AvatarLook look, Transform parent)
         {
             if (_collection == null || look.Entries.Count == 0)

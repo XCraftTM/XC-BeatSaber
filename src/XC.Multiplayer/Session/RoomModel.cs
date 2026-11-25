@@ -20,6 +20,8 @@ namespace XC.Multiplayer.Session
         private readonly Dictionary<int, AvatarLook> _avatarLooks = new Dictionary<int, AvatarLook>();
         private readonly Dictionary<int, int> _roundTripsMs = new Dictionary<int, int>();
         private readonly Dictionary<int, PlayerOptions> _options = new Dictionary<int, PlayerOptions>();
+        private const float PoseHistorySec = 3f;
+        private readonly Dictionary<int, Queue<(PlayerPose, float)>> _poseHistory = new Dictionary<int, Queue<(PlayerPose, float)>>();
         private readonly Dictionary<int, int> _downloadPercent = new Dictionary<int, int>();
         private readonly Dictionary<int, (PlayerPose Pose, float ReceivedTime)> _poses = new Dictionary<int, (PlayerPose, float)>();
 
@@ -158,6 +160,7 @@ namespace XC.Multiplayer.Session
             _players.Remove(playerId);
             _liveScores.Remove(playerId);
             _poses.Remove(playerId);
+            _poseHistory.Remove(playerId);
             _suggestions.Remove(playerId);
             _avatarLooks.Remove(playerId);
             _roundTripsMs.Remove(playerId);
@@ -204,7 +207,47 @@ namespace XC.Multiplayer.Session
 
         internal void SetLiveScore(int playerId, ScoreSnapshot score) => _liveScores[playerId] = score;
 
-        internal void SetPose(int playerId, PlayerPose pose, float receivedTime) => _poses[playerId] = (pose, receivedTime);
+        internal void SetPose(int playerId, PlayerPose pose, float receivedTime)
+        {
+            _poses[playerId] = (pose, receivedTime);
+            if (!_poseHistory.TryGetValue(playerId, out Queue<(PlayerPose, float)>? history))
+            {
+                history = new Queue<(PlayerPose, float)>();
+                _poseHistory[playerId] = history;
+            }
+
+            history.Enqueue((pose, receivedTime));
+            while (history.Count > 0 && receivedTime - history.Peek().Item2 > PoseHistorySec)
+            {
+                history.Dequeue();
+            }
+        }
+
+        /// <summary>
+        /// The pose of <paramref name="playerId"/> as it was <paramref name="delaySec"/> ago (the newest
+        /// sample at least that old, else the oldest kept); false if there is none.
+        /// </summary>
+        public bool TryGetDelayedPose(int playerId, float delaySec, float now, out PlayerPose pose)
+        {
+            pose = null!;
+            if (!_poseHistory.TryGetValue(playerId, out Queue<(PlayerPose, float)>? history) || history.Count == 0)
+            {
+                return false;
+            }
+
+            float wanted = now - delaySec;
+            bool found = false;
+            foreach ((PlayerPose p, float t) in history)
+            {
+                if (!found || t <= wanted)
+                {
+                    pose = p;
+                    found = true;
+                }
+            }
+
+            return found;
+        }
 
         internal void ClearLiveScores() => _liveScores.Clear();
     }

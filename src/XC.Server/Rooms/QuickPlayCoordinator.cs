@@ -8,8 +8,9 @@ using XC.Server.Configuration;
 namespace XC.Server.Rooms
 {
     /// <summary>
-    /// Runs a Quick Play room without a host: when enough players are ready and somebody
-    /// suggested a level, it picks the most suggested level (see <see cref="Vote"/>) and starts the room's
+    /// Runs a Quick Play room without a host: when enough players are ready, it picks the most
+    /// suggested level (see <see cref="Vote"/>), or a song of the server's pool if nobody suggested
+    /// one (<see cref="FromPool"/>), and starts the room's
     /// <see cref="StartSequence"/> with the ready players.
     /// </summary>
     /// <remarks>
@@ -35,12 +36,39 @@ namespace XC.Server.Rooms
 
         private readonly Room _room;
         private readonly XcServerOptions _options;
+        private readonly Random _random;
         private long? _partialReadySinceMs;
 
-        public QuickPlayCoordinator(Room room, XcServerOptions options)
+        public QuickPlayCoordinator(Room room, XcServerOptions options, Random? random = null)
         {
             _room = room;
             _options = options;
+            _random = random ?? new Random();
+        }
+
+        /// <summary>
+        /// A random pool song with a difficulty the room allows (random among those), or null.
+        /// </summary>
+        public static LevelSelection? FromPool(IReadOnlyList<PoolSong> pool, DifficultyMask allowed, Random random)
+        {
+            var candidates = pool
+                .Where(s => !string.IsNullOrWhiteSpace(s.LevelId))
+                .Select(s => (Song: s, Difficulties: s.Difficulties.Distinct().Where(d => allowed.Contains(d)).ToList()))
+                .Where(c => c.Difficulties.Count > 0)
+                .ToList();
+            if (candidates.Count == 0)
+            {
+                return null;
+            }
+
+            var (song, difficulties) = candidates[random.Next(candidates.Count)];
+            return new LevelSelection
+            {
+                Level = new LevelRef { LevelId = song.LevelId, Characteristic = "Standard", Difficulty = difficulties[random.Next(difficulties.Count)] },
+                SongName = song.SongName,
+                SongAuthor = song.SongAuthor,
+                Mapper = song.Mapper,
+            };
         }
 
         /// <summary>Called by the room every server tick and on joins/leaves.</summary>
@@ -60,13 +88,18 @@ namespace XC.Server.Rooms
             bool waitedLongEnough = _partialReadySinceMs != null
                 && nowMs - _partialReadySinceMs.Value >= (long)_options.QuickPlayPartialReadyWaitSec * MillisecondsPerSecond;
 
-            List<RoomMember> suggesters = _room.Members.Where(m => m.Suggestion.Level != null).ToList();
-            if ((!everybodyReady && !waitedLongEnough) || suggesters.Count == 0)
+            if (!everybodyReady && !waitedLongEnough)
             {
                 return;
             }
 
-            LevelSelection level = Vote(suggesters);
+            // Nobody suggested a song: the server's pool (if configured).
+            List<RoomMember> suggesters = _room.Members.Where(m => m.Suggestion.Level != null).ToList();
+            LevelSelection? level = suggesters.Count > 0 ? Vote(suggesters) : FromPool(_options.SongPool, _room.Difficulties, _random);
+            if (level == null)
+            {
+                return;
+            }
 
             // Quick Play plays without modifiers, like the vanilla Quick Play.
             _room.ApplySelection(new LevelSelection

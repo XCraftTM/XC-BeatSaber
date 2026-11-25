@@ -1,6 +1,7 @@
 #nullable enable
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using SiraUtil.Logging;
 using UnityEngine;
 using XC.Core.Api;
@@ -23,6 +24,9 @@ namespace XC.Multiplayer.Avatars
         private const float StalePoseSec = 3f;
         private const float MenuRadiusMetres = 4f;
 
+        // Players without avatar data (test bots, other clients) get a random game avatar after this.
+        private const float RandomLookAfterSec = 1.5f;
+
         // Spectating (#3): the watched player stands in front-left, so the viewer sees
         // them from behind-right (PLAN.md #3).
         private static readonly Vector3 SpectateTargetAnchor = new Vector3(-0.6f, 0f, 1.1f);
@@ -34,6 +38,9 @@ namespace XC.Multiplayer.Avatars
 
         private readonly MultiplayerSession _session;
         private readonly Game.Abstractions.IVanillaAvatars _gameAvatars;
+        private readonly Game.Abstractions.ISaberModels _sabers;
+        private readonly Game.Abstractions.ILaneNoteSource? _laneSource;
+        private readonly Dictionary<int, LaneNotes> _laneNotes = new Dictionary<int, LaneNotes>();
         private readonly SiraLog _log;
         private readonly bool _inLevel;
         private readonly Dictionary<int, RemoteAvatar> _avatars = new Dictionary<int, RemoteAvatar>();
@@ -43,8 +50,11 @@ namespace XC.Multiplayer.Avatars
         private bool _active;
 
         public AvatarRenderer(IXcModuleState<MultiplayerModule> state, MultiplayerSession session, Game.Abstractions.IVanillaAvatars gameAvatars,
-            SiraLog log, bool inLevel) : base(state)
+            Game.Abstractions.ISaberModels sabers, SiraLog log, bool inLevel,
+            [InjectOptional] Game.Abstractions.ILaneNoteSource? laneSource = null) : base(state)
         {
+            _sabers = sabers;
+            _laneSource = laneSource;
             _session = session;
             _gameAvatars = gameAvatars;
             _log = log;
@@ -89,7 +99,14 @@ namespace XC.Multiplayer.Avatars
                 return;
             }
 
-            lane.Pulse(PlayerLane.ColorFor(events[events.Count - 1]));
+            if (_laneNotes.TryGetValue(playerId, out LaneNotes? notes))
+            {
+                notes.Add(events);   // their notes fly down the lane
+            }
+            else
+            {
+                lane.Pulse(PlayerLane.ColorFor(events[events.Count - 1]));
+            }
         }
 
         protected override void OnModuleDisabled()
@@ -110,15 +127,28 @@ namespace XC.Multiplayer.Avatars
                     return;
                 }
 
-                avatar = new RemoteAvatar(room.NameOf(playerId), Material(), new Color(0f, 0.9f, 1f), new Color(0.9f, 0.15f, 0.2f), new Color(0.15f, 0.4f, 1f));
+                avatar = new RemoteAvatar(room.NameOf(playerId), Material(), new Color(0f, 0.9f, 1f), new Color(0.9f, 0.15f, 0.2f), new Color(0.15f, 0.4f, 1f), _inLevel);
                 _avatars[playerId] = avatar;
                 _log.Info($"Avatar created for {room.NameOf(playerId)} ({(_inLevel ? "level" : "menu")}).");
             }
 
-            if (!avatar.GameAvatarRequested && _gameAvatars.IsAvailable && room.AvatarLooks.TryGetValue(playerId, out AvatarLook? look))
+            if (!avatar.GameAvatarRequested && _gameAvatars.IsAvailable)
             {
-                avatar.MarkGameAvatarRequested();
-                _ = AttachGameAvatarAsync(avatar, look, room.NameOf(playerId));
+                if (room.AvatarLooks.TryGetValue(playerId, out AvatarLook? look))
+                {
+                    avatar.MarkGameAvatarRequested();
+                    _ = AttachGameAvatarAsync(avatar, Task.FromResult<AvatarLook?>(look), room.NameOf(playerId));
+                }
+                else if (Time.unscaledTime - avatar.CreatedTime > RandomLookAfterSec)
+                {
+                    avatar.MarkGameAvatarRequested();
+                    _ = AttachGameAvatarAsync(avatar, _gameAvatars.CreateRandomLookAsync(StableSeed(room.NameOf(playerId))), room.NameOf(playerId) + " (random look)");
+                }
+            }
+
+            if (_inLevel)
+            {
+                avatar.AttachSabers(_sabers);
             }
 
             avatar.SetVisible(fresh);
@@ -127,14 +157,42 @@ namespace XC.Multiplayer.Avatars
                 (Vector3 position, Quaternion rotation) = Anchor(room, playerId, slot);
                 avatar.SetAnchor(position, rotation);
                 UpdateLane(room, playerId, avatar, slot >= 0);
-                avatar.Apply(sample.Pose, Time.deltaTime, viewer);
+                // Levels: shown ReplayDelaySec behind, in step with their lane notes / the spectator's level.
+                PlayerPose pose = sample.Pose;
+                if (_inLevel && room.TryGetDelayedPose(playerId, _session.Config.ReplayDelaySec, Time.unscaledTime, out PlayerPose delayed))
+                {
+                    pose = delayed;
+                }
+
+                avatar.Apply(pose, Time.deltaTime, viewer);
             }
         }
 
-        private async System.Threading.Tasks.Task AttachGameAvatarAsync(RemoteAvatar avatar, AvatarLook look, string name)
+        /// <summary>FNV-1a of the name: the same seed (and random look) on every client.</summary>
+        private static int StableSeed(string name)
+        {
+            unchecked
+            {
+                uint hash = 2166136261;
+                foreach (char c in name)
+                {
+                    hash = (hash ^ c) * 16777619;
+                }
+
+                return (int)hash;
+            }
+        }
+
+        private async Task AttachGameAvatarAsync(RemoteAvatar avatar, Task<AvatarLook?> lookTask, string name)
         {
             try
             {
+                AvatarLook? look = await lookTask;
+                if (look == null)
+                {
+                    return;
+                }
+
                 Game.Abstractions.IAvatarView? view = await _gameAvatars.CreateAsync(look, avatar.Root);
                 if (view == null)
                 {
@@ -204,6 +262,45 @@ namespace XC.Multiplayer.Avatars
             {
                 _log.Info($"Lane of {room.NameOf(playerId)} flashed (miss {misses}).");
             }
+
+            UpdateLaneNotes(room, playerId, lane, wanted);
+        }
+
+        /// <summary>
+        /// Their notes fly down their lane when they play the same map as the local player
+        /// (same level and difficulty); otherwise the lane only pulses.
+        /// </summary>
+        private void UpdateLaneNotes(RoomModel room, int playerId, PlayerLane lane, bool wanted)
+        {
+            LevelSelection? own = _session.Round?.Selection;
+            LevelSelection? theirs = room.SelectionFor(playerId, room.Selection);
+            bool sameMap = own != null && theirs != null && own.Level.LevelId == theirs.Level.LevelId
+                && own.Level.Characteristic == theirs.Level.Characteristic && own.Level.Difficulty == theirs.Level.Difficulty;
+            wanted = wanted && sameMap && _laneSource != null && _session.Config.ShowOtherPlayersNotes;
+            if (!_laneNotes.TryGetValue(playerId, out LaneNotes? notes))
+            {
+                if (!wanted)
+                {
+                    return;
+                }
+
+                notes = new LaneNotes(lane.Root, Material(), _laneSource!);
+                _laneNotes[playerId] = notes;
+                _log.Info($"Lane notes shown for {room.NameOf(playerId)}.");
+            }
+
+            notes.SetVisible(wanted);
+            if (wanted)
+            {
+                // A spectator's level already runs ReplayDelaySec behind.
+                float delay = _session.Round?.IsSpectating == true ? 0f : _session.Config.ReplayDelaySec;
+                bool hadModels = notes.UsesGameModels;
+                notes.Update(_laneSource!.SongTime - delay);
+                if (!hadModels && notes.UsesGameModels)
+                {
+                    _log.Info($"Lane of {room.NameOf(playerId)} shows the game's note models.");
+                }
+            }
         }
 
         private Material Material()
@@ -226,6 +323,7 @@ namespace XC.Multiplayer.Avatars
                 _avatars[id].Destroy();
                 _avatars.Remove(id);
                 _lanes.Remove(id);   // destroyed with the avatar root
+                _laneNotes.Remove(id);
             }
         }
 
@@ -238,6 +336,7 @@ namespace XC.Multiplayer.Avatars
 
             _avatars.Clear();
             _lanes.Clear();
+            _laneNotes.Clear();
         }
     }
 }

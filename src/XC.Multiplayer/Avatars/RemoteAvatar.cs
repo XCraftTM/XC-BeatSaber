@@ -8,8 +8,9 @@ using XC.Protocol.Models;
 namespace XC.Multiplayer.Avatars
 {
     /// <summary>
-    /// One remote player: a head cube, two thin saber bars and a name tag, built from
-    /// primitives (MVP look, PLAN.md §3.3). Poses are smoothed towards the latest sample.
+    /// One remote player: the game's avatar (or a head cube until it is loaded), the game's
+    /// saber models in levels (thin bars as fallback) and a name tag. Poses are smoothed
+    /// towards the latest sample.
     /// </summary>
     internal sealed class RemoteAvatar
     {
@@ -26,10 +27,16 @@ namespace XC.Multiplayer.Avatars
         private readonly Transform _right;
         private readonly FloatingScreen _nameScreen;
         private Game.Abstractions.IAvatarView? _gameAvatar;
+        private Game.Abstractions.IRemoteSaber? _leftSaber;
+        private Game.Abstractions.IRemoteSaber? _rightSaber;
+        private bool _sabersRequested;
+        private bool _inLevel;
         private bool _gameAvatarRequested;
 
-        public RemoteAvatar(string name, Material material, Color headColor, Color leftColor, Color rightColor)
+        public RemoteAvatar(string name, Material material, Color headColor, Color leftColor, Color rightColor, bool inLevel)
         {
+            _inLevel = inLevel;
+            CreatedTime = Time.unscaledTime;
             _root = new GameObject("XC.Avatar." + name);
             _head = CreatePart("Head", PrimitiveType.Cube, new Vector3(HeadSizeMetres, HeadSizeMetres, HeadSizeMetres), Vector3.zero, material, headColor);
             _left = CreatePart("LeftSaber", PrimitiveType.Cube, new Vector3(SaberThicknessMetres, SaberThicknessMetres, SaberLengthMetres),
@@ -44,6 +51,9 @@ namespace XC.Multiplayer.Avatars
             text.fontSize = 4f;
         }
 
+        /// <summary>When this avatar was created (unscaled time).</summary>
+        public float CreatedTime { get; }
+
         /// <summary>The root all parts (and the game avatar) hang under.</summary>
         public Transform Root => _root.transform;
 
@@ -57,6 +67,37 @@ namespace XC.Multiplayer.Avatars
         {
             _gameAvatar = view;
             _head.GetChild(0).gameObject.SetActive(false);
+            if (!_inLevel)
+            {
+                // Lobby: hands only, like the vanilla lobby.
+                ShowBars(false);
+            }
+        }
+
+        /// <summary>Levels: the game's saber models instead of the bars (tried once).</summary>
+        public void AttachSabers(Game.Abstractions.ISaberModels sabers)
+        {
+            if (_sabersRequested)
+            {
+                return;
+            }
+
+            _sabersRequested = true;
+            _leftSaber = sabers.Create(true, _left);
+            _rightSaber = sabers.Create(false, _right);
+            if (_leftSaber != null && _rightSaber != null)
+            {
+                ShowBars(false);
+            }
+        }
+
+        /// <summary>True once the game's saber models are shown.</summary>
+        public bool HasGameSabers => _leftSaber != null && _rightSaber != null;
+
+        private void ShowBars(bool visible)
+        {
+            _left.GetChild(0).gameObject.SetActive(visible);
+            _right.GetChild(0).gameObject.SetActive(visible);
         }
 
         /// <summary>Places the avatar's play space in the local scene.</summary>
@@ -75,6 +116,8 @@ namespace XC.Multiplayer.Avatars
             Follow(_left, pose.LeftHand, t);
             Follow(_right, pose.RightHand, t);
             _gameAvatar?.SetPose(_head.localPosition, _head.localRotation, _left.localPosition, _left.localRotation, _right.localPosition, _right.localRotation);
+            _leftSaber?.Update();
+            _rightSaber?.Update();
 
             // The name tag floats above the head and turns to the local player.
             _nameScreen.transform.position = _head.position + NameOffset;
@@ -84,6 +127,8 @@ namespace XC.Multiplayer.Avatars
         public void Destroy()
         {
             _gameAvatar?.Destroy();
+            _leftSaber?.Destroy();
+            _rightSaber?.Destroy();
             Object.Destroy(_root);
         }
 

@@ -445,7 +445,7 @@ IDs der aktivierten BSIPA-Plugins (≤ 200, je ≤ 48 Zeichen). Wird nach `Welco
 
 ### RoomCountdown
 
-**Id** 38 · **Version** 1 · **Kanal** ReliableOrdered. `Stage` `StartStage` (byte: `None` 0, `WaitingForMaps` 1, `Countdown` 2) + `EndServerMs` int64 (Frist bzw. Startzeit, 0 bei `None`). Gilt für eigene Räume (nach *Start*) und Quick Play: Quick Play startet, wenn alle bereit sind oder mindestens die Hälfte `QuickPlayPartialReadyWaitSec` (30 s) lang; der Server wählt per Abstimmung den meistgewünschten Vorschlag (gleiches Level und gleiche Schwierigkeit, bei Gleichstand der zuerst gemachte; ohne Modifier), schickt `SelectLevel` und beginnt mit `WaitingForMaps` (Kandidaten = die Bereiten; wer dabei Unready drückt, fällt raus).
+**Id** 38 · **Version** 1 · **Kanal** ReliableOrdered. `Stage` `StartStage` (byte: `None` 0, `WaitingForMaps` 1, `Countdown` 2) + `EndServerMs` int64 (Frist bzw. Startzeit, 0 bei `None`). Gilt für eigene Räume (nach *Start*) und Quick Play: Quick Play startet, wenn alle bereit sind oder mindestens die Hälfte `QuickPlayPartialReadyWaitSec` (30 s) lang; der Server wählt per Abstimmung den meistgewünschten Vorschlag (gleiches Level und gleiche Schwierigkeit, bei Gleichstand der zuerst gemachte; ohne Modifier), schickt `SelectLevel` (ohne Vorschlag: zufälliger Song aus dem `SongPool` des Servers) und beginnt mit `WaitingForMaps` (Kandidaten = die Bereiten; wer dabei Unready drückt, fällt raus).
 
 ### PickerChanged
 
@@ -453,7 +453,7 @@ IDs der aktivierten BSIPA-Plugins (≤ 200, je ≤ 48 Zeichen). Wird nach `Welco
 
 ### SetPlayerOptions / PlayerOptions
 
-**Id** 41 / 42 · **Version** 1. `PlayerOptions`: bool `HasDifficulty` + byte `Difficulty` + bool `HasModifiers` + uint32 `Modifiers` (ohne Song-Geschwindigkeit). Der Client meldet seine eigene Wahl, der Server verteilt sie (auch an Neue beim Beitritt). Wirkt nur, wenn `RoomSettings.PerPlayerDifficulty`/`PerPlayerModifiers` an ist; jeder Client startet das Level dann mit seiner Wahl, Zuschauer mit der des Ziels. Ein Teilnehmer, der das Level mit `Quit` verlassen hat (z. B. Schwierigkeit wechseln), darf per `JoinRound` wieder einsteigen.
+**Id** 41 / 42 · **Version** 1. `PlayerOptions`: bool `HasDifficulty` + byte `Difficulty` + bool `HasModifiers` + uint32 `Modifiers` (ohne Song-Geschwindigkeit). Der Client meldet seine eigene Wahl, der Server verteilt sie (auch an Neue beim Beitritt). Wirkt nur, wenn `RoomSettings.PerPlayerDifficulty`/`PerPlayerModifiers` an ist; jeder Client startet das Level dann mit seiner Wahl, Zuschauer mit der des Ziels. Ein Teilnehmer, der das Level mit `Quit` verlassen hat, darf per `JoinRound` wieder einsteigen.
 
 ### MapProgress / PlayerMapProgress
 

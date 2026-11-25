@@ -1,6 +1,6 @@
 {
   "name": "mp-avatars",
-  "description": "Phase 5: bots send poses and the game's real avatar look; the game shows them as its own avatars (BeatAvatar) in the lobby and the level. Lanes layout: shared ring, a bot's lane flashes red on a miss.",
+  "description": "Phase 5: bots send poses and the game's real avatar look; the game shows them as its own avatars (BeatAvatar) in the lobby and the level (a bot without avatar data gets a random game avatar); the game's saber models in the level, the others' notes on their lanes. Lanes layout: shared ring, a bot's lane flashes red on a miss.",
   "steps": [
     {
       "name": "main menu",
@@ -85,10 +85,10 @@
       "timeout": 20
     },
     {
-      "name": "two bots join",
+      "name": "a bot with the game's avatar look joins",
       "spawn_bots": {
         "room": "${code}",
-        "count": 2,
+        "count": 1,
         "song_sec": 60,
         "name": "Bot",
         "args": [
@@ -98,11 +98,20 @@
       }
     },
     {
+      "name": "a bot without avatar data joins",
+      "spawn_bots": {
+        "room": "${code}",
+        "count": 1,
+        "song_sec": 60,
+        "name": "Guest"
+      }
+    },
+    {
       "name": "bots in the vanilla player list",
       "expect": {
         "texts_contain": [
           "Bot1",
-          "Bot2"
+          "Guest1"
         ]
       },
       "timeout": 40
@@ -118,6 +127,11 @@
       "timeout": 20
     },
     {
+      "name": "random game avatar for the bot without avatar data",
+      "expect_log": "Game avatar shown for Guest1 \\(random look\\) \\(menu\\)",
+      "timeout": 20
+    },
+    {
       "name": "shader in use",
       "expect_log": "Avatar shader: ",
       "timeout": 5
@@ -128,6 +142,16 @@
     {
       "do": "screenshot",
       "file": "avatars-lobby"
+    },
+    {
+      "do": "screenshot",
+      "file": "avatars-lobby-left",
+      "yaw": -80
+    },
+    {
+      "do": "screenshot",
+      "file": "avatars-lobby-right",
+      "yaw": 80
     },
     {
       "do": "click",
@@ -190,16 +214,41 @@
       "timeout": 20
     },
     {
+      "name": "the game's saber models for the others",
+      "expect_log": "Saber model for other players: (?!none)",
+      "timeout": 10
+    },
+    {
+      "name": "their notes fly down their lanes",
+      "expect_log": "Lane notes shown for (Bot|Guest)1",
+      "timeout": 10
+    },
+    {
+      "name": "with the game's note models",
+      "expect_log": "Lane of (Bot|Guest)1 shows the game's note models",
+      "timeout": 15
+    },
+    {
       "sleep": 4
     },
     {
       "name": "lanes: a bot's lane flashes red on a miss",
-      "expect_log": "Lane of Bot\\d flashed \\(miss \\d+\\)",
+      "expect_log": "Lane of (Bot|Guest)\\d flashed \\(miss \\d+\\)",
       "timeout": 20
     },
     {
       "do": "screenshot",
       "file": "avatars-level"
+    },
+    {
+      "do": "screenshot",
+      "file": "avatars-level-left",
+      "yaw": -40
+    },
+    {
+      "do": "screenshot",
+      "file": "avatars-level-right",
+      "yaw": 40
     },
     {
       "do": "pause"

@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using IPA.Utilities;
 using SiraUtil.Logging;
 using XC.Multiplayer.Game.Abstractions;
 
@@ -21,6 +22,7 @@ namespace XC.Multiplayer.Game.V1_40_8
         private PauseController? _pause;
         private float _levelStartSongTime;
         private float _timeScale = 1f;
+        private AudioTimeSyncController? _audio;
 
         public SongStartGate(SiraLog log) => _log = log;
 
@@ -62,6 +64,22 @@ namespace XC.Multiplayer.Game.V1_40_8
             _log.Info($"Resynchronized to {roundSec:F2} s after the start.");
         }
 
+        public float? DriftSec(float roundSec)
+        {
+            if (!_releasing || _audio == null || _audio.state != AudioTimeSyncController.State.Playing)
+            {
+                return null;
+            }
+
+            // StartSong/SeekTo(offset): the audio plays startSongTime + offset * timeScale, offset = held + round − level start.
+            // songTime (what notes use) trails the audio by the map's song offset and the player's audio latency
+            // calibration (AudioTimeSyncController: songTime = audioTime − (songTimeOffset + _audioLatency)); that is
+            // intended per player, so it is added back to compare the audio itself with the round clock.
+            float expected = _levelStartSongTime + (_heldOffsetSec + roundSec - LevelStartRoundSec) * _timeScale;
+            float audioTime = _audio.songTime + _audio.songTimeOffset + FieldAccessor<AudioTimeSyncController, float>.Get(_audio, "_audioLatency");
+            return (audioTime - expected) / _timeScale;
+        }
+
         /// <summary>Hooks the pause controller of this level (called once the scene exists).</summary>
         internal void AttachPauseController()
         {
@@ -95,6 +113,7 @@ namespace XC.Multiplayer.Game.V1_40_8
         private void ReadLevelStart()
         {
             AudioTimeSyncController? audio = UnityEngine.Object.FindObjectOfType<AudioTimeSyncController>();
+            _audio = audio;
             _levelStartSongTime = audio?.startSongTime ?? 0f;
             _timeScale = audio != null && audio.timeScale > 0f ? audio.timeScale : 1f;
         }

@@ -31,6 +31,12 @@ namespace XC.Multiplayer.Game.Abstractions
         /// <summary>Jumps to the position matching <paramref name="roundSec"/>, e.g. after a pause (E3).</summary>
         void Resync(float roundSec);
 
+        /// <summary>
+        /// How far the running song is ahead (+) or behind (−) of where it should be at round
+        /// time <paramref name="roundSec"/>, in seconds; null while not playing.
+        /// </summary>
+        float? DriftSec(float roundSec);
+
         /// <summary>Raised when the player resumes after a pause.</summary>
         event Action? Resumed;
     }

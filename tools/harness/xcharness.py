@@ -225,6 +225,9 @@ def check_state(state, expect):
     for wanted in as_list(expect.get("flow_contains")):
         if wanted not in state.get("flow", []):
             problems.append(f"flow coordinator {wanted} not active ({state.get('flow')})")
+    for unwanted in as_list(expect.get("buttons_not_contain")):
+        if any(unwanted.lower() == item.lower() for item in state.get("buttons", [])):
+            problems.append(f"buttons still contain '{unwanted}'")
     for unwanted in as_list(expect.get("texts_not_contain")):
         if any(unwanted.lower() in item.lower() for item in state.get("texts", [])):
             problems.append(f"texts still contain '{unwanted}'")

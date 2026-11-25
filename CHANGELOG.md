@@ -19,9 +19,19 @@
 - Raumeinstellungen als eigener Tab rechts (Zahnrad) statt unter *Start*; Schwierigkeitsauswahl mit Hintergrund, kompaktere Song-Karte, breitere Bahnen.
 - Quick Play wählt per Abstimmung (meistgewünscht, bei Gleichstand der erste Vorschlag); Raum-Codes ohne anstößige Buchstabenfolgen (Ideen aus BeatUpRcelyte).
 - Behoben: Spielerliste konnte beim Beitritt eine NullReferenceException werfen (leere Zellentexte).
-- Raumoptionen: Song-Auswahl-Modi (Host, Abstimmung, reihum, zufälliger Spieler; Paket `PickerChanged` 40), eigene Schwierigkeit/Modifier pro Spieler (`SetPlayerOptions` 41/`PlayerOptions` 42), Schwierigkeit wechseln im Pausenmenü (Wiedereinstieg an der gemeinsamen Position), Countdown-Länge, Ergebnisse überspringen. `RoomSettings` v3, `RoomState` v4.
+- Raumoptionen: Song-Auswahl-Modi (Host, Abstimmung, reihum, zufälliger Spieler; Paket `PickerChanged` 40), eigene Schwierigkeit/Modifier pro Spieler (`SetPlayerOptions` 41/`PlayerOptions` 42), Countdown-Länge, Ergebnisse überspringen. `RoomSettings` v3, `RoomState` v4.
 - Server: Wiederverbinden mit derselben User-ID ersetzt die alte Sitzung sofort (Fehler `Replaced`, Host-Rechte bleiben 60 s), Posen/Live-Scores werden bei gestauter Verbindung ausgelassen.
 - Harness: Fehler anderer Mods lassen Szenarien nicht mehr scheitern; neue Befehle `set-setting`, `select-segment`; Namensprüfung umfasst `XC.Protocol` (Kollision `SongSelectionMode` → `SongPickMode`).
+- Pause im Multiplayer: Original-Pausenmenü des Spiels, der Song läuft weiter (ohne Restart).
+- Sync-Überwachung: Audio-Position wird alle 2 s mit der Rundenuhr verglichen und bei mehr als 30 ms nachgezogen (der Anlaufversatz der Audioausgabe nach dem Start wird so korrigiert).
+- Test-Bots schlagen mit `--note-map` ihre Noten zur richtigen Zeit (Sync sichtbar); neues Szenario `mp-sync`.
+- Kein Schwierigkeitswechsel mehr im Pausenmenü: die eigene Schwierigkeit wird nur in der Lobby gewählt.
+- Mitspieler mit den Säbel-Modellen des Spiels samt Leuchtspur; Spieler ohne Avatar-Daten (z. B. Test-Bots) bekommen einen zufälligen, bei allen gleichen Spiel-Avatar.
+- Bahnen der anderen zeigen das Level mit echten Noten-Modellen, Bomben und Wänden; Treffer/Fehler aus den Notenereignissen.
+- Puffer: andere werden im Level 0,75 s verzögert gezeigt, Zuschauer laufen entsprechend später (`ReplayDelaySec`).
+- Quick Play: Song-Pool des Servers, wenn niemand etwas vorschlägt (`SongPool`); bereit bleibt man in Quick Play auch während des Downloads.
+- Song-Karte füllt sich, sobald eine fehlende Map geladen ist.
+- Test-Harness: Screenshots mit Blickrichtung (`yaw`/`pitch`).
 - XC Core: Einstellungen pro Modul (Zahnrad im XC-Menü, `AddSettingsView`) und Statuszeile (`IXcModuleStatus`); Multiplayer zeigt Verbindung, Raumart, Spieler und Ping.
 - Download-Fortschritt pro Spieler in der Spielerliste (`MapProgress` 43/`PlayerMapProgress` 44).
 - Map-Weitergabe für Maps, die nicht auf BeatSaver sind (`RequestMapShare` 45, `MapShareStatus` 46, `UploadMapShare` 47, `PUT/GET /maps/{hash}`), mit Prüfung von Größe, Dateitypen und Mod-Anforderungen.

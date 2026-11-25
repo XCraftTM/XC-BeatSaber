@@ -24,6 +24,7 @@ namespace XC.Multiplayer.Installers
             Container.BindInterfacesTo<LobbySounds>().AsSingle();
             Container.BindInterfacesTo<StartGongController>().AsSingle();
             Container.BindInterfacesTo<MenuAvatarCapture>().AsSingle();
+            Container.Bind<Game.Abstractions.ISaberModels>().To<Game.V1_40_8.SaberModels>().AsSingle();
             Container.BindInterfacesTo<Avatars.AvatarRenderer>().AsSingle().WithArguments(false);
 
             // Lobby UI built from the game's own multiplayer screens (Game/V1_40_8/Ui).

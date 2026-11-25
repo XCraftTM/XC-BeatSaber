@@ -18,7 +18,14 @@ namespace XC.FakeClient
         private const int BombType = 3;
         private const byte BombColor = 255;
 
-        private NoteMap(List<NoteEvent> notes) => Notes = notes;
+        private NoteMap(List<NoteEvent> notes, List<int> cutDirections)
+        {
+            Notes = notes;
+            CutDirections = cutDirections;
+        }
+
+        /// <summary>Cut direction per entry of <see cref="Notes"/> (game numbering: 0 up, 1 down, 2 left, 3 right, 4–7 diagonals, 8 any).</summary>
+        public List<int> CutDirections { get; }
 
         /// <summary>All notes and bombs, by time.</summary>
         public List<NoteEvent> Notes { get; }
@@ -37,16 +44,16 @@ namespace XC.FakeClient
 
             JsonElement beatmap = Json(zip, file);
             double Seconds(double beat) => beat * 60.0 / bpm;
-            IEnumerable<NoteEvent> events;
+            IEnumerable<(NoteEvent Note, int Direction)> events;
             if (beatmap.TryGetProperty("_notes", out JsonElement v2))
             {
-                events = v2.EnumerateArray().Select(n => new NoteEvent
+                events = v2.EnumerateArray().Select(n => (new NoteEvent
                 {
                     NoteTimeSec = (float)Seconds(n.GetProperty("_time").GetDouble()),
                     LineIndex = (byte)n.GetProperty("_lineIndex").GetInt32(),
                     LineLayer = (byte)n.GetProperty("_lineLayer").GetInt32(),
                     Color = n.GetProperty("_type").GetInt32() == BombType ? BombColor : (byte)n.GetProperty("_type").GetInt32(),
-                });
+                }, Int(n, "_cutDirection")));
             }
             else
             {
@@ -58,12 +65,14 @@ namespace XC.FakeClient
                     LineLayer = (byte)Int(n, "y"),
                     Color = color,
                 };
-                events = Array(beatmap, "colorNotes").Select(n => V3(n, (byte)Int(n, "c")))
-                    .Concat(Array(beatmap, "bombNotes").Select(n => V3(n, BombColor)));
+                events = Array(beatmap, "colorNotes").Select(n => (V3(n, (byte)Int(n, "c")), Int(n, "d")))
+                    .Concat(Array(beatmap, "bombNotes").Select(n => (V3(n, BombColor), 8)));
             }
 
-            var notes = events.OrderBy(n => n.NoteTimeSec).ToList();
-            return new NoteMap(notes);
+            var sorted = events.OrderBy(n => n.Note.NoteTimeSec).ToList();
+            var notes = sorted.Select(n => n.Note).ToList();
+            var directions = sorted.Select(n => n.Direction).ToList();
+            return new NoteMap(notes, directions);
         }
 
         private static int Int(JsonElement e, string name) => e.TryGetProperty(name, out JsonElement v) ? v.GetInt32() : 0;
