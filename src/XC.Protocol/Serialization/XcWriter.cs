@@ -1,0 +1,144 @@
+#nullable enable
+using System;
+using System.Text;
+
+namespace XC.Protocol.Serialization
+{
+    /// <summary>
+    /// Minimal little-endian binary writer used by every packet.
+    /// </summary>
+    /// <remarks>
+    /// We use our own writer instead of LiteNetLib's NetDataWriter so that
+    /// XC.Protocol stays independent of the transport library.
+    /// </remarks>
+    public sealed class XcWriter
+    {
+        private const int DefaultCapacityBytes = 256;
+        private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
+
+        private byte[] _buffer;
+
+        /// <summary>Creates an empty writer.</summary>
+        public XcWriter(int initialCapacityBytes = DefaultCapacityBytes)
+        {
+            _buffer = new byte[Math.Max(16, initialCapacityBytes)];
+        }
+
+        /// <summary>Number of bytes written so far.</summary>
+        public int Length { get; private set; }
+
+        /// <summary>Resets the writer so the buffer can be reused.</summary>
+        public void Clear() => Length = 0;
+
+        /// <summary>Copies the written bytes into a new array.</summary>
+        public byte[] ToArray()
+        {
+            var result = new byte[Length];
+            Buffer.BlockCopy(_buffer, 0, result, 0, Length);
+            return result;
+        }
+
+        /// <summary>Writes one byte.</summary>
+        public void WriteByte(byte value)
+        {
+            EnsureCapacity(1);
+            _buffer[Length++] = value;
+        }
+
+        /// <summary>Writes a bool as one byte (0 or 1).</summary>
+        public void WriteBool(bool value) => WriteByte(value ? (byte)1 : (byte)0);
+
+        /// <summary>Writes an unsigned 16-bit integer.</summary>
+        public void WriteUShort(ushort value)
+        {
+            EnsureCapacity(2);
+            _buffer[Length++] = (byte)value;
+            _buffer[Length++] = (byte)(value >> 8);
+        }
+
+        /// <summary>Writes a signed 32-bit integer.</summary>
+        public void WriteInt(int value) => WriteUInt(unchecked((uint)value));
+
+        /// <summary>Writes an unsigned 32-bit integer.</summary>
+        public void WriteUInt(uint value)
+        {
+            EnsureCapacity(4);
+            for (int i = 0; i < 4; i++)
+            {
+                _buffer[Length++] = (byte)(value >> (8 * i));
+            }
+        }
+
+        /// <summary>Writes a signed 64-bit integer.</summary>
+        public void WriteLong(long value)
+        {
+            EnsureCapacity(8);
+            ulong bits = unchecked((ulong)value);
+            for (int i = 0; i < 8; i++)
+            {
+                _buffer[Length++] = (byte)(bits >> (8 * i));
+            }
+        }
+
+        /// <summary>Writes a 32-bit float (IEEE 754).</summary>
+        public void WriteFloat(float value)
+        {
+            // BitConverter keeps this netstandard2.0-compatible (no BitConverter.SingleToInt32Bits).
+            byte[] bytes = BitConverter.GetBytes(value);
+            if (!BitConverter.IsLittleEndian)
+            {
+                Array.Reverse(bytes);
+            }
+
+            EnsureCapacity(4);
+            Buffer.BlockCopy(bytes, 0, _buffer, Length, 4);
+            Length += 4;
+        }
+
+        /// <summary>
+        /// Writes a UTF-8 string with a ushort byte-length prefix.
+        /// Throws if the string has more than <paramref name="maxChars"/> characters,
+        /// so senders notice limit violations before the receiver drops the packet.
+        /// </summary>
+        public void WriteString(string? value, int maxChars)
+        {
+            string text = value ?? string.Empty;
+            if (text.Length > maxChars)
+            {
+                throw new XcProtocolException($"String longer than {maxChars} characters.");
+            }
+
+            byte[] bytes = Utf8.GetBytes(text);
+            WriteUShort(checked((ushort)bytes.Length));
+            EnsureCapacity(bytes.Length);
+            Buffer.BlockCopy(bytes, 0, _buffer, Length, bytes.Length);
+            Length += bytes.Length;
+        }
+
+        /// <summary>
+        /// Writes a list count. Throws if it exceeds <paramref name="maxCount"/>,
+        /// mirroring <see cref="XcReader.ReadCount"/>.
+        /// </summary>
+        public void WriteCount(int count, int maxCount)
+        {
+            if (count < 0 || count > maxCount)
+            {
+                throw new XcProtocolException($"List has {count} entries, limit is {maxCount}.");
+            }
+
+            WriteUShort((ushort)count);
+        }
+
+        private void EnsureCapacity(int additionalBytes)
+        {
+            int required = Length + additionalBytes;
+            if (required <= _buffer.Length)
+            {
+                return;
+            }
+
+            int newSize = Math.Max(required, _buffer.Length * 2);
+            Array.Resize(ref _buffer, newSize);
+        }
+    }
+}

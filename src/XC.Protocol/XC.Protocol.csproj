@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Shared packets, models and constants for the game client AND the server.
+    netstandard2.0 so that net472 (game) and .NET 10 (server) can both use it.
+    Must not depend on any game assembly or on the transport (LiteNetLib).
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <AssemblyName>XC.Protocol</AssemblyName>
+    <RootNamespace>XC.Protocol</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="XC.Protocol.Tests" />
+  </ItemGroup>
+</Project>

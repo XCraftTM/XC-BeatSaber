@@ -1,0 +1,89 @@
+#nullable enable
+namespace XC.Protocol.Packets
+{
+    /// <summary>
+    /// Wire ids of all packets. Serialized as ushort.
+    /// </summary>
+    /// <remarks>
+    /// NEVER reuse or renumber a value, even after a packet was removed.
+    /// Ranges: 1-19 connection, 20-59 lobby, 60-99 gameplay.
+    /// Each packet is documented in docs/protocol.md.
+    /// </remarks>
+    public enum PacketId : ushort
+    {
+        /// <summary>Client → server: handshake.</summary>
+        Hello = 1,
+
+        /// <summary>Server → client: handshake accepted.</summary>
+        Welcome = 2,
+
+        /// <summary>Server → client: an error occurred.</summary>
+        Error = 3,
+
+        /// <summary>Client → server: clock sync request.</summary>
+        Ping = 4,
+
+        /// <summary>Server → client: clock sync answer.</summary>
+        Pong = 5,
+
+        /// <summary>Client → server: join a room by code.</summary>
+        JoinRoom = 20,
+
+        /// <summary>Server → client: full room snapshot (after joining).</summary>
+        RoomState = 21,
+
+        /// <summary>Server → clients: a player joined.</summary>
+        PlayerJoined = 22,
+
+        /// <summary>Server → clients: a player left.</summary>
+        PlayerLeft = 23,
+
+        /// <summary>Client → server: leave the current room.</summary>
+        LeaveRoom = 24,
+
+        /// <summary>Client → server: own ready state / map availability.</summary>
+        SetPlayerState = 25,
+
+        /// <summary>Server → clients: a player's ready state / map availability changed.</summary>
+        PlayerStateChanged = 26,
+
+        /// <summary>Host → server request and server → clients confirmation: level selection.</summary>
+        SelectLevel = 27,
+
+        /// <summary>Host → server request and server → clients confirmation: room settings.</summary>
+        RoomSettings = 28,
+
+        /// <summary>Host → server: remove a player.</summary>
+        KickPlayer = 29,
+
+        /// <summary>Host → server: give host rights to another player.</summary>
+        TransferHost = 30,
+
+        /// <summary>Server → clients: the host changed.</summary>
+        HostChanged = 31,
+
+        /// <summary>Host → server: start the round (optionally forced).</summary>
+        StartRequest = 60,
+
+        /// <summary>Server → clients: load the level now.</summary>
+        LoadLevel = 61,
+
+        /// <summary>Client → server: level loaded (or failed to load).</summary>
+        LevelLoaded = 62,
+
+        /// <summary>Server → clients: synchronized start time.</summary>
+        LevelStart = 63,
+
+        /// <summary>Client → server: live score.</summary>
+        ScoreUpdate = 64,
+
+        /// <summary>Server → clients: another player's live score.</summary>
+        PlayerScore = 65,
+
+        /// <summary>Client → server: own final result.</summary>
+        LevelFinished = 66,
+
+        /// <summary>Server → clients: round results; the room is back in the lobby.</summary>
+        Results = 67
+    }
+}

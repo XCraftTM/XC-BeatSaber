@@ -1,0 +1,191 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using XC.Protocol;
+using XC.Protocol.Models;
+using XC.Protocol.Packets;
+using XC.Protocol.Packets.Connection;
+using XC.Protocol.Packets.Gameplay;
+using XC.Protocol.Packets.Lobby;
+
+namespace XC.Protocol.Tests
+{
+    /// <summary>
+    /// Builds one packet instance per packet id. "Max" instances fill every string
+    /// and list up to its limit with 3-byte UTF-8 characters (worst case for size).
+    /// </summary>
+    internal static class PacketSamples
+    {
+        // '€' is encoded as 3 bytes in UTF-8, the worst case allowed by our limits.
+        private const char WideChar = '€';
+
+        public static IXcPacket Create(PacketId id, bool max)
+        {
+            string S(int maxLength, string typical) => max ? new string(WideChar, maxLength) : typical;
+            int N(int maxCount, int typical) => max ? maxCount : typical;
+
+            switch (id)
+            {
+                case PacketId.Hello:
+                {
+                    var p = new HelloPacket
+                    {
+                        ProtocolVersion = ProtocolInfo.ProtocolVersion,
+                        ModVersion = S(HelloPacket.MaxModVersionLength, "0.1.0"),
+                        UserId = S(ProtocolInfo.MaxUserIdLength, "76561198000000000"),
+                        UserName = S(ProtocolInfo.MaxPlayerNameLength, "Erik"),
+                        Platform = Platform.Steam,
+                    };
+                    for (int i = 0; i < N(HelloPacket.MaxCapabilities, 2); i++)
+                    {
+                        p.Capabilities.Add(S(HelloPacket.MaxCapabilityLength, "XC.Module" + i));
+                    }
+
+                    return p;
+                }
+
+                case PacketId.Welcome:
+                    return new WelcomePacket { PlayerId = 42, ServerVersion = S(WelcomePacket.MaxServerVersionLength, "0.1.0"), ServerTimeMs = 1_764_000_000_000 };
+                case PacketId.Error:
+                    return new ErrorPacket { Code = ErrorCode.RoomFull, Message = S(ErrorPacket.MaxMessageLength, "Room is full."), IsFatal = true };
+                case PacketId.Ping:
+                    return new PingPacket { ClientTimeMs = 123_456 };
+                case PacketId.Pong:
+                    return new PongPacket { ClientTimeMs = 123_456, ServerTimeMs = long.MaxValue };
+                case PacketId.JoinRoom:
+                    return new JoinRoomPacket { RoomCode = S(ProtocolInfo.RoomCodeLength, "ABCDE"), HostKey = S(JoinRoomPacket.MaxHostKeyLength, "") };
+                case PacketId.RoomState:
+                {
+                    var p = new RoomStatePacket
+                    {
+                        RoomCode = S(ProtocolInfo.RoomCodeLength, "ABCDE"),
+                        Phase = RoomPhase.Playing,
+                        HostPlayerId = 7,
+                        Settings = Settings(),
+                        Selection = Selection(max),
+                        RoundStartTimeServerMs = 99,
+                    };
+                    for (int i = 0; i < N(ProtocolInfo.MaxPlayersPerRoom, 3); i++)
+                    {
+                        p.Players.Add(Player(i, max));
+                    }
+
+                    return p;
+                }
+
+                case PacketId.PlayerJoined:
+                    return new PlayerJoinedPacket { Player = Player(3, max) };
+                case PacketId.PlayerLeft:
+                    return new PlayerLeftPacket { PlayerId = 3, Reason = PlayerLeftReason.Kicked };
+                case PacketId.LeaveRoom:
+                    return new LeaveRoomPacket();
+                case PacketId.SetPlayerState:
+                    return new SetPlayerStatePacket { IsReady = true, MapAvailability = MapAvailability.Ready };
+                case PacketId.PlayerStateChanged:
+                    return new PlayerStateChangedPacket { PlayerId = 5, IsReady = true, MapAvailability = MapAvailability.Downloading };
+                case PacketId.SelectLevel:
+                    return new SelectLevelPacket { Selection = Selection(max) };
+                case PacketId.RoomSettings:
+                    return new RoomSettingsPacket { Settings = Settings() };
+                case PacketId.KickPlayer:
+                    return new KickPlayerPacket { PlayerId = 9 };
+                case PacketId.TransferHost:
+                    return new TransferHostPacket { PlayerId = 9 };
+                case PacketId.HostChanged:
+                    return new HostChangedPacket { HostPlayerId = 9 };
+                case PacketId.StartRequest:
+                    return new StartRequestPacket { Force = true };
+                case PacketId.LoadLevel:
+                {
+                    var p = new LoadLevelPacket { Selection = Selection(max), LoadDeadlineServerMs = 5000, AllowScoreSubmission = true };
+                    p.ParticipantIds.AddRange(Ids(N(ProtocolInfo.MaxPlayersPerRoom, 2)));
+                    return p;
+                }
+
+                case PacketId.LevelLoaded:
+                    return new LevelLoadedPacket { Success = true };
+                case PacketId.LevelStart:
+                {
+                    var p = new LevelStartPacket { StartTimeServerMs = 1_764_000_001_500 };
+                    p.ParticipantIds.AddRange(Ids(N(ProtocolInfo.MaxPlayersPerRoom, 2)));
+                    return p;
+                }
+
+                case PacketId.ScoreUpdate:
+                    return new ScoreUpdatePacket { Score = Score() };
+                case PacketId.PlayerScore:
+                    return new PlayerScorePacket { PlayerId = 4, Score = Score() };
+                case PacketId.LevelFinished:
+                    return new LevelFinishedPacket { Result = Result(1, max) };
+                case PacketId.Results:
+                {
+                    var p = new ResultsPacket();
+                    for (int i = 0; i < N(ProtocolInfo.MaxPlayersPerRoom, 2); i++)
+                    {
+                        p.Results.Add(Result(i, max));
+                    }
+
+                    return p;
+                }
+
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(id), id, "Add a sample for this packet.");
+            }
+        }
+
+        private static IEnumerable<int> Ids(int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                yield return 100 + i;
+            }
+        }
+
+        private static RoomSettings Settings() =>
+            new RoomSettings { MaxPlayers = 8, ResultsTimeoutSec = 15, AllowScoreSubmission = true };
+
+        private static RoomPlayer Player(int index, bool max) => new RoomPlayer
+        {
+            Info = new PlayerInfo
+            {
+                PlayerId = index + 1,
+                UserId = max ? new string(WideChar, ProtocolInfo.MaxUserIdLength) : "7656119800000000" + index,
+                Name = max ? new string(WideChar, ProtocolInfo.MaxPlayerNameLength) : "Player" + index,
+                Platform = Platform.Oculus,
+            },
+            IsReady = index % 2 == 0,
+            MapAvailability = MapAvailability.Ready,
+        };
+
+        private static LevelSelection Selection(bool max) => new LevelSelection
+        {
+            Level = new LevelRef
+            {
+                LevelId = max ? new string(WideChar, LevelRef.MaxLevelIdLength) : "custom_level_0123456789ABCDEF0123456789ABCDEF01234567",
+                Characteristic = max ? new string(WideChar, LevelRef.MaxCharacteristicLength) : "Standard",
+                Difficulty = Difficulty.ExpertPlus,
+            },
+            SongName = max ? new string(WideChar, LevelSelection.MaxDisplayTextLength) : "Song",
+            SongAuthor = max ? new string(WideChar, LevelSelection.MaxDisplayTextLength) : "Author",
+            Mapper = max ? new string(WideChar, LevelSelection.MaxDisplayTextLength) : "Mapper",
+            Modifiers = ModifierFlags.NoFail | ModifierFlags.GhostNotes,
+            SongSpeed = SongSpeed.Faster,
+        };
+
+        private static ScoreSnapshot Score() => new ScoreSnapshot
+        {
+            Score = 123_456, AccuracyBasisPoints = 9_512, Combo = 321, Misses = 2, SongTimeMs = 60_000, EnergyPercent = 77,
+        };
+
+        private static PlayerResult Result(int index, bool max) => new PlayerResult
+        {
+            PlayerId = index + 1,
+            PlayerName = max ? new string(WideChar, ProtocolInfo.MaxPlayerNameLength) : "Player" + index,
+            EndReason = LevelEndReason.Cleared,
+            Score = 900_000 - index,
+            AccuracyBasisPoints = 9_000,
+            Misses = index,
+            MaxCombo = 500,
+        };
+    }
+}
