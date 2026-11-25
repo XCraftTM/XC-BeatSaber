@@ -256,8 +256,8 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 - **Fertig, wenn:** 2+ Spieler starten mit < ~50 ms Versatz, sehen Live-Scores und kommen in < 5 s zurück in die Lobby. → **MVP erreicht**
 
 ### Phase 5 – Avatare (Posen)
-- [ ] Posen-Stream (Kopf + Hände, komprimiert, ~30 Hz), Interpolation
-- [ ] Einfache Avatare in Lobby und im Spiel (Platzierung neben dir)
+- [x] Posen-Stream (Kopf + Hände, 84 Byte, 30 Hz), Interpolation – automatisch getestet (`mp-avatars`)
+- [x] Einfache Avatare in Lobby und im Spiel (Platzierung neben dir). Offen: echte Avatar-Modelle (Custom Avatars)
 
 ### Phase 6 – #5 Raum-Regeln
 - [x] Mod-Liste (`ClientMods`), Regel-Editor (Host), Server blockiert „Bereit", Anzeige in der Spielerliste – automatisch getestet (`mp-rules`)

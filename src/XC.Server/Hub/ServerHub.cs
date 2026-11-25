@@ -237,6 +237,7 @@ namespace XC.Server.Hub
                 ScoreUpdatePacket p => room.Round.OnScore(id, p.Score),
                 LevelFinishedPacket p => room.Round.OnLevelFinished(id, p.Result, nowMs),
                 JoinRoundPacket _ => room.Round.OnJoinRound(id),
+                PoseUpdatePacket p => room.RelayPose(id, p.Pose),
                 _ => ErrorCode.InvalidPacket,
             };
 
@@ -246,9 +247,9 @@ namespace XC.Server.Hub
             {
                 SendError(session, ErrorCode.ForbiddenMods, "Disable these mods to get ready: " + string.Join(", ", room.ForbiddenModsOf(violator)));
             }
-            else if (error != null && packet is ScoreUpdatePacket)
+            else if (error != null && (packet is ScoreUpdatePacket || packet is PoseUpdatePacket))
             {
-                _logger.LogDebug("Session {SessionId}: live score rejected ({Code}).", id, error);
+                _logger.LogDebug("Session {SessionId}: {PacketId} rejected ({Code}).", id, packet.Id, error);
             }
             else if (error != null)
             {

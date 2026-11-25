@@ -152,6 +152,8 @@ namespace XC.Multiplayer.Session
 
         public void SendLevelLoaded(bool success) => _connection?.Send(new LevelLoadedPacket { Success = success });
 
+        public void SendPose(PlayerPose pose) => _connection?.Send(new PoseUpdatePacket { Pose = pose });
+
         public void SendScore(ScoreSnapshot score) => _connection?.Send(new ScoreUpdatePacket { Score = score });
 
         /// <summary>Sends the final result once per round.</summary>

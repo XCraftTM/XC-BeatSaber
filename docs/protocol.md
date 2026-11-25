@@ -110,6 +110,8 @@ Die Spalte „Max. Payload" ist eine obere Schranke (alle Strings voll, 3-Byte-U
 | 66 | [`LevelFinishedPacket`](#levelfinished) | Client → server | ReliableOrdered |
 | 67 | [`ResultsPacket`](#results) | Server → clients | ReliableOrdered |
 | 68 | [`JoinRoundPacket`](#joinround) | Client → server | ReliableOrdered |
+| 69 | [`PoseUpdatePacket`](#poseupdate) | Client → server | Sequenced |
+| 70 | [`PlayerPosePacket`](#playerpose) | Server → clients | Sequenced |
 
 ### Hello
 
@@ -373,7 +375,8 @@ Final result of the sender. The server ignores PlayerId/PlayerName in it and fil
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
-| `Result` | `PlayerResult` | Final result. |
+| `Result` | `PlayerPose` | `Head`, `LeftHand`, `RightHand`: je float[7] = Position xyz + Rotation xyzw (Meter, Unity-Achsen, im eigenen Spielbereich), 84 Bytes |
+| `PlayerResult` | Final result. |
 
 ### Results
 
@@ -404,6 +407,12 @@ IDs der aktivierten BSIPA-Plugins (≤ 200, je ≤ 48 Zeichen). Wird nach `Welco
 Einsteigen in die laufende Runde (#6). Nur in Phase `Playing` und nur für Raum-Mitglieder, die nicht schon mitspielen (sonst `InvalidState`). Der Server schickt dem Einsteiger `LoadLevel` (`AllowScoreSubmission = false`, wie Practice). Nach dessen `LevelLoaded` schickt er **allen** `LevelStart` mit **unveränderter** Startzeit und neuer Teilnehmerliste. Der Einsteiger erscheint in den Ergebnissen wie alle anderen.
 
 _Keine Felder._
+
+### PoseUpdate / PlayerPose
+
+**Id** 69 / 70 · **Version** 1 · **Kanal** Sequenced · Klassen `PoseUpdatePacket` (Client → Server: `Pose`), `PlayerPosePacket` (Server → alle anderen: `PlayerId` + `Pose`).
+
+Kopf und Hände (Avatare, Phase 5), Standard 30 Hz (`PoseSendRateHz`). Der Server leitet in jeder Phase weiter, prüft aber `PlayerPose.IsValid()` (Positionen ≤ 50 m, Rotationen annähernd Einheits-Quaternionen) und verwirft Ungültiges ohne Fehlermeldung.
 
 ## 4. Modelle (`XC.Protocol.Models`)
 

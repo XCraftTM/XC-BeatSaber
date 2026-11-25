@@ -16,6 +16,7 @@ namespace XC.Multiplayer.Session
         private readonly Dictionary<int, RoomPlayer> _players = new Dictionary<int, RoomPlayer>();
         private readonly Dictionary<int, ScoreSnapshot> _liveScores = new Dictionary<int, ScoreSnapshot>();
         private readonly HashSet<int> _ruleViolators = new HashSet<int>();
+        private readonly Dictionary<int, (PlayerPose Pose, float ReceivedTime)> _poses = new Dictionary<int, (PlayerPose, float)>();
 
         internal RoomModel(RoomStatePacket state, int localPlayerId)
         {
@@ -65,6 +66,9 @@ namespace XC.Multiplayer.Session
         /// <summary>Latest live score per player of the running round.</summary>
         public IReadOnlyDictionary<int, ScoreSnapshot> LiveScores => _liveScores;
 
+        /// <summary>Latest pose per remote player and the Unity time it arrived (avatars).</summary>
+        public IReadOnlyDictionary<int, (PlayerPose Pose, float ReceivedTime)> Poses => _poses;
+
         /// <summary>Results of the last finished round, or null.</summary>
         public ResultsPacket? LastResults { get; internal set; }
 
@@ -76,6 +80,7 @@ namespace XC.Multiplayer.Session
         {
             _players.Remove(playerId);
             _liveScores.Remove(playerId);
+            _poses.Remove(playerId);
         }
 
         internal void ApplyPlayerState(PlayerStateChangedPacket packet)
@@ -96,6 +101,8 @@ namespace XC.Multiplayer.Session
         }
 
         internal void SetLiveScore(int playerId, ScoreSnapshot score) => _liveScores[playerId] = score;
+
+        internal void SetPose(int playerId, PlayerPose pose, float receivedTime) => _poses[playerId] = (pose, receivedTime);
 
         internal void ClearLiveScores() => _liveScores.Clear();
     }

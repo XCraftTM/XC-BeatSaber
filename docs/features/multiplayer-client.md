@@ -17,8 +17,9 @@
 12. **Einsteigen (#6):** Läuft eine Runde ohne einen, zeigt die Lobby *Join round*. XC startet das Level als Practice bei *aktuelle Position + `JumpInLoadBufferSec`* (Standard 6 s) und gibt den Song frei, sobald die Runde die tatsächliche Startposition des Levels erreicht (Practice beginnt 1 s früher, daher aus `AudioTimeSyncController.startSongTime` gelesen). Gemessen: 0 ms Versatz. Score-Upload aus.
 13. **Raum-Regeln (#5):** Der Client meldet seine aktiven BSIPA-Mods (`ClientMods`). Der Host trägt unter *Forbidden mods* Plugin-IDs ein (kommagetrennt, z. B. `IntroSkip`). Spieler mit verbotenen Mods werden rot markiert, können nicht „ready" werden (Fehlermeldung nennt die Mods) und werden bei Force Start nicht mitgenommen.
 14. **Lobby-Musik (#4):** Läuft eine Runde ohne einen (und man ist im Menü), spielt der Menü-Vorschau-Player den Song an der aktuellen Rundenposition (`Lobby/LobbyMusicController` → `ILobbyMusic`/`SongPreviewPlayer.CrossfadeTo`). Startet erst, wenn die Uhr synchron ist. Lautstärke `LobbyMusicVolume` (0–1, 0 = aus) in `XC.Multiplayer.json`. Nur bei normaler Song-Geschwindigkeit. Gemessen: Position 8,9 s bei ~9 s Rundenzeit.
-15. Room-Modifier: bisher nur **No Fail** (Schalter in der Song-Auswahl).
-16. Score-Upload: nur wenn der Raum es erlaubt (`AllowScoreSubmission`, E4), sonst SiraUtil-Submission-Ticket.
+15. **Avatare (Phase 5):** Kopf (Hauptkamera) und Hände (`VRController`) werden mit `PoseSendRateHz` (30) gesendet (`Avatars/PoseSender`, App-weit). `Avatars/AvatarRenderer` zeigt die anderen als leuchtende Säbel + Kopf-Würfel + Namensschild: in der Lobby im Ring um den Spieler außerhalb der Menü-Bildschirme (ab ±80°, 4 m), im Level links/rechts neben der Strecke (±3,4 m, 2 m nach vorne). Glättung 15/s, nach 3 s ohne Daten ausgeblendet. Abschaltbar: `ShowAvatars` in `XC.Multiplayer.json`.
+16. Room-Modifier: bisher nur **No Fail** (Schalter in der Song-Auswahl).
+17. Score-Upload: nur wenn der Raum es erlaubt (`AllowScoreSubmission`, E4), sonst SiraUtil-Submission-Ticket.
 
 ## Aufbau
 | Teil | Kontext | Klasse |

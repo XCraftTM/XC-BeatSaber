@@ -32,6 +32,10 @@ namespace XC.Multiplayer.Session
                     return;
                 case PongPacket _:
                     return;
+                case PlayerPosePacket pose:
+                    // 30 Hz per player: stored only, no Changed event (the UI does not need it).
+                    room?.SetPose(pose.PlayerId, pose.Pose, UnityEngine.Time.unscaledTime);
+                    return;
             }
 
             if (room == null)

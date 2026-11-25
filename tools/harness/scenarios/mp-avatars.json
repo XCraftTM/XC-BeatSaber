@@ -1,0 +1,200 @@
+{
+  "name": "mp-avatars",
+  "description": "Phase 5: bots send poses; the game shows them as avatars in the lobby (half circle) and in the level (beside the track).",
+  "steps": [
+    {
+      "name": "main menu",
+      "expect": {
+        "context": "menu",
+        "buttons_contain": "XC"
+      }
+    },
+    {
+      "do": "click",
+      "text": "XC"
+    },
+    {
+      "do": "click",
+      "text": "Multiplayer"
+    },
+    {
+      "name": "vanilla mode selection",
+      "expect": {
+        "buttons_contain": [
+          "Create Server",
+          "Join via Code"
+        ]
+      }
+    },
+    {
+      "do": "screenshot",
+      "file": "mp-mode-selection"
+    },
+    {
+      "do": "click",
+      "text": "Create Server"
+    },
+    {
+      "name": "vanilla lobby as host",
+      "expect": {
+        "texts_contain": [
+          "Players",
+          "Player Options"
+        ],
+        "buttons_contain": "Room settings"
+      },
+      "timeout": 20
+    },
+    {
+      "name": "read room code",
+      "capture": {
+        "regex": "XC Multiplayer · ([A-Z0-9]{5})",
+        "var": "code"
+      }
+    },
+    {
+      "name": "open room settings",
+      "do": "click",
+      "text": "Room settings"
+    },
+    {
+      "name": "host enables leaderboard upload",
+      "do": "toggle",
+      "label": "Allow leaderboard upload",
+      "value": true
+    },
+    {
+      "name": "server confirmed the setting",
+      "expect": {
+        "toggle": {
+          "label": "Allow leaderboard upload",
+          "on": true
+        }
+      },
+      "timeout": 5
+    },
+    {
+      "do": "click",
+      "text": "Close"
+    },
+    {
+      "name": "two bots join",
+      "spawn_bots": {
+        "room": "${code}",
+        "count": 2,
+        "song_sec": 60,
+        "name": "Bot"
+      }
+    },
+    {
+      "name": "bots in the vanilla player list",
+      "expect": {
+        "texts_contain": [
+          "Bot1",
+          "Bot2"
+        ]
+      },
+      "timeout": 40
+    },
+    {
+      "name": "avatars appear in the lobby",
+      "expect_log": "Avatar created for Bot1 \\(menu\\)",
+      "timeout": 10
+    },
+    {
+      "name": "shader in use",
+      "expect_log": "Avatar shader: ",
+      "timeout": 5
+    },
+    {
+      "sleep": 2
+    },
+    {
+      "do": "screenshot",
+      "file": "avatars-lobby"
+    },
+    {
+      "do": "click",
+      "text": "No Level Selected"
+    },
+    {
+      "expect": {
+        "flow_contains": "XcLevelSelectionFlowCoordinator"
+      },
+      "timeout": 10
+    },
+    {
+      "do": "select-level",
+      "levelId": "BeatSaber"
+    },
+    {
+      "do": "click",
+      "text": "Select"
+    },
+    {
+      "expect": {
+        "texts_contain": "Beat Saber"
+      },
+      "timeout": 10
+    },
+    {
+      "do": "click",
+      "text": "No Modifiers"
+    },
+    {
+      "do": "toggle",
+      "label": "No Fail",
+      "value": true
+    },
+    {
+      "do": "back"
+    },
+    {
+      "sleep": 3
+    },
+    {
+      "do": "click",
+      "text": "Start"
+    },
+    {
+      "name": "level loads",
+      "expect": {
+        "context": "gameplay"
+      },
+      "timeout": 40
+    },
+    {
+      "name": "avatars beside the track",
+      "expect_log": "Avatar created for Bot1 \\(level\\)",
+      "timeout": 15
+    },
+    {
+      "sleep": 4
+    },
+    {
+      "do": "screenshot",
+      "file": "avatars-level"
+    },
+    {
+      "do": "pause"
+    },
+    {
+      "sleep": 1
+    },
+    {
+      "do": "click",
+      "text": "Menu"
+    },
+    {
+      "name": "back in menu",
+      "expect": {
+        "context": "menu"
+      },
+      "timeout": 40
+    },
+    {
+      "name": "no errors",
+      "expect_no_errors": true
+    }
+  ]
+}

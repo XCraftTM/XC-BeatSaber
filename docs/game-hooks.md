@@ -89,6 +89,9 @@ So ruft das Spiel es selbst auf (`SinglePlayerLevelSelectionFlowCoordinator`): `
 - `GameEnergyCounter : IGameEnergyCounter`: `energy` (0..1), `event Action<float> gameEnergyDidChangeEvent`.
 - `BeatmapObjectManager`: `event Action<NoteController> noteWasMissedEvent`, `event NoteWasCutDelegate noteWasCutEvent` mit `delegate void NoteWasCutDelegate(NoteController, in NoteCutInfo)`.
 
+## H8 Posen (Phase 5)
+- Kopf: `Camera.main.transform`. Hände: `VRController` (HMLib) mit `node` (`XRNode.LeftHand/RightHand`, UnityEngine.XRModule), `position`, `rotation`; nur aktive Controller zählen (Menü und Level haben eigene). **Genutzt:** `Game/V1_40_8/PoseSource`. Darstellung mit `GameObject.CreatePrimitive` (Collider entfernt, UnityEngine.PhysicsModule) und Shader `Sprites/Default` (im Spiel vorhanden, glüht durch Bloom; `Custom/SimpleLit`/`Custom/Glowing`/`Unlit/Color` sind per `Shader.Find` nicht verfügbar). Verified 1.40.8.
+
 ## H9 Spieler-Identität
 - **Genutzt:** `MultiplayerSession` (Name und Steam-ID im Hello; `[InjectOptional]` im App-Container funktioniert).
 - `IPlatformUserModel` (**PlatformUserModel.dll**): `Task<UserInfo> GetUserInfo(CancellationToken)`. `UserInfo`: `platform` (`Test, Steam, Oculus, PS4, PS5`), `platformUserId`, `userName`.

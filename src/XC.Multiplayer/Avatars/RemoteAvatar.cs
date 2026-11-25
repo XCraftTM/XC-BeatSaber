@@ -1,0 +1,92 @@
+#nullable enable
+using BeatSaberMarkupLanguage;
+using BeatSaberMarkupLanguage.FloatingScreen;
+using TMPro;
+using UnityEngine;
+using XC.Protocol.Models;
+
+namespace XC.Multiplayer.Avatars
+{
+    /// <summary>
+    /// One remote player: a head cube, two thin saber bars and a name tag, built from
+    /// primitives (MVP look, PLAN.md §3.3). Poses are smoothed towards the latest sample.
+    /// </summary>
+    internal sealed class RemoteAvatar
+    {
+        private const float HeadSizeMetres = 0.22f;
+        private const float SaberLengthMetres = 1.0f;
+        private const float SaberThicknessMetres = 0.035f;
+        private const float SmoothingPerSecond = 15f;
+        private static readonly Vector3 NameOffset = new Vector3(0f, 0.3f, 0f);
+        private static readonly Vector2 NameScreenSize = new Vector2(40f, 8f);
+
+        private readonly GameObject _root;
+        private readonly Transform _head;
+        private readonly Transform _left;
+        private readonly Transform _right;
+        private readonly FloatingScreen _nameScreen;
+
+        public RemoteAvatar(string name, Material material, Color headColor, Color leftColor, Color rightColor)
+        {
+            _root = new GameObject("XC.Avatar." + name);
+            _head = CreatePart("Head", PrimitiveType.Cube, new Vector3(HeadSizeMetres, HeadSizeMetres, HeadSizeMetres), Vector3.zero, material, headColor);
+            _left = CreatePart("LeftSaber", PrimitiveType.Cube, new Vector3(SaberThicknessMetres, SaberThicknessMetres, SaberLengthMetres),
+                new Vector3(0f, 0f, SaberLengthMetres / 2f), material, leftColor);
+            _right = CreatePart("RightSaber", PrimitiveType.Cube, new Vector3(SaberThicknessMetres, SaberThicknessMetres, SaberLengthMetres),
+                new Vector3(0f, 0f, SaberLengthMetres / 2f), material, rightColor);
+
+            _nameScreen = FloatingScreen.CreateFloatingScreen(NameScreenSize, false, Vector3.zero, Quaternion.identity);
+            _nameScreen.transform.SetParent(_root.transform, false);
+            TextMeshProUGUI text = BeatSaberUI.CreateText((RectTransform)_nameScreen.transform, name, Vector2.zero, NameScreenSize);
+            text.alignment = TextAlignmentOptions.Center;
+            text.fontSize = 4f;
+        }
+
+        /// <summary>Places the avatar's play space in the local scene.</summary>
+        public void SetAnchor(Vector3 position, Quaternion rotation)
+        {
+            _root.transform.SetPositionAndRotation(position, rotation);
+        }
+
+        public void SetVisible(bool visible) => _root.SetActive(visible);
+
+        /// <summary>Moves head and hands towards <paramref name="pose"/> (local to the anchor).</summary>
+        public void Apply(PlayerPose pose, float deltaTime, Transform viewer)
+        {
+            float t = 1f - Mathf.Exp(-SmoothingPerSecond * deltaTime);
+            Follow(_head, pose.Head, t);
+            Follow(_left, pose.LeftHand, t);
+            Follow(_right, pose.RightHand, t);
+
+            // The name tag floats above the head and turns to the local player.
+            _nameScreen.transform.position = _head.position + NameOffset;
+            _nameScreen.transform.rotation = Quaternion.LookRotation(_nameScreen.transform.position - viewer.position);
+        }
+
+        public void Destroy() => Object.Destroy(_root);
+
+        private Transform CreatePart(string name, PrimitiveType type, Vector3 scale, Vector3 meshOffset, Material material, Color color)
+        {
+            // The pivot follows the tracked point; the mesh is offset so a saber starts at the hand.
+            var pivot = new GameObject(name).transform;
+            pivot.SetParent(_root.transform, false);
+            GameObject mesh = GameObject.CreatePrimitive(type);
+            Object.Destroy(mesh.GetComponent<Collider>());
+            mesh.transform.SetParent(pivot, false);
+            mesh.transform.localScale = scale;
+            mesh.transform.localPosition = meshOffset;
+            var renderer = mesh.GetComponent<Renderer>();
+            renderer.material = material;
+            renderer.material.color = color;
+            return pivot;
+        }
+
+        private static void Follow(Transform target, float[] t, float lerp)
+        {
+            var position = new Vector3(t[0], t[1], t[2]);
+            var rotation = new Quaternion(t[3], t[4], t[5], t[6]);
+            target.localPosition = Vector3.Lerp(target.localPosition, position, lerp);
+            target.localRotation = Quaternion.Slerp(target.localRotation, rotation, lerp);
+        }
+    }
+}

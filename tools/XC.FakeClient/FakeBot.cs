@@ -24,6 +24,7 @@ namespace XC.FakeClient
         private const int MinLoadDelayMs = 300;
         private const int MaxLoadDelayMs = 1500;
         private const int PointsPerSecond = 2_000;
+        private const int PoseSendIntervalMs = 50;   // 20 Hz is enough for a test avatar
 
         private readonly Random _random;
         private readonly ConsoleNetworkLog _log;
@@ -39,6 +40,7 @@ namespace XC.FakeClient
         private bool _finishedRound;
         private int _hostPlayerId;
         private bool _hasSelection;
+        private long _nextPoseLocalMs;
 
         public FakeBot(string name, int index, bool autoHost, int songSec, int minPlayersToStart, LevelSelection hostSelection, bool verbose)
         {
@@ -116,6 +118,12 @@ namespace XC.FakeClient
             if (_startTimeServerMs != null && !_finishedRound)
             {
                 SimulatePlaying(nowLocalMs);
+            }
+
+            if (InRoom && nowLocalMs >= _nextPoseLocalMs)
+            {
+                _nextPoseLocalMs = nowLocalMs + PoseSendIntervalMs;
+                Connection.Send(new PoseUpdatePacket { Pose = SimulatedPose(nowLocalMs / 1000.0) });
             }
 
             if (_autoHost && IsHost && Phase == RoomPhase.Lobby)
@@ -248,6 +256,36 @@ namespace XC.FakeClient
                 Connection.Send(new ScoreUpdatePacket { Score = BuildScore(songTimeMs) });
                 SentScores++;
             }
+        }
+
+        /// <summary>A gently moving player: head bobs and turns, hands swing like sabers.</summary>
+        private static PlayerPose SimulatedPose(double t)
+        {
+            float bob = (float)(0.03 * Math.Sin(t * 2.0));
+            float yaw = (float)(0.25 * Math.Sin(t * 0.7));
+            float swing = (float)Math.Sin(t * 3.0);
+            return new PlayerPose
+            {
+                Head = Transform(0f, 1.65f + bob, 0f, 0f, yaw, 0f),
+                LeftHand = Transform(-0.3f, 1.1f + 0.15f * swing, 0.35f, -0.6f * swing, 0f, 0f),
+                RightHand = Transform(0.3f, 1.1f - 0.15f * swing, 0.35f, 0.6f * swing, 0f, 0f),
+            };
+        }
+
+        /// <summary>Position + rotation from Euler angles (radians) as xyz + quaternion xyzw.</summary>
+        private static float[] Transform(float x, float y, float z, float pitch, float yaw, float roll)
+        {
+            double cy = Math.Cos(yaw / 2), sy = Math.Sin(yaw / 2);
+            double cp = Math.Cos(pitch / 2), sp = Math.Sin(pitch / 2);
+            double cr = Math.Cos(roll / 2), sr = Math.Sin(roll / 2);
+            return new[]
+            {
+                x, y, z,
+                (float)(sp * cy * cr + cp * sy * sr),
+                (float)(cp * sy * cr - sp * cy * sr),
+                (float)(cp * cy * sr - sp * sy * cr),
+                (float)(cp * cy * cr + sp * sy * sr),
+            };
         }
 
         private ScoreSnapshot BuildScore(long songTimeMs) => new ScoreSnapshot

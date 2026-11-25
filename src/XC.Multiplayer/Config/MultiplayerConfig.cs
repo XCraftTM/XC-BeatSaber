@@ -21,5 +21,11 @@ namespace XC.Multiplayer.Config
 
         /// <summary>Volume of the round's song in the lobby (#4), 0..1; 0 turns it off.</summary>
         public float LobbyMusicVolume { get; set; } = 0.8f;
+
+        /// <summary>How often the own head/hand pose is sent (avatars, Phase 5).</summary>
+        public int PoseSendRateHz { get; set; } = 30;
+
+        /// <summary>Show other players as simple avatars (head, sabers, name).</summary>
+        public bool ShowAvatars { get; set; } = true;
     }
 }

@@ -5,6 +5,7 @@
 - `LocalClock` lief auf Linux nach ~107 Tagen Uptime über (negative Zeit): Bots schickten keine Live-Scores. Jetzt überlauffreie Umrechnung + Tests.
 
 ### Neu
+- Avatare (Phase 5): Pakete `PoseUpdate` (69) / `PlayerPose` (70), Säbel/Kopf/Namensschild in Lobby und Level.
 - **UI im Stil des Original-Spiels:** Multiplayer nutzt die Original-Bildschirme (Auswahl, Code-Eingabe, Lobby, Spielerliste, Song-Browser, Modifier, Ergebnisse) mit XC-Daten; XC-Menü mit Modul-Panels.
 - Live-Rangliste im Level (schwebendes Panel).
 - Lobby-Musik (#4): Song der laufenden Runde an der Rundenposition im Menü.

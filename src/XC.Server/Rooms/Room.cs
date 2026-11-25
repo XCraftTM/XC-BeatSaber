@@ -312,6 +312,18 @@ namespace XC.Server.Rooms
         /// <summary>Finds a member by player id.</summary>
         public RoomMember? Find(int playerId) => _members.FirstOrDefault(m => m.PlayerId == playerId);
 
+        /// <summary>Relays a player's head/hand pose to everybody else (avatars, Phase 5).</summary>
+        public ErrorCode? RelayPose(int playerId, PlayerPose pose)
+        {
+            if (!pose.IsValid())
+            {
+                return ErrorCode.InvalidPacket;
+            }
+
+            Broadcast(new XC.Protocol.Packets.Gameplay.PlayerPosePacket { PlayerId = playerId, Pose = pose }, exceptPlayerId: playerId);
+            return null;
+        }
+
         /// <summary>Sends a packet to one member.</summary>
         public void SendTo(int playerId, IXcPacket packet) => _sink.Send(playerId, packet);
 

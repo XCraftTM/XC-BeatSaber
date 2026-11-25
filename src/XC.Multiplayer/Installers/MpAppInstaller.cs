@@ -7,7 +7,11 @@ namespace XC.Multiplayer.Installers
     /// <summary>App-wide bindings: the session survives scene changes.</summary>
     internal sealed class MpAppInstaller : Installer
     {
-        public override void InstallBindings() =>
+        public override void InstallBindings()
+        {
             Container.BindInterfacesAndSelfTo<MultiplayerSession>().AsSingle();
+            Container.Bind<Game.Abstractions.IPoseSource>().To<Game.V1_40_8.PoseSource>().AsSingle();
+            Container.BindInterfacesTo<Avatars.PoseSender>().AsSingle();
+        }
     }
 }
