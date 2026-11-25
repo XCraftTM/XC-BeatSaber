@@ -90,6 +90,44 @@ namespace XC.Server.Tests
         }
 
         [Fact]
+        public async Task LiveScores_TravelOverSequencedChannel()
+        {
+            JsonElement created = await CreateRoomAsync();
+            string code = created.GetProperty("code").GetString()!;
+            using var host = new TestClient("Host");
+            using var guest = new TestClient("Guest");
+            await host.ConnectAsync(_udpPort);
+            await guest.ConnectAsync(_udpPort);
+            host.Connection.Send(new JoinRoomPacket { RoomCode = code, HostKey = created.GetProperty("hostKey").GetString()! });
+            await host.WaitForAsync<RoomStatePacket>();
+            guest.Connection.Send(new JoinRoomPacket { RoomCode = code });
+            await guest.WaitForAsync<RoomStatePacket>();
+
+            host.Connection.Send(new SelectLevelPacket { Selection = HubFixture.DemoSelection() });
+            await guest.WaitForAsync<SelectLevelPacket>();
+            foreach (TestClient c in new[] { host, guest })
+            {
+                c.Connection.Send(new SetPlayerStatePacket { IsReady = true, MapAvailability = MapAvailability.Ready });
+            }
+
+            await host.WaitUntilAsync(() => host.Received.OfType<PlayerStateChangedPacket>().Count(p => p.IsReady) >= 2);
+            host.Connection.Send(new XC.Protocol.Packets.Gameplay.StartRequestPacket());
+            await guest.WaitForAsync<XC.Protocol.Packets.Gameplay.LoadLevelPacket>();
+            host.Connection.Send(new XC.Protocol.Packets.Gameplay.LevelLoadedPacket { Success = true });
+            guest.Connection.Send(new XC.Protocol.Packets.Gameplay.LevelLoadedPacket { Success = true });
+            await guest.WaitForAsync<XC.Protocol.Packets.Gameplay.LevelStartPacket>();
+
+            for (int i = 0; i < 10; i++)
+            {
+                host.Connection.Send(new XC.Protocol.Packets.Gameplay.ScoreUpdatePacket { Score = new ScoreSnapshot { Score = 100 + i } });
+                await Task.Delay(20);
+            }
+
+            var score = await guest.WaitForAsync<XC.Protocol.Packets.Gameplay.PlayerScorePacket>();
+            Assert.Equal(host.Connection.PlayerId, score.PlayerId);
+        }
+
+        [Fact]
         public async Task WrongProtocol_IsReportedToClient()
         {
             using var client = new TestClient("Old");
@@ -123,6 +161,8 @@ namespace XC.Server.Tests
             }
 
             public XcConnection Connection { get; }
+
+            public IReadOnlyList<IXcPacket> Received => _received;
 
             public async Task ConnectAsync(int port)
             {

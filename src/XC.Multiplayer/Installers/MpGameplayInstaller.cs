@@ -17,6 +17,7 @@ namespace XC.Multiplayer.Installers
             Container.BindInterfacesTo<ScoreSource>().AsSingle();
             Container.Bind<ScoreSubmissionBlocker>().AsSingle();
             Container.BindInterfacesTo<RoundGameplayController>().AsSingle();
+            Container.BindInterfacesTo<LiveScoreboard>().AsSingle();
         }
     }
 }

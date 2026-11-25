@@ -205,6 +205,9 @@ def check_state(state, expect):
         for wanted in as_list(expect.get(key)):
             if not any(wanted.lower() in item.lower() for item in state.get(field, [])):
                 problems.append(f"{field} without '{wanted}'")
+    for pattern in as_list(expect.get("texts_match")):
+        if not any(re.search(pattern, item) for item in state.get("texts", [])):
+            problems.append(f"no visible text matches /{pattern}/")
     if "toggle" in expect:
         t = expect["toggle"]
         found = [x for x in state.get("toggles", []) if x["label"].lower().startswith(t["label"].lower())]
@@ -432,7 +435,7 @@ def main():
     sub = parser.add_subparsers(dest="mode", required=True)
     run = sub.add_parser("run")
     run.add_argument("scenarios", nargs="+")
-    run.add_argument("--restart", action="store_true", help="restart the game before the first scenario")
+    run.add_argument("--restart", action="store_true", help="restart the game before every scenario (clean state)")
     run.add_argument("--out", default="/home/CodeProjects/test-runs")
     cmd = sub.add_parser("cmd")
     cmd.add_argument("action")
@@ -455,7 +458,7 @@ def main():
         else:
             ok = True
             for i, scenario in enumerate(a.scenarios):
-                ok = run_scenario(scenario, a.restart and i == 0, a.out) and ok
+                ok = run_scenario(scenario, a.restart, a.out) and ok
             sys.exit(0 if ok else 1)
     except StepFailed as ex:
         print(f"ERROR: {ex}")

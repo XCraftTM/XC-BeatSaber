@@ -237,7 +237,11 @@ namespace XC.Server.Hub
 
             // Live scores are fire-and-forget: errors for late Sequenced packets
             // (e.g. one arriving just after the round ended) would only be noise.
-            if (error != null && !(packet is ScoreUpdatePacket))
+            if (error != null && packet is ScoreUpdatePacket)
+            {
+                _logger.LogDebug("Session {SessionId}: live score rejected ({Code}).", id, error);
+            }
+            else if (error != null)
             {
                 SendError(session, error.Value, $"{packet.Id} rejected.");
             }

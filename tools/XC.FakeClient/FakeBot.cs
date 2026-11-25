@@ -71,6 +71,12 @@ namespace XC.FakeClient
 
         public List<ErrorCode> Errors { get; } = new List<ErrorCode>();
 
+        /// <summary>Live scores of other players received during the last rounds.</summary>
+        public int ReceivedScores { get; private set; }
+
+        /// <summary>Live scores this bot sent.</summary>
+        public int SentScores { get; private set; }
+
         /// <summary>Measured offset between the bot's local start and the server's start time (ms).</summary>
         public long? LastStartErrorMs { get; private set; }
 
@@ -133,6 +139,7 @@ namespace XC.FakeClient
                 case LevelStartPacket start: OnLevelStart(start); break;
                 case ResultsPacket results: OnResults(results); break;
                 case ErrorPacket error: OnError(error); break;
+                case PlayerScorePacket score: ReceivedScores++; break;
             }
         }
 
@@ -199,7 +206,7 @@ namespace XC.FakeClient
 
             _startTimeServerMs = start.StartTimeServerMs;
             _finishedRound = false;
-            _nextScoreLocalMs = 0;
+            _nextScoreLocalMs = long.MinValue;
             LastStartErrorMs = null;
             long waitMs = start.StartTimeServerMs - Connection.ServerTimeMs;
             _log.Info($"Song starts in {waitMs} ms (clock offset {Connection.Clock.OffsetMs} ms, spread {Connection.Clock.SpreadMs} ms, rtt {Connection.Clock.RoundTripMs} ms).");
@@ -229,6 +236,7 @@ namespace XC.FakeClient
             {
                 _nextScoreLocalMs = nowLocalMs + ScoreSendIntervalMs;
                 Connection.Send(new ScoreUpdatePacket { Score = BuildScore(songTimeMs) });
+                SentScores++;
             }
         }
 

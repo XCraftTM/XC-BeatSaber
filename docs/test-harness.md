@@ -34,7 +34,7 @@ JSON-Dateien unter `tools/harness/scenarios/`. Schritte:
 | Schritt | Bedeutung |
 |---|---|
 | `{"do": "<aktion>", …args}` | Befehl ausführen (`name` = Beschriftung im Bericht) |
-| `{"expect": {…}, "timeout": s}` | `state` abfragen, bis alles passt: `context`, `buttons_contain`, `texts_contain`, `toggle {label,on}`, `level_result {…}` |
+| `{"expect": {…}, "timeout": s}` | `state` abfragen, bis alles passt: `context`, `buttons_contain`, `texts_contain`, `texts_match` (Regex), `toggle {label,on}`, `level_result {…}` |
 | `{"expect_log": "regex", "timeout": s}` | wartet auf eine Log-Zeile **nach** der letzten Markierung |
 | `{"mark_log": true}` | setzt die Log-Markierung auf „jetzt" |
 | `{"expect_no_errors": true}` | keine `ERROR`/`CRITICAL`-Zeilen seit der Markierung |
@@ -47,6 +47,7 @@ JSON-Dateien unter `tools/harness/scenarios/`. Schritte:
 
 ## Benutzen
 ```bash
+python3 tools/harness/xcharness.py run tools/harness/scenarios/*.json --restart   # komplette Regression (~5 min)
 python3 tools/harness/xcharness.py run tools/harness/scenarios/module-toggle.json --restart
 python3 tools/harness/xcharness.py cmd state
 python3 tools/harness/xcharness.py cmd click text=XC

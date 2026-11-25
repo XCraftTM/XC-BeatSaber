@@ -154,6 +154,20 @@
       "sleep": 6
     },
     {
+      "name": "live scoreboard shows all players",
+      "expect": {
+        "texts_contain": [
+          "XC Live",
+          "XCraftTM"
+        ],
+        "texts_match": [
+          "Bot1\\s+\\d+\\s+\\d+\\.\\d%",
+          "Bot2\\s+\\d+\\s+\\d+\\.\\d%"
+        ]
+      },
+      "timeout": 10
+    },
+    {
       "do": "screenshot",
       "file": "mp-in-level"
     },

@@ -13,7 +13,20 @@ namespace XC.Core.Time
     /// </remarks>
     public static class LocalClock
     {
-        /// <summary>Current monotonic time in milliseconds (arbitrary origin).</summary>
-        public static long NowMs => Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency;
+        private const long MillisecondsPerSecond = 1000;
+
+        /// <summary>Current monotonic time in milliseconds (arbitrary origin, never negative).</summary>
+        public static long NowMs => ToMilliseconds(Stopwatch.GetTimestamp(), Stopwatch.Frequency);
+
+        /// <summary>
+        /// Converts stopwatch ticks to milliseconds without overflow.
+        /// </summary>
+        /// <remarks>
+        /// <c>ticks * 1000 / frequency</c> overflows on Linux, where ticks are
+        /// nanoseconds since boot: after ~107 days of uptime the product exceeds
+        /// long.MaxValue and the clock turns negative (seen on the homelab).
+        /// </remarks>
+        public static long ToMilliseconds(long ticks, long frequency) =>
+            ticks / frequency * MillisecondsPerSecond + ticks % frequency * MillisecondsPerSecond / frequency;
     }
 }

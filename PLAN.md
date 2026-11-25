@@ -249,7 +249,8 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 - [x] Server: Start-Ablauf: Laden → „bereit" melden → Startzeit vom Server
 - [x] Client: Level laden, synchron starten (Song wird bis zur Serverzeit gehalten, gemessen ~10 ms Frame-Raster, ausgeglichen)
 - [x] Live-Scores an Server/Lobby, Ergebnisse in der Lobby
-- [ ] Live-Score-HUD im Level, eigener Ergebnis-Screen
+- [x] Live-Score-HUD im Level
+- [ ] Eigener Ergebnis-Screen
 - [x] Server: Force Start, einstellbare Ergebnis-Wartezeit, „alle fertig → sofort weiter"
 - [x] Pause-Verhalten nach E3; Score-Upload nach E4
 - **Fertig, wenn:** 2+ Spieler starten mit < ~50 ms Versatz, sehen Live-Scores und kommen in < 5 s zurück in die Lobby. → **MVP erreicht**

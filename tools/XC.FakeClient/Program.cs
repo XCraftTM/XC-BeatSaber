@@ -109,7 +109,7 @@ namespace XC.FakeClient
 
             foreach (FakeBot bot in bots)
             {
-                Console.WriteLine($"  {bot.Name}: start error {bot.LastStartErrorMs} ms, clock spread {bot.Connection.Clock.SpreadMs} ms, rtt {bot.Connection.Clock.RoundTripMs} ms, errors [{string.Join(", ", bot.Errors)}]");
+                Console.WriteLine($"  {bot.Name}: start error {bot.LastStartErrorMs} ms, clock spread {bot.Connection.Clock.SpreadMs} ms, rtt {bot.Connection.Clock.RoundTripMs} ms, errors [{string.Join(", ", bot.Errors)}], live scores sent {bot.SentScores} / received {bot.ReceivedScores}");
                 if (bot.LastStartErrorMs == null || bot.LastStartErrorMs > MaxAcceptableStartErrorMs)
                 {
                     failures.Add($"{bot.Name} started {bot.LastStartErrorMs} ms late");
@@ -118,6 +118,11 @@ namespace XC.FakeClient
                 if (bot.Connection.Clock.SpreadMs > MaxAcceptableClockSpreadMs)
                 {
                     failures.Add($"{bot.Name} clock spread {bot.Connection.Clock.SpreadMs} ms");
+                }
+
+                if (bot.ReceivedScores == 0)
+                {
+                    failures.Add($"{bot.Name} received no live scores");
                 }
 
                 if (bot.Errors.Count > 0)
