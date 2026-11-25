@@ -134,6 +134,14 @@ namespace XC.Multiplayer.Session
         /// <summary>Host only: asks the server to change the room settings (it clamps them).</summary>
         public void UpdateSettings(RoomSettings settings) => _connection?.Send(new RoomSettingsPacket { Settings = settings });
 
+        /// <summary>Host only: sets the mods that are forbidden in the room (#5).</summary>
+        public void UpdateRules(System.Collections.Generic.IEnumerable<string> forbiddenModIds)
+        {
+            var rules = new RoomRulesPacket();
+            rules.ForbiddenModIds.AddRange(forbiddenModIds.Take(ProtocolInfo.MaxForbiddenMods));
+            _connection?.Send(rules);
+        }
+
         /// <summary>Joins the running round mid-song (#6).</summary>
         public void JoinRound() => _connection?.Send(new JoinRoundPacket());
 
@@ -222,6 +230,13 @@ namespace XC.Multiplayer.Session
 
         private void OnConnected()
         {
+            // Room rules (#5) need to know our mods; sent before joining so the
+            // server can evaluate us right away.
+            var mods = new ClientModsPacket();
+            mods.ModIds.AddRange(IPA.Loader.PluginManager.EnabledPlugins.Select(p => p.Id)
+                .Where(id => id.Length <= ProtocolInfo.MaxModIdLength).Take(ClientModsPacket.MaxMods));
+            _connection?.Send(mods);
+
             if (_pendingJoin is (string code, string hostKey))
             {
                 _connection?.Send(new JoinRoomPacket { RoomCode = code, HostKey = hostKey });

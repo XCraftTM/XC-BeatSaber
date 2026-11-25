@@ -1,4 +1,6 @@
 #nullable enable
+using System;
+using System.Collections.Generic;
 using XC.Protocol.Models;
 using XC.Server.Security;
 
@@ -35,6 +37,9 @@ namespace XC.Server.Hub
 
         /// <summary>Server time when the last RateLimited error was sent (to avoid spamming it), or null.</summary>
         public long? LastRateLimitNoticeMs { get; set; }
+
+        /// <summary>Enabled BSIPA plugin ids reported by the client (ClientMods, #5).</summary>
+        public HashSet<string> ModIds { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>Number of undecodable packets received.</summary>
         public int InvalidPacketCount { get; set; }

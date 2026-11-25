@@ -204,6 +204,9 @@ namespace XC.Server.Hub
                 case LeaveRoomPacket _:
                     LeaveCurrentRoom(session, PlayerLeftReason.Left);
                     break;
+                case ClientModsPacket mods:
+                    HandleClientMods(session, mods);
+                    break;
                 default:
                     RouteRoomPacket(session, packet);
                     break;
@@ -226,6 +229,7 @@ namespace XC.Server.Hub
                 SetPlayerStatePacket p => room.SetPlayerState(id, p.IsReady, p.MapAvailability),
                 SelectLevelPacket p => room.SelectLevel(id, p.Selection),
                 RoomSettingsPacket p => room.UpdateSettings(id, p.Settings),
+                RoomRulesPacket p => room.UpdateRules(id, p.ForbiddenModIds),
                 KickPlayerPacket p => room.Kick(id, p.PlayerId, nowMs),
                 TransferHostPacket p => room.TransferHost(id, p.PlayerId),
                 StartRequestPacket p => room.RequestStart(id, p.Force, nowMs),
@@ -238,7 +242,11 @@ namespace XC.Server.Hub
 
             // Live scores are fire-and-forget: errors for late Sequenced packets
             // (e.g. one arriving just after the round ended) would only be noise.
-            if (error != null && packet is ScoreUpdatePacket)
+            if (error == ErrorCode.ForbiddenMods && room.Find(id) is RoomMember violator)
+            {
+                SendError(session, ErrorCode.ForbiddenMods, "Disable these mods to get ready: " + string.Join(", ", room.ForbiddenModsOf(violator)));
+            }
+            else if (error != null && packet is ScoreUpdatePacket)
             {
                 _logger.LogDebug("Session {SessionId}: live score rejected ({Code}).", id, error);
             }
@@ -270,6 +278,16 @@ namespace XC.Server.Hub
             });
             _logger.LogInformation("Session {SessionId}: hello from {UserId} (mod {ModVersion}).",
                 session.SessionId, ShortenUserId(session.Info.UserId), hello.ModVersion);
+        }
+
+        private void HandleClientMods(PlayerSession session, ClientModsPacket mods)
+        {
+            session.ModIds.Clear();
+            session.ModIds.UnionWith(mods.ModIds);
+            if (session.RoomCode != null)
+            {
+                _rooms.Find(session.RoomCode)?.ReevaluateRules();
+            }
         }
 
         private void HandleJoin(PlayerSession session, JoinRoomPacket join)

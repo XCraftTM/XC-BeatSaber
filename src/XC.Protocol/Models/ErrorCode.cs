@@ -57,6 +57,9 @@ namespace XC.Protocol.Models
         NoLevelSelected = 20,
 
         /// <summary>Nobody could load the level; the round was cancelled.</summary>
-        RoundCancelled = 21
+        RoundCancelled = 21,
+
+        /// <summary>Ready refused: a mod forbidden by the room rules is enabled (#5).</summary>
+        ForbiddenMods = 22
     }
 }

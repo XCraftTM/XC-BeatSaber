@@ -90,6 +90,7 @@ namespace XC.Protocol.Packets
             Register(() => new ErrorPacket());
             Register(() => new PingPacket());
             Register(() => new PongPacket());
+            Register(() => new ClientModsPacket());
 
             Register(() => new JoinRoomPacket());
             Register(() => new RoomStatePacket());
@@ -103,6 +104,7 @@ namespace XC.Protocol.Packets
             Register(() => new KickPlayerPacket());
             Register(() => new TransferHostPacket());
             Register(() => new HostChangedPacket());
+            Register(() => new RoomRulesPacket());
 
             Register(() => new StartRequestPacket());
             Register(() => new LoadLevelPacket());

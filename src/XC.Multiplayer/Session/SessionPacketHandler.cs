@@ -1,4 +1,5 @@
 #nullable enable
+using System.Linq;
 using XC.Protocol.Packets;
 using XC.Protocol.Packets.Connection;
 using XC.Protocol.Packets.Gameplay;
@@ -63,6 +64,9 @@ namespace XC.Multiplayer.Session
                     break;
                 case RoomSettingsPacket settings:
                     room.Settings = settings.Settings;
+                    break;
+                case RoomRulesPacket rules:
+                    room.ForbiddenModIds = rules.ForbiddenModIds.ToList();
                     break;
                 case PlayerScorePacket score:
                     room.SetLiveScore(score.PlayerId, score.Score);

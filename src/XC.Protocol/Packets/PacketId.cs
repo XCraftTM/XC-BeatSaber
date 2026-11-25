@@ -26,6 +26,9 @@ namespace XC.Protocol.Packets
         /// <summary>Server → client: clock sync answer.</summary>
         Pong = 5,
 
+        /// <summary>Client → server: enabled mods (for room rules, #5).</summary>
+        ClientMods = 6,
+
         /// <summary>Client → server: join a room by code.</summary>
         JoinRoom = 20,
 
@@ -61,6 +64,9 @@ namespace XC.Protocol.Packets
 
         /// <summary>Server → clients: the host changed.</summary>
         HostChanged = 31,
+
+        /// <summary>Host → server request and server → clients confirmation: room rules (#5).</summary>
+        RoomRules = 32,
 
         /// <summary>Host → server: start the round (optionally forced).</summary>
         StartRequest = 60,

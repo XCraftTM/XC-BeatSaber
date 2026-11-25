@@ -68,6 +68,12 @@ namespace XC.Protocol.Tests
                     for (int i = 0; i < N(ProtocolInfo.MaxPlayersPerRoom, 3); i++)
                     {
                         p.Players.Add(Player(i, max));
+                        p.RuleViolatorIds.Add(i + 1);
+                    }
+
+                    for (int i = 0; i < N(ProtocolInfo.MaxForbiddenMods, 1); i++)
+                    {
+                        p.ForbiddenModIds.Add(S(ProtocolInfo.MaxModIdLength, "IntroSkip"));
                     }
 
                     return p;
@@ -82,7 +88,7 @@ namespace XC.Protocol.Tests
                 case PacketId.SetPlayerState:
                     return new SetPlayerStatePacket { IsReady = true, MapAvailability = MapAvailability.Ready };
                 case PacketId.PlayerStateChanged:
-                    return new PlayerStateChangedPacket { PlayerId = 5, IsReady = true, MapAvailability = MapAvailability.Downloading };
+                    return new PlayerStateChangedPacket { PlayerId = 5, IsReady = true, MapAvailability = MapAvailability.Downloading, ViolatesRules = true };
                 case PacketId.SelectLevel:
                     return new SelectLevelPacket { Selection = Selection(max) };
                 case PacketId.RoomSettings:
@@ -123,6 +129,28 @@ namespace XC.Protocol.Tests
                     for (int i = 0; i < N(ProtocolInfo.MaxPlayersPerRoom, 2); i++)
                     {
                         p.Results.Add(Result(i, max));
+                    }
+
+                    return p;
+                }
+
+                case PacketId.ClientMods:
+                {
+                    var p = new ClientModsPacket();
+                    for (int i = 0; i < N(ClientModsPacket.MaxMods, 3); i++)
+                    {
+                        p.ModIds.Add(S(ProtocolInfo.MaxModIdLength, "Mod" + i));
+                    }
+
+                    return p;
+                }
+
+                case PacketId.RoomRules:
+                {
+                    var p = new RoomRulesPacket();
+                    for (int i = 0; i < N(ProtocolInfo.MaxForbiddenMods, 1); i++)
+                    {
+                        p.ForbiddenModIds.Add(S(ProtocolInfo.MaxModIdLength, "IntroSkip"));
                     }
 
                     return p;

@@ -19,10 +19,16 @@ namespace XC.Protocol
 
         /// <summary>
         /// Upper bound for one encoded packet (frame header included). Large enough for
-        /// a worst-case RoomState (10 players, all strings at their limit, 3-byte UTF-8).
+        /// a worst-case ClientMods list (200 mod ids at their limit, 3-byte UTF-8).
         /// LiteNetLib fragments reliable packets above the MTU automatically.
         /// </summary>
-        public const int MaxPacketSizeBytes = 8192;
+        public const int MaxPacketSizeBytes = 32768;
+
+        /// <summary>Maximum length of a BSIPA plugin id (room rules, mod lists).</summary>
+        public const int MaxModIdLength = 48;
+
+        /// <summary>Maximum number of mods forbidden by a room's rules.</summary>
+        public const int MaxForbiddenMods = 32;
 
         /// <summary>Size of the frame header: ushort packet id + byte packet version.</summary>
         public const int FrameHeaderSizeBytes = 3;

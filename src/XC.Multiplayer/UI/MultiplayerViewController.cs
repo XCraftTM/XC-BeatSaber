@@ -18,7 +18,7 @@ namespace XC.Multiplayer.UI
         {
             nameof(StatusText), nameof(ErrorText), nameof(HasError), nameof(IsOffline), nameof(InRoom), nameof(ServerText),
             nameof(RoomText), nameof(PlayersText), nameof(SelectionText), nameof(IsHost), nameof(ReadyText),
-            nameof(ResultsTimeout), nameof(AllowSubmission), nameof(CanJoinRound),
+            nameof(ResultsTimeout), nameof(AllowSubmission), nameof(CanJoinRound), nameof(ForbiddenMods), nameof(RulesText),
         };
 
         private MultiplayerSession _session = null!;
@@ -92,6 +92,25 @@ namespace XC.Multiplayer.UI
             set => ChangeSettings(s => s.AllowScoreSubmission = value);
         }
 
+        /// <summary>Host setting (#5): forbidden BSIPA plugin ids, comma separated.</summary>
+        [UIValue("forbidden-mods")]
+        public string ForbiddenMods
+        {
+            get => string.Join(", ", _session.Room?.ForbiddenModIds ?? Array.Empty<string>());
+            set
+            {
+                if (IsHost)
+                {
+                    _session.UpdateRules(value.Split(',').Select(id => id.Trim()).Where(id => id.Length > 0));
+                }
+            }
+        }
+
+        [UIValue("rules-text")]
+        public string RulesText => _session.Room?.ForbiddenModIds.Count > 0
+            ? $"<color=#9AA5AD>Forbidden mods: {string.Join(", ", _session.Room.ForbiddenModIds)}</color>"
+            : string.Empty;
+
         /// <summary>A round is running without us: offer to jump in (#6).</summary>
         [UIValue("can-join-round")]
         public bool CanJoinRound => _session.Room?.Phase == RoomPhase.Playing && _session.Round == null;
@@ -155,10 +174,11 @@ namespace XC.Multiplayer.UI
             foreach (RoomPlayer player in room.Players)
             {
                 string host = player.Info.PlayerId == room.HostPlayerId ? " ★" : string.Empty;
+                string rules = room.ViolatesRules(player.Info.PlayerId) ? " · <color=#FF5A5A>forbidden mods</color>" : string.Empty;
                 string ready = player.IsReady ? "<color=#00E5FF>ready</color>" : "not ready";
                 string score = room.LiveScores.TryGetValue(player.Info.PlayerId, out ScoreSnapshot? s)
                     ? $" · {s.Score} ({s.AccuracyBasisPoints / 100f:F1}%)" : string.Empty;
-                text.AppendLine($"{player.Info.Name}{host} · {ready} · map {player.MapAvailability}{score}");
+                text.AppendLine($"{player.Info.Name}{host} · {ready} · map {player.MapAvailability}{rules}{score}");
             }
 
             return text.ToString();

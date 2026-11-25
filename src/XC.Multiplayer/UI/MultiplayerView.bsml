@@ -16,6 +16,7 @@
     <text text='~room-text' font-size='4.5' align='Center' />
     <text text='~players-text' font-size='3.5' align='Left' word-wrapping='true' />
     <text text='~selection-text' font-size='3.5' align='Center' word-wrapping='true' />
+    <text text='~rules-text' font-size='3' align='Center' word-wrapping='true' />
     <horizontal spacing='2' child-expand-width='false'>
       <button text='Select song' on-click='select-song' active='~is-host' pref-width='32' />
       <button text='~ready-text' on-click='toggle-ready' pref-width='32' />
@@ -29,6 +30,7 @@
     <vertical active='~is-host' child-control-height='true' child-expand-height='false'>
       <increment-setting text='Results wait (s)' value='results-timeout' min='0' max='120' increment='5' integer-only='true' apply-on-change='true' />
       <toggle-setting text='Allow leaderboard upload' value='allow-submission' apply-on-change='true' />
+      <string-setting text='Forbidden mods' value='forbidden-mods' apply-on-change='true' hover-hint='BSIPA plugin ids, comma separated, e.g. IntroSkip' />
     </vertical>
   </vertical>
 </vertical>

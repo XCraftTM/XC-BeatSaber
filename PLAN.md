@@ -260,7 +260,7 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 - [ ] Einfache Avatare in Lobby und im Spiel (Platzierung neben dir)
 
 ### Phase 6 – #5 Raum-Regeln
-- [ ] Mod-Liste im Handshake, Regel-Editor (Host), Server blockiert „Bereit", Anzeige in der Spielerliste
+- [x] Mod-Liste (`ClientMods`), Regel-Editor (Host), Server blockiert „Bereit", Anzeige in der Spielerliste – automatisch getestet (`mp-rules`)
 - [ ] Erster Soft-Disable-Adapter (IntroSkip)
 
 ### Phase 7 – #6 Einsteigen + #4 Lobby-Musik

@@ -58,6 +58,7 @@ Voraussetzungen: Sealskin „Gaming Desktop" läuft, Steam ist darin angemeldet 
 ## Szenarien-Übersicht
 | Datei | Prüft | Letzter Lauf |
 |---|---|---|
+| `mp-rules.json` | #5: Bots melden IntroSkip, Host verbietet es → Bots markiert + nicht ready, Server verweigert Ready; Regel aufheben → Bots wieder ready | ✅ 25.11.2026 |
 | `mp-round.json` | Multiplayer-MVP: Raum erstellen, 2 Bots treten bei, Song wählen, alle bereit, synchroner Start (Song gehalten → freigegeben), Level verlassen, Ergebnisse, keine Fehler | ✅ 25.11.2026 |
 | `mp-jump-in.json` | #6: zwei Bots spielen schon, das Spiel tritt per Code bei und steigt mitten im Song ein (Practice-Start, Freigabe an der gemeinsamen Position) | ✅ 25.11.2026 |
 | `mp-join-download.json` | Phase 3: Bot ist Host mit echter BeatSaver-Map, Spiel tritt per Code bei, lädt die Map automatisch, spielt die Runde | ✅ 25.11.2026 |

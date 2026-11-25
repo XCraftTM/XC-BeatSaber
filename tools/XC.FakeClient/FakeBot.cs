@@ -94,8 +94,13 @@ namespace XC.FakeClient
             Connection.Connect(host, port, hello);
         }
 
-        public void Join(string roomCode, string hostKey) =>
+        public void Join(string roomCode, string hostKey, string[] mods)
+        {
+            var modList = new ClientModsPacket();
+            modList.ModIds.AddRange(mods.Where(m => m.Length > 0));
+            Connection.Send(modList);
             Connection.Send(new JoinRoomPacket { RoomCode = roomCode, HostKey = hostKey });
+        }
 
         public void Update()
         {

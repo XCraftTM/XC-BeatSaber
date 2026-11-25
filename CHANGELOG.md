@@ -6,6 +6,7 @@
 
 ### Neu
 - Live-Rangliste im Level (schwebendes Panel).
+- Raum-Regeln (#5): Pakete `ClientMods` (6) und `RoomRules` (32), `RoomState` v2 und `PlayerStateChanged` v2 (erste echte Versionserhöhung inkl. Tests für alte Versionen), `ErrorCode.ForbiddenMods`. Max. Paketgröße 32 KB.
 - Einsteigen in laufende Runden (#6): Paket `JoinRound` (68), Practice-Start mit exakter Freigabe.
 - Ergebnis-Screen mit „Back to lobby“, Raum-Einstellungen für den Host.
 - `tools/scripts/check_name_clashes.py`: findet Typnamen, die von globalen Spiel-Typen überdeckt werden.

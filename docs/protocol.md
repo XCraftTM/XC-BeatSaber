@@ -10,7 +10,7 @@
 | REST | HTTP(S), JSON. Läuft hinter dem Reverse-Proxy (Standard-Port intern `5180`) |
 | Echtzeit | UDP über LiteNetLib (als `XC.LiteNetLib` gebaut), Standard-Port `7650` |
 | Verbindungsschlüssel | `ProtocolInfo.ConnectionKey = "XC-Protocol"` (filtert fremden UDP-Verkehr) |
-| Max. Paketgröße | 8192 Bytes inkl. Header (LiteNetLib fragmentiert zuverlässige Pakete automatisch) |
+| Max. Paketgröße | 32768 Bytes inkl. Header (LiteNetLib fragmentiert zuverlässige Pakete automatisch; nötig für `ClientMods`) |
 | Zeit | Serverzeit = Unix-Zeit in **ms** beim Serverstart + monotone Stoppuhr (`long`) |
 
 ### Frame-Format
@@ -87,6 +87,7 @@ Die Spalte „Max. Payload" ist eine obere Schranke (alle Strings voll, 3-Byte-U
 | 3 | [`ErrorPacket`](#error) | Server → client | ReliableOrdered |
 | 4 | [`PingPacket`](#ping) | Client → server | ReliableUnordered |
 | 5 | [`PongPacket`](#pong) | Server → client | ReliableUnordered |
+| 6 | [`ClientModsPacket`](#clientmods) | Client → server | ReliableOrdered |
 | 20 | [`JoinRoomPacket`](#joinroom) | Client → server | ReliableOrdered |
 | 21 | [`RoomStatePacket`](#roomstate) | Server → client | ReliableOrdered |
 | 22 | [`PlayerJoinedPacket`](#playerjoined) | Server → clients | ReliableOrdered |
@@ -99,6 +100,7 @@ Die Spalte „Max. Payload" ist eine obere Schranke (alle Strings voll, 3-Byte-U
 | 29 | [`KickPlayerPacket`](#kickplayer) | Host → server | ReliableOrdered |
 | 30 | [`TransferHostPacket`](#transferhost) | Host → server | ReliableOrdered |
 | 31 | [`HostChangedPacket`](#hostchanged) | Server → clients | ReliableOrdered |
+| 32 | [`RoomRulesPacket`](#roomrules) | Host → server (request), server → clients (confirmed) | ReliableOrdered |
 | 60 | [`StartRequestPacket`](#startrequest) | Host → server | ReliableOrdered |
 | 61 | [`LoadLevelPacket`](#loadlevel) | Server → clients | ReliableOrdered |
 | 62 | [`LevelLoadedPacket`](#levelloaded) | Client → server | ReliableOrdered |
@@ -182,7 +184,7 @@ Join a room by its code. Rooms are created via REST (POST /rooms).
 
 ### RoomState
 
-**Id** 21 · **Version** 1 · **Richtung** Server → client · **Kanal** ReliableOrdered · **Klasse** `RoomStatePacket`
+**Id** 21 · **Version** 2 (v2: `ForbiddenModIds`, `RuleViolatorIds` angehängt; v1-Frames werden weiterhin gelesen) · **Richtung** Server → client · **Kanal** ReliableOrdered · **Klasse** `RoomStatePacket`
 
 Full snapshot of a room. Sent to a player right after joining.
 
@@ -238,7 +240,7 @@ The client's wish for its own lobby state. The server may refuse ready (e.g. map
 
 ### PlayerStateChanged
 
-**Id** 26 · **Version** 1 · **Richtung** Server → clients · **Kanal** ReliableOrdered · **Klasse** `PlayerStateChangedPacket`
+**Id** 26 · **Version** 2 (v2: `ViolatesRules` angehängt) · **Richtung** Server → clients · **Kanal** ReliableOrdered · **Klasse** `PlayerStateChangedPacket`
 
 Authoritative lobby state of one player.
 
@@ -383,6 +385,18 @@ Round results. When this arrives, the room is already back in the Lobby phase (#
 |---|---|---|
 | `Results` | uint16 Anzahl + `PlayerResult`[] (≤ MaxPlayersPerRoom) | One entry per participant, best score first. |
 
+### ClientMods
+
+**Id** 6 · **Version** 1 · **Richtung** Client → server · **Kanal** ReliableOrdered · **Klasse** `ClientModsPacket`
+
+IDs der aktivierten BSIPA-Plugins (≤ 200, je ≤ 48 Zeichen). Wird nach `Welcome` gesendet, vor `JoinRoom`. Ein manipulierter Client kann lügen: Das ist Fairness unter Freunden, kein Anti-Cheat (#5).
+
+### RoomRules
+
+**Id** 32 · **Version** 1 · **Richtung** Host → server, server → clients · **Kanal** ReliableOrdered · **Klasse** `RoomRulesPacket`
+
+`ForbiddenModIds` (≤ 32, je ≤ 48 Zeichen, Groß/klein egal). Nur Host, nur in der Lobby. Der Server bereinigt die Liste (trim, doppelte entfernen), schickt sie allen und prüft alle Spieler neu: Regelverletzer verlieren „ready". `SetPlayerState(ready)` eines Verletzers → `ErrorCode.ForbiddenMods` mit Liste der zu deaktivierenden Mods. Force Start nimmt Verletzer nicht mit.
+
 ### JoinRound
 
 **Id** 68 · **Version** 1 · **Richtung** Client → server · **Kanal** ReliableOrdered · **Klasse** `JoinRoundPacket`
@@ -426,6 +440,7 @@ _Keine Felder._
 | 19 | Kicked | Vom Host entfernt |
 | 20 | NoLevelSelected | Kein Level gewählt |
 | 21 | RoundCancelled | Niemand konnte laden, Runde abgebrochen |
+| 22 | ForbiddenMods | Ready verweigert: verbotene Mods aktiv (#5) |
 
 ## 5. REST
 

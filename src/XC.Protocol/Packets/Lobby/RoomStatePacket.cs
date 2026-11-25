@@ -7,18 +7,20 @@ namespace XC.Protocol.Packets.Lobby
 {
     /// <summary>Server → client: Full snapshot of a room. Sent to a player right after joining.</summary>
     /// <remarks>
-    /// Id: RoomState · Version: 1 · Channel: ReliableOrdered · Docs: docs/protocol.md#roomstate
+    /// Id: RoomState · Version: 2 · Channel: ReliableOrdered · Docs: docs/protocol.md#roomstate
+    /// v2: appended ForbiddenModIds and RuleViolatorIds (#5).
     /// </remarks>
     public sealed class RoomStatePacket : IXcPacket
     {
         /// <summary>Upper bound of the encoded payload in bytes (checked by tests).</summary>
-        public const int MaxPayloadSizeBytes = 2 + ProtocolInfo.RoomCodeLength * 3 + 1 + 4 + RoomSettings.SizeBytes + 1 + LevelSelection.MaxSizeBytes + 2 + ProtocolInfo.MaxPlayersPerRoom * RoomPlayer.MaxSizeBytes + 8;
+        public const int MaxPayloadSizeBytes = 2 + ProtocolInfo.RoomCodeLength * 3 + 1 + 4 + RoomSettings.SizeBytes + 1 + LevelSelection.MaxSizeBytes + 2 + ProtocolInfo.MaxPlayersPerRoom * RoomPlayer.MaxSizeBytes + 8
+            + 2 + ProtocolInfo.MaxForbiddenMods * (2 + ProtocolInfo.MaxModIdLength * 3) + 2 + ProtocolInfo.MaxPlayersPerRoom * 4;
 
         /// <inheritdoc />
         public PacketId Id => PacketId.RoomState;
 
         /// <inheritdoc />
-        public byte Version => 1;
+        public byte Version => 2;
 
         /// <inheritdoc />
         public DeliveryChannel Channel => DeliveryChannel.ReliableOrdered;
@@ -44,6 +46,12 @@ namespace XC.Protocol.Packets.Lobby
         /// <summary>Start time of the running round (Playing phase), otherwise 0. Needed later for jump-in (#6) and lobby music (#4).</summary>
         public long RoundStartTimeServerMs { get; set; }
 
+        /// <summary>v2: mods forbidden by the room rules.</summary>
+        public List<string> ForbiddenModIds { get; } = new List<string>();
+
+        /// <summary>v2: players that currently have a forbidden mod enabled.</summary>
+        public List<int> RuleViolatorIds { get; } = new List<int>();
+
         /// <inheritdoc />
         public void Write(XcWriter writer)
         {
@@ -59,6 +67,17 @@ namespace XC.Protocol.Packets.Lobby
                 item.Write(writer);
             }
             writer.WriteLong(RoundStartTimeServerMs);
+            writer.WriteCount(ForbiddenModIds.Count, ProtocolInfo.MaxForbiddenMods);
+            foreach (string id in ForbiddenModIds)
+            {
+                writer.WriteString(id, ProtocolInfo.MaxModIdLength);
+            }
+
+            writer.WriteCount(RuleViolatorIds.Count, ProtocolInfo.MaxPlayersPerRoom);
+            foreach (int id in RuleViolatorIds)
+            {
+                writer.WriteInt(id);
+            }
         }
 
         /// <inheritdoc />
@@ -76,6 +95,24 @@ namespace XC.Protocol.Packets.Lobby
                 Players.Add(RoomPlayer.Read(reader));
             }
             RoundStartTimeServerMs = reader.ReadLong();
+            ForbiddenModIds.Clear();
+            RuleViolatorIds.Clear();
+            if (version < 2)
+            {
+                return;   // v1 senders know no rules
+            }
+
+            int forbiddenCount = reader.ReadCount(ProtocolInfo.MaxForbiddenMods);
+            for (int i = 0; i < forbiddenCount; i++)
+            {
+                ForbiddenModIds.Add(reader.ReadString(ProtocolInfo.MaxModIdLength));
+            }
+
+            int violatorCount = reader.ReadCount(ProtocolInfo.MaxPlayersPerRoom);
+            for (int i = 0; i < violatorCount; i++)
+            {
+                RuleViolatorIds.Add(reader.ReadInt());
+            }
         }
     }
 }

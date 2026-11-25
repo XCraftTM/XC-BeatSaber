@@ -163,7 +163,7 @@ namespace XC.FakeClient
                 bot.Connect(host, port);
                 bots.Add(bot);
                 await WaitUntilAsync(bots, () => bot.Connection.State == ConnectionState.Connected, "connect", token);
-                bot.Join(roomCode, isCreator ? hostKey : string.Empty);
+                bot.Join(roomCode, isCreator ? hostKey : string.Empty, options.Mods);
                 await WaitUntilAsync(bots, () => bot.InRoom, "join", token);
             }
 

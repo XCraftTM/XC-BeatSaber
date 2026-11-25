@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Extensions.Logging;
+using XC.Protocol;
 using XC.Protocol.Models;
 using XC.Protocol.Packets;
 using XC.Protocol.Packets.Connection;
@@ -23,6 +24,7 @@ namespace XC.Server.Rooms
     internal sealed class Room
     {
         private readonly List<RoomMember> _members = new List<RoomMember>();
+        private readonly List<string> _forbiddenModIds = new List<string>();
         private readonly XcServerOptions _options;
         private readonly IPacketSink _sink;
         private readonly ILogger _logger;
@@ -53,6 +55,9 @@ namespace XC.Server.Rooms
 
         /// <summary>Currently selected level, or null.</summary>
         public LevelSelection? Selection { get; private set; }
+
+        /// <summary>Mods that must not be enabled to get ready (#5), case-insensitive.</summary>
+        public IReadOnlyList<string> ForbiddenModIds => _forbiddenModIds;
 
         /// <summary>Round state machine.</summary>
         public RoundCoordinator Round { get; }
@@ -129,7 +134,11 @@ namespace XC.Server.Rooms
             member.MapAvailability = availability;
 
             ErrorCode? error = null;
-            if (wantsReady && Phase != RoomPhase.Lobby)
+            if (wantsReady && Violates(member))
+            {
+                error = ErrorCode.ForbiddenMods;
+            }
+            else if (wantsReady && Phase != RoomPhase.Lobby)
             {
                 error = ErrorCode.InvalidState;
             }
@@ -169,6 +178,45 @@ namespace XC.Server.Rooms
             _logger.LogInformation("Room {Code}: level {LevelId} ({Difficulty}) selected.", Code, selection.Level.LevelId, selection.Level.Difficulty);
             return null;
         }
+
+        /// <summary>Host sets the forbidden mods (#5). Violating players lose their ready state.</summary>
+        public ErrorCode? UpdateRules(int playerId, IEnumerable<string> forbiddenModIds)
+        {
+            ErrorCode? error = RequireHostInLobby(playerId);
+            if (error != null)
+            {
+                return error;
+            }
+
+            _forbiddenModIds.Clear();
+            _forbiddenModIds.AddRange(forbiddenModIds.Select(id => id.Trim()).Where(id => id.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase).Take(ProtocolInfo.MaxForbiddenMods));
+
+            var rules = new RoomRulesPacket();
+            rules.ForbiddenModIds.AddRange(_forbiddenModIds);
+            Broadcast(rules);
+            ReevaluateRules();
+            _logger.LogInformation("Room {Code}: rules changed ({Count} forbidden mod(s)).", Code, _forbiddenModIds.Count);
+            return null;
+        }
+
+        /// <summary>Re-checks every member after the rules or a mod list changed.</summary>
+        public void ReevaluateRules()
+        {
+            foreach (RoomMember member in _members)
+            {
+                if (Violates(member))
+                {
+                    member.IsReady = false;
+                }
+
+                BroadcastPlayerState(member);
+            }
+        }
+
+        /// <summary>The forbidden mods a member has enabled (empty if none).</summary>
+        public List<string> ForbiddenModsOf(RoomMember member) =>
+            _forbiddenModIds.Where(id => member.Session.ModIds.Contains(id)).ToList();
 
         /// <summary>Host changes the room settings; values are clamped.</summary>
         public ErrorCode? UpdateSettings(int playerId, RoomSettings requested)
@@ -241,7 +289,7 @@ namespace XC.Server.Rooms
             }
 
             List<RoomMember> participants = force
-                ? _members.Where(m => m.MapAvailability == MapAvailability.Ready).ToList()
+                ? _members.Where(m => m.MapAvailability == MapAvailability.Ready && !Violates(m)).ToList()
                 : _members.ToList();
 
             if (!force && participants.Any(m => !m.IsReady))
@@ -302,8 +350,12 @@ namespace XC.Server.Rooms
                 RoundStartTimeServerMs = Round.StartTimeServerMs,
             };
             state.Players.AddRange(_members.Select(m => m.ToRoomPlayer()));
+            state.ForbiddenModIds.AddRange(_forbiddenModIds);
+            state.RuleViolatorIds.AddRange(_members.Where(Violates).Select(m => m.PlayerId));
             return state;
         }
+
+        private bool Violates(RoomMember member) => _forbiddenModIds.Any(id => member.Session.ModIds.Contains(id));
 
         private ErrorCode? RequireHostInLobby(int playerId)
         {
@@ -328,6 +380,7 @@ namespace XC.Server.Rooms
                 PlayerId = member.PlayerId,
                 IsReady = member.IsReady,
                 MapAvailability = member.MapAvailability,
+                ViolatesRules = Violates(member),
             });
         }
     }

@@ -15,6 +15,7 @@ namespace XC.Multiplayer.Session
     {
         private readonly Dictionary<int, RoomPlayer> _players = new Dictionary<int, RoomPlayer>();
         private readonly Dictionary<int, ScoreSnapshot> _liveScores = new Dictionary<int, ScoreSnapshot>();
+        private readonly HashSet<int> _ruleViolators = new HashSet<int>();
 
         internal RoomModel(RoomStatePacket state, int localPlayerId)
         {
@@ -25,6 +26,8 @@ namespace XC.Multiplayer.Session
             Settings = state.Settings;
             Selection = state.Selection;
             RoundStartTimeServerMs = state.RoundStartTimeServerMs;
+            ForbiddenModIds = state.ForbiddenModIds.ToList();
+            _ruleViolators.UnionWith(state.RuleViolatorIds);
             foreach (RoomPlayer player in state.Players)
             {
                 _players[player.Info.PlayerId] = player;
@@ -44,6 +47,12 @@ namespace XC.Multiplayer.Session
         public RoomSettings Settings { get; internal set; }
 
         public LevelSelection? Selection { get; internal set; }
+
+        /// <summary>Mods the room rules forbid (#5).</summary>
+        public IReadOnlyList<string> ForbiddenModIds { get; internal set; } = new List<string>();
+
+        /// <summary>True if the player has a forbidden mod enabled.</summary>
+        public bool ViolatesRules(int playerId) => _ruleViolators.Contains(playerId);
 
         /// <summary>Start time of the running round (also known to non-participants), 0 if none.</summary>
         public long RoundStartTimeServerMs { get; internal set; }
@@ -75,6 +84,14 @@ namespace XC.Multiplayer.Session
             {
                 player.IsReady = packet.IsReady;
                 player.MapAvailability = packet.MapAvailability;
+                if (packet.ViolatesRules)
+                {
+                    _ruleViolators.Add(packet.PlayerId);
+                }
+                else
+                {
+                    _ruleViolators.Remove(packet.PlayerId);
+                }
             }
         }
 

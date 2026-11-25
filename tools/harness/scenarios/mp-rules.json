@@ -1,0 +1,24 @@
+{
+  "name": "mp-rules",
+  "description": "#5: bots have IntroSkip enabled; the host forbids it, the bots lose ready and are marked; clearing the rule lets them get ready again.",
+  "steps": [
+    { "do": "click", "text": "XC" },
+    { "do": "click", "text": "Multiplayer" },
+    { "do": "click", "text": "Create room" },
+    { "name": "in room as host", "expect": { "texts_contain": "you are host" }, "timeout": 20 },
+    { "capture": { "regex": "Room ([A-Z0-9]{5})", "var": "code" } },
+    { "name": "bots with IntroSkip join", "spawn_bots": { "room": "${code}", "count": 2, "song_sec": 30, "name": "Bot", "args": ["--mods", "IntroSkip,SiraUtil"] } },
+    { "name": "bots visible", "expect": { "texts_contain": ["Bot1", "Bot2"] }, "timeout": 40 },
+    { "do": "click", "text": "Select song" },
+    { "do": "select-cell", "text": "Beat Saber" },
+    { "name": "bots get ready", "expect": { "texts_match": ["Bot1 · ready", "Bot2 · ready"] }, "timeout": 15 },
+    { "name": "host forbids IntroSkip", "do": "set-string", "label": "Forbidden mods", "value": "IntroSkip" },
+    { "name": "rule shown to everybody", "expect": { "texts_contain": "Forbidden mods: IntroSkip" }, "timeout": 10 },
+    { "name": "bots marked and not ready", "expect": { "texts_match": ["Bot1 · not ready .*forbidden mods", "Bot2 · not ready .*forbidden mods"] }, "timeout": 10 },
+    { "name": "server refuses the bots' ready", "expect_bot_log": "Server error ForbiddenMods: Disable these mods to get ready: IntroSkip", "timeout": 10 },
+    { "do": "screenshot", "file": "rules" },
+    { "name": "host clears the rules", "do": "set-string", "label": "Forbidden mods", "value": "" },
+    { "name": "bots ready again", "expect": { "texts_match": ["Bot1 · ready", "Bot2 · ready"] }, "timeout": 15 },
+    { "name": "no errors", "expect_no_errors": true }
+  ]
+}
