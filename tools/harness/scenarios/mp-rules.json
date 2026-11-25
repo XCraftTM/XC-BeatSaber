@@ -94,20 +94,10 @@
       "timeout": 10
     },
     {
-      "name": "open room settings (gear)",
-      "do": "click",
-      "text": "hint:Switch between players and the room settings"
-    },
-    {
       "name": "host forbids IntroSkip",
       "do": "set-string",
       "label": "Blocked mods",
       "value": "IntroSkip"
-    },
-    {
-      "name": "back to the players",
-      "do": "click",
-      "text": "hint:Switch between players and the room settings"
     },
     {
       "name": "bots marked in the player list",
@@ -129,20 +119,10 @@
       "file": "rules"
     },
     {
-      "name": "open room settings (gear)",
-      "do": "click",
-      "text": "hint:Switch between players and the room settings"
-    },
-    {
       "name": "host clears the rules",
       "do": "set-string",
       "label": "Blocked mods",
       "value": ""
-    },
-    {
-      "name": "back to the players",
-      "do": "click",
-      "text": "hint:Switch between players and the room settings"
     },
     {
       "name": "marks gone",

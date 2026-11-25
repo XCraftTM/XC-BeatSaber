@@ -33,6 +33,8 @@ Alle 18 Harness-Szenarien laufen grün mit diesen zusätzlich installierten Mods
 | SongDetailsCache (+ protobuf-net 3.0.102) | 1.4.0 | ✅ |
 
 | ScoreSaber / BeatLeader (+ LeaderboardCore 1.7.0) | 3.3.17 / 0.9.33 | installiert, Regression läuft mit (Ranglisten-Tab in der Lobby); Login/Upload nicht getestet |
+| CustomSabersLite | 1.0.3 (für 1.40.3) | ✅ seit 25.11.2026 (Windows-PC, `mp-avatars`): Mitspieler bekommen das Original-Säbelmodell, der eigene Custom-Säbel bleibt. Vorher hatten die anderen keine Säbel |
+| Camera2 | 0.6.118 | ✅ (Windows-PC); gedrehte Harness-Screenshots rendern deshalb die Hauptkamera direkt |
 
 Nicht getestet: Camera2, Custom Avatars, Saber-Mods (sollten über das Saber-Prefab automatisch auch für Mitspieler gelten).
 

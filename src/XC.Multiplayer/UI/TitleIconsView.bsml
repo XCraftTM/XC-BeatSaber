@@ -1,0 +1,12 @@
+<!-- Icon buttons right of the title text (like MP+): public/private · new code · show/hide code.
+     Shown in the lobby and in the song browser. Host = TitleIcons. Icons: UI/Icons (tools/scripts/make_icons.py).
+     pad='1': the icon sits in the practice button's content group, whose default padding left it tiny. -->
+<horizontal xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
+            spacing='1.5' child-expand-width='false' child-align='MiddleLeft' pref-height='8'>
+  <icon-button icon='~public-icon' on-click='toggle-public' active='~can-edit' pref-width='8' pref-height='8' pad='1'
+               hover-hint='Private or public room (public rooms are listed in the server browser). Click to switch.' />
+  <icon-button icon='XC.Multiplayer:XC.Multiplayer.UI.Icons.reroll.png' on-click='reroll-code' active='~can-edit' pref-width='8' pref-height='8' pad='1'
+               hover-hint='New room code (the old one stops working)' />
+  <icon-button icon='~eye-icon' on-click='toggle-code' active='~has-code' pref-width='8' pref-height='8' pad='1'
+               hover-hint='Show / hide the room code in the title bar (hidden by default, e.g. for streams)' />
+</horizontal>

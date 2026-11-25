@@ -54,11 +54,6 @@
       }
     },
     {
-      "name": "open room settings (gear)",
-      "do": "click",
-      "text": "hint:Switch between players and the room settings"
-    },
-    {
       "name": "host enables leaderboard upload",
       "do": "toggle",
       "label": "Leaderboard upload",
@@ -73,11 +68,6 @@
         }
       },
       "timeout": 5
-    },
-    {
-      "name": "back to the players",
-      "do": "click",
-      "text": "hint:Switch between players and the room settings"
     },
     {
       "name": "read the game's own avatar look",

@@ -21,8 +21,17 @@ namespace XC.Multiplayer.Game.Abstractions
         public float Njs { get; set; }
         public float Offset { get; set; }
 
+        /// <summary>Icon of the characteristic (Standard, One Saber, …), as in the game's song browser.</summary>
+        public Sprite? CharacteristicIcon { get; set; }
+
         /// <summary>Notes per second over the whole song.</summary>
         public float Nps => DurationSec > 0f ? Notes / DurationSec : 0f;
+
+        /// <summary>
+        /// False when notes/walls/bombs are not known yet: custom levels only have them after
+        /// the difficulty file was read (<see cref="ILevelCountsSource"/>).
+        /// </summary>
+        public bool HasCounts => Notes > 0 || Walls > 0 || Bombs > 0;
     }
 
     /// <summary>Reads level data without loading the beatmap (game-version specific).</summary>

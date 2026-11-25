@@ -29,7 +29,17 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         protected override string actionButtonText => "Select";
 
-        protected override string mainTitle => "Select Song";
+        /// <summary>Title while the browser is open; the lobby sets its own title (code, status) here.</summary>
+        public string Title { get; set; } = "Select Song";
+
+        protected override string mainTitle => Title;
+
+        /// <summary>Shows a new title right away (e.g. the code was shown or hidden).</summary>
+        public void ShowTitle(string title)
+        {
+            Title = title;
+            SetTitle(title, ViewController.AnimationType.None);
+        }
 
         /// <summary>Opens the browser on "All songs", optionally with a level preselected.</summary>
         /// <remarks>

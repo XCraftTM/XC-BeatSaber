@@ -1,46 +1,50 @@
+<!-- Compact card of the selected song above the lobby title (layout like MP+): cover, song, mapper,
+     the stats of the chosen difficulty, characteristic icon and difficulty. Background: the game's
+     default panel (same transparency as the other panels). Host = SongCard. -->
 <vertical xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
           xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
-          bg='round-rect-panel' bg-color='#000000CC' pad='2' spacing='0.5' child-control-height='true' child-expand-height='false'>
-  <horizontal spacing='2' child-expand-width='false' child-align='MiddleLeft'>
-    <image id='cover' preserve-aspect='true' pref-width='15' pref-height='15' />
-    <vertical spacing='0' child-control-height='true' child-expand-height='false' pref-width='62'>
-      <text text='~title' font-size='4.5' overflow-mode='Ellipsis' />
-      <text text='~byline' font-size='3' color='#CCCCCC' overflow-mode='Ellipsis' />
-      <horizontal spacing='0' child-expand-width='false' child-align='MiddleLeft'>
-      <vertical spacing='0' pref-width='7.5' child-align='MiddleCenter' hover-hint='Length'>
-        <image src='#ClockIcon' pref-width='3.5' pref-height='3.5' preserve-aspect='true' />
-        <text text='~stat-length' font-size='2.6' align='Center' />
-      </vertical>
-      <vertical spacing='0' pref-width='7.5' child-align='MiddleCenter' hover-hint='Beats per minute'>
-        <image src='#MetronomeIcon' pref-width='3.5' pref-height='3.5' preserve-aspect='true' />
-        <text text='~stat-bpm' font-size='2.6' align='Center' />
-      </vertical>
-      <vertical spacing='0' pref-width='7.5' child-align='MiddleCenter' hover-hint='Notes per second'>
-        <image src='#NPSIcon' pref-width='3.5' pref-height='3.5' preserve-aspect='true' />
-        <text text='~stat-nps' font-size='2.6' align='Center' />
-      </vertical>
-      <vertical spacing='0' pref-width='7.5' child-align='MiddleCenter' hover-hint='Note jump speed'>
-        <image src='#FastNotesIcon' pref-width='3.5' pref-height='3.5' preserve-aspect='true' />
-        <text text='~stat-njs' font-size='2.6' align='Center' />
-      </vertical>
-      <vertical spacing='0' pref-width='7.5' child-align='MiddleCenter' hover-hint='Note jump offset'>
-        <image src='#NoteJumpOffsetIcon' pref-width='3.5' pref-height='3.5' preserve-aspect='true' />
-        <text text='~stat-offset' font-size='2.6' align='Center' />
-      </vertical>
-      <vertical spacing='0' pref-width='7.5' child-align='MiddleCenter' hover-hint='Notes'>
-        <image src='#GameNoteIcon' pref-width='3.5' pref-height='3.5' preserve-aspect='true' />
-        <text text='~stat-notes' font-size='2.6' align='Center' />
-      </vertical>
-      <vertical spacing='0' pref-width='7.5' child-align='MiddleCenter' hover-hint='Walls'>
-        <image src='#ObstacleIcon' pref-width='3.5' pref-height='3.5' preserve-aspect='true' />
-        <text text='~stat-walls' font-size='2.6' align='Center' />
-      </vertical>
-      <vertical spacing='0' pref-width='7.5' child-align='MiddleCenter' hover-hint='Bombs'>
-        <image src='#BombIcon' pref-width='3.5' pref-height='3.5' preserve-aspect='true' />
-        <text text='~stat-bombs' font-size='2.6' align='Center' />
-      </vertical>
-      </horizontal>
+          bg='round-rect-panel' pad='2' spacing='0.3' child-control-height='true' child-expand-height='false' child-align='UpperCenter'>
+  <horizontal spacing='1.5' child-expand-width='false' child-align='MiddleLeft' pref-height='11'>
+    <image id='cover' preserve-aspect='true' pref-width='11' pref-height='11' />
+    <vertical spacing='0' child-control-height='true' child-expand-height='false' child-align='MiddleLeft' pref-width='60'>
+      <text text='~title' font-size='4.4' overflow-mode='Ellipsis' />
+      <text text='~byline' font-size='2.9' color='#CCCCCC' overflow-mode='Ellipsis' />
     </vertical>
   </horizontal>
-  <text text='~difficulty' font-size='3.4' color='#00E5FF' align='Center' />
+  <horizontal spacing='0' child-expand-width='false' child-align='MiddleCenter' pref-height='6.5'>
+    <vertical spacing='0' pref-width='8.6' child-align='MiddleCenter' hover-hint='Length'>
+      <image src='#ClockIcon' pref-width='3.2' pref-height='3.2' preserve-aspect='true' />
+      <text text='~stat-length' font-size='2.9' align='Center' />
+    </vertical>
+    <vertical spacing='0' pref-width='8.6' child-align='MiddleCenter' hover-hint='Beats per minute'>
+      <image src='#MetronomeIcon' pref-width='3.2' pref-height='3.2' preserve-aspect='true' />
+      <text text='~stat-bpm' font-size='2.9' align='Center' />
+    </vertical>
+    <vertical spacing='0' pref-width='8.6' child-align='MiddleCenter' hover-hint='Notes per second'>
+      <image src='#NPSIcon' pref-width='3.2' pref-height='3.2' preserve-aspect='true' />
+      <text text='~stat-nps' font-size='2.9' align='Center' />
+    </vertical>
+    <vertical spacing='0' pref-width='8.6' child-align='MiddleCenter' hover-hint='Note jump speed'>
+      <image src='#FastNotesIcon' pref-width='3.2' pref-height='3.2' preserve-aspect='true' />
+      <text text='~stat-njs' font-size='2.9' align='Center' />
+    </vertical>
+    <vertical spacing='0' pref-width='8.6' child-align='MiddleCenter' hover-hint='Note jump offset'>
+      <image src='#NoteJumpOffsetIcon' pref-width='3.2' pref-height='3.2' preserve-aspect='true' />
+      <text text='~stat-offset' font-size='2.9' align='Center' />
+    </vertical>
+    <vertical spacing='0' pref-width='8.6' child-align='MiddleCenter' hover-hint='Notes'>
+      <image src='#GameNoteIcon' pref-width='3.2' pref-height='3.2' preserve-aspect='true' />
+      <text text='~stat-notes' font-size='2.9' align='Center' />
+    </vertical>
+    <vertical spacing='0' pref-width='8.6' child-align='MiddleCenter' hover-hint='Walls'>
+      <image src='#ObstacleIcon' pref-width='3.2' pref-height='3.2' preserve-aspect='true' />
+      <text text='~stat-walls' font-size='2.9' align='Center' />
+    </vertical>
+    <vertical spacing='0' pref-width='8.6' child-align='MiddleCenter' hover-hint='Bombs'>
+      <image src='#BombIcon' pref-width='3.2' pref-height='3.2' preserve-aspect='true' />
+      <text text='~stat-bombs' font-size='2.9' align='Center' />
+    </vertical>
+  </horizontal>
+  <image id='characteristic' preserve-aspect='true' pref-width='3.6' pref-height='3.6' />
+  <text text='~difficulty' font-size='3.2' color='#00E5FF' align='Center' />
 </vertical>

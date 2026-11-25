@@ -12,6 +12,7 @@ namespace XC.Multiplayer.Game.V1_40_8
     /// <remarks>
     /// Uses BeatmapLevel.GetDifficultyBeatmapData(characteristic, difficulty), GetDifficulties(characteristic),
     /// previewMediaData.GetCoverSpriteAsync(); see docs/game-hooks.md#h4-level-daten. Verified: 1.40.8.
+    /// Custom levels have no object counts here; <see cref="LevelCountsSource"/> reads them.
     /// </remarks>
     internal sealed class LevelInfoSource : ILevelInfoSource
     {
@@ -41,6 +42,7 @@ namespace XC.Multiplayer.Game.V1_40_8
                 Mappers = string.Join(", ", found.allMappers),
                 DurationSec = found.songDuration,
                 Bpm = found.beatsPerMinute,
+                CharacteristicIcon = characteristic.icon,
             };
             BeatmapBasicData? data = found.GetDifficultyBeatmapData(characteristic, (BeatmapDifficulty)(int)level.Difficulty);
             if (data != null)

@@ -1,0 +1,49 @@
+<!-- Content of the "Multiplayer" tab left of the lobby (the game's own tab, selected first): room code,
+     room actions and all room settings. Host = RoomOptionsTab. Scrolls, the tab is as high as "Player Options".
+     Width 76: the scroll viewport is narrower than the 90-unit panel (scroll bar); wider content was clipped on the left. -->
+<scroll-view xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'>
+  <!-- The scroll content does not size its children: the column sizes itself (vertical-fit). -->
+  <vertical spacing='1' pad-top='1' child-control-height='true' child-expand-height='false' child-align='UpperCenter' pref-width='76' vertical-fit='PreferredSize'>
+
+    <!-- Room code: stars until the player presses the button (streams). -->
+    <horizontal spacing='2' child-expand-width='false' child-align='MiddleLeft' active='~has-code' pref-height='7'>
+      <text text='Room code' font-size='4' align='MidlineLeft' pref-width='20' />
+      <button text='~code-text' on-click='toggle-code' pref-width='26' pref-height='7'
+              hover-hint='Press to show or hide the room code (hidden by default, e.g. for streams)' />
+      <button text='New code' on-click='reroll-code' active='~can-reroll' pref-width='24' pref-height='7'
+              hover-hint='New room code (the old one stops working)' />
+    </horizontal>
+
+    <horizontal spacing='2' child-expand-width='false' child-align='MiddleCenter' pref-height='7'>
+      <button text='Find songs' on-click='open-song-search' active='~has-song-search' pref-width='36' pref-height='7'
+              hover-hint='Find and download songs (BetterSongSearch) without leaving the room' />
+      <button text='~board-text' on-click='toggle-board' active='~has-level' pref-width='36' pref-height='7'
+              hover-hint='Right screen: switch between the players and the leaderboard of the level (ScoreSaber/BeatLeader if installed)' />
+    </horizontal>
+
+    <text text='~hint' font-size='3' align='Center' color='#BBBBBB' />
+
+    <vertical id='controls' spacing='0.5' child-control-height='true' child-expand-height='false' pref-width='76'>
+      <toggle-setting text='Public room' value='is-public' apply-on-change='true' bind-value='true'
+                      hover-hint='Listed in the server browser; otherwise only joinable with the code' />
+      <list-setting text='Players in the song' value='layout' options='layout-options' apply-on-change='true' bind-value='true'
+                    hover-hint='Lanes: own lanes beside you like the original multiplayer, flash red on misses. Gallery: the others stand behind you.' />
+      <list-setting text='Song choice' value='pick-mode' options='pick-mode-options' apply-on-change='true' bind-value='true'
+                    hover-hint='Host picks · Vote: the most suggested song wins when the host starts · Round robin: players take turns · Random player: a random player picks each round' />
+      <toggle-setting text='Own difficulty per player' value='per-player-difficulty' apply-on-change='true' bind-value='true'
+                      hover-hint='Everybody may play another difficulty of the song (chosen in the lobby)' />
+      <toggle-setting text='Own modifiers per player' value='per-player-modifiers' apply-on-change='true' bind-value='true'
+                      hover-hint='Everybody may use own modifiers (song speed always stays the room&apos;s)' />
+      <increment-setting text='Countdown' value='countdown' min='0' max='30' increment='1' integer-only='true' formatter='format-seconds' apply-on-change='true' bind-value='true'
+                         hover-hint='Lobby countdown once everybody has the map' />
+      <toggle-setting text='Skip results' value='skip-results' apply-on-change='true' bind-value='true'
+                      hover-hint='Go straight back to the lobby after a song instead of showing the results screen' />
+      <increment-setting text='Results wait' value='results-timeout' min='0' max='120' increment='5' integer-only='true' formatter='format-seconds' apply-on-change='true' bind-value='true'
+                         hover-hint='How long to wait for slower players after the first one finished' />
+      <toggle-setting text='Leaderboard upload' value='allow-submission' apply-on-change='true' bind-value='true'
+                      hover-hint='Allow BeatLeader/ScoreSaber uploads of normal rounds (never for jump-in, pauses or spectating)' />
+      <string-setting text='Blocked mods' value='forbidden-mods' apply-on-change='true' bind-value='true'
+                      hover-hint='Mods that must be off to get ready (BSIPA ids, comma separated, e.g. IntroSkip)' />
+    </vertical>
+  </vertical>
+</scroll-view>

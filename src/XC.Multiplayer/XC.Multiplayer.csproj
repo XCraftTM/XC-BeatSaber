@@ -12,6 +12,7 @@
   <ItemGroup>
     <EmbeddedResource Include="manifest.json" />
     <EmbeddedResource Include="UI/**/*.bsml" />
+    <EmbeddedResource Include="UI/Icons/*.png" />
   </ItemGroup>
 
   <ItemGroup>

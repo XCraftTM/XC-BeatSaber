@@ -78,6 +78,16 @@ namespace XC.Multiplayer.Game.V1_40_8
             }
 
             _prefab = FieldAccessor<SaberModelContainer, SaberModelController>.Get(container, "_saberModelControllerPrefab");
+            if (_prefab != null && _prefab.GetType() != typeof(SaberModelController))
+            {
+                // A saber mod (e.g. CustomSabersLite) replaced the model with its own controller,
+                // which only draws after the mod's own setup with a real Saber; a copy stayed
+                // invisible. Other players get the game's own model (we do not know their sabers).
+                SaberModelController? original = OriginalModel();
+                _log.Info($"Saber model replaced by a mod ({_prefab.GetType().Name}); other players use the game's model: {(original != null ? original.name : "not found")}.");
+                _prefab = original;
+            }
+
             Saber saber = FieldAccessor<SaberModelContainer, Saber>.Get(container, "_saber");
             if (saber != null)
             {
@@ -95,6 +105,27 @@ namespace XC.Multiplayer.Game.V1_40_8
 
             _log.Info($"Saber model for other players: {(_prefab != null ? _prefab.name : "none")}.");
             return _prefab != null;
+        }
+
+        /// <summary>
+        /// The game's own saber model: the prefab the game's saber container asset refers to
+        /// (mods only swap it in the scene instance), else any unmodified model asset.
+        /// </summary>
+        private SaberModelController? OriginalModel()
+        {
+            SaberModelController? fromAsset = Resources.FindObjectsOfTypeAll<SaberModelContainer>()
+                .Where(c => !c.gameObject.scene.IsValid())
+                .Select(c => FieldAccessor<SaberModelContainer, SaberModelController>.Get(c, "_saberModelControllerPrefab"))
+                .FirstOrDefault(m => m != null && m.GetType() == typeof(SaberModelController));
+            if (fromAsset != null)
+            {
+                return fromAsset;
+            }
+
+            var candidates = Resources.FindObjectsOfTypeAll<SaberModelController>()
+                .Where(m => m.GetType() == typeof(SaberModelController) && !m.gameObject.scene.IsValid()).ToList();
+            _log.Info($"Unmodified saber models found: {string.Join(", ", candidates.Select(m => m.name))}.");
+            return candidates.FirstOrDefault(m => m.name.IndexOf("Hologram", StringComparison.Ordinal) < 0) ?? candidates.FirstOrDefault();
         }
 
         private sealed class RemoteSaber : IRemoteSaber

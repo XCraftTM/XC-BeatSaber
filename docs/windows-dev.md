@@ -66,9 +66,9 @@ In diese Ordner je eine Datei mit dem Namen `<Projekt>.csproj.user`:
 </Project>
 ```
 
-`XC.TestHarness` ist nur für die automatischen Tests (öffnet eine lokale Steuer-Schnittstelle);
-für normales Spielen **nicht** bauen/installieren, also für dieses Projekt keine `.csproj.user`
-anlegen oder die DLL aus `Plugins\` löschen.
+`XC.TestHarness` ist nur für die automatischen Tests (öffnet eine lokale Steuer-Schnittstelle).
+Seine `.csproj.user` darf es geben (für Tests auf dem PC, siehe Abschnitt 3), aber für normales
+Spielen `Plugins\XC.TestHarness.dll` löschen. `XC.NoHarness.slnf` baut es nicht mit.
 
 ### 2.4 Bauen
 ```powershell
@@ -113,9 +113,13 @@ dotnet run --project src\XC.Server
 - Ohne SSH-Schlüssel fragt Git jedes Mal nach dem Passwort. Einmalig einrichten:
   `ssh-keygen -t ed25519`, dann den Inhalt von `~\.ssh\id_ed25519.pub` auf dem Homelab an
   `/home/xcrafttm/.ssh/authorized_keys` anhängen.
-- **Automatische Spieltests** (`tools/harness/xcharness.py`) laufen nur auf dem Homelab
-  (Spiel im Sealskin-Container, Linux-Pfade). Auf dem PC wird in VR von Hand getestet; die
-  Homelab-Sitzung kann danach die Regression laufen lassen.
+- **Automatische Spieltests** (`tools/harness/xcharness.py`) laufen auf dem Homelab (Sealskin-Container)
+  und seit 25.11.2026 auch auf dem PC im Desktop-Modus (`$env:XC_GAME_DIR` setzen, Server lokal starten,
+  siehe `docs/test-harness.md`, Abschnitt „Windows-PC“). Das Spielfenster öffnet sich dabei. Gefühl und
+  Timing in VR testet Erik von Hand.
+- Die Namensprüfung (`tools/scripts/check_name_clashes.py`) braucht das Dekompilat und läuft nur auf dem
+  Homelab. Auf dem PC lassen sich neue Typnamen mit `ilspycmd -l cisde <dll>` gegen die Spiel-DLLs
+  prüfen (`ilspycmd` ist installiert).
 - Server-/Protokoll-Tests (`dotnet test XC.NoGame.slnf`) laufen überall.
 
 ---
@@ -127,7 +131,7 @@ Ablauf: Server starten, Spiel starten, Hauptmenü → **Online** (öffnet XC Mul
 | # | Prüfen | Erwartung |
 |---|---|---|
 | 1 | Online-Button, Modus-Auswahl, *Create Server* | Original-Multiplayer-Bildschirme, links die XC-Einstellungen |
-| 2 | Lobby: Song wählen, Schwierigkeit, Modifier, Icon-Leiste neben dem Titel, Song-Karte | alles in der Mitte erreichbar, nichts im Boden, Tooltips |
+| 2 | Lobby: links Tab **Multiplayer** (vorausgewählt: Code-Knopf `*****`, Raum-Einstellungen), drei Knöpfe rechts neben dem Titel (Schloss, Kreispfeil, Auge), Modifier schon vor dem Song, Song-Karte über dem Titel | alles mit dem Laserpointer klickbar, Beschriftungen nicht abgeschnitten, Karte zeigt echte Noten-/Wandzahlen |
 | 3 | Bots beitreten lassen (2.5) | Spielerliste mit Ping, Avatare im Ring um dich (echte Spiel-Avatare) |
 | 4 | *Start*: Gong, 5-s-Countdown, Level lädt, READY/SET/GO | synchroner Start, Gong nur in der Lobby |
 | 5 | Im Level (Layout *Lanes*) | Mitspieler links/rechts mit **echten Säbeln + Leuchtspur**, auf ihren Bahnen fliegen ihre Noten (echte Modelle), Fehler rot; mit `--note-map` schlagen die Bots im Takt |

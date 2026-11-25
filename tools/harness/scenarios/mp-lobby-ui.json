@@ -113,7 +113,7 @@
     {
       "name": "open BetterSongSearch from the lobby",
       "do": "click",
-      "text": "hint:Find and download songs"
+      "text": "Find songs"
     },
     {
       "name": "BSS shown on top of the lobby",

@@ -2,6 +2,12 @@
 
 ## [Unveröffentlicht] – 0.1.0
 ### Behoben
+- Lobby: Die Symbolleiste neben dem Titel war in VR nicht klickbar (lag als Teil der Lobby-Ansicht unter der Titelansicht). Ersetzt durch den Original-Tab **Multiplayer** links (vorausgewählt: Code-Knopf `*****` zum Aufdecken, neuer Code, BetterSongSearch, Rangliste/Spieler, alle Raum-Einstellungen; vorher eigener Tab rechts) und drei Knöpfe in der Titelansicht wie bei MP+ (Schloss zu/offen, neuer Code, Auge), auch im Song-Browser, der jetzt den Lobby-Titel behält.
+- Lobby: Der Host kann Modifier schon vor dem ersten Song wählen; sie gehen mit dem ersten Song an den Server.
+- Raum verlassen: Das Spiel stand bis zu 0,5 s still (`NetManager.Stop` wartete auf den Empfangs-Thread von LiteNetLib); jetzt im Hintergrund. Der Bestätigungsdialog schließt ohne zweite Animation. Gemessen: Modusauswahl nach ~0,35 s.
+- Song-Karte: Custom-Maps zeigten 0 Noten/Wände/Bomben (die Grunddaten haben keine Zahlen); jetzt aus der Map-Datei wie im Song-Browser des Spiels. Aufbau wie bei MP+ (Songname, *Mapped by*, Charakteristik-Symbol), Hintergrund so durchsichtig wie die übrigen Panels.
+- Mitspieler hatten mit **CustomSabersLite** keine Säbel (dessen Säbel-Controller zeichnet erst nach eigener Einrichtung); die anderen bekommen jetzt das Original-Modell.
+- Harness läuft auch unter Windows (Spielstart im Desktop-Modus, UTF-8, gesperrtes Log, Screenshots trotz Camera2, innere Ausnahme im Log); Szenarien an die neue Lobby angepasst.
 - Windows-Build: `XC.NoHarness.slnf` baut alles außer `XC.TestHarness`. `dotnet build XC.sln` brach ohne `XC.TestHarness.csproj.user` ab, die auf Spiel-PCs bewusst fehlt.
 - `LocalClock` lief auf Linux nach ~107 Tagen Uptime über (negative Zeit): Bots schickten keine Live-Scores. Jetzt überlauffreie Umrechnung + Tests.
 

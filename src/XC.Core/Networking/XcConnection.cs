@@ -129,10 +129,16 @@ namespace XC.Core.Networking
         }
 
         /// <inheritdoc />
+        /// <remarks>
+        /// NetManager.Stop() joins LiteNetLib's socket thread, which polls with a 0.5 s timeout.
+        /// On the game's main thread that froze the menu for up to half a second when leaving
+        /// a room, so the stop runs in the background (the manager is not used afterwards).
+        /// </remarks>
         public void Dispose()
         {
-            _manager.Stop();
             State = ConnectionState.Disconnected;
+            NetManager manager = _manager;
+            System.Threading.Tasks.Task.Run(() => manager.Stop());
         }
 
         private void OnPeerConnected(NetPeer peer)

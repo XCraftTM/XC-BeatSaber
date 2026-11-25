@@ -54,11 +54,6 @@
       }
     },
     {
-      "name": "open room settings (gear)",
-      "do": "click",
-      "text": "hint:Switch between players and the room settings"
-    },
-    {
       "name": "host enables leaderboard upload",
       "do": "toggle",
       "label": "Leaderboard upload",
@@ -80,11 +75,6 @@
     {
       "do": "screenshot",
       "file": "mp-room-settings"
-    },
-    {
-      "name": "back to the players",
-      "do": "click",
-      "text": "hint:Switch between players and the room settings"
     },
     {
       "name": "two bots join",
@@ -170,7 +160,7 @@
     {
       "name": "leaderboard tab",
       "do": "click",
-      "text": "hint:Switch between players and the leaderboard"
+      "text": "Show leaderboard"
     },
     {
       "name": "leaderboard of the level",
@@ -187,7 +177,7 @@
     {
       "name": "players again",
       "do": "click",
-      "text": "hint:Switch between players and the leaderboard"
+      "text": "Show players"
     },
     {
       "mark_log": true

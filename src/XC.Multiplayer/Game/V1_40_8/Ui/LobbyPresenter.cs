@@ -32,6 +32,18 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _characteristics = characteristics;
         }
 
+        private GameplayModifiers? _modifiersWithoutSong;
+
+        /// <summary>
+        /// Host modifiers chosen before any song (null = none). Shown in the lobby's modifier
+        /// view until a song is selected; the selection then carries them.
+        /// </summary>
+        public void ShowModifiersWithoutSong(GameplayModifiers? modifiers)
+        {
+            _modifiersWithoutSong = modifiers;
+            Invalidate();
+        }
+
         /// <summary>Forgets the last state so the next <see cref="Refresh"/> rewrites everything.</summary>
         public void Invalidate()
         {
@@ -89,6 +101,10 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             {
                 data.SetBeatmapKey(key);
                 data.SetGameplayModifiers(ModifierMapper.ToGame(room.Selection.Modifiers, room.Selection.SongSpeed));
+            }
+            else if (room.Selection == null && room.IsHost && _modifiersWithoutSong != null)
+            {
+                data.SetGameplayModifiers(_modifiersWithoutSong);
             }
 
             return data;

@@ -5,6 +5,7 @@ using System.Globalization;
 using HMUI;
 using IPA.Utilities;
 using SiraUtil.Logging;
+using UnityEngine;
 using UnityEngine.UI;
 using XC.Core.Api;
 using XC.Multiplayer.Session;
@@ -18,7 +19,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
     /// <summary>
     /// XC menu page "Multiplayer", built from the game's own multiplayer screens:
     /// mode selection → code entry → lobby (LobbySetupViewController in the middle,
-    /// player settings left, player list right, XC bar below) → results.
+    /// player settings left with the game's "Multiplayer" tab first, player list right,
+    /// room icons next to the title) → results.
     /// </summary>
     /// <remarks>
     /// Imitates the screen layout of the vanilla GameServerLobbyFlowCoordinator, which
@@ -33,9 +35,11 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private LobbyPresenter _presenter = null!;
         private VanillaUiGuard _guard = null!;
         private LobbyControlsPanel _controls = null!;
+        private RoomOptionsTab _tab = null!;
+        private TitleIcons _titleIcons = null!;
+        private LobbyViewState _view = null!;
         private StatusViewController _status = null!;
         private MultiplayerSettingsViewController _settings = null!;
-        private RoomSettingsViewController _roomSettings = null!;
         private XcLevelSelectionFlowCoordinator _levelSelection = null!;
         private Multiplayer.Game.V1_40_8.LevelCatalog _catalog = null!;
         private Game.Abstractions.ISongBrowserMod _songSearch = null!;
@@ -54,13 +58,16 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private PlatformLeaderboardViewController _leaderboard = null!;
         private ServerBrowserPresenter? _browser;
         private SimpleDialogPromptViewController _dialog = null!;
+        private MultiplayerSettingsPanelController _multiplayerTab = null!;
+        private TMPro.TextMeshProUGUI _titleText = null!;
 
         private ResultsPacket? _pendingResults;
         private SessionStatus _lastStatus;
 
         [Inject]
         public void Construct(MultiplayerSession session, VanillaViews views, LobbyPresenter presenter, VanillaUiGuard guard,
-            LobbyControlsPanel controls, StatusViewController status, MultiplayerSettingsViewController settings, RoomSettingsViewController roomSettings, XcLevelSelectionFlowCoordinator levelSelection,
+            LobbyControlsPanel controls, RoomOptionsTab tab, TitleIcons titleIcons, LobbyViewState view,
+            StatusViewController status, MultiplayerSettingsViewController settings, XcLevelSelectionFlowCoordinator levelSelection,
             Multiplayer.Game.V1_40_8.LevelCatalog catalog, Game.Abstractions.ISongBrowserMod songSearch, SongCard songCard, DifficultyPicker difficulties, SiraLog log)
         {
             _session = session;
@@ -68,9 +75,11 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _presenter = presenter;
             _guard = guard;
             _controls = controls;
+            _tab = tab;
+            _titleIcons = titleIcons;
+            _view = view;
             _status = status;
             _settings = settings;
-            _roomSettings = roomSettings;
             _levelSelection = levelSelection;
             _catalog = catalog;
             _songSearch = songSearch;
@@ -108,6 +117,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             {
                 Subscribe(false);
                 SetVanillaOnlyButtonsVisible(true);
+                UseMultiplayerTab(false);
+                _titleIcons.SetVisible(false);
                 _guard.XcLobbyActive = false;
             }
         }
@@ -116,17 +127,22 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         {
             if (newViewController == _lobbySetup)
             {
-                // Same arrangement as the vanilla lobby: settings left, players right.
+                // Same arrangement as the vanilla lobby: settings left, players right. The
+                // game's own "Multiplayer" tab comes first and is selected (the tab bar
+                // selects its first tab whenever it is rebuilt).
                 _guard.XcLobbyActive = true;
-                _gameplaySetup.Setup(false, false, true, false, PlayerSettingsPanelController.PlayerSettingsPanelLayout.Multiplayer);
+                _gameplaySetup.Setup(false, false, true, true, PlayerSettingsPanelController.PlayerSettingsPanelLayout.Multiplayer);
+                UseMultiplayerTab(true);
                 SetLeftScreenViewController(_gameplaySetup, animationType);
-                _controls.ResetBoard();
+                _view.ShowPlayers();
                 SetRightScreenViewController(_playerList, animationType);
                 SetBottomScreenViewController(null, animationType);
                 _controls.SetVisible(true);
                 _presenter.Invalidate();
                 RefreshLobby();
                 SetTitle(LobbyTitle(), animationType);
+                _shownLobbyTitle = LobbyTitle();
+                UpdateTitleIcons(newViewController);
             }
             else if (newViewController == _modeSelection)
             {
@@ -137,6 +153,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _controls.SetVisible(false);
                 _guard.XcLobbyActive = false;
                 SetTitle(TitleFor(newViewController), animationType);
+                UpdateTitleIcons(newViewController);
             }
             else
             {
@@ -146,6 +163,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _controls.SetVisible(false);
                 _guard.XcLobbyActive = false;
                 SetTitle(TitleFor(newViewController), animationType);
+                UpdateTitleIcons(newViewController);
             }
         }
 
@@ -156,7 +174,45 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             if (isActivated)
             {
                 SyncScreens();
+                UpdateTitleIcons(topViewController);
             }
+        }
+
+        /// <summary>
+        /// The game's "Multiplayer" tab shows the vanilla server code and spectate toggle; in the
+        /// XC lobby it shows our room options instead. Restored for the rest of the game.
+        /// </summary>
+        private void UseMultiplayerTab(bool xcContent)
+        {
+            _multiplayerTab.HideConnectionSettings(xcContent);
+            _multiplayerTab.HideSpectateSettings(xcContent);
+            _tab.SetVisible(xcContent);
+            if (xcContent)
+            {
+                _tab.Refresh();
+            }
+        }
+
+        /// <summary>
+        /// Room icons next to the title: in the lobby and in the song browser opened from it.
+        /// The title view is shared with the whole game, so they are hidden everywhere else.
+        /// </summary>
+        private void UpdateTitleIcons(ViewController top)
+        {
+            // While a child flow is shown, HMUI deactivates this one: the song browser counts on its own.
+            bool inSongBrowser = childFlowCoordinator == _levelSelection && _levelSelection.isActivated;
+            bool inLobby = isActivated && top == _lobbySetup && childFlowCoordinator == null;
+            bool visible = _session.Room != null && (inLobby || inSongBrowser);
+            _titleIcons.SetVisible(visible);
+            if (!visible)
+            {
+                return;
+            }
+
+            _titleIcons.Refresh();
+            _titleText.ForceMeshUpdate();
+            Bounds bounds = _titleText.textBounds;
+            _titleIcons.PlaceRightOf(_titleText.rectTransform.TransformPoint(new Vector3(bounds.max.x, bounds.center.y, 0f)));
         }
 
         protected override void BackButtonWasPressed(ViewController topViewController)
@@ -202,6 +258,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _quickPlay = _views.Get<JoinQuickPlayViewController>();
             _leaderboard = _views.Get<PlatformLeaderboardViewController>();
             _browser = ServerBrowserPresenter.TryCreate(_views, _session, _log);
+            _multiplayerTab = FieldAccessor<GameplaySetupViewController, MultiplayerSettingsPanelController>.Get(_gameplaySetup, "_multiplayerSettingsPanelController");
+            _tab.AttachTo((RectTransform)_multiplayerTab.transform);
+            FlowCoordinator self = this;
+            TitleViewController title = FieldAccessor<FlowCoordinator, ScreenSystem>.Get(self, "_screenSystem").titleViewController;
+            _titleText = FieldAccessor<TitleViewController, TMPro.TextMeshProUGUI>.Get(title, "_text");
+            _titleIcons.AttachTo(title.rectTransform);
             _controls.AttachTo(_lobbySetup.rectTransform, FieldAccessor<LobbySetupViewController, Button>.Get(_lobbySetup, "_startGameReadyButton").GetComponent<UnityEngine.RectTransform>());
             _controls.SetVisible(false);
             _songCard.AttachTo(_lobbySetup.rectTransform);
@@ -227,9 +289,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _results.backToMenuPressedEvent += OnResultsBackToMenu;
                 _levelSelection.LevelChosen += OnLevelChosen;
                 _levelSelection.Cancelled += CloseLevelSelection;
-                _controls.LeaveRequested += AskToLeave;
-                _controls.CodeVisibilityChanged += UpdateLobbyTitle;
-                _controls.BoardToggled += ShowRightScreen;
+                _view.CodeVisibilityChanged += OnCodeVisibilityChanged;
+                _view.RightScreenChanged += OnRightScreenChanged;
                 _songSearch.LevelChosen += OnSongSearchChosen;
                 _quickPlay.didFinishEvent += OnQuickPlayFinished;
                 if (_browser != null)
@@ -255,9 +316,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _results.backToMenuPressedEvent -= OnResultsBackToMenu;
                 _levelSelection.LevelChosen -= OnLevelChosen;
                 _levelSelection.Cancelled -= CloseLevelSelection;
-                _controls.LeaveRequested -= AskToLeave;
-                _controls.CodeVisibilityChanged -= UpdateLobbyTitle;
-                _controls.BoardToggled -= ShowRightScreen;
+                _view.CodeVisibilityChanged -= OnCodeVisibilityChanged;
+                _view.RightScreenChanged -= OnRightScreenChanged;
                 _songSearch.LevelChosen -= OnSongSearchChosen;
                 _quickPlay.didFinishEvent -= OnQuickPlayFinished;
                 if (_browser != null)
@@ -275,6 +335,13 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         {
             SessionStatus previous = _lastStatus;
             _lastStatus = _session.Status;
+            if (previous != SessionStatus.InRoom && _session.Status == SessionStatus.InRoom)
+            {
+                _view.HideCode();   // every room starts with its code hidden (streams)
+            }
+
+            ApplyHostModifiersWithoutSong();
+
             ViewController wanted = RootForStatus();
             if (wanted == _status)
             {
@@ -291,6 +358,10 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             {
                 RefreshLobby();
                 ShowPendingResults();
+            }
+            else if (childFlowCoordinator == _levelSelection)
+            {
+                UpdateLobbyTitle();   // the song browser shows the lobby title and icons
             }
         }
 
@@ -332,13 +403,26 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
 
             _controls.Refresh();
+            _tab.Refresh();
             _difficulties.Refresh();
             _songCard.Show(_session.Room?.Selection, topViewController == _lobbySetup);
             UpdateLobbyTitle();
-            if (_controls.Right != RightPanel.Players)
+            if (_view.ShowsLeaderboard)
             {
-                ShowRightScreen();   // follows level and settings changes
+                ShowRightScreen();   // follows level changes
             }
+        }
+
+        private void OnCodeVisibilityChanged()
+        {
+            _tab.Refresh();
+            UpdateLobbyTitle();
+        }
+
+        private void OnRightScreenChanged()
+        {
+            _tab.Refresh();
+            ShowRightScreen();
         }
 
         /// <summary>Right screen: the player list, or the leaderboard of the selected level.</summary>
@@ -350,17 +434,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 return;
             }
 
-            if (_controls.Right == RightPanel.Settings)
-            {
-                if (rightScreenViewController != _roomSettings)
-                {
-                    _leaderboardLevel = string.Empty;
-                    SetRightScreenViewController(_roomSettings, ViewController.AnimationType.None);
-                }
-
-                _roomSettings.Refresh();
-            }
-            else if (_controls.ShowsLeaderboard && selection != null && _presenter.ToBeatmapKey(selection.Level) is BeatmapKey key)
+            if (_view.ShowsLeaderboard && selection != null && _presenter.ToBeatmapKey(selection.Level) is BeatmapKey key)
             {
                 // SetData loads scores from the leaderboard services, so only when the level changed.
                 string shown = $"{selection.Level.LevelId}|{selection.Level.Characteristic}|{selection.Level.Difficulty}";
@@ -392,21 +466,30 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
 
             // Status lives in the title bar; the code only while the player chose to show it.
-            string code = !room.IsQuickPlay && _controls.CodeVisible ? $" · {room.Code}" : string.Empty;
+            string code = !room.IsQuickPlay && _view.CodeVisible ? $" · {room.Code}" : string.Empty;
             return $"{PageTitle}{code} · {_controls.RoomStatus}";
         }
 
         private string _shownLobbyTitle = string.Empty;
 
-        /// <summary>The code is only in the title while the player chose to show it (streamers).</summary>
+        /// <summary>
+        /// The code is only in the title while the player chose to show it (streamers). The song
+        /// browser opened from the lobby keeps the lobby title, like MP+.
+        /// </summary>
         private void UpdateLobbyTitle()
         {
             string title = LobbyTitle();
-            if (topViewController == _lobbySetup && title != _shownLobbyTitle)
+            if (childFlowCoordinator == _levelSelection && _levelSelection.isActivated)
+            {
+                _levelSelection.ShowTitle(title);
+            }
+            else if (topViewController == _lobbySetup && childFlowCoordinator == null && title != _shownLobbyTitle)
             {
                 _shownLobbyTitle = title;
                 SetTitle(title, ViewController.AnimationType.None);
             }
+
+            UpdateTitleIcons(topViewController);
         }
 
         private void OnModeSelected(MultiplayerModeSelectionViewController controller, MultiplayerModeSelectionViewController.MenuButton button)
@@ -522,7 +605,9 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
             BeatmapLevel? current = preselected ?? (_session.Room.Selection == null ? null : _catalog.Find(_session.Room.Selection.Level.LevelId));
             _levelSelection.Open(current);
+            _levelSelection.Title = LobbyTitle();
             PresentFlowCoordinator(_levelSelection);
+            UpdateTitleIcons(topViewController);
         }
 
         /// <summary>"Select" in BetterSongSearch: our song browser opens on that song (difficulty is picked there).</summary>
@@ -549,6 +634,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         {
             RoomModel? room = _session.Room;
             LevelSelection chosen = ToSelection(key, level, room?.Selection);
+            if (room?.IsHost == true && room.Selection == null && _hostModifiersWithoutSong is { } pending)
+            {
+                chosen = WithModifiers(chosen, pending.Flags, pending.Speed);
+                _hostModifiersWithoutSong = null;
+            }
+
             if (room?.CanPick == true)
             {
                 _session.SelectLevel(chosen);
@@ -624,19 +715,56 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             SongSpeed = speed,
         };
 
-        private void CloseLevelSelection() => DismissFlowCoordinator(_levelSelection);
+        private void CloseLevelSelection()
+        {
+            DismissFlowCoordinator(_levelSelection);
+            UpdateTitleIcons(topViewController);
+        }
 
-        /// <summary>Host: set the room modifiers. Others: suggest modifiers.</summary>
+        /// <summary>
+        /// Modifiers the host chose before any song was selected. The server keeps modifiers in
+        /// the level selection, so they are held here and sent with the first song.
+        /// </summary>
+        private (ModifierFlags Flags, SongSpeed Speed)? _hostModifiersWithoutSong;
+
+        /// <summary>
+        /// Sends the host's early modifiers once a song is selected by somebody else (round
+        /// robin, vote); forgets them when the room is left.
+        /// </summary>
+        private void ApplyHostModifiersWithoutSong()
+        {
+            RoomModel? room = _session.Room;
+            if (_hostModifiersWithoutSong is not { } pending)
+            {
+                return;
+            }
+
+            if (room == null || !room.IsHost)
+            {
+                _hostModifiersWithoutSong = null;
+                _presenter.ShowModifiersWithoutSong(null);   // room left or host handed over
+            }
+            else if (room.Selection != null && room.Phase == RoomPhase.Lobby)
+            {
+                _hostModifiersWithoutSong = null;
+                _presenter.ShowModifiersWithoutSong(null);
+                _session.SelectLevel(WithModifiers(room.Selection, pending.Flags, pending.Speed));
+            }
+        }
+
+        /// <summary>Host: set the room modifiers (also before a song is chosen). Others: suggest modifiers.</summary>
         private void OpenModifiers()
         {
             RoomModel? room = _session.Room;
-            if (room == null || room.Phase != RoomPhase.Lobby || (room.IsHost && room.Selection == null))
+            if (room == null || room.Phase != RoomPhase.Lobby)
             {
                 return;
             }
 
             Suggestion own = OwnSuggestion(room);
-            GameplayModifiers start = room.IsHost || !own.HasModifiers
+            GameplayModifiers start = room.IsHost && room.Selection == null && _hostModifiersWithoutSong is { } pending
+                ? ModifierMapper.ToGame(pending.Flags, pending.Speed)
+                : room.IsHost || !own.HasModifiers
                 ? ModifierMapper.ToGame(room.Selection?.Modifiers ?? ModifierFlags.None, room.Selection?.SongSpeed ?? SongSpeed.Normal)
                 : ModifierMapper.ToGame(own.Modifiers, own.SongSpeed);
             _modifiers.Setup(start);
@@ -647,7 +775,13 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         {
             RoomModel? room = _session.Room;
             (ModifierFlags flags, SongSpeed speed) = ModifierMapper.FromGame(_modifiers.gameplayModifiers);
-            if (room?.IsHost == true && room.Selection != null)
+            if (room?.IsHost == true && room.Selection == null)
+            {
+                _hostModifiersWithoutSong = (flags, speed);
+                _presenter.ShowModifiersWithoutSong(ModifierMapper.ToGame(flags, speed));
+                RefreshLobby();
+            }
+            else if (room?.IsHost == true && room.Selection != null)
             {
                 _session.SelectLevel(WithModifiers(room.Selection, flags, speed));
             }
@@ -733,19 +867,24 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }, true);
         }
 
-        private void AskToLeave() => ShowDialog("Leave room", "Do you want to leave the room?", "Leave", () => _session.Leave(), "Stay");
+        /// <summary>
+        /// "Leave" closes the dialog without its animation: the lobby then changes straight to
+        /// the mode selection (one transition instead of two in a row).
+        /// </summary>
+        private void AskToLeave() => ShowDialog("Leave room", "Do you want to leave the room?", "Leave", () => _session.Leave(), "Stay", closeInstantlyOnConfirm: true);
 
-        private void ShowDialog(string title, string message, string confirmText, Action? onConfirm, string? cancelText = null)
+        private void ShowDialog(string title, string message, string confirmText, Action? onConfirm, string? cancelText = null, bool closeInstantlyOnConfirm = false)
         {
             void Finished(int button)
             {
+                bool confirmed = button == 0;
                 DismissViewController(_dialog, ViewController.AnimationDirection.Horizontal, () =>
                 {
-                    if (button == 0)
+                    if (confirmed)
                     {
                         onConfirm?.Invoke();
                     }
-                });
+                }, confirmed && closeInstantlyOnConfirm);
             }
 
             if (cancelText == null)

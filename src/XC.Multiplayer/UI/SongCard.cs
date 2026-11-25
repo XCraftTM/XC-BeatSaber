@@ -13,14 +13,18 @@ using XC.Protocol.Models;
 namespace XC.Multiplayer.UI
 {
     /// <summary>
-    /// Info card of the selected song above the lobby title, like the game's level details:
-    /// cover, song, artist, mapper and the stats of the chosen difficulty only.
+    /// Compact card of the selected song above the lobby title, laid out like MP+: cover, song,
+    /// mapper, the stats of the chosen difficulty, characteristic icon and difficulty.
     /// </summary>
+    /// <remarks>
+    /// Custom levels have no note/wall/bomb counts in their basic data; they are read from the
+    /// difficulty file afterwards (<see cref="ILevelCountsSource"/>), like the game's song browser.
+    /// </remarks>
     internal sealed class SongCard : INotifyPropertyChanged
     {
-        private const float WidthUnits = 86f;
-        private const float HeightUnits = 24f;
-        private const float GapAboveTitleUnits = 11f;
+        private const float WidthUnits = 76f;
+        private const float HeightUnits = 28f;
+        private const float GapAboveTitleUnits = 14f;
 
         private static readonly string[] Bound =
         {
@@ -31,6 +35,7 @@ namespace XC.Multiplayer.UI
         private const string Unknown = "–";
 
         private readonly ILevelInfoSource _levels;
+        private readonly ILevelCountsSource _counts;
         private GameObject? _root;
         private string _shownKey = string.Empty;
         private bool _complete;
@@ -38,7 +43,14 @@ namespace XC.Multiplayer.UI
         [UIComponent("cover")]
         private ImageView _cover = null!;
 
-        public SongCard(ILevelInfoSource levels) => _levels = levels;
+        [UIComponent("characteristic")]
+        private ImageView _characteristic = null!;
+
+        public SongCard(ILevelInfoSource levels, ILevelCountsSource counts)
+        {
+            _levels = levels;
+            _counts = counts;
+        }
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -132,13 +144,18 @@ namespace XC.Multiplayer.UI
         {
             LevelDetails? details = _levels.Get(selection.Level);
             _complete = details != null;
-            Title = details == null ? selection.SongName
-                : string.IsNullOrEmpty(details.SongSubName) ? details.SongName : $"{details.SongName} <size=70%>{details.SongSubName}</size>";
+            // Like MP+: song name, then only the mapper (the artist is in the song browser).
+            Title = details?.SongName ?? selection.SongName;
             string mappers = details?.Mappers ?? selection.Mapper;
-            Byline = $"{details?.Author ?? selection.SongAuthor}" + (string.IsNullOrEmpty(mappers) ? string.Empty : $"  ·  Mapped by <u>{mappers}</u>");
-            string characteristic = selection.Level.Characteristic == "Standard" ? string.Empty : $"{selection.Level.Characteristic} · ";
-            DifficultyText = (characteristic + DifficultyName(selection.Level.Difficulty)).ToUpperInvariant();
+            Byline = string.IsNullOrEmpty(mappers) ? details?.Author ?? selection.SongAuthor : $"Mapped by <u>{mappers}</u>";
+            DifficultyText = DifficultyName(selection.Level.Difficulty).ToUpperInvariant();
+            SetCharacteristicIcon(details?.CharacteristicIcon);
             SetStats(details);
+            if (details != null && !details.HasCounts)
+            {
+                _ = LoadCountsAsync(selection.Level, details, _shownKey);
+            }
+
             foreach (string property in Bound)
             {
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
@@ -160,9 +177,52 @@ namespace XC.Multiplayer.UI
             Nps = d.Nps.ToString("0.00", c);
             Njs = d.Njs.ToString("0.#", c);
             Offset = d.Offset.ToString("0.##", c);
+            if (!d.HasCounts)
+            {
+                Nps = Notes = Walls = Bombs = Unknown;   // read from the beatmap file next
+                return;
+            }
+
+            Nps = d.Nps.ToString("0.00", c);
             Notes = d.Notes.ToString(c);
             Walls = d.Walls.ToString(c);
             Bombs = d.Bombs.ToString(c);
+        }
+
+        private async System.Threading.Tasks.Task LoadCountsAsync(LevelRef level, LevelDetails details, string key)
+        {
+            LevelCounts? counts;
+            try
+            {
+                counts = await _counts.LoadAsync(level);
+            }
+            catch (Exception)
+            {
+                return;   // the card keeps "–"; the song itself is unaffected
+            }
+
+            if (counts == null || _shownKey != key)
+            {
+                return;   // another song is shown by now
+            }
+
+            details.Notes = counts.Notes;
+            details.Walls = counts.Walls;
+            details.Bombs = counts.Bombs;
+            SetStats(details);
+            foreach (string property in new[] { nameof(Nps), nameof(Notes), nameof(Walls), nameof(Bombs) })
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
+            }
+        }
+
+        private void SetCharacteristicIcon(Sprite? icon)
+        {
+            if (_characteristic != null)
+            {
+                _characteristic.sprite = icon;
+                _characteristic.enabled = icon != null;
+            }
         }
 
         private async System.Threading.Tasks.Task LoadCoverAsync(string levelId, string key)

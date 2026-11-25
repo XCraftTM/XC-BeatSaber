@@ -16,6 +16,7 @@ namespace XC.Multiplayer.Installers
         {
             Container.Bind<ISongLibrary>().To<SongCoreLibrary>().AsSingle();
             Container.Bind<ILevelLauncher>().To<LevelLauncher>().AsSingle();
+            Container.Bind<ILevelCountsSource>().To<LevelCountsSource>().AsSingle();
             Container.BindInterfacesTo<RoundLauncher>().AsSingle();
             Container.BindInterfacesTo<MapAvailabilityReporter>().AsSingle();
             Container.BindInterfacesTo<MapShareUploader>().AsSingle();
@@ -35,10 +36,12 @@ namespace XC.Multiplayer.Installers
             Container.Bind<VanillaViews>().AsSingle();
             Container.Bind<LobbyPresenter>().AsSingle();
             Container.BindInterfacesAndSelfTo<LobbyControlsPanel>().AsSingle();
+            Container.Bind<LobbyViewState>().AsSingle();
+            Container.Bind<RoomOptionsTab>().AsSingle();
+            Container.Bind<TitleIcons>().AsSingle();
             Container.Bind<SongCard>().AsSingle();
             Container.Bind<DifficultyPicker>().AsSingle();
             Container.Bind<StatusViewController>().FromNewComponentAsViewController().AsSingle();
-            Container.Bind<RoomSettingsViewController>().FromNewComponentAsViewController().AsSingle();
             Container.Bind<MultiplayerSettingsViewController>().FromNewComponentAsViewController().AsSingle();
             Container.Bind<XcLevelSelectionFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();
             Container.Bind<XcLobbyFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();
