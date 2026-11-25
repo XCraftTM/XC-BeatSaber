@@ -65,6 +65,17 @@ python3 tools/harness/xcharness.py restart
 ```
 Voraussetzungen: Sealskin „Gaming Desktop" läuft, Steam ist darin angemeldet (der Runner startet Steam selbst, ein neuer QR-Login braucht aber einen Menschen). Spiel-Plugins werden per `dotnet build` direkt in den Spielordner des Containers gebaut (siehe AGENTS.md 4.2b).
 
+### Windows-PC
+```powershell
+$env:XC_GAME_DIR = 'F:\BSManager\BSInstances\1.40.8'   # Spielordner
+dotnet build tools\XC.TestHarness -c Debug                # braucht tools\XC.TestHarness\XC.TestHarness.csproj.user
+dotnet run --project src\XC.Server                         # zweites Fenster: lokaler Server für die Bots
+python tools\harness\xcharness.py run tools\harness\scenarios\mp-lobby-ui.json --restart
+```
+- Der Runner startet `Beat Saber.exe fpfc` direkt im Spielordner (mit `SteamAppId=620980`, sonst startet Steam seine eigene Installation); Steam muss laufen. Bots sprechen mit `http://127.0.0.1:5180` (`XC_DEV_SERVER_URL` ändert das). Berichte landen unter `test-runs/` im Repo (ignoriert).
+- Das Spielfenster ist dabei auf dem Bildschirm sichtbar. Gedrehte Screenshots (`yaw`/`pitch`) rendern die Hauptkamera direkt, weil Desktop-Kamera-Mods wie Camera2 im Fenster ihre eigenen Kameras zeigen.
+- Danach `Plugins\XC.TestHarness.dll` wieder löschen (nur für Tests, öffnet eine Steuer-Schnittstelle).
+
 ## Szenarien-Übersicht
 | Datei | Prüft | Letzter Lauf |
 |---|---|---|
@@ -76,7 +87,7 @@ Voraussetzungen: Sealskin „Gaming Desktop" läuft, Steam ist darin angemeldet 
 | `mp-introskip.json` | #5 Soft-Disable: Spiel mit installiertem IntroSkip, Host verbietet es → XC neutralisiert IntroSkip, Spieler nicht blockiert, IntroSkip im Level übersprungen | ✅ 25.11.2026 |
 | `mp-suggest.json` | Bot schlägt Song + No Fail vor, Host übernimmt beides über die Original-Spielerliste | ✅ 25.11.2026 |
 | `mp-join-download.json` | Phase 3: Bot ist Host mit echter BeatSaver-Map, Spiel tritt per Code bei, lädt die Map automatisch, spielt die Runde | ✅ 25.11.2026 |
-| `mp-lobby-ui.json` | Lobby-Leiste: Code verdeckt, zeigen, neuer Code, öffentlich; Bot tritt bei, Spiel verlässt den Raum und tritt über den Original-Server-Browser wieder bei | ✅ 25.11.2026 |
+| `mp-lobby-ui.json` | Titel-Knöpfe: Code verdeckt, zeigen, neuer Code, öffentlich; Bot tritt bei, Spiel verlässt den Raum und tritt über den Original-Server-Browser wieder bei | ✅ 25.11.2026 |
 | `mp-sync.json` | Sync mit anderen: Bots hosten Gloom (d7fa, Hard) und schlagen ihre Noten wirklich (Schwünge zur Notenzeit, Notenereignisse); das Spiel spielt mit, Drift wird gemessen, Bahnen mit Noten-Modellen, Seitenblick-Screenshots, Original-Pausenmenü ohne Restart bei laufendem Song | – |
 | `mp-quickplay-pool.json` | Quick Play ohne Vorschlag: Server wählt einen Song aus seinem Pool, das Spiel lädt ihn von BeatSaver, Runde startet | ✅ 25.11.2026 |
 | `mp-quickplay.json` | Quick Play: Original-Auswahl (All), Bot tritt demselben Quick-Play-Raum bei und schlägt einen Song vor, alle bereit → Server wählt, wartet auf Maps, Countdown mit Gong, READY/SET/GO, synchroner Start | ✅ 25.11.2026 |

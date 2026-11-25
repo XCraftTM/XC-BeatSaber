@@ -116,8 +116,10 @@ namespace XC.TestHarness
             catch (Exception ex)
             {
                 TryDelete(file);
-                _log.Warn($"Command {command?.Id} failed: {ex.Message}");
-                result = new JObject { ["ok"] = false, ["error"] = ex.Message };
+                // Clicks run the button's handlers by reflection: the real error is the inner exception.
+                Exception cause = ex is System.Reflection.TargetInvocationException { InnerException: { } inner } ? inner : ex;
+                _log.Warn($"Command {command?.Id} failed: {cause}");
+                result = new JObject { ["ok"] = false, ["error"] = cause.Message };
             }
 
             string id = command?.Id ?? Path.GetFileNameWithoutExtension(file);

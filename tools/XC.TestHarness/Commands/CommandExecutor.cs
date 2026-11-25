@@ -396,7 +396,7 @@ namespace XC.TestHarness.Commands
             private System.Collections.IEnumerator CaptureAndRestore(Quaternion original)
             {
                 yield return new WaitForEndOfFrame();
-                Texture2D shot = ScreenCapture.CaptureScreenshotAsTexture();
+                Texture2D shot = RenderMainCamera() ?? ScreenCapture.CaptureScreenshotAsTexture();
                 File.WriteAllBytes(_path, shot.EncodeToPNG());
                 Destroy(shot);
                 if (_camera != null)
@@ -405,6 +405,39 @@ namespace XC.TestHarness.Commands
                 }
 
                 Destroy(gameObject);
+            }
+
+            /// <summary>
+            /// Renders the turned main camera itself. Desktop camera mods (Camera2 on the Windows
+            /// PC) show their own cameras in the window, so a screen capture missed the turn.
+            /// </summary>
+            private Texture2D? RenderMainCamera()
+            {
+                Camera? camera = _camera != null ? _camera.GetComponent<Camera>() : null;
+                if (camera == null)
+                {
+                    return null;
+                }
+
+                var target = RenderTexture.GetTemporary(UnityEngine.Screen.width, UnityEngine.Screen.height, 24);
+                RenderTexture? previousTarget = camera.targetTexture;
+                RenderTexture? previousActive = RenderTexture.active;
+                try
+                {
+                    camera.targetTexture = target;
+                    camera.Render();
+                    RenderTexture.active = target;
+                    var shot = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
+                    shot.ReadPixels(new Rect(0, 0, target.width, target.height), 0, 0);
+                    shot.Apply();
+                    return shot;
+                }
+                finally
+                {
+                    camera.targetTexture = previousTarget;
+                    RenderTexture.active = previousActive;
+                    RenderTexture.ReleaseTemporary(target);
+                }
             }
         }
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """XC test runner: drives Beat Saber (with the XC.TestHarness plugin) in the
-Sealskin gaming container and checks the results. Standard library only.
+Sealskin gaming container (Homelab) or directly on Windows, and checks the results.
+Standard library only. Windows: set XC_GAME_DIR to the game folder; the local server
+(http://127.0.0.1:5180, override with XC_DEV_SERVER_URL) is used for bots.
 
 Usage:
   python3 tools/harness/xcharness.py run scenarios/module-toggle.json [--restart]
@@ -20,7 +22,9 @@ import sys
 import time
 import uuid
 
+IS_WINDOWS = os.name == "nt"
 GAME_DIR = os.environ.get("XC_GAME_DIR", "/opt/sealskin/storage/admin/xcrafttm/Games/BeatSaber-1.40.8")
+STEAM_APP_ID = "620980"  # without it Steam would start its own install instead of this folder
 CONTAINER_IMAGE = "ghcr.io/xcrafttm/sealskin-gaming:latest"
 RUN_SCRIPT = "/config/Games/run-beatsaber.sh"
 GAME_UID = 1000
@@ -78,10 +82,29 @@ def ensure_steam():
 
 
 def game_running():
+    if IS_WINDOWS:
+        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Beat Saber.exe"], capture_output=True, text=True).stdout
+        return "Beat Saber.exe" in out
     return dexec(["pgrep", "-f", "Beat Saber.exe"]).returncode == 0
 
 
+def restart_game_windows():
+    """Windows PC: starts the game folder directly in desktop mode (fpfc); Steam must be running."""
+    if game_running():
+        print("Stopping Beat Saber ...")
+        subprocess.run(["taskkill", "/IM", "Beat Saber.exe", "/F"], capture_output=True)
+        time.sleep(5)
+    clear_dir(os.path.join(HARNESS_DIR, "commands"))
+    print("Starting Beat Saber (fpfc) ...")
+    env = dict(os.environ, SteamAppId=STEAM_APP_ID, SteamGameId=STEAM_APP_ID)
+    subprocess.Popen([os.path.join(GAME_DIR, "Beat Saber.exe"), "fpfc"], cwd=GAME_DIR, env=env)
+    wait_for_menu(STARTUP_TIMEOUT_SEC)
+
+
 def restart_game():
+    if IS_WINDOWS:
+        restart_game_windows()
+        return
     ensure_steam()
     if game_running():
         print("Stopping Beat Saber ...")
@@ -143,16 +166,17 @@ def command_once(action, timeout, **args):
         raise StepFailed("Harness folder missing: is the game running with XC.TestHarness?")
     cid = f"{int(time.time() * 1000)}-{uuid.uuid4().hex[:6]}"
     tmp = os.path.join(cmd_dir, cid + ".tmp")
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"id": cid, "action": action, "args": args}, f)
-    os.chown(tmp, GAME_UID, GAME_UID)
+    if hasattr(os, "chown"):  # Homelab: the game runs as another user in the container
+        os.chown(tmp, GAME_UID, GAME_UID)
     os.rename(tmp, os.path.join(cmd_dir, cid + ".json"))
 
     result_path = os.path.join(res_dir, cid + ".json")
     deadline = time.time() + timeout
     while time.time() < deadline:
         if os.path.exists(result_path):
-            with open(result_path) as f:
+            with open(result_path, encoding="utf-8") as f:
                 result = json.load(f)
             os.remove(result_path)
             if not result.get("ok"):
@@ -165,6 +189,21 @@ def command_once(action, timeout, **args):
     raise StepFailed(f"{action}: no answer within {timeout} s (game frozen or not running?)")
 
 
+def read_log(offset=0):
+    """Game log from byte <offset>. Windows: the game (and BSIPA renaming the log on start)
+    can lock the file for a moment, so a failed read is retried for up to 3 s."""
+    for _ in range(30):
+        if not os.path.exists(LOG_FILE):
+            return ""
+        try:
+            with open(LOG_FILE, "rb") as f:
+                f.seek(offset)
+                return f.read().decode("utf-8", errors="replace")
+        except PermissionError:
+            time.sleep(0.1)
+    raise StepFailed("game log stays locked")
+
+
 class LogWatcher:
     """Reads _latest.log from a remembered offset, so expectations only see new lines."""
 
@@ -175,11 +214,7 @@ class LogWatcher:
         self.offset = os.path.getsize(LOG_FILE) if os.path.exists(LOG_FILE) else 0
 
     def new_text(self):
-        if not os.path.exists(LOG_FILE):
-            return ""
-        with open(LOG_FILE, encoding="utf-8", errors="replace") as f:
-            f.seek(self.offset)
-            return f.read()
+        return read_log(self.offset)
 
     def wait_for(self, pattern, timeout):
         regex = re.compile(pattern)
@@ -269,6 +304,8 @@ def wait_state(expect, timeout):
 # ---------------------------------------------------------------- bots / variables
 
 def dev_server_url():
+    if os.environ.get("XC_DEV_SERVER_URL") or IS_WINDOWS:
+        return os.environ.get("XC_DEV_SERVER_URL", "http://127.0.0.1:5180")
     ip = subprocess.run(["docker", "inspect", DEV_SERVER_CONTAINER, "--format",
                          "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}"],
                         capture_output=True, text=True).stdout.strip()
@@ -291,7 +328,7 @@ class Bots:
         if room:
             cmd += ["--room", room]
         cmd += [str(x) for x in (extra or [])]
-        log_file = open(log_path, "w")
+        log_file = open(log_path, "w", encoding="utf-8")
         self.processes.append((subprocess.Popen(cmd, stdout=log_file, stderr=subprocess.STDOUT), log_file))
 
     def stop(self):
@@ -375,8 +412,7 @@ def capture(spec, variables, timeout):
     deadline = time.time() + timeout
     while time.time() < deadline:
         if spec.get("source") == "log":
-            with open(LOG_FILE, encoding="utf-8", errors="replace") as f:
-                matches = regex.findall(f.read())
+            matches = regex.findall(read_log())
             if matches:
                 variables[spec["var"]] = matches[-1]
                 return matches[-1]
@@ -473,7 +509,7 @@ def wait_file_regex(path, pattern, timeout):
     deadline = time.time() + timeout
     while time.time() < deadline:
         if os.path.exists(path):
-            with open(path, errors="replace") as f:
+            with open(path, encoding="utf-8", errors="replace") as f:
                 match = re.search(pattern, f.read())
             if match:
                 return match.group(0)
@@ -494,7 +530,7 @@ def copy_screenshot(game_path, out_dir):
 
 
 def run_scenario(path, restart, out_root):
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         scenario = json.load(f)
     name = scenario.get("name", os.path.splitext(os.path.basename(path))[0])
     out_dir = os.path.join(out_root, time.strftime("%Y%m%d-%H%M%S") + "-" + name)
@@ -533,9 +569,9 @@ def run_scenario(path, restart, out_root):
             break
 
     bots.stop()
-    with open(os.path.join(out_dir, "report.json"), "w") as f:
+    with open(os.path.join(out_dir, "report.json"), "w", encoding="utf-8") as f:
         json.dump({"scenario": name, "passed": not failed, "variables": variables, "steps": results}, f, indent=2)
-    with open(os.path.join(out_dir, "game.log"), "w") as f:
+    with open(os.path.join(out_dir, "game.log"), "w", encoding="utf-8") as f:
         f.write(log.new_text())
     print(f"== {'PASSED' if not failed else 'FAILED'}: {name}")
     return not failed
@@ -547,7 +583,7 @@ def main():
     run = sub.add_parser("run")
     run.add_argument("scenarios", nargs="+")
     run.add_argument("--restart", action="store_true", help="restart the game before every scenario (clean state)")
-    run.add_argument("--out", default="/home/CodeProjects/test-runs")
+    run.add_argument("--out", default=os.path.join(REPO_DIR, "test-runs") if IS_WINDOWS else "/home/CodeProjects/test-runs")
     cmd = sub.add_parser("cmd")
     cmd.add_argument("action")
     cmd.add_argument("args", nargs="*", help="key=value (JSON values allowed)")

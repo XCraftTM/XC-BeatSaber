@@ -10,3 +10,6 @@ Logs/
 *.secret.json
 TestResults/
 publish/
+
+# Harness reports on the Windows PC (tools/harness/xcharness.py run)
+test-runs/
