@@ -1,0 +1,187 @@
+{
+  "name": "mp-spectate",
+  "description": "#3 (stage A): watch a running round from behind-right of a player's avatar, switch players, no own notes or sabers.",
+  "steps": [
+    {
+      "name": "bots host and start a round",
+      "spawn_bots": {
+        "count": 2,
+        "song_sec": 90,
+        "name": "Host",
+        "args": [
+          "--level",
+          "BeatSaber",
+          "--song-name",
+          "Beat Saber",
+          "--min-players",
+          "2"
+        ]
+      }
+    },
+    {
+      "name": "read room code",
+      "capture_bot_log": {
+        "bots": "Host",
+        "regex": "Created room ([A-Z0-9]{5})",
+        "var": "code"
+      },
+      "timeout": 30
+    },
+    {
+      "name": "bots are playing",
+      "expect_bot_log": "Song starts in",
+      "bots": "Host",
+      "timeout": 30
+    },
+    {
+      "sleep": 8
+    },
+    {
+      "do": "click",
+      "text": "XC"
+    },
+    {
+      "do": "click",
+      "text": "Multiplayer"
+    },
+    {
+      "name": "vanilla mode selection",
+      "expect": {
+        "buttons_contain": [
+          "Create Server",
+          "Join via Code"
+        ]
+      }
+    },
+    {
+      "do": "click",
+      "text": "Join via Code"
+    },
+    {
+      "name": "type the code",
+      "do": "set-input",
+      "value": "${code}"
+    },
+    {
+      "name": "join",
+      "do": "click",
+      "text": "Ok"
+    },
+    {
+      "name": "in the room",
+      "expect": {
+        "texts_contain": [
+          "Players"
+        ],
+        "texts_match": [
+          "XC Multiplayer · ${code}"
+        ]
+      },
+      "timeout": 20
+    },
+    {
+      "name": "join round offered",
+      "expect": {
+        "buttons_contain": "Join round"
+      },
+      "timeout": 20
+    },
+    {
+      "name": "spectate offered",
+      "expect": {
+        "buttons_contain": "Spectate"
+      },
+      "timeout": 10
+    },
+    {
+      "mark_log": true
+    },
+    {
+      "name": "spectate",
+      "do": "click",
+      "text": "Spectate"
+    },
+    {
+      "name": "level loads",
+      "expect": {
+        "context": "gameplay"
+      },
+      "timeout": 40
+    },
+    {
+      "name": "watching the first player",
+      "expect_log": "Spectating Host1 from \\d+\\.\\d s",
+      "timeout": 10
+    },
+    {
+      "name": "released at the shared position",
+      "expect_log": "Releasing song start \\(\\d{1,2} ms late\\)",
+      "timeout": 30
+    },
+    {
+      "name": "spectator panel",
+      "expect": {
+        "texts_contain": "Spectating Host1",
+        "buttons_contain": [
+          "Previous",
+          "Next"
+        ]
+      },
+      "timeout": 10
+    },
+    {
+      "sleep": 3
+    },
+    {
+      "do": "screenshot",
+      "file": "spectate-host1"
+    },
+    {
+      "name": "switch to the next player",
+      "do": "click",
+      "text": "Next"
+    },
+    {
+      "name": "now watching Host2",
+      "expect": {
+        "texts_contain": "Spectating Host2"
+      },
+      "timeout": 5
+    },
+    {
+      "sleep": 2
+    },
+    {
+      "do": "screenshot",
+      "file": "spectate-host2"
+    },
+    {
+      "do": "pause"
+    },
+    {
+      "sleep": 1
+    },
+    {
+      "do": "click",
+      "text": "Menu"
+    },
+    {
+      "name": "back in the lobby",
+      "expect": {
+        "context": "menu",
+        "top_contains": "LobbySetupViewController"
+      },
+      "timeout": 40
+    },
+    {
+      "name": "spectating did not disturb the server",
+      "expect_bot_log": "Song starts in",
+      "bots": "Host",
+      "timeout": 2
+    },
+    {
+      "name": "no errors",
+      "expect_no_errors": true
+    }
+  ]
+}

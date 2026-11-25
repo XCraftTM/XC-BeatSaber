@@ -24,6 +24,15 @@ namespace XC.Multiplayer.Session
         public long? StartTimeServerMs { get; internal set; }
 
         /// <summary>
+        /// True if the local player only watches (#3): not a participant on the server,
+        /// no own notes, sabers or score.
+        /// </summary>
+        public bool IsSpectating { get; internal set; }
+
+        /// <summary>Player being watched while spectating.</summary>
+        public int SpectateTargetId { get; internal set; }
+
+        /// <summary>
         /// Song position (seconds) the local level starts at: 0 normally, later when
         /// joining mid-song (#6). The song is released at StartTime + this offset.
         /// </summary>

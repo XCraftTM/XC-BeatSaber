@@ -55,7 +55,7 @@ namespace XC.Multiplayer.Gameplay
                 _gate.ReleaseAtRoundTime((nowServerMs - startServerMs) / MillisecondsPerSecond);
             }
 
-            if (_released && nowServerMs >= _nextScoreSendServerMs)
+            if (_released && !_round.IsSpectating && nowServerMs >= _nextScoreSendServerMs)
             {
                 _nextScoreSendServerMs = nowServerMs + (long)(MillisecondsPerSecond / System.Math.Max(1, _session.Config.ScoreSendRateHz));
                 ScoreSnapshot snapshot = _scores.Snapshot();
@@ -103,6 +103,11 @@ namespace XC.Multiplayer.Gameplay
         {
             // After a restart from the pause menu the round is already running: no second
             // LevelLoaded, the Tick releases the song straight at the synchronized position.
+            if (_round?.IsSpectating == true)
+            {
+                return;   // the server does not know spectators
+            }
+
             if (_round?.StartTimeServerMs == null)
             {
                 _session.SendLevelLoaded(true);

@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -145,6 +146,66 @@ namespace XC.Multiplayer.Session
         /// <summary>Host only: removes a player from the room.</summary>
         public void Kick(int playerId) => _connection?.Send(new KickPlayerPacket { PlayerId = playerId });
 
+        /// <summary>
+        /// Watches the running round (#3) without taking part: the level runs locally at the
+        /// shared position without notes; the server is not involved.
+        /// </summary>
+        public void Spectate()
+        {
+            RoomModel? room = Room;
+            if (room?.Selection == null || room.Phase != RoomPhase.Playing || Round != null)
+            {
+                return;
+            }
+
+            // Someone who joined the room mid-round has not seen the participant list
+            // (RoomState does not carry it); everybody else is the best guess until the
+            // next LevelStart.
+            List<int> participants = room.CurrentParticipants.Count > 0
+                ? room.CurrentParticipants.ToList()
+                : room.Players.Select(p => p.Info.PlayerId).Where(id => id != room.LocalPlayerId).ToList();
+            if (participants.Count == 0)
+            {
+                return;
+            }
+
+            float nowSec = (ServerTimeMs - room.RoundStartTimeServerMs) / 1000f;
+            Round = new ActiveRound(room.Selection, participants, allowScoreSubmission: false)
+            {
+                IsSpectating = true,
+                SpectateTargetId = participants[0],
+                StartTimeServerMs = room.RoundStartTimeServerMs,
+                JoinOffsetSec = System.Math.Max(0f, nowSec + Config.JumpInLoadBufferSec),
+            };
+            _log.Info($"Spectating {room.NameOf(Round.SpectateTargetId)} from {Round.JoinOffsetSec:F1} s.");
+            NotifyChanged();
+            RoundLoading?.Invoke(Round);
+        }
+
+        /// <summary>Switches the spectated player (+1 next, -1 previous).</summary>
+        public void CycleSpectateTarget(int direction)
+        {
+            if (Round?.IsSpectating != true || Round.Participants.Count == 0)
+            {
+                return;
+            }
+
+            int index = Round.Participants.ToList().IndexOf(Round.SpectateTargetId);
+            int count = Round.Participants.Count;
+            Round.SpectateTargetId = Round.Participants[((index + direction) % count + count) % count];
+            NotifyChanged();
+        }
+
+        /// <summary>Called when the local level ended; a spectator round ends with it.</summary>
+        internal void EndSpectating()
+        {
+            if (Round?.IsSpectating == true)
+            {
+                Round = null;
+                NotifyChanged();
+            }
+        }
+
         /// <summary>Joins the running round mid-song (#6).</summary>
         public void JoinRound() => _connection?.Send(new JoinRoundPacket());
 
@@ -286,6 +347,7 @@ namespace XC.Multiplayer.Session
             // Must be checked before the phase is overwritten below.
             bool joiningRunningRound = Room.Phase == RoomPhase.Playing && Room.RoundStartTimeServerMs > 0;
             bool participating = load.ParticipantIds.Contains(Room.LocalPlayerId);
+            Room.CurrentParticipants = load.ParticipantIds.ToList();
             if (!joiningRunningRound)
             {
                 Room.Phase = RoomPhase.Loading;
@@ -313,9 +375,10 @@ namespace XC.Multiplayer.Session
             {
                 Room.Phase = RoomPhase.Playing;
                 Room.RoundStartTimeServerMs = start.StartTimeServerMs;
+                Room.CurrentParticipants = start.ParticipantIds.ToList();
             }
 
-            if (Round != null)
+            if (Round != null && !Round.IsSpectating)
             {
                 Round.Participants = start.ParticipantIds.ToList();
                 Round.StartTimeServerMs = start.StartTimeServerMs;

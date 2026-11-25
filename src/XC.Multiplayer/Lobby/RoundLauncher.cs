@@ -31,20 +31,40 @@ namespace XC.Multiplayer.Lobby
 
         private void OnRoundLoading(ActiveRound round)
         {
-            _log.Info($"Loading {round.Selection.SongName} [{round.Selection.Level.Difficulty}].");
-            if (_launcher.Start(round.Selection, round.JoinOffsetSec, outcome => OnLevelFinished(round, outcome)))
+            _log.Info($"Loading {round.Selection.SongName} [{round.Selection.Level.Difficulty}]{(round.IsSpectating ? " to spectate" : string.Empty)}.");
+
+            // Spectators watch without notes (Zen mode) and cannot fail.
+            LevelSelection selection = round.IsSpectating ? WithoutNotes(round.Selection) : round.Selection;
+            if (_launcher.Start(selection, round.JoinOffsetSec, outcome => OnLevelFinished(round, outcome)))
             {
                 _session.SetInLevel(true);
             }
-            else
+            else if (!round.IsSpectating)
             {
                 _session.SendLevelLoaded(false);
             }
         }
 
+        private static LevelSelection WithoutNotes(LevelSelection selection) => new LevelSelection
+        {
+            Level = selection.Level,
+            SongName = selection.SongName,
+            SongAuthor = selection.SongAuthor,
+            Mapper = selection.Mapper,
+            Modifiers = selection.Modifiers | ModifierFlags.ZenMode | ModifierFlags.NoFail,
+            SongSpeed = selection.SongSpeed,
+        };
+
         private void OnLevelFinished(ActiveRound round, LevelOutcome outcome)
         {
             _log.Info($"Level ended: {outcome.EndReason}, {outcome.Score} points.");
+            if (round.IsSpectating)
+            {
+                _session.EndSpectating();
+                _session.SetInLevel(false);
+                return;
+            }
+
             if (_session.Round != round)
             {
                 _session.SetInLevel(false);

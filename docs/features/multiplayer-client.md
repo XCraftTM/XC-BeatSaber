@@ -18,8 +18,10 @@
 13. **Raum-Regeln (#5):** Der Client meldet seine aktiven BSIPA-Mods (`ClientMods`). Der Host trägt unter *Forbidden mods* Plugin-IDs ein (kommagetrennt, z. B. `IntroSkip`). Spieler mit verbotenen Mods werden rot markiert, können nicht „ready" werden (Fehlermeldung nennt die Mods) und werden bei Force Start nicht mitgenommen.
 14. **Lobby-Musik (#4):** Läuft eine Runde ohne einen (und man ist im Menü), spielt der Menü-Vorschau-Player den Song an der aktuellen Rundenposition (`Lobby/LobbyMusicController` → `ILobbyMusic`/`SongPreviewPlayer.CrossfadeTo`). Startet erst, wenn die Uhr synchron ist. Lautstärke `LobbyMusicVolume` (0–1, 0 = aus) in `XC.Multiplayer.json`. Nur bei normaler Song-Geschwindigkeit. Gemessen: Position 8,9 s bei ~9 s Rundenzeit.
 15. **Avatare (Phase 5):** Kopf (Hauptkamera) und Hände (`VRController`) werden mit `PoseSendRateHz` (30) gesendet (`Avatars/PoseSender`, App-weit). `Avatars/AvatarRenderer` zeigt die anderen als leuchtende Säbel + Kopf-Würfel + Namensschild: in der Lobby im Ring um den Spieler außerhalb der Menü-Bildschirme (ab ±80°, 4 m), im Level links/rechts neben der Strecke (±3,4 m, 2 m nach vorne). Glättung 15/s, nach 3 s ohne Daten ausgeblendet. Abschaltbar: `ShowAvatars` in `XC.Multiplayer.json`.
-16. Room-Modifier: bisher nur **No Fail** (Schalter in der Song-Auswahl).
-17. Score-Upload: nur wenn der Raum es erlaubt (`AllowScoreSubmission`, E4), sonst SiraUtil-Submission-Ticket.
+16. **Zuschauen (#3, Stufe A):** Läuft eine Runde ohne einen, bietet die XC-Leiste *Spectate*. Das Level startet lokal (Practice ab aktueller Position wie beim Einsteigen) im Zen-Modus (keine Noten) mit No Fail; eigene Säbel werden ausgeblendet. Der beobachtete Spieler steht als Avatar vorne-links (man schaut von hinten-rechts zu), die Live-Rangliste hebt ihn hervor, ein Panel (*Previous*/*Next*) wechselt den Spieler. Der Server weiß nichts davon (Zuschauer sind keine Teilnehmer). Pause → *Menu* beendet das Zuschauen.
+    **Stufe B (offen):** echtes Live-Replay mit Noten: Noten-Ereignisse (Treffer/Miss) des Zielspielers streamen und auf die lokal gespawnten Noten anwenden, inkl. Spieler-Einstellungen (NJS, Linkshänder, Höhe) und ~120 ms Puffer.
+17. Room-Modifier: bisher nur **No Fail** (Schalter in der Song-Auswahl).
+18. Score-Upload: nur wenn der Raum es erlaubt (`AllowScoreSubmission`, E4), sonst SiraUtil-Submission-Ticket.
 
 ## Aufbau
 | Teil | Kontext | Klasse |

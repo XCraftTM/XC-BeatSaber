@@ -88,7 +88,8 @@ namespace XC.Multiplayer.Gameplay
                 .Select((r, index) => (Rank: index + 1, r.Id, r.Score));
             foreach ((int rank, int id, ScoreSnapshot? score) in rows)
             {
-                string name = id == room.LocalPlayerId ? $"<color=#00E5FF>{room.NameOf(id)}</color>" : room.NameOf(id);
+                bool highlight = id == room.LocalPlayerId || (round.IsSpectating && id == round.SpectateTargetId);
+                string name = highlight ? $"<color=#00E5FF>{room.NameOf(id)}</color>" : room.NameOf(id);
                 string values = score == null ? "–" : $"{score.Score}  {score.AccuracyBasisPoints / 100f:F1}%  {score.Combo}x";
                 text.AppendLine($"{rank}. {name}  {values}");
             }

@@ -268,8 +268,9 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 - [x] Lobby-Musik synchron, Lautstärke/aus (`LobbyMusicVolume`) – automatisch getestet
 
 ### Phase 8 – #3 Zuschauen (Live-Replay)
-- [ ] Noten-Ereignis-Stream, Zuschauer-Modus (eigene Säbel/Score aus), Puffer-Verzögerung
-- [ ] Positionierung hinter-rechts (konfigurierbar), Umschalten zwischen Spielern
+- [x] Zuschauer-Modus Stufe A (eigene Säbel/Score aus, keine Noten, Avatar des Zielspielers) – automatisch getestet (`mp-spectate`)
+- [ ] Stufe B: Noten-Ereignis-Stream (Live-Replay mit Noten), Puffer-Verzögerung
+- [x] Positionierung hinter-rechts, Umschalten zwischen Spielern (*Previous*/*Next*)
 - [ ] Tests mit Noodle/Chroma-Maps
 
 ### Phase 9 – Polish & Release (privat für Freunde)

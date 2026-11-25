@@ -19,6 +19,8 @@ namespace XC.Multiplayer.Installers
             Container.BindInterfacesTo<RoundGameplayController>().AsSingle();
             Container.BindInterfacesTo<LiveScoreboard>().AsSingle();
             Container.BindInterfacesTo<Avatars.AvatarRenderer>().AsSingle().WithArguments(true);
+            Container.Bind<UI.SpectatorControlsViewController>().FromNewComponentAsViewController().AsSingle();
+            Container.BindInterfacesTo<SpectatorView>().AsSingle();
         }
     }
 }

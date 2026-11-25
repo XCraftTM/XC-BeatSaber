@@ -86,6 +86,9 @@ namespace XC.Multiplayer.UI
         [UIAction("join-round")]
         private void JoinRound() => _session.JoinRound();
 
+        [UIAction("spectate")]
+        private void Spectate() => _session.Spectate();
+
         [UIAction("open-settings")]
         private void OpenSettings() => _parserParams.EmitEvent("show-settings");
 

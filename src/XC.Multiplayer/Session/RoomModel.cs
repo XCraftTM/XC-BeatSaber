@@ -55,6 +55,9 @@ namespace XC.Multiplayer.Session
         /// <summary>True if the player has a forbidden mod enabled.</summary>
         public bool ViolatesRules(int playerId) => _ruleViolators.Contains(playerId);
 
+        /// <summary>Players taking part in the running round (from LoadLevel/LevelStart).</summary>
+        public IReadOnlyList<int> CurrentParticipants { get; internal set; } = new List<int>();
+
         /// <summary>Start time of the running round (also known to non-participants), 0 if none.</summary>
         public long RoundStartTimeServerMs { get; internal set; }
 

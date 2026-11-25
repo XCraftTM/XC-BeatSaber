@@ -6,6 +6,7 @@
       <text text='~status-text' font-size='2.8' align='Center' />
     </vertical>
     <button text='Join round' on-click='join-round' active='~can-join-round' pref-width='26' />
+    <button text='Spectate' on-click='spectate' active='~can-join-round' pref-width='24' />
     <button text='Room settings' on-click='open-settings' active='~is-host' pref-width='30' />
     <button text='Leave' on-click='leave' pref-width='20' />
   </horizontal>

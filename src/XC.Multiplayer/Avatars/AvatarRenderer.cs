@@ -26,6 +26,10 @@ namespace XC.Multiplayer.Avatars
         private const float LevelSlotSpacingMetres = 1.4f;
         private const float LevelForwardMetres = 2f;
 
+        // Spectating (#3): the watched player stands in front-left, so the viewer sees
+        // them from behind-right (PLAN.md #3).
+        private static readonly Vector3 SpectateTargetAnchor = new Vector3(-0.6f, 0f, 1.1f);
+
         // The menu screens cover roughly ±65° in front; avatars stand around the player
         // outside of them, like the ring of the vanilla lobby.
         private static readonly float[] MenuAnglesDeg = { -80f, 80f, -110f, 110f, -140f, 140f, 180f, -165f, 165f };
@@ -57,9 +61,11 @@ namespace XC.Multiplayer.Avatars
 
             List<int> remoteIds = room.Players.Select(p => p.Info.PlayerId).Where(id => id != room.LocalPlayerId).ToList();
             RemoveMissing(remoteIds);
-            for (int slot = 0; slot < remoteIds.Count; slot++)
+            int? target = _inLevel && _session.Round?.IsSpectating == true ? _session.Round.SpectateTargetId : (int?)null;
+            int slot = 0;
+            foreach (int id in remoteIds)
             {
-                UpdateAvatar(room, remoteIds[slot], slot, viewer.transform);
+                UpdateAvatar(room, id, id == target ? -1 : slot++, viewer.transform);
             }
         }
 
@@ -98,6 +104,11 @@ namespace XC.Multiplayer.Avatars
 
         private (Vector3, Quaternion) Anchor(int slot)
         {
+            if (slot < 0)
+            {
+                return (SpectateTargetAnchor, Quaternion.identity);
+            }
+
             if (_inLevel)
             {
                 float side = slot % 2 == 0 ? -1f : 1f;
