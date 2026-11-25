@@ -149,6 +149,9 @@ namespace XC.Multiplayer.Session
             _connection?.Send(rules);
         }
 
+        /// <summary>Suggests a level and/or modifiers to the host (replaces the own suggestion).</summary>
+        public void Suggest(Suggestion suggestion) => _connection?.Send(new SuggestPacket { Suggestion = suggestion });
+
         /// <summary>Host only: removes a player from the room.</summary>
         public void Kick(int playerId) => _connection?.Send(new KickPlayerPacket { PlayerId = playerId });
 

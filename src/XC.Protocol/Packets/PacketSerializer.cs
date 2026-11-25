@@ -105,6 +105,8 @@ namespace XC.Protocol.Packets
             Register(() => new TransferHostPacket());
             Register(() => new HostChangedPacket());
             Register(() => new RoomRulesPacket());
+            Register(() => new SuggestPacket());
+            Register(() => new PlayerSuggestionPacket());
 
             Register(() => new StartRequestPacket());
             Register(() => new LoadLevelPacket());

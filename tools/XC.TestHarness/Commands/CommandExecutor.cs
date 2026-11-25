@@ -31,7 +31,7 @@ namespace XC.TestHarness.Commands
         /// <summary>Error text the runner recognizes as "try again shortly".</summary>
         public const string BusyMessage = "busy: UI transition in progress";
 
-        private static readonly string[] UiActions = { "click", "toggle", "set-string", "select-cell", "set-input", "select-level", "back" };
+        private static readonly string[] UiActions = { "click", "toggle", "set-string", "select-cell", "set-input", "select-level", "back", "click-cell-button" };
 
         public JToken Execute(HarnessCommand command)
         {
@@ -59,6 +59,7 @@ namespace XC.TestHarness.Commands
             "set-input" => SetInput(command),
             "select-level" => SelectLevel(command),
             "back" => Back(),
+            "click-cell-button" => ClickCellButton(command),
             _ => throw new ArgumentException($"Unknown action '{command.Action}'."),
         };
 
@@ -129,6 +130,31 @@ namespace XC.TestHarness.Commands
 
             setting.EnterPressed(value);
             return new JObject { ["value"] = value };
+        }
+
+        /// <summary>
+        /// Clicks a button of a table cell that has no text (e.g. the vanilla player list's
+        /// "use suggested level" button), found by the cell's text and the button's field name.
+        /// </summary>
+        private JObject ClickCellButton(HarnessCommand command)
+        {
+            string text = command.Text("text");
+            string field = command.Text("field");
+            TableCell? cell = Resources.FindObjectsOfTypeAll<TableCell>().FirstOrDefault(c => c.isActiveAndEnabled
+                && c.GetComponentsInChildren<TMPro.TMP_Text>().Any(t => UiScanner.Clean(t.text).IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0));
+            if (cell == null)
+            {
+                throw new InvalidOperationException($"No visible table cell containing '{text}'.");
+            }
+
+            System.Reflection.FieldInfo? info = cell.GetType().GetField(field, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+            if (!(info?.GetValue(cell) is Button button) || !button.interactable)
+            {
+                throw new InvalidOperationException($"Button {field} not found or not interactable in the cell '{text}'.");
+            }
+
+            button.onClick.Invoke();
+            return new JObject { ["clicked"] = field, ["cell"] = cell.GetType().Name };
         }
 
         /// <summary>Presses the screen system's back button (calls the active flow coordinator's handler).</summary>

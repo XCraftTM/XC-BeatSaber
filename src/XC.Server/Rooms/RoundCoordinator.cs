@@ -322,6 +322,7 @@ namespace XC.Server.Rooms
             StartTimeServerMs = 0;
             ResetRoundData();
             _room.ResetReadyStates();
+            _room.ClearSuggestions();
         }
 
         private void ResetRoundData()

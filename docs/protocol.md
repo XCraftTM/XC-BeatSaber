@@ -101,6 +101,8 @@ Die Spalte „Max. Payload" ist eine obere Schranke (alle Strings voll, 3-Byte-U
 | 30 | [`TransferHostPacket`](#transferhost) | Host → server | ReliableOrdered |
 | 31 | [`HostChangedPacket`](#hostchanged) | Server → clients | ReliableOrdered |
 | 32 | [`RoomRulesPacket`](#roomrules) | Host → server (request), server → clients (confirmed) | ReliableOrdered |
+| 33 | [`SuggestPacket`](#suggest) | Client → server | ReliableOrdered |
+| 34 | [`PlayerSuggestionPacket`](#playersuggestion) | Server → clients | ReliableOrdered |
 | 60 | [`StartRequestPacket`](#startrequest) | Host → server | ReliableOrdered |
 | 61 | [`LoadLevelPacket`](#loadlevel) | Server → clients | ReliableOrdered |
 | 62 | [`LevelLoadedPacket`](#levelloaded) | Client → server | ReliableOrdered |
@@ -375,7 +377,8 @@ Final result of the sender. The server ignores PlayerId/PlayerName in it and fil
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
-| `Result` | `PlayerPose` | `Head`, `LeftHand`, `RightHand`: je float[7] = Position xyz + Rotation xyzw (Meter, Unity-Achsen, im eigenen Spielbereich), 84 Bytes |
+| `Result` | `Suggestion` | `Level` (bool + LevelSelection), `HasModifiers` bool, `Modifiers` uint32, `SongSpeed` byte |
+| `PlayerPose` | `Head`, `LeftHand`, `RightHand`: je float[7] = Position xyz + Rotation xyzw (Meter, Unity-Achsen, im eigenen Spielbereich), 84 Bytes |
 | `PlayerResult` | Final result. |
 
 ### Results
@@ -399,6 +402,10 @@ IDs der aktivierten BSIPA-Plugins (≤ 200, je ≤ 48 Zeichen). Wird nach `Welco
 **Id** 32 · **Version** 1 · **Richtung** Host → server, server → clients · **Kanal** ReliableOrdered · **Klasse** `RoomRulesPacket`
 
 `ForbiddenModIds` (≤ 32, je ≤ 48 Zeichen, Groß/klein egal). Nur Host, nur in der Lobby. Der Server bereinigt die Liste (trim, doppelte entfernen), schickt sie allen und prüft alle Spieler neu: Regelverletzer verlieren „ready". `SetPlayerState(ready)` eines Verletzers → `ErrorCode.ForbiddenMods` mit Liste der zu deaktivierenden Mods. Force Start nimmt Verletzer nicht mit.
+
+### Suggest / PlayerSuggestion
+
+**Id** 33 / 34 · **Version** 1 · **Kanal** ReliableOrdered. `Suggestion` = optionales `LevelSelection` + optionale Modifier (`HasModifiers`, `ModifierFlags`, `SongSpeed`). Jeder Spieler darf in der Lobby einen Vorschlag machen (ersetzt den vorherigen, leer = löschen); der Server schickt ihn als `PlayerSuggestion` an alle (auch an den Absender). Wer beitritt, bekommt die bestehenden Vorschläge nach dem `RoomState`. Nach jeder Runde löscht der Server alle Vorschläge. Außerhalb der Lobby: `InvalidState`.
 
 ### JoinRound
 

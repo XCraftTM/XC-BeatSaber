@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Linq;
 using System.Globalization;
 using HMUI;
 using IPA.Utilities;
@@ -186,6 +187,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _levelSelection.Cancelled += CloseLevelSelection;
                 _info.LeaveRequested += AskToLeave;
                 PlayerTable().kickPlayerEvent += OnKick;
+                PlayerTable().selectSuggestedLevelEvent += UseSuggestedLevel;
+                PlayerTable().selectSuggestedGameplayModifiersEvent += UseSuggestedModifiers;
             }
             else
             {
@@ -204,6 +207,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _levelSelection.Cancelled -= CloseLevelSelection;
                 _info.LeaveRequested -= AskToLeave;
                 PlayerTable().kickPlayerEvent -= OnKick;
+                PlayerTable().selectSuggestedLevelEvent -= UseSuggestedLevel;
+                PlayerTable().selectSuggestedGameplayModifiersEvent -= UseSuggestedModifiers;
             }
         }
 
@@ -298,9 +303,10 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             });
         }
 
+        /// <summary>Host: choose the level. Others: suggest one (vanilla behaviour).</summary>
         private void OpenLevelSelection()
         {
-            if (_session.Room?.IsHost != true)
+            if (_session.Room == null || _session.Room.Phase != RoomPhase.Lobby)
             {
                 return;
             }
@@ -312,22 +318,49 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         private void OnLevelChosen(BeatmapKey key, BeatmapLevel level)
         {
-            LevelSelection? previous = _session.Room?.Selection;
-            _session.SelectLevel(new LevelSelection
+            RoomModel? room = _session.Room;
+            LevelSelection chosen = ToSelection(key, level, room?.Selection);
+            if (room?.IsHost == true)
             {
-                Level = new LevelRef { LevelId = level.levelID, Characteristic = key.beatmapCharacteristic.serializedName, Difficulty = (Difficulty)(int)key.difficulty },
-                SongName = Truncate(level.songName),
-                SongAuthor = Truncate(level.songAuthorName),
-                Mapper = Truncate(string.Join(", ", level.allMappers)),
-                Modifiers = previous?.Modifiers ?? ModifierFlags.None,
-                SongSpeed = previous?.SongSpeed ?? SongSpeed.Normal,
-            });
+                _session.SelectLevel(chosen);
+            }
+            else if (room != null)
+            {
+                Suggestion own = OwnSuggestion(room);
+                _session.Suggest(new Suggestion { Level = chosen, HasModifiers = own.HasModifiers, Modifiers = own.Modifiers, SongSpeed = own.SongSpeed });
+            }
+
             CloseLevelSelection();
         }
 
-        private void CloseLevelSelection() => DismissFlowCoordinator(_levelSelection);
+        /// <summary>Host pressed "use" on a player's suggested level.</summary>
+        private void UseSuggestedLevel(BeatmapKey key)
+        {
+            RoomModel? room = _session.Room;
+            if (room?.IsHost != true)
+            {
+                return;
+            }
 
-        private void OpenModifiers()
+            // The suggestion carries the display texts, even if the host lacks the map (it downloads).
+            LevelSelection? suggested = room.Suggestions.Values.Select(s => s.Level)
+                .FirstOrDefault(l => l != null && l.Level.LevelId == key.levelId && (int)l.Level.Difficulty == (int)key.difficulty);
+            if (suggested != null)
+            {
+                _session.SelectLevel(new LevelSelection
+                {
+                    Level = suggested.Level,
+                    SongName = suggested.SongName,
+                    SongAuthor = suggested.SongAuthor,
+                    Mapper = suggested.Mapper,
+                    Modifiers = room.Selection?.Modifiers ?? ModifierFlags.None,
+                    SongSpeed = room.Selection?.SongSpeed ?? SongSpeed.Normal,
+                });
+            }
+        }
+
+        /// <summary>Host pressed "use" on a player's suggested modifiers.</summary>
+        private void UseSuggestedModifiers(GameplayModifiers modifiers)
         {
             LevelSelection? selection = _session.Room?.Selection;
             if (_session.Room?.IsHost != true || selection == null)
@@ -335,25 +368,64 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 return;
             }
 
-            _modifiers.Setup(ModifierMapper.ToGame(selection.Modifiers, selection.SongSpeed));
+            (ModifierFlags flags, SongSpeed speed) = ModifierMapper.FromGame(modifiers);
+            _session.SelectLevel(WithModifiers(selection, flags, speed));
+        }
+
+        private Suggestion OwnSuggestion(RoomModel room) =>
+            room.Suggestions.TryGetValue(room.LocalPlayerId, out Suggestion? own) ? own : new Suggestion();
+
+        private static LevelSelection ToSelection(BeatmapKey key, BeatmapLevel level, LevelSelection? previous) => new LevelSelection
+        {
+            Level = new LevelRef { LevelId = level.levelID, Characteristic = key.beatmapCharacteristic.serializedName, Difficulty = (Difficulty)(int)key.difficulty },
+            SongName = Truncate(level.songName),
+            SongAuthor = Truncate(level.songAuthorName),
+            Mapper = Truncate(string.Join(", ", level.allMappers)),
+            Modifiers = previous?.Modifiers ?? ModifierFlags.None,
+            SongSpeed = previous?.SongSpeed ?? SongSpeed.Normal,
+        };
+
+        private static LevelSelection WithModifiers(LevelSelection selection, ModifierFlags flags, SongSpeed speed) => new LevelSelection
+        {
+            Level = selection.Level,
+            SongName = selection.SongName,
+            SongAuthor = selection.SongAuthor,
+            Mapper = selection.Mapper,
+            Modifiers = flags,
+            SongSpeed = speed,
+        };
+
+        private void CloseLevelSelection() => DismissFlowCoordinator(_levelSelection);
+
+        /// <summary>Host: set the room modifiers. Others: suggest modifiers.</summary>
+        private void OpenModifiers()
+        {
+            RoomModel? room = _session.Room;
+            if (room == null || room.Phase != RoomPhase.Lobby || (room.IsHost && room.Selection == null))
+            {
+                return;
+            }
+
+            Suggestion own = OwnSuggestion(room);
+            GameplayModifiers start = room.IsHost || !own.HasModifiers
+                ? ModifierMapper.ToGame(room.Selection?.Modifiers ?? ModifierFlags.None, room.Selection?.SongSpeed ?? SongSpeed.Normal)
+                : ModifierMapper.ToGame(own.Modifiers, own.SongSpeed);
+            _modifiers.Setup(start);
             PresentViewController(_modifiers);
         }
 
         private void CommitModifiers()
         {
-            LevelSelection? selection = _session.Room?.Selection;
-            if (selection != null)
+            RoomModel? room = _session.Room;
+            (ModifierFlags flags, SongSpeed speed) = ModifierMapper.FromGame(_modifiers.gameplayModifiers);
+            if (room?.IsHost == true && room.Selection != null)
             {
-                (ModifierFlags flags, SongSpeed speed) = ModifierMapper.FromGame(_modifiers.gameplayModifiers);
-                _session.SelectLevel(new LevelSelection
-                {
-                    Level = selection.Level,
-                    SongName = selection.SongName,
-                    SongAuthor = selection.SongAuthor,
-                    Mapper = selection.Mapper,
-                    Modifiers = flags,
-                    SongSpeed = speed,
-                });
+                _session.SelectLevel(WithModifiers(room.Selection, flags, speed));
+            }
+            else if (room != null)
+            {
+                Suggestion own = OwnSuggestion(room);
+                _session.Suggest(new Suggestion { Level = own.Level, HasModifiers = true, Modifiers = flags, SongSpeed = speed });
             }
 
             DismissViewController(_modifiers);
@@ -464,7 +536,9 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private string TitleFor(ViewController viewController) =>
             viewController == _codeEntry ? "Join with code"
             : viewController == _modifiers ? "Modifiers"
-            : viewController == _results ? "Results"
+            // The vanilla results screen has its own "Results" header; repeating it in the
+            // title bar showed it twice (reported in VR screenshot).
+            : viewController == _results && _session.Room != null ? $"{PageTitle} · {_session.Room.Code}"
             : PageTitle;
 
         private static string Truncate(string text) =>

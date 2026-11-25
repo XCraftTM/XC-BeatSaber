@@ -29,6 +29,7 @@ tools/harness/xcharness.py  ──schreibt──►  <Spiel>/UserData/XC.TestHar
 | `select-cell` | `text` | wählt die Listenzeile, deren Text `text` enthält (scrollt in BSML-Listen dorthin) |
 | `set-input` | `value` | schreibt in das sichtbare Spiel-Eingabefeld (z. B. Original-Code-Eingabe) und löst die Änderung aus |
 | `select-level` | `levelId` | wählt ein Level im sichtbaren Original-Song-Browser |
+| `click-cell-button` | `text`, `field` | klickt in der sichtbaren Tabellenzeile mit `text` den Knopf im privaten Feld `field` (z. B. `_useBeatmapButton` der Original-Spielerliste) |
 | `back` | – | drückt den Zurück-Knopf (Handler des aktiven FlowCoordinators) |
 | `start-level` | `levelId`, `characteristic` (Standard), `difficulty` (Normal), `startTimeSec`, `noFail` (true) | startet ein Solo-Level wie die Song-Auswahl (game-hooks H2); das Ergebnis landet in `state.lastLevelResult` |
 
@@ -67,6 +68,7 @@ Voraussetzungen: Sealskin „Gaming Desktop" läuft, Steam ist darin angemeldet 
 | `mp-avatars.json` | Phase 5: Bots senden Posen; Avatare erscheinen in Lobby und Level (Log + Screenshots) | ✅ 25.11.2026 |
 | `mp-spectate.json` | #3 Stufe A: Bots spielen, das Spiel tritt bei, schaut zu (Avatar vorne-links, keine Noten), schaltet mit *Next* auf den zweiten Spieler | ✅ 25.11.2026 |
 | `mp-introskip.json` | #5 Soft-Disable: Spiel mit installiertem IntroSkip, Host verbietet es → XC neutralisiert IntroSkip, Spieler nicht blockiert, IntroSkip im Level übersprungen | ✅ 25.11.2026 |
+| `mp-suggest.json` | Bot schlägt Song + No Fail vor, Host übernimmt beides über die Original-Spielerliste | ✅ 25.11.2026 |
 | `mp-join-download.json` | Phase 3: Bot ist Host mit echter BeatSaver-Map, Spiel tritt per Code bei, lädt die Map automatisch, spielt die Runde | ✅ 25.11.2026 |
 | `mp-pause.json` | E3: Pause in der Runde, Fortsetzen springt auf die synchrone Song-Position | ✅ 25.11.2026 |
 | `module-toggle.json` | XC-Menü, Live-An/Aus von XC.Sample, Solo-Level mit Modul aktiv, Verlassen per Pausenmenü, keine Fehler | ✅ 25.11.2026 |

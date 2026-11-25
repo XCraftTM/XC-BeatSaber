@@ -230,6 +230,7 @@ namespace XC.Server.Hub
                 SelectLevelPacket p => room.SelectLevel(id, p.Selection),
                 RoomSettingsPacket p => room.UpdateSettings(id, p.Settings),
                 RoomRulesPacket p => room.UpdateRules(id, p.ForbiddenModIds),
+                SuggestPacket p => room.Suggest(id, p.Suggestion),
                 KickPlayerPacket p => room.Kick(id, p.PlayerId, nowMs),
                 TransferHostPacket p => room.TransferHost(id, p.PlayerId),
                 StartRequestPacket p => room.RequestStart(id, p.Force, nowMs),

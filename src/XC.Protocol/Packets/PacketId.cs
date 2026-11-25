@@ -68,6 +68,12 @@ namespace XC.Protocol.Packets
         /// <summary>Host → server request and server → clients confirmation: room rules (#5).</summary>
         RoomRules = 32,
 
+        /// <summary>Client → server: suggest a level/modifiers to the host.</summary>
+        Suggest = 33,
+
+        /// <summary>Server → clients: a player's suggestion.</summary>
+        PlayerSuggestion = 34,
+
         /// <summary>Host → server: start the round (optionally forced).</summary>
         StartRequest = 60,
 

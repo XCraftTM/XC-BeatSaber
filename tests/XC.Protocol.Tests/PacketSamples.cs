@@ -160,6 +160,10 @@ namespace XC.Protocol.Tests
                     return new PoseUpdatePacket { Pose = SamplePose() };
                 case PacketId.PlayerPose:
                     return new PlayerPosePacket { PlayerId = 3, Pose = SamplePose() };
+                case PacketId.Suggest:
+                    return new SuggestPacket { Suggestion = new Suggestion { Level = Selection(max), HasModifiers = true, Modifiers = ModifierFlags.NoFail, SongSpeed = SongSpeed.Faster } };
+                case PacketId.PlayerSuggestion:
+                    return new PlayerSuggestionPacket { PlayerId = 4, Suggestion = new Suggestion { Level = Selection(max) } };
                 case PacketId.JoinRound:
                     return new JoinRoundPacket();
                 default:

@@ -16,6 +16,7 @@ namespace XC.Multiplayer.Session
         private readonly Dictionary<int, RoomPlayer> _players = new Dictionary<int, RoomPlayer>();
         private readonly Dictionary<int, ScoreSnapshot> _liveScores = new Dictionary<int, ScoreSnapshot>();
         private readonly HashSet<int> _ruleViolators = new HashSet<int>();
+        private readonly Dictionary<int, Suggestion> _suggestions = new Dictionary<int, Suggestion>();
         private readonly Dictionary<int, (PlayerPose Pose, float ReceivedTime)> _poses = new Dictionary<int, (PlayerPose, float)>();
 
         internal RoomModel(RoomStatePacket state, int localPlayerId)
@@ -52,6 +53,9 @@ namespace XC.Multiplayer.Session
         /// <summary>Mods the room rules forbid (#5).</summary>
         public IReadOnlyList<string> ForbiddenModIds { get; internal set; } = new List<string>();
 
+        /// <summary>Current suggestion per player (level/modifiers for the host).</summary>
+        public IReadOnlyDictionary<int, Suggestion> Suggestions => _suggestions;
+
         /// <summary>True if the player has a forbidden mod enabled.</summary>
         public bool ViolatesRules(int playerId) => _ruleViolators.Contains(playerId);
 
@@ -84,6 +88,7 @@ namespace XC.Multiplayer.Session
             _players.Remove(playerId);
             _liveScores.Remove(playerId);
             _poses.Remove(playerId);
+            _suggestions.Remove(playerId);
         }
 
         internal void ApplyPlayerState(PlayerStateChangedPacket packet)
@@ -100,6 +105,18 @@ namespace XC.Multiplayer.Session
                 {
                     _ruleViolators.Remove(packet.PlayerId);
                 }
+            }
+        }
+
+        internal void SetSuggestion(int playerId, Suggestion suggestion)
+        {
+            if (suggestion.IsEmpty)
+            {
+                _suggestions.Remove(playerId);
+            }
+            else
+            {
+                _suggestions[playerId] = suggestion;
             }
         }
 

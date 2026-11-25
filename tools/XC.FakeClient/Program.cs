@@ -165,6 +165,10 @@ namespace XC.FakeClient
                 await WaitUntilAsync(bots, () => bot.Connection.State == ConnectionState.Connected, "connect", token);
                 bot.Join(roomCode, isCreator ? hostKey : string.Empty, options.Mods);
                 await WaitUntilAsync(bots, () => bot.InRoom, "join", token);
+                if (options.SuggestLevelId != null)
+                {
+                    bot.Suggest(options.SuggestLevelId, options.SongName);
+                }
             }
 
             // Give the clock sync burst time to collect samples before playing.

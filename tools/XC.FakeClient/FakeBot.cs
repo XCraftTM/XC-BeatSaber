@@ -96,6 +96,11 @@ namespace XC.FakeClient
             Connection.Connect(host, port, hello);
         }
 
+        public void Suggest(string levelId, string songName) => Connection.Send(new SuggestPacket
+        {
+            Suggestion = new Suggestion { Level = HostSelection(levelId, songName), HasModifiers = true, Modifiers = ModifierFlags.NoFail },
+        });
+
         public void Join(string roomCode, string hostKey, string[] mods)
         {
             var modList = new ClientModsPacket();
@@ -193,7 +198,7 @@ namespace XC.FakeClient
         private void OnLevelSelected(LevelSelection selection)
         {
             _hasSelection = true;
-            _log.Info($"Level selected: {selection.SongName} [{selection.Level.Difficulty}]. Getting ready.");
+            _log.Info($"Level selected: {selection.SongName} [{selection.Level.Difficulty}] ({selection.Modifiers}). Getting ready.");
             Connection.Send(new SetPlayerStatePacket { IsReady = true, MapAvailability = MapAvailability.Ready });
         }
 

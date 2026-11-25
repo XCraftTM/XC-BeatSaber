@@ -105,19 +105,36 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 string name = room.ViolatesRules(id) ? $"{player.Info.Name} <color=#FF5A5A>(forbidden mods)</color>" : player.Info.Name;
                 var connected = new XcConnectedPlayer(id, name, id == room.LocalPlayerId, id == room.HostPlayerId, index++);
                 players.Add(connected);
-                data.Add(new KeyValuePair<string, ILobbyPlayerData>(connected.userId, new LobbyPlayerData
+                var playerData = new LobbyPlayerData
                 {
                     isPartyOwner = id == room.HostPlayerId,
                     isActive = true,
                     isReady = player.IsReady || id == room.HostPlayerId,
                     isInLobby = true,
-                }));
+                };
+
+                // The vanilla cell shows these as the player's suggestion (host can "use" them).
+                if (room.Suggestions.TryGetValue(id, out Suggestion? suggestion))
+                {
+                    if (suggestion.Level != null && ToBeatmapKey(suggestion.Level.Level) is BeatmapKey key)
+                    {
+                        playerData.SetBeatmapKey(key);
+                    }
+
+                    if (suggestion.HasModifiers)
+                    {
+                        playerData.SetGameplayModifiers(ModifierMapper.ToGame(suggestion.Modifiers, suggestion.SongSpeed));
+                    }
+                }
+
+                data.Add(new KeyValuePair<string, ILobbyPlayerData>(connected.userId, playerData));
             }
 
             _playersModel.Set(room.LocalPlayerId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 room.HostPlayerId.ToString(System.Globalization.CultureInfo.InvariantCulture), data);
             GameServerPlayersTableView table = FieldAccessor<ServerPlayerListViewController, GameServerPlayersTableView>.Get(_playerList, "_gameServerPlayersTableView");
-            table.SetData(players, _playersModel, room.IsHost, false, false, false);
+            bool hostInLobby = room.IsHost && room.Phase == RoomPhase.Lobby;
+            table.SetData(players, _playersModel, room.IsHost, hostInLobby, true, true);
         }
 
         private static string MissingLevelText(RoomModel room)
@@ -149,6 +166,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         {
             var s = new StringBuilder();
             s.Append(room.HostPlayerId).Append('|').Append(room.Phase).Append('|');
+            foreach (KeyValuePair<int, Suggestion> pair in room.Suggestions)
+            {
+                s.Append('s').Append(pair.Key).Append(pair.Value.Level?.Level.LevelId).Append(pair.Value.Level?.Level.Difficulty)
+                    .Append(pair.Value.HasModifiers).Append((uint)pair.Value.Modifiers).Append(pair.Value.SongSpeed);
+            }
+
             if (room.Selection != null)
             {
                 s.Append(room.Selection.Level.LevelId).Append(room.Selection.Level.Difficulty).Append((uint)room.Selection.Modifiers).Append(room.Selection.SongSpeed);

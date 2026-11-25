@@ -96,6 +96,12 @@ namespace XC.Server.Rooms
             }
 
             _sink.Send(member.PlayerId, BuildState());
+
+            // RoomState has no suggestions; the joiner gets the current ones separately.
+            foreach (RoomMember other in _members.Where(m => m != member && !m.Suggestion.IsEmpty))
+            {
+                _sink.Send(member.PlayerId, new PlayerSuggestionPacket { PlayerId = other.PlayerId, Suggestion = other.Suggestion });
+            }
             _logger.LogInformation("Room {Code}: player {PlayerId} joined ({Count}/{Max}).", Code, member.PlayerId, _members.Count, Settings.MaxPlayers);
             return null;
         }
@@ -177,6 +183,30 @@ namespace XC.Server.Rooms
 
             _logger.LogInformation("Room {Code}: level {LevelId} ({Difficulty}) selected.", Code, selection.Level.LevelId, selection.Level.Difficulty);
             return null;
+        }
+
+        /// <summary>A player suggests a level and/or modifiers to the host (lobby only).</summary>
+        public ErrorCode? Suggest(int playerId, Suggestion suggestion)
+        {
+            if (Phase != RoomPhase.Lobby)
+            {
+                return ErrorCode.InvalidState;
+            }
+
+            RoomMember member = Find(playerId) ?? throw new InvalidOperationException("Member not in room.");
+            member.Suggestion = suggestion;
+            Broadcast(new PlayerSuggestionPacket { PlayerId = playerId, Suggestion = suggestion });
+            return null;
+        }
+
+        /// <summary>Clears all suggestions (after a round, like the vanilla lobby).</summary>
+        public void ClearSuggestions()
+        {
+            foreach (RoomMember member in _members.Where(m => !m.Suggestion.IsEmpty))
+            {
+                member.Suggestion = new Suggestion();
+                Broadcast(new PlayerSuggestionPacket { PlayerId = member.PlayerId, Suggestion = member.Suggestion });
+            }
         }
 
         /// <summary>Host sets the forbidden mods (#5). Violating players lose their ready state.</summary>

@@ -1,0 +1,92 @@
+{
+  "name": "mp-suggest",
+  "description": "Vanilla-style suggestions: a bot suggests a song and modifiers; the host sees them in the player list and takes them over with the 'use' buttons.",
+  "steps": [
+    {
+      "do": "click",
+      "text": "XC"
+    },
+    {
+      "do": "click",
+      "text": "Multiplayer"
+    },
+    {
+      "do": "click",
+      "text": "Create Server"
+    },
+    {
+      "name": "lobby",
+      "expect": {
+        "texts_contain": [
+          "Players"
+        ]
+      },
+      "timeout": 20
+    },
+    {
+      "capture": {
+        "regex": "XC Multiplayer · ([A-Z0-9]{5})",
+        "var": "code"
+      }
+    },
+    {
+      "name": "bot joins and suggests 'Beat Saber' with No Fail",
+      "spawn_bots": {
+        "room": "${code}",
+        "count": 1,
+        "song_sec": 30,
+        "name": "Bot",
+        "args": [
+          "--suggest",
+          "BeatSaber",
+          "--song-name",
+          "Beat Saber"
+        ]
+      }
+    },
+    {
+      "name": "suggestion shown in the player list",
+      "expect": {
+        "texts_contain": [
+          "Bot1",
+          "Beat Saber"
+        ]
+      },
+      "timeout": 30
+    },
+    {
+      "do": "screenshot",
+      "file": "suggestion"
+    },
+    {
+      "name": "host uses the suggested level",
+      "do": "click-cell-button",
+      "text": "Bot1",
+      "field": "_useBeatmapButton"
+    },
+    {
+      "name": "level taken over",
+      "expect_bot_log": "Level selected: Beat Saber",
+      "timeout": 10
+    },
+    {
+      "name": "host uses the suggested modifiers",
+      "do": "click-cell-button",
+      "text": "Bot1",
+      "field": "_useModifiersButton"
+    },
+    {
+      "name": "No Fail taken over",
+      "timeout": 10,
+      "expect_bot_log": "Level selected: Beat Saber \\[Normal\\] \\(NoFail\\)"
+    },
+    {
+      "do": "screenshot",
+      "file": "suggestion-used"
+    },
+    {
+      "name": "no errors",
+      "expect_no_errors": true
+    }
+  ]
+}

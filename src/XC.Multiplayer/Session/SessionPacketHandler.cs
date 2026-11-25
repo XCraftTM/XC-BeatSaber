@@ -69,6 +69,9 @@ namespace XC.Multiplayer.Session
                 case RoomSettingsPacket settings:
                     room.Settings = settings.Settings;
                     break;
+                case PlayerSuggestionPacket suggestion:
+                    room.SetSuggestion(suggestion.PlayerId, suggestion.Suggestion);
+                    break;
                 case RoomRulesPacket rules:
                     room.ForbiddenModIds = rules.ForbiddenModIds.ToList();
                     break;
