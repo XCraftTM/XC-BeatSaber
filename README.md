@@ -3,7 +3,7 @@
 Modulares Mod-Framework **XC Core** mit dem ersten Modul **XC Multiplayer** und eigenem **XC Server**.
 Zielversion: Beat Saber **1.40.8** (PC).
 
-> Stand 0.1.0: Protokoll, Server und Bot-Client fertig und getestet. `XC.Core` (Modulsystem, XC-Menü) und `XC.Sample` bauen gegen Beat Saber 1.40.8, sind aber **noch nicht im Spiel getestet**. `XC.Multiplayer` (Spiel-Teil) ist in Arbeit, siehe [`PLAN.md`](./PLAN.md).
+> Stand 0.1.0: Multiplayer-MVP läuft im Spiel (automatisch getestet im Homelab, fpfc): Lobby, Raum-Code, Song-Auswahl, BeatSaver-Download, synchroner Start, Live-Rangliste, Ergebnisse, Pause-Resync, Einsteigen, Lobby-Musik, Raum-Regeln. **In VR noch nicht getestet.** Details: [`PLAN.md`](./PLAN.md), [`docs/test-harness.md`](./docs/test-harness.md).
 
 ## Schnellstart (ohne Spiel)
 
@@ -15,6 +15,12 @@ dotnet run --project tools/XC.FakeClient -- --scenario smoke --bots 3   # automa
 dotnet run --project tools/XC.FakeClient -- --bots 2                    # Bots bleiben online, Raum-Code wird angezeigt
 docker build -f src/XC.Server/Dockerfile -t xc-server .
 ```
+
+## Für Spieler (Release-Zip)
+```bash
+python3 tools/scripts/package_release.py    # → /home/CodeProjects/dist/XC-<version>-BeatSaber-1.40.8.zip
+```
+Inhalt: `Plugins/XC.Core.dll`, `Plugins/XC.Multiplayer.dll`, `Libs/XC.Protocol.dll`, `Libs/XC.LiteNetLib.dll`, Installationsanleitung. **Nie** enthalten: `XC.TestHarness` (nur Entwicklung), `XC.Sample`.
 
 ## Wegweiser
 | Datei | Inhalt |
