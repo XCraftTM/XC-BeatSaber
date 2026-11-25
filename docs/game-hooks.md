@@ -95,6 +95,11 @@ So ruft das Spiel es selbst auf (`SinglePlayerLevelSelectionFlowCoordinator`): `
 ## H8b Zuschauen (#3)
 - Eigene Säbel ausblenden: `SaberModelController` (Main) → `gameObject.SetActive(false)` (Modell + Trail), die `Saber`-Logik bleibt aktiv. Noten weg über den Zen-Modus (`GameplayModifiers.zenMode`). **Genutzt:** `Game/V1_40_8/SpectatorView`. Verified 1.40.8.
 
+## Fremd-Mods (Soft-Disable, #5)
+| Mod | Ziel | Art | Verified |
+|---|---|---|---|
+| IntroSkip 4.0.6 | `IntroSkip.Installers.IntroSkipGameInstaller.InstallBindings()` (internal) | Harmony-Prefix per Name (Affinity unmöglich ohne `typeof`), `XC.Multiplayer/Game/V1_40_8/ModAdapters/IntroSkipAdapter`. Fehlt der Typ, bleibt der Adapter aus und der Server blockiert wie gehabt | 1.40.8 |
+
 ## H9 Spieler-Identität
 - **Genutzt:** `MultiplayerSession` (Name und Steam-ID im Hello; `[InjectOptional]` im App-Container funktioniert).
 - `IPlatformUserModel` (**PlatformUserModel.dll**): `Task<UserInfo> GetUserInfo(CancellationToken)`. `UserInfo`: `platform` (`Test, Steam, Oculus, PS4, PS5`), `platformUserId`, `userName`.

@@ -1,0 +1,125 @@
+{
+  "name": "mp-introskip",
+  "description": "#5 soft-disable: the game has IntroSkip installed; the host forbids it, XC neutralizes it instead of blocking the player, and IntroSkip stays inactive in the round.",
+  "steps": [
+    {
+      "name": "main menu",
+      "expect": {
+        "context": "menu",
+        "buttons_contain": "XC"
+      },
+      "timeout": 20
+    },
+    {
+      "do": "click",
+      "text": "XC"
+    },
+    {
+      "do": "click",
+      "text": "Multiplayer"
+    },
+    {
+      "do": "click",
+      "text": "Create Server"
+    },
+    {
+      "name": "lobby",
+      "expect": {
+        "texts_contain": [
+          "Players"
+        ]
+      },
+      "timeout": 20
+    },
+    {
+      "do": "click",
+      "text": "Room settings"
+    },
+    {
+      "name": "forbid IntroSkip",
+      "do": "set-string",
+      "label": "Forbidden mods",
+      "value": "IntroSkip"
+    },
+    {
+      "do": "click",
+      "text": "Close"
+    },
+    {
+      "name": "XC neutralizes IntroSkip",
+      "expect_log": "IntroSkip is disabled for this XC room",
+      "timeout": 10
+    },
+    {
+      "name": "own player not marked",
+      "expect": {
+        "texts_not_contain": "(forbidden mods)"
+      },
+      "timeout": 5
+    },
+    {
+      "do": "click",
+      "text": "No Level Selected"
+    },
+    {
+      "expect": {
+        "flow_contains": "XcLevelSelectionFlowCoordinator"
+      },
+      "timeout": 10
+    },
+    {
+      "do": "select-level",
+      "levelId": "BeatSaber"
+    },
+    {
+      "do": "click",
+      "text": "Select"
+    },
+    {
+      "expect": {
+        "texts_contain": "Beat Saber"
+      },
+      "timeout": 10
+    },
+    {
+      "sleep": 2
+    },
+    {
+      "name": "host can start despite IntroSkip",
+      "do": "click",
+      "text": "Start"
+    },
+    {
+      "name": "level loads",
+      "expect": {
+        "context": "gameplay"
+      },
+      "timeout": 40
+    },
+    {
+      "name": "IntroSkip skipped in the round",
+      "expect_log": "IntroSkip skipped for this level",
+      "timeout": 10
+    },
+    {
+      "do": "pause"
+    },
+    {
+      "sleep": 1
+    },
+    {
+      "do": "click",
+      "text": "Menu"
+    },
+    {
+      "expect": {
+        "context": "menu"
+      },
+      "timeout": 40
+    },
+    {
+      "name": "no errors",
+      "expect_no_errors": true
+    }
+  ]
+}

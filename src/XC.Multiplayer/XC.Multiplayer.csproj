@@ -48,6 +48,7 @@
     <Reference Include="System.Net.Http" />
     <Reference Include="System.IO.Compression" HintPath="$(BeatSaberDir)/Libs/System.IO.Compression.dll" Private="false" />
     <Reference Include="IPA.Loader" HintPath="$(IpaManagedDir)/IPA.Loader.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(IpaLibsDir)/0Harmony.dll" Private="false" />
     <Reference Include="SiraUtil" HintPath="$(BeatSaberDir)/Plugins/SiraUtil.dll" Private="false" />
     <Reference Include="BSML" HintPath="$(BeatSaberDir)/Plugins/BSML.dll" Private="false" />
     <Reference Include="SongCore" HintPath="$(BeatSaberDir)/Plugins/SongCore.dll" Private="false" />

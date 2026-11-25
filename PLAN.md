@@ -261,7 +261,7 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 
 ### Phase 6 – #5 Raum-Regeln
 - [x] Mod-Liste (`ClientMods`), Regel-Editor (Host), Server blockiert „Bereit", Anzeige in der Spielerliste – automatisch getestet (`mp-rules`)
-- [ ] Erster Soft-Disable-Adapter (IntroSkip)
+- [x] Erster Soft-Disable-Adapter (IntroSkip 4.0.6) – automatisch getestet (`mp-introskip`)
 
 ### Phase 7 – #6 Einsteigen + #4 Lobby-Musik
 - [x] „Einsteigen" während eines laufenden Levels (Practice ab synchroner Zeit), Score-Upload aus – automatisch getestet (`mp-jump-in`)

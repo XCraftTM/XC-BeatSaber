@@ -12,6 +12,8 @@ namespace XC.Multiplayer.Installers
             Container.BindInterfacesAndSelfTo<MultiplayerSession>().AsSingle();
             Container.Bind<Game.Abstractions.IPoseSource>().To<Game.V1_40_8.PoseSource>().AsSingle();
             Container.BindInterfacesTo<Avatars.PoseSender>().AsSingle();
+            Container.Bind<Game.Abstractions.ISoftDisableAdapter>().To<Game.V1_40_8.ModAdapters.IntroSkipAdapter>().AsSingle();
+            Container.BindInterfacesTo<Lobby.SoftDisableController>().AsSingle();
         }
     }
 }

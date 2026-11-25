@@ -69,6 +69,12 @@ namespace XC.Multiplayer.Session
 
         public MultiplayerConfig Config { get; }
 
+        /// <summary>
+        /// Mods XC can switch off itself (soft-disable adapters). They are not reported to
+        /// the server, so they never block "ready"; XC neutralizes them when a room forbids them.
+        /// </summary>
+        public IReadOnlyList<string> SoftDisabledModIds { get; internal set; } = new List<string>();
+
         public SessionStatus Status { get; private set; } = SessionStatus.Offline;
 
         public RoomModel? Room { get; private set; }
@@ -300,7 +306,9 @@ namespace XC.Multiplayer.Session
             // server can evaluate us right away.
             var mods = new ClientModsPacket();
             mods.ModIds.AddRange(IPA.Loader.PluginManager.EnabledPlugins.Select(p => p.Id)
-                .Where(id => id.Length <= ProtocolInfo.MaxModIdLength).Take(ClientModsPacket.MaxMods));
+                .Where(id => id.Length <= ProtocolInfo.MaxModIdLength)
+                .Where(id => !SoftDisabledModIds.Contains(id, StringComparer.OrdinalIgnoreCase))
+                .Take(ClientModsPacket.MaxMods));
             _connection?.Send(mods);
 
             if (_pendingJoin is (string code, string hostKey))
