@@ -4,20 +4,25 @@ using UnityEngine;
 namespace XC.Multiplayer.Avatars
 {
     /// <summary>
-    /// A remote player's lane (Lanes layout): a dark floor strip with two light edges in
-    /// front of their position, which flash red when they miss.
+    /// A remote player's lane (Lanes layout): two thin light lines in front of their
+    /// position, which flash red when they miss.
     /// </summary>
+    /// <remarks>
+    /// The game's bloom uses the alpha channel as glow strength: opaque surfaces glare white.
+    /// So there is no floor, and the alpha values below are the glow (not transparency) knobs.
+    /// </remarks>
     internal sealed class PlayerLane
     {
-        private const float LengthMetres = 9f;
+        private const float StartMetres = 1f;
+        private const float LengthMetres = 10f;
         private const float WidthMetres = 1.6f;
         private const float EdgeWidthMetres = 0.05f;
         private const float FloorHeightMetres = 0.01f;
         private const float FlashSec = 0.35f;
 
-        private static readonly Color FloorColor = new Color(0.05f, 0.06f, 0.08f, 1f);
-        private static readonly Color EdgeColor = new Color(0f, 0.75f, 1f, 1f);
-        private static readonly Color MissColor = new Color(1f, 0.1f, 0.1f, 1f);
+        // Low alpha = little glow (see remarks); a miss glows strongly for a moment.
+        private static readonly Color EdgeColor = new Color(0f, 0.55f, 0.8f, 0.25f);
+        private static readonly Color MissColor = new Color(1f, 0.1f, 0.1f, 0.8f);
 
         private readonly GameObject _root;
         private readonly Renderer[] _edges;
@@ -28,11 +33,10 @@ namespace XC.Multiplayer.Avatars
         {
             _root = new GameObject("XC.Lane");
             _root.transform.SetParent(parent, false);
-            Part("Floor", new Vector3(WidthMetres, FloorHeightMetres, LengthMetres), new Vector3(0f, 0f, LengthMetres / 2f), material, FloorColor);
             _edges = new[]
             {
-                Part("EdgeLeft", new Vector3(EdgeWidthMetres, 0.02f, LengthMetres), new Vector3(-WidthMetres / 2f, 0.01f, LengthMetres / 2f), material, EdgeColor),
-                Part("EdgeRight", new Vector3(EdgeWidthMetres, 0.02f, LengthMetres), new Vector3(WidthMetres / 2f, 0.01f, LengthMetres / 2f), material, EdgeColor),
+                Part("EdgeLeft", new Vector3(EdgeWidthMetres, 0.02f, LengthMetres), new Vector3(-WidthMetres / 2f, FloorHeightMetres, StartMetres + LengthMetres / 2f), material, EdgeColor),
+                Part("EdgeRight", new Vector3(EdgeWidthMetres, 0.02f, LengthMetres), new Vector3(WidthMetres / 2f, FloorHeightMetres, StartMetres + LengthMetres / 2f), material, EdgeColor),
             };
         }
 
