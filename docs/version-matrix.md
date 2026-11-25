@@ -16,6 +16,20 @@ Download-Muster: `https://beatmods.com/cdn/mod/<zipHash>.zip`
 | BSML 1.12.5 | https://beatmods.com/cdn/mod/ce406862c55fdc1b572f99f8e4dbd1eb.zip |
 | SongCore 3.15.3 | https://beatmods.com/cdn/mod/146b940124681179768738b8ab336103.zip |
 
+## Kompatibilität (automatisch getestet, Homelab, fpfc)
+Alle 9 Harness-Szenarien laufen grün mit diesen zusätzlich installierten Mods (25.11.2026):
+
+| Mod | Version | Ergebnis |
+|---|---|---|
+| BetterSongList | 0.4.2 | ✅ |
+| PlaylistManager (+ BeatSaberPlaylistsLib 1.7.2, BeatSaverSharp 3.4.5, ImageSharp 2.0.0) | 1.7.3 | ✅ |
+| HitScoreVisualizer | 3.5.3 | ✅ |
+| SongPlayHistory (+ BS Utils 1.14.2, Ini Parser 2.5.9) | 2.2.3 | ✅ |
+| IntroSkip | 4.0.6 | ✅ + Soft-Disable-Adapter |
+| SongDetailsCache (+ protobuf-net 3.0.102) | 1.4.0 | ✅ |
+
+Nicht getestet: Leaderboard-Mods (ScoreSaber/BeatLeader, brauchen Login), Camera2, Custom Avatars, Noodle/Chroma.
+
 ## Spiel-Download (Steam, nur lokal, nie ins Repo)
 - App `620980`, Depot `620981`, Manifest für 1.40.8: **`8437413909225671968`**
   (Quelle: BSManager `assets/jsons/bs-versions.json`; nicht gegen SteamDB gegengeprüft).

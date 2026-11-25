@@ -25,7 +25,22 @@ Auf dem Rootserver (Stand 25.11.2026) sind 5180/tcp und 7650/udp frei.
 | `TrustForwardedHeaders` | false | `X-Forwarded-For` vom Proxy vertrauen (für das IP-Limit bei `POST /rooms`). Nur aktivieren, wenn 5180 nicht direkt aus dem Internet erreichbar ist |
 | `RoomCreationsPerMinute` | 10 | Räume pro IP und Minute |
 
-## Docker
+## Docker Compose (empfohlen für den Rootserver)
+```bash
+git clone <repo> && cd XC-BeatSaber
+docker compose -f deploy/docker-compose.yml up -d --build
+```
+Danach im Reverse-Proxy (Nginx Proxy Manager) einen Proxy-Host `xc.<domain>` → `http://127.0.0.1:5180` mit Let's-Encrypt-Zertifikat anlegen und 7650/udp in Firewall/Router freigeben. Im Spiel `ServerUrl` in `UserData/XC/XC.Multiplayer.json` auf `https://xc.<domain>` setzen.
+
+## Homelab-Entwicklungsserver
+Auf dem Homelab läuft `xc-server-dev` **ohne veröffentlichte Ports** im Docker-Netz `npm_default` (dasselbe wie der Sealskin-Container). Das Testspiel nutzt `ServerUrl = http://xc-server-dev:5180`. Aktualisieren:
+```bash
+docker build -f src/XC.Server/Dockerfile -t xc-server:dev .
+docker stop xc-server-dev && docker container rm xc-server-dev
+docker run -d --name xc-server-dev --restart unless-stopped --network npm_default -e XcServer__LoadTimeoutSec=60 xc-server:dev
+```
+
+## Docker (manuell)
 ```bash
 docker build -f src/XC.Server/Dockerfile -t xc-server .
 docker run -d --name xc-server --restart unless-stopped \

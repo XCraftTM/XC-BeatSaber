@@ -1,0 +1,20 @@
+# XC server for the rootserver (PLAN.md E5). From the repository root:
+#   docker compose -f deploy/docker-compose.yml up -d --build
+# REST is only bound to localhost: publish it through the reverse proxy (HTTPS).
+# UDP must be reachable from the internet (router/firewall: 7650/udp).
+services:
+  xc-server:
+    build:
+      context: ..
+      dockerfile: src/XC.Server/Dockerfile
+    image: xc-server:latest
+    container_name: xc-server
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5180:5180/tcp"
+      - "7650:7650/udp"
+    environment:
+      # Behind the reverse proxy the client IP comes from X-Forwarded-For (POST /rooms rate limit).
+      XcServer__TrustForwardedHeaders: "true"
+      # Set if the public UDP port differs from 7650 (port forwarding).
+      XcServer__PublicUdpPort: "0"

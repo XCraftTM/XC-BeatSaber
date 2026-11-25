@@ -106,7 +106,8 @@ def wait_for_menu(timeout):
     while time.time() < deadline:
         try:
             state = command("state", timeout=5)
-            if "menu" in state.get("contexts", []):
+            # The XC button appears a moment after the menu context (more mods → later).
+            if "menu" in state.get("contexts", []) and "XC" in state.get("buttons", []):
                 print("Game is in the main menu.")
                 return state
         except StepFailed:

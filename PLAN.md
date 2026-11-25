@@ -205,7 +205,7 @@ XC-BeatSaber/
 | `XC.FakeClient` | ✅ `idle` + `smoke`; Smoke-Test gegen Docker-Container: 4 Bots, Start-Versatz ≤ 5 ms, Uhr-Streuung ≤ 7 ms |
 | `XC.Core` (Spiel) | 🟡 baut gegen 1.40.8: Modulsystem (Auto-Discovery, An/Aus pro Szenenwechsel, Fehler-Isolation), XC-Menü-Button + Modul-Liste, JSON-Config, Netzwerk-Client. **Im Spiel noch nicht getestet** |
 | `XC.Sample` | 🟡 baut, Beispielmodul |
-| `XC.Multiplayer` (Spiel) | 🟡 MVP läuft im Spiel (fpfc, Homelab): Lobby, Beitritt per Code, Song-Auswahl, BeatSaver-Download, synchroner Start, Pause-Resync, Live-Scores, Ergebnisse. Automatische Tests: `mp-round`, `mp-pause`, `mp-join-download` |
+| `XC.Multiplayer` (Spiel) | 🟢 Läuft im Spiel (fpfc, Homelab) mit **UI aus den Original-Multiplayer-Bildschirmen**: Lobby, Beitritt per Code, Original-Song-Browser, BeatSaver-Download, synchroner Start, Pause-Resync, Live-Rangliste, Original-Ergebnisse, Einsteigen, Lobby-Musik, Raum-Regeln + IntroSkip-Soft-Disable, Avatare, Zuschauen (Stufe A). 9 automatische Szenarien grün, auch mit 13 Fremd-Mods. **In VR noch nicht getestet** |
 | Deployment Rootserver | ⏳ wartet auf Freigabe (Subdomain, UDP-Freigabe) |
 
 **Arbeitsweise:** Entwicklung und Tests auf dem Homelab. Beat Saber 1.40.8 liegt dort (DepotDownloader, QR-Login), `game-hooks.md` ist geprüft. Spiel-Tests macht Erik unter Windows (VR oder fpfc). Der Server zieht erst zum Schluss auf den Rootserver.
@@ -274,8 +274,9 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 - [ ] Tests mit Noodle/Chroma-Maps
 
 ### Phase 9 – Polish & Release (privat für Freunde)
-- [ ] README/Installation (Zip oder BSManager-Import), CHANGELOG, Versions-Matrix
-- [ ] Kompatibilitätstests mit gängigen Mods; Server-Betriebsdoku
+- [x] README/Installation (Release-Zip mit Anleitung, `tools/scripts/package_release.py`), CHANGELOG, Versions-Matrix
+- [x] Kompatibilitätstests mit gängigen Mods (siehe version-matrix.md); Server-Betriebsdoku + `deploy/docker-compose.yml`
+- [ ] Test in VR durch Erik, Umzug auf den Rootserver
 - [ ] Optional: Verteilung über XC Conduit
 
 ### Später

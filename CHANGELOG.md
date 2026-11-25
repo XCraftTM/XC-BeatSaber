@@ -5,6 +5,7 @@
 - `LocalClock` lief auf Linux nach ~107 Tagen Uptime über (negative Zeit): Bots schickten keine Live-Scores. Jetzt überlauffreie Umrechnung + Tests.
 
 ### Neu
+- `deploy/docker-compose.yml` für den Rootserver, Kompatibilitätstests mit 13 Fremd-Mods.
 - Soft-Disable-Adapter für IntroSkip (#5): wird in Räumen, die es verbieten, automatisch abgeschaltet statt zu blockieren.
 - Zuschauen (#3, Stufe A): Runde ohne Noten beobachten, Avatar des Zielspielers vorne-links, Umschalten.
 - Avatare (Phase 5): Pakete `PoseUpdate` (69) / `PlayerPose` (70), Säbel/Kopf/Namensschild in Lobby und Level.
