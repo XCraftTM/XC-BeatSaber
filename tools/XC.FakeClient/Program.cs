@@ -56,7 +56,7 @@ namespace XC.FakeClient
 
         private static async Task<int> RunIdleAsync(FakeClientOptions options, CancellationToken token)
         {
-            (List<FakeBot> bots, _) = await ConnectAndJoinAsync(options, options.SongSec, minPlayersToStart: 1, token);
+            (List<FakeBot> bots, _) = await ConnectAndJoinAsync(options, options.SongSec, minPlayersToStart: options.MinPlayers, token);
             Console.WriteLine("Bots are online. Press Ctrl+C to stop.");
             while (!token.IsCancellationRequested && bots.Any(b => b.Connection.State != ConnectionState.Disconnected))
             {
@@ -153,7 +153,8 @@ namespace XC.FakeClient
             {
                 // Only the creator's bot gets the host key and acts as host.
                 bool isCreator = i == 0 && hostKey.Length > 0;
-                var bot = new FakeBot($"{options.NamePrefix}{i + 1}", i, autoHost: isCreator, songSec, minPlayersToStart, options.Verbose);
+                var bot = new FakeBot($"{options.NamePrefix}{i + 1}", i, autoHost: isCreator, songSec, minPlayersToStart,
+                    FakeBot.HostSelection(options.LevelId, options.SongName), options.Verbose);
                 bot.Connect(host, port);
                 bots.Add(bot);
                 await WaitUntilAsync(bots, () => bot.Connection.State == ConnectionState.Connected, "connect", token);

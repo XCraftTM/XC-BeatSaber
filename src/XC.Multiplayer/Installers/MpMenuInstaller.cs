@@ -13,6 +13,7 @@ namespace XC.Multiplayer.Installers
         public override void InstallBindings()
         {
             Container.BindInterfacesAndSelfTo<LevelCatalog>().AsSingle();
+            Container.Bind<ISongLibrary>().To<SongCoreLibrary>().AsSingle();
             Container.Bind<ILevelLauncher>().To<LevelLauncher>().AsSingle();
             Container.BindInterfacesTo<RoundLauncher>().AsSingle();
             Container.BindInterfacesTo<MapAvailabilityReporter>().AsSingle();

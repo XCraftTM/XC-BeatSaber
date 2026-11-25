@@ -255,10 +255,13 @@ class Bots:
         self.out_dir = out_dir
         self.processes = []
 
-    def spawn(self, room, count, song_sec, name):
+    def spawn(self, room, count, song_sec, name, extra=None):
         log_path = os.path.join(self.out_dir, f"bots-{name}.log")
         cmd = ["dotnet", "run", "--no-build", "--project", os.path.join(REPO_DIR, "tools", "XC.FakeClient"), "--",
-               "--http", dev_server_url(), "--room", room, "--bots", str(count), "--song-sec", str(song_sec), "--name", name]
+               "--http", dev_server_url(), "--bots", str(count), "--song-sec", str(song_sec), "--name", name]
+        if room:
+            cmd += ["--room", room]
+        cmd += [str(x) for x in (extra or [])]
         log_file = open(log_path, "w")
         self.processes.append((subprocess.Popen(cmd, stdout=log_file, stderr=subprocess.STDOUT), log_file))
 
@@ -306,7 +309,23 @@ def run_step(step, log, out_dir, variables=None, bots=None):
         return capture(step["capture"], variables, step.get("timeout", DEFAULT_TIMEOUT_SEC))
     if "spawn_bots" in step:
         spec = step["spawn_bots"]
-        bots.spawn(spec["room"], spec.get("count", 1), spec.get("song_sec", 20), spec.get("name", "Bot"))
+        bots.spawn(spec.get("room"), spec.get("count", 1), spec.get("song_sec", 20), spec.get("name", "Bot"), spec.get("args"))
+        return None
+    if "capture_bot_log" in step:
+        spec = step["capture_bot_log"]
+        line = wait_file_regex(os.path.join(out_dir, f"bots-{spec.get('bots', 'Bot')}.log"), spec["regex"],
+                               step.get("timeout", DEFAULT_TIMEOUT_SEC))
+        variables[spec["var"]] = re.search(spec["regex"], line).group(1)
+        return variables[spec["var"]]
+    if "delete_custom_level" in step:
+        # Removes test downloads so the next run downloads again; only folders starting with the given BeatSaver key.
+        key = step["delete_custom_level"]
+        if not re.fullmatch(r"[0-9a-f]{3,8}", key):
+            raise StepFailed("delete_custom_level needs a BeatSaver key")
+        base = os.path.join(GAME_DIR, "Beat Saber_Data", "CustomLevels")
+        for entry in os.listdir(base) if os.path.isdir(base) else []:
+            if entry.startswith(key + " "):
+                shutil.rmtree(os.path.join(base, entry))
         return None
     if "expect_bot_log" in step:
         return wait_file_regex(os.path.join(out_dir, f"bots-{step.get('bots', 'Bot')}.log"), step["expect_bot_log"],

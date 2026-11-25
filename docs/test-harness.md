@@ -41,6 +41,8 @@ JSON-Dateien unter `tools/harness/scenarios/`. Schritte:
 | `{"capture": {"regex": "…(x)…", "var": "name"}}` | wartet auf einen sichtbaren Text und speichert Gruppe 1 als `${name}` |
 | `{"spawn_bots": {"room": "${code}", "count": 2, "song_sec": 60}}` | startet `XC.FakeClient`-Bots gegen den Dev-Server (`xc-server-dev`), Log `bots-<name>.log` |
 | `{"expect_bot_log": "regex"}` | wartet auf eine Zeile im Bot-Log |
+| `{"capture_bot_log": {"bots": "Host", "regex": "…(x)…", "var": "code"}}` | liest einen Wert aus dem Bot-Log (z. B. den Raum-Code, wenn ein Bot Host ist) |
+| `{"delete_custom_level": "43a1f"}` | löscht `CustomLevels/<key> (…)` im Testspiel (nur BeatSaver-Keys) |
 | `{"sleep": s}` / `{"restart": true}` | warten / Spiel neu starten |
 
 ## Benutzen
@@ -56,5 +58,6 @@ Voraussetzungen: Sealskin „Gaming Desktop" läuft, Steam ist darin angemeldet 
 | Datei | Prüft | Letzter Lauf |
 |---|---|---|
 | `mp-round.json` | Multiplayer-MVP: Raum erstellen, 2 Bots treten bei, Song wählen, alle bereit, synchroner Start (Song gehalten → freigegeben), Level verlassen, Ergebnisse, keine Fehler | ✅ 25.11.2026 |
+| `mp-join-download.json` | Phase 3: Bot ist Host mit echter BeatSaver-Map, Spiel tritt per Code bei, lädt die Map automatisch, spielt die Runde | ✅ 25.11.2026 |
 | `mp-pause.json` | E3: Pause in der Runde, Fortsetzen springt auf die synchrone Song-Position | ✅ 25.11.2026 |
 | `module-toggle.json` | XC-Menü, Live-An/Aus von XC.Sample, Solo-Level mit Modul aktiv, Verlassen per Pausenmenü, keine Fehler | ✅ 25.11.2026 |

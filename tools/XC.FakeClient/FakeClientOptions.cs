@@ -25,6 +25,12 @@ namespace XC.FakeClient
 
         public bool Verbose { get; private set; }
 
+        public string LevelId { get; private set; } = "custom_level_XCFAKECLIENTDEMO";
+
+        public string SongName { get; private set; } = "XC Demo (FakeClient)";
+
+        public int MinPlayers { get; private set; } = 1;
+
         public int TimeoutSec { get; private set; } = 60;
 
         public static string Usage =>
@@ -40,6 +46,9 @@ namespace XC.FakeClient
   --scenario <name>   idle  = stay connected and auto-play every round (default)
                       smoke = create room, play one round with all bots, verify, exit 0/1
   --timeout <s>       Smoke scenario timeout (default 60)
+  --level <id>        Level the host bot selects (default: a fake id only bots know)
+  --song-name <name>  Display name for --level
+  --min-players <n>   Host bot starts only with at least n players (idle mode, default 1)
   --verbose           More logging";
 
         public static FakeClientOptions Parse(string[] args)
@@ -62,6 +71,9 @@ namespace XC.FakeClient
                     case "--scenario": options.Scenario = Next(); break;
                     case "--timeout": options.TimeoutSec = Math.Max(5, NextInt()); break;
                     case "--verbose": options.Verbose = true; break;
+                    case "--level": options.LevelId = Next(); break;
+                    case "--song-name": options.SongName = Next(); break;
+                    case "--min-players": options.MinPlayers = Math.Max(1, NextInt()); break;
                     default: throw new ArgumentException($"Unknown option {args[i]}.");
                 }
             }

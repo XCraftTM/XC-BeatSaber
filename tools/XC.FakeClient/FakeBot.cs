@@ -31,6 +31,7 @@ namespace XC.FakeClient
         private readonly bool _autoHost;
         private readonly int _songMs;
         private readonly int _minPlayersToStart;
+        private readonly LevelSelection _hostSelection;
 
         private long? _sendLoadedAtLocalMs;
         private long? _startTimeServerMs;
@@ -39,12 +40,13 @@ namespace XC.FakeClient
         private int _hostPlayerId;
         private bool _hasSelection;
 
-        public FakeBot(string name, int index, bool autoHost, int songSec, int minPlayersToStart, bool verbose)
+        public FakeBot(string name, int index, bool autoHost, int songSec, int minPlayersToStart, LevelSelection hostSelection, bool verbose)
         {
             Name = name;
             _autoHost = autoHost;
             _songMs = songSec * 1000;
             _minPlayersToStart = Math.Max(1, minPlayersToStart);
+            _hostSelection = hostSelection;
             _random = new Random(index * 7919 + Environment.TickCount);
             _log = new ConsoleNetworkLog(name, verbose);
             Connection = new XcConnection(_log);
@@ -283,7 +285,7 @@ namespace XC.FakeClient
             if (!_hasSelection)
             {
                 _hasSelection = true;
-                Connection.Send(new SelectLevelPacket { Selection = DemoLevel() });
+                Connection.Send(new SelectLevelPacket { Selection = _hostSelection });
                 return;
             }
 
@@ -298,11 +300,11 @@ namespace XC.FakeClient
             }
         }
 
-        private static LevelSelection DemoLevel() => new LevelSelection
+        /// <summary>Selection the host bot makes (the default id is fake and only bots understand it).</summary>
+        public static LevelSelection HostSelection(string levelId, string songName) => new LevelSelection
         {
-            // Placeholder id: not a real BeatSaver map. Only bots understand it.
-            Level = new LevelRef { LevelId = LevelRef.CustomLevelPrefix + "XCFAKECLIENTDEMO", Characteristic = "Standard", Difficulty = Difficulty.Expert },
-            SongName = "XC Demo (FakeClient)",
+            Level = new LevelRef { LevelId = levelId, Characteristic = "Standard", Difficulty = Difficulty.Normal },
+            SongName = songName,
             SongAuthor = "XC",
             Mapper = "FakeClient",
             Modifiers = ModifierFlags.NoFail,

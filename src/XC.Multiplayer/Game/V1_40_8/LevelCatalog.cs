@@ -54,6 +54,12 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         private async Task<bool> IsOwnedAsync(string levelId)
         {
+            // Custom levels are files on disk; there is nothing to own.
+            if (levelId.StartsWith(LevelRef.CustomLevelPrefix, System.StringComparison.Ordinal))
+            {
+                return true;
+            }
+
             // DLC levels are "loaded" (metadata) even when not owned; custom levels report Owned.
             EntitlementStatus status = await _levelsModel.entitlements.GetLevelEntitlementStatusAsync(levelId, CancellationToken.None);
             return status == EntitlementStatus.Owned;

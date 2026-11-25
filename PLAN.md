@@ -205,7 +205,7 @@ XC-BeatSaber/
 | `XC.FakeClient` | ✅ `idle` + `smoke`; Smoke-Test gegen Docker-Container: 4 Bots, Start-Versatz ≤ 5 ms, Uhr-Streuung ≤ 7 ms |
 | `XC.Core` (Spiel) | 🟡 baut gegen 1.40.8: Modulsystem (Auto-Discovery, An/Aus pro Szenenwechsel, Fehler-Isolation), XC-Menü-Button + Modul-Liste, JSON-Config, Netzwerk-Client. **Im Spiel noch nicht getestet** |
 | `XC.Sample` | 🟡 baut, Beispielmodul |
-| `XC.Multiplayer` (Spiel) | ⏳ |
+| `XC.Multiplayer` (Spiel) | 🟡 MVP läuft im Spiel (fpfc, Homelab): Lobby, Beitritt per Code, Song-Auswahl, BeatSaver-Download, synchroner Start, Pause-Resync, Live-Scores, Ergebnisse. Automatische Tests: `mp-round`, `mp-pause`, `mp-join-download` |
 | Deployment Rootserver | ⏳ wartet auf Freigabe (Subdomain, UDP-Freigabe) |
 
 **Arbeitsweise:** Entwicklung und Tests auf dem Homelab. Beat Saber 1.40.8 liegt dort (DepotDownloader, QR-Login), `game-hooks.md` ist geprüft. Spiel-Tests macht Erik unter Windows (VR oder fpfc). Der Server zieht erst zum Schluss auf den Rootserver.
@@ -240,17 +240,18 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 
 ### Phase 3 – Lobby
 - [x] Server: Raum erstellen/beitreten per Code, Spielerliste, Host-Rechte (Kick, Host übergeben)
-- [ ] Client-UI dazu
+- [x] Client-UI dazu (XC-Menü → Multiplayer)
 - [x] Server: Map-Auswahl (Host) + Schwierigkeit/Modifier, Bereit-Status
-- [ ] Client: Map-Auswahl-UI, Download fehlender Maps (BeatSaver)
+- [x] Client: Map-Auswahl-UI, Download fehlender Maps (BeatSaver) – automatisch getestet
 - **Fertig, wenn:** Zwei Spieler sehen dieselbe Lobby, fehlende Map wird automatisch geladen.
 
 ### Phase 4 – Synchrones Spiel (MVP) + #1 Force Start + #2 Schnell zurück
 - [x] Server: Start-Ablauf: Laden → „bereit" melden → Startzeit vom Server
-- [ ] Client: Level laden, synchron starten
-- [ ] Live-Scores im Spiel (einfaches HUD), Ergebnisse, Ergebnis-Screen, zurück zur Lobby
+- [x] Client: Level laden, synchron starten (Song wird bis zur Serverzeit gehalten, gemessen ~10 ms Frame-Raster, ausgeglichen)
+- [x] Live-Scores an Server/Lobby, Ergebnisse in der Lobby
+- [ ] Live-Score-HUD im Level, eigener Ergebnis-Screen
 - [x] Server: Force Start, einstellbare Ergebnis-Wartezeit, „alle fertig → sofort weiter"
-- [ ] Pause-Verhalten nach E3; Score-Upload nach E4
+- [x] Pause-Verhalten nach E3; Score-Upload nach E4
 - **Fertig, wenn:** 2+ Spieler starten mit < ~50 ms Versatz, sehen Live-Scores und kommen in < 5 s zurück in die Lobby. → **MVP erreicht**
 
 ### Phase 5 – Avatare (Posen)

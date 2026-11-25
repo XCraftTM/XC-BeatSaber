@@ -54,6 +54,8 @@ So ruft das Spiel es selbst auf (`SinglePlayerLevelSelectionFlowCoordinator`): `
 | `BeatmapDifficulty { Easy, Normal, Hard, Expert, ExpertPlus }` (gleiche Reihenfolge wie `XC.Protocol.Models.Difficulty`) | BeatmapCore | 1.40.8 |
 | `SongCore.Loader.GetLevelByHash(string hash)` (static, sucht `custom_level_` + Hash in Großbuchstaben), `GetLevelById(string)`, `Loader.Instance.RefreshSongs(bool fullRefresh = true)`, `static event Action<Loader, ConcurrentDictionary<string, BeatmapLevel>> SongsLoadedEvent`, `static bool AreSongsLoaded`. ⚠️ `CustomLevels` ist nach **Ordnerpfad** geschlüsselt, nicht nach Hash | SongCore | 1.40.8 |
 
+| SongCore **Genutzt:** `Loader.Instance.RefreshSongs(fullRefresh: false)` + `SongsLoadedEvent` nach einem Download (`Game/V1_40_8/SongCoreLibrary`); Custom-Level-Ordner `<InstallPath>/Beat Saber_Data/CustomLevels` | SongCore | 3.15.3 |
+
 ## H5 Song-Zeit
 - `AudioTimeSyncController : MonoBehaviour, IAudioTimeSource`: `songTime`, `startSongTime`, `songTimeOffset`, `timeScale`, `songLength`, `state` (`Playing, Paused, Stopped`), `isReady`, `isAudioLoaded`, `StartSong(float startTimeOffset = 0f)`, `SeekTo(float)`, `Pause()`, `Resume()`, `event Action stateChangedEvent`.
 - Startablauf (`StandardLevelGameplayManager`, private `Start()`-Coroutine): wartet auf `GameSongController.waitUntilIsReadyToStartTheSong` (= Audio geladen), dann `GameSongController.StartSong()`, danach `public event Action levelDidStartEvent`.
