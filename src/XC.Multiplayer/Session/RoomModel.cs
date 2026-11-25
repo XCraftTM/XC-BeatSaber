@@ -1,0 +1,81 @@
+#nullable enable
+using System.Collections.Generic;
+using System.Linq;
+using XC.Protocol.Models;
+using XC.Protocol.Packets.Gameplay;
+using XC.Protocol.Packets.Lobby;
+
+namespace XC.Multiplayer.Session
+{
+    /// <summary>
+    /// Client-side copy of the room, kept in sync from server packets. Read-only for
+    /// the UI; only <see cref="MultiplayerSession"/> changes it.
+    /// </summary>
+    internal sealed class RoomModel
+    {
+        private readonly Dictionary<int, RoomPlayer> _players = new Dictionary<int, RoomPlayer>();
+        private readonly Dictionary<int, ScoreSnapshot> _liveScores = new Dictionary<int, ScoreSnapshot>();
+
+        internal RoomModel(RoomStatePacket state, int localPlayerId)
+        {
+            LocalPlayerId = localPlayerId;
+            Code = state.RoomCode;
+            Phase = state.Phase;
+            HostPlayerId = state.HostPlayerId;
+            Settings = state.Settings;
+            Selection = state.Selection;
+            foreach (RoomPlayer player in state.Players)
+            {
+                _players[player.Info.PlayerId] = player;
+            }
+        }
+
+        public string Code { get; }
+
+        public int LocalPlayerId { get; }
+
+        public RoomPhase Phase { get; internal set; }
+
+        public int HostPlayerId { get; internal set; }
+
+        public bool IsHost => HostPlayerId == LocalPlayerId;
+
+        public RoomSettings Settings { get; internal set; }
+
+        public LevelSelection? Selection { get; internal set; }
+
+        /// <summary>Players in join order (ids ascend with join time on the server).</summary>
+        public IEnumerable<RoomPlayer> Players => _players.Values.OrderBy(p => p.Info.PlayerId);
+
+        public RoomPlayer? LocalPlayer => _players.TryGetValue(LocalPlayerId, out RoomPlayer? p) ? p : null;
+
+        /// <summary>Latest live score per player of the running round.</summary>
+        public IReadOnlyDictionary<int, ScoreSnapshot> LiveScores => _liveScores;
+
+        /// <summary>Results of the last finished round, or null.</summary>
+        public ResultsPacket? LastResults { get; internal set; }
+
+        public string NameOf(int playerId) => _players.TryGetValue(playerId, out RoomPlayer? p) ? p.Info.Name : $"#{playerId}";
+
+        internal void AddOrUpdate(RoomPlayer player) => _players[player.Info.PlayerId] = player;
+
+        internal void Remove(int playerId)
+        {
+            _players.Remove(playerId);
+            _liveScores.Remove(playerId);
+        }
+
+        internal void ApplyPlayerState(PlayerStateChangedPacket packet)
+        {
+            if (_players.TryGetValue(packet.PlayerId, out RoomPlayer? player))
+            {
+                player.IsReady = packet.IsReady;
+                player.MapAvailability = packet.MapAvailability;
+            }
+        }
+
+        internal void SetLiveScore(int playerId, ScoreSnapshot score) => _liveScores[playerId] = score;
+
+        internal void ClearLiveScores() => _liveScores.Clear();
+    }
+}

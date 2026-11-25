@@ -27,6 +27,9 @@ GAME_UID = 1000
 HARNESS_DIR = os.path.join(GAME_DIR, "UserData", "XC.TestHarness")
 LOG_FILE = os.path.join(GAME_DIR, "Logs", "_latest.log")
 DEFAULT_TIMEOUT_SEC = 15
+REPO_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+DEV_SERVER_CONTAINER = "xc-server-dev"
+
 STARTUP_TIMEOUT_SEC = 180
 
 
@@ -113,6 +116,18 @@ def clear_dir(path):
 # ---------------------------------------------------------------- harness protocol
 
 def command(action, timeout=DEFAULT_TIMEOUT_SEC, **args):
+    """Runs one harness command; retries while the game reports a UI transition."""
+    deadline = time.time() + timeout
+    while True:
+        try:
+            return command_once(action, max(1, deadline - time.time()), **args)
+        except StepFailed as ex:
+            if "busy:" not in str(ex) or time.time() > deadline:
+                raise
+            time.sleep(0.2)
+
+
+def command_once(action, timeout, **args):
     cmd_dir = os.path.join(HARNESS_DIR, "commands")
     res_dir = os.path.join(HARNESS_DIR, "results")
     if not os.path.isdir(cmd_dir):
@@ -214,9 +229,80 @@ def wait_state(expect, timeout):
     raise StepFailed("; ".join(problems))
 
 
+# ---------------------------------------------------------------- bots / variables
+
+def dev_server_url():
+    ip = subprocess.run(["docker", "inspect", DEV_SERVER_CONTAINER, "--format",
+                         "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}"],
+                        capture_output=True, text=True).stdout.strip()
+    if not ip:
+        raise StepFailed(f"dev server container '{DEV_SERVER_CONTAINER}' is not running")
+    return f"http://{ip}:5180"
+
+
+class Bots:
+    """XC.FakeClient processes started by a scenario; stopped when it ends."""
+
+    def __init__(self, out_dir):
+        self.out_dir = out_dir
+        self.processes = []
+
+    def spawn(self, room, count, song_sec, name):
+        log_path = os.path.join(self.out_dir, f"bots-{name}.log")
+        cmd = ["dotnet", "run", "--no-build", "--project", os.path.join(REPO_DIR, "tools", "XC.FakeClient"), "--",
+               "--http", dev_server_url(), "--room", room, "--bots", str(count), "--song-sec", str(song_sec), "--name", name]
+        log_file = open(log_path, "w")
+        self.processes.append((subprocess.Popen(cmd, stdout=log_file, stderr=subprocess.STDOUT), log_file))
+
+    def stop(self):
+        for process, log_file in self.processes:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+            log_file.close()
+        self.processes.clear()
+
+
+def substitute(value, variables):
+    if isinstance(value, str):
+        return re.sub(r"\$\{(\w+)\}", lambda m: str(variables.get(m.group(1), m.group(0))), value)
+    if isinstance(value, dict):
+        return {k: substitute(v, variables) for k, v in value.items()}
+    if isinstance(value, list):
+        return [substitute(v, variables) for v in value]
+    return value
+
+
+def capture(spec, variables, timeout):
+    """Waits until a visible text matches spec['regex'] and stores group 1 as spec['var']."""
+    regex = re.compile(spec["regex"])
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        for text in command("state").get("texts", []):
+            match = regex.search(text)
+            if match:
+                variables[spec["var"]] = match.group(1)
+                return match.group(1)
+        time.sleep(0.5)
+    raise StepFailed(f"no visible text matches /{spec['regex']}/")
+
+
 # ---------------------------------------------------------------- scenario runner
 
-def run_step(step, log, out_dir):
+def run_step(step, log, out_dir, variables=None, bots=None):
+    variables = {} if variables is None else variables
+    step = substitute(step, variables)
+    if "capture" in step:
+        return capture(step["capture"], variables, step.get("timeout", DEFAULT_TIMEOUT_SEC))
+    if "spawn_bots" in step:
+        spec = step["spawn_bots"]
+        bots.spawn(spec["room"], spec.get("count", 1), spec.get("song_sec", 20), spec.get("name", "Bot"))
+        return None
+    if "expect_bot_log" in step:
+        return wait_file_regex(os.path.join(out_dir, f"bots-{step.get('bots', 'Bot')}.log"), step["expect_bot_log"],
+                               step.get("timeout", DEFAULT_TIMEOUT_SEC))
     timeout = step.get("timeout", DEFAULT_TIMEOUT_SEC)
     if "do" in step:
         args = {k: v for k, v in step.items() if k not in ("do", "timeout", "name")}
@@ -246,6 +332,18 @@ def run_step(step, log, out_dir):
     raise StepFailed(f"unknown step {step}")
 
 
+def wait_file_regex(path, pattern, timeout):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if os.path.exists(path):
+            with open(path, errors="replace") as f:
+                match = re.search(pattern, f.read())
+            if match:
+                return match.group(0)
+        time.sleep(0.5)
+    raise StepFailed(f"/{pattern}/ not found in {os.path.basename(path)} within {timeout} s")
+
+
 def copy_screenshot(game_path, out_dir):
     # The game reports a Windows path (Z:\config\...); map it to the host folder.
     name = re.split(r"[\\/]", game_path)[-1]
@@ -271,12 +369,13 @@ def run_scenario(path, restart, out_root):
     else:
         wait_for_menu(30)
     log = LogWatcher()
+    variables, bots = {}, Bots(out_dir)
     results, failed = [], False
     for index, step in enumerate(scenario["steps"], 1):
         label = step.get("name") or json.dumps(step, ensure_ascii=False)
         started = time.time()
         try:
-            run_step(step, log, out_dir)
+            run_step(step, log, out_dir, variables, bots)
             status = "PASS"
         except StepFailed as ex:
             status, failed = f"FAIL: {ex}", True
@@ -292,8 +391,9 @@ def run_scenario(path, restart, out_root):
                 pass
             break
 
+    bots.stop()
     with open(os.path.join(out_dir, "report.json"), "w") as f:
-        json.dump({"scenario": name, "passed": not failed, "steps": results}, f, indent=2)
+        json.dump({"scenario": name, "passed": not failed, "variables": variables, "steps": results}, f, indent=2)
     with open(os.path.join(out_dir, "game.log"), "w") as f:
         f.write(log.new_text())
     print(f"== {'PASSED' if not failed else 'FAILED'}: {name}")

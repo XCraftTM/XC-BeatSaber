@@ -13,6 +13,7 @@ tools/harness/xcharness.py  ──schreibt──►  <Spiel>/UserData/XC.TestHar
 ```
 - **Plugin** `tools/XC.TestHarness` (BSIPA, net472): führt Befehle aus und kennt die aktiven Zenject-Kontexte (`menu`, `gameplay`).
 - **Runner** `tools/harness/xcharness.py` (Python, nur Standardbibliothek): startet bei Bedarf Steam und das Spiel im Sealskin-Container, arbeitet Szenarien ab und legt Berichte unter `/home/CodeProjects/test-runs/<zeit>-<name>/` ab (`report.json`, `game.log`, Screenshots).
+- UI-Aktionen warten automatisch, bis keine Menü-Animation mehr läuft (Antwort `busy`, der Runner wiederholt). Ein Mensch kann während einer Animation nicht klicken, und HMUI ignoriert dann manche Aktionen.
 - Dateibasiert statt Netzwerk: Der Spielordner ist ein Volume des Containers, es wird kein Port gebraucht.
 
 ## Befehle (Plugin)
@@ -24,6 +25,8 @@ tools/harness/xcharness.py  ──schreibt──►  <Spiel>/UserData/XC.TestHar
 | `screenshot` | `file` | PNG unter `screenshots/` (Unity `ScreenCapture`) |
 | `log` | `text` | schreibt `[MARK] text` ins Spiel-Log |
 | `pause` | – | pausiert das laufende Level (`PauseController.Pause()`) |
+| `set-string` | `label`, `value` | füllt ein BSML-Textfeld wie über die Tastatur |
+| `select-cell` | `text` | wählt die Listenzeile, deren Text `text` enthält (scrollt in BSML-Listen dorthin) |
 | `start-level` | `levelId`, `characteristic` (Standard), `difficulty` (Normal), `startTimeSec`, `noFail` (true) | startet ein Solo-Level wie die Song-Auswahl (game-hooks H2); das Ergebnis landet in `state.lastLevelResult` |
 
 ## Szenarien
@@ -35,6 +38,9 @@ JSON-Dateien unter `tools/harness/scenarios/`. Schritte:
 | `{"expect_log": "regex", "timeout": s}` | wartet auf eine Log-Zeile **nach** der letzten Markierung |
 | `{"mark_log": true}` | setzt die Log-Markierung auf „jetzt" |
 | `{"expect_no_errors": true}` | keine `ERROR`/`CRITICAL`-Zeilen seit der Markierung |
+| `{"capture": {"regex": "…(x)…", "var": "name"}}` | wartet auf einen sichtbaren Text und speichert Gruppe 1 als `${name}` |
+| `{"spawn_bots": {"room": "${code}", "count": 2, "song_sec": 60}}` | startet `XC.FakeClient`-Bots gegen den Dev-Server (`xc-server-dev`), Log `bots-<name>.log` |
+| `{"expect_bot_log": "regex"}` | wartet auf eine Zeile im Bot-Log |
 | `{"sleep": s}` / `{"restart": true}` | warten / Spiel neu starten |
 
 ## Benutzen
@@ -49,4 +55,5 @@ Voraussetzungen: Sealskin „Gaming Desktop" läuft, Steam ist darin angemeldet 
 ## Szenarien-Übersicht
 | Datei | Prüft | Letzter Lauf |
 |---|---|---|
+| `mp-round.json` | Multiplayer-MVP: Raum erstellen, 2 Bots treten bei, Song wählen, alle bereit, synchroner Start (Song gehalten → freigegeben), Level verlassen, Ergebnisse, keine Fehler | ✅ 25.11.2026 |
 | `module-toggle.json` | XC-Menü, Live-An/Aus von XC.Sample, Solo-Level mit Modul aktiv, Verlassen per Pausenmenü, keine Fehler | ✅ 25.11.2026 |

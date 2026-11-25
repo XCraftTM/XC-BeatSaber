@@ -23,7 +23,7 @@
 
 1. **Lesbarkeit vor Cleverness.** Kurze Methoden, sprechende Namen, keine Tricks ohne Kommentar.
 2. **Spiel-Interna nur in `Game/V<Version>/`.** Alles andere nutzt Interfaces aus `Game/Abstractions/`. Spiel-Typen verlassen den Adapter nie.
-3. **Module kennen nur die öffentliche XC-Core-API** (Namespace `XC.Core.Api`). Module referenzieren sich nie gegenseitig direkt.
+3. **Module kennen nur die öffentliche XC-Core-API:** `XC.Core.Api` (Modulsystem, `XcModuleBehaviour`, `XcPageFlowCoordinator`), `XC.Core.Networking` (spielunabhängiger Client `XcConnection`) und `XC.Core.Config` (`JsonConfigStore`). Module referenzieren sich nie gegenseitig direkt.
 4. **Client und Server teilen sich `XC.Protocol`.** Pakete werden nie doppelt definiert.
 5. **Der Server vertraut dem Client nicht:** Er prüft Rechte, Größen und Wertebereiche, und Entscheidungen (Start, Host, Regeln) trifft nur der Server.
 6. **Jeder Spiel-Berührungspunkt ist dokumentiert:** Patch-Header (§5.3) + Eintrag in `docs/game-hooks.md`.
@@ -125,6 +125,8 @@ docker build -f src/XC.Server/Dockerfile -t xc-server .
 ## 5. Code-Stil
 
 ### 5.1 Benennung & Struktur
+- **Namenskollisionen:** Das Spiel hat viele Typen im globalen Namespace (z. B. `MultiplayerMenuInstaller`), die gleichnamige eigene Typen überdecken. Neue Typnamen gegen das Dekompilat prüfen; Installer in XC.Multiplayer heißen deshalb `Mp*Installer`.
+- Methoden namens `Start`, `Update`, `Awake` usw. in MonoBehaviours (auch ViewControllern) **nie** für eigene Zwecke verwenden: Unity ruft sie automatisch auf.
 - C#-Standard: `PascalCase` (Typen, Methoden, Properties), `_camelCase` (private Felder), `I`-Präfix (Interfaces), `Async`-Suffix.
 - Keine ungarische Notation (`m_`, `l_`, `p_`).
 - Ein Typ pro Datei; Dateiname = Typname; Namespace = Ordnerpfad (`XC.Multiplayer.Features.Spectate`).

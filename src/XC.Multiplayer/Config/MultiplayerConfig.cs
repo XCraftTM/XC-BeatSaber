@@ -1,0 +1,16 @@
+#nullable enable
+namespace XC.Multiplayer.Config
+{
+    /// <summary>Settings of XC Multiplayer, stored in UserData/XC/XC.Multiplayer.json.</summary>
+    internal sealed class MultiplayerConfig
+    {
+        /// <summary>File name (without .json) in the XC config folder.</summary>
+        public const string FileName = "XC.Multiplayer";
+
+        /// <summary>REST base URL of the XC server; the UDP host is taken from it.</summary>
+        public string ServerUrl { get; set; } = "http://127.0.0.1:5180";
+
+        /// <summary>Live score update rate sent to the server.</summary>
+        public int ScoreSendRateHz { get; set; } = 4;
+    }
+}

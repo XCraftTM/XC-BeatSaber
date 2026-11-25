@@ -1,0 +1,8 @@
+<vertical xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
+          xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
+          child-control-height='true' child-expand-height='false' spacing='1' pad='2' preferred-width='110'>
+  <list-setting text='Difficulty' value='difficulty' options='difficulty-options' apply-on-change='true' />
+  <vertical pref-height='58' child-control-height='true'>
+    <list id='level-list' select-cell='level-selected' visible-cells='7' cell-size='8' />
+  </vertical>
+</vertical>

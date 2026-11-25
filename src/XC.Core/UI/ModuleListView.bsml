@@ -7,5 +7,8 @@
   <macro.for-each hosts='modules'>
     <toggle-setting text='~label' hover-hint='~hint' value='enabled' interactable='~interactable' apply-on-change='true' />
   </macro.for-each>
+  <macro.for-each hosts='pages'>
+    <button text='~title' on-click='open' active='~visible' pref-width='60' />
+  </macro.for-each>
   <text text='~footer' font-size='3' align='Center' word-wrapping='true' />
 </vertical>

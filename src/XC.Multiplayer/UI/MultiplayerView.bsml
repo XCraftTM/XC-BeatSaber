@@ -1,0 +1,30 @@
+<vertical xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
+          xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
+          child-control-height='true' child-expand-height='false' vertical-fit='PreferredSize'
+          preferred-width='110' spacing='1' pad='3'>
+  <text text='~status-text' font-size='5' align='Center' />
+  <text text='~error-text' active='~has-error' font-size='3.5' align='Center' word-wrapping='true' />
+
+  <vertical active='~is-offline' child-control-height='true' child-expand-height='false' spacing='1'>
+    <text text='~server-text' font-size='3.5' align='Center' />
+    <button text='Create room' on-click='create-room' pref-width='60' />
+    <string-setting text='Room code' value='join-code' apply-on-change='true' />
+    <button text='Join room' on-click='join-room' pref-width='60' />
+  </vertical>
+
+  <vertical active='~in-room' child-control-height='true' child-expand-height='false' spacing='1'>
+    <text text='~room-text' font-size='4.5' align='Center' />
+    <text text='~players-text' font-size='3.5' align='Left' word-wrapping='true' />
+    <text text='~selection-text' font-size='3.5' align='Center' word-wrapping='true' />
+    <horizontal spacing='2' child-expand-width='false'>
+      <button text='Select song' on-click='select-song' active='~is-host' pref-width='32' />
+      <button text='~ready-text' on-click='toggle-ready' pref-width='32' />
+      <button text='Leave' on-click='leave' pref-width='26' />
+    </horizontal>
+    <horizontal spacing='2' child-expand-width='false' active='~is-host'>
+      <button text='Start' on-click='start' pref-width='32' />
+      <button text='Force start' on-click='force-start' pref-width='32' />
+    </horizontal>
+    <text text='~results-text' font-size='3.5' align='Left' word-wrapping='true' />
+  </vertical>
+</vertical>

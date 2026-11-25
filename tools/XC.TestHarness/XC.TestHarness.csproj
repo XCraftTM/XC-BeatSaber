@@ -23,6 +23,7 @@
     <Reference Include="BeatmapCore" HintPath="$(BeatSaberManaged)/BeatmapCore.dll" Private="false" />
     <Reference Include="Colors" HintPath="$(BeatSaberManaged)/Colors.dll" Private="false" />
     <Reference Include="HMUI" HintPath="$(BeatSaberManaged)/HMUI.dll" Private="false" />
+    <Reference Include="Interactable" HintPath="$(BeatSaberManaged)/Interactable.dll" Private="false" />
     <Reference Include="HMLib" HintPath="$(BeatSaberManaged)/HMLib.dll" Private="false" />
     <Reference Include="BeatSaber.ViewSystem" HintPath="$(BeatSaberManaged)/BeatSaber.ViewSystem.dll" Private="false" />
     <Reference Include="Zenject" HintPath="$(BeatSaberManaged)/Zenject.dll" Private="false" />
@@ -35,6 +36,7 @@
     <Reference Include="Unity.TextMeshPro" HintPath="$(BeatSaberManaged)/Unity.TextMeshPro.dll" Private="false" />
     <Reference Include="Newtonsoft.Json" HintPath="$(BeatSaberManaged)/Newtonsoft.Json.dll" Private="false" />
     <Reference Include="IPA.Loader" HintPath="$(IpaManagedDir)/IPA.Loader.dll" Private="false" />
+    <Reference Include="BSML" HintPath="$(BeatSaberDir)/Plugins/BSML.dll" Private="false" />
     <Reference Include="SiraUtil" HintPath="$(BeatSaberDir)/Plugins/SiraUtil.dll" Private="false" />
   </ItemGroup>
 </Project>

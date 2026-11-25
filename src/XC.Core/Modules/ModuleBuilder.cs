@@ -1,4 +1,5 @@
 #nullable enable
+using HMUI;
 using XC.Core.Api;
 using Zenject;
 
@@ -19,5 +20,8 @@ namespace XC.Core.Modules
 
         public void InstallInGameplay<TInstaller>() where TInstaller : Installer =>
             _descriptor.AddInstaller(InstallLocation.Gameplay, typeof(TInstaller));
+
+        public void AddMenuPage<TFlowCoordinator>(string title) where TFlowCoordinator : XcPageFlowCoordinator =>
+            _descriptor.MenuPages.Add((title, typeof(TFlowCoordinator)));
     }
 }

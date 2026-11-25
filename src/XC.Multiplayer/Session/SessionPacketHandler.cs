@@ -1,0 +1,73 @@
+#nullable enable
+using XC.Protocol.Packets;
+using XC.Protocol.Packets.Connection;
+using XC.Protocol.Packets.Gameplay;
+using XC.Protocol.Packets.Lobby;
+
+namespace XC.Multiplayer.Session
+{
+    /// <summary>Applies one server packet to the session / room model.</summary>
+    internal static class SessionPacketHandler
+    {
+        public static void Apply(MultiplayerSession session, IXcPacket packet)
+        {
+            RoomModel? room = session.Room;
+            switch (packet)
+            {
+                case RoomStatePacket state:
+                    session.HandleRoomState(state);
+                    return;
+                case ErrorPacket error:
+                    session.HandleError(error);
+                    return;
+                case LoadLevelPacket load:
+                    session.HandleLoadLevel(load);
+                    return;
+                case LevelStartPacket start:
+                    session.HandleLevelStart(start);
+                    return;
+                case ResultsPacket results:
+                    session.HandleResults(results);
+                    return;
+                case PongPacket _:
+                    return;
+            }
+
+            if (room == null)
+            {
+                return;
+            }
+
+            ApplyRoomPacket(room, packet);
+            session.NotifyChanged();
+        }
+
+        private static void ApplyRoomPacket(RoomModel room, IXcPacket packet)
+        {
+            switch (packet)
+            {
+                case PlayerJoinedPacket joined:
+                    room.AddOrUpdate(joined.Player);
+                    break;
+                case PlayerLeftPacket left:
+                    room.Remove(left.PlayerId);
+                    break;
+                case PlayerStateChangedPacket changed:
+                    room.ApplyPlayerState(changed);
+                    break;
+                case HostChangedPacket host:
+                    room.HostPlayerId = host.HostPlayerId;
+                    break;
+                case SelectLevelPacket selected:
+                    room.Selection = selected.Selection;
+                    break;
+                case RoomSettingsPacket settings:
+                    room.Settings = settings.Settings;
+                    break;
+                case PlayerScorePacket score:
+                    room.SetLiveScore(score.PlayerId, score.Score);
+                    break;
+            }
+        }
+    }
+}

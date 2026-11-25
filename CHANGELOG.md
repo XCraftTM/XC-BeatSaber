@@ -10,4 +10,7 @@
 - `XC.Core` (BSIPA-Plugin): Modulsystem mit Auto-Discovery, An/Aus ab dem nächsten Szenenwechsel, Fehler-Isolation, XC-Menü-Button mit Modul-Liste, JSON-Config unter `UserData/XC/`.
 - `XC.Sample`: Beispielmodul.
 - `docs/game-hooks.md`: geprüfte Signaturen für 1.40.8.
+- `XC.Multiplayer` (Spiel-Teil): Multiplayer-Seite im XC-Menü, Raum erstellen/per Code beitreten, Lobby (Spieler, Host, Ready, Map-Status), Song-Auswahl aus eigenen Levels (Besitz geprüft), Start/Force Start, synchroner Start (Song wird gehalten und zur Serverzeit freigegeben), Live-Scores, Ergebnisse, Score-Upload nach E4.
+- `XC.TestHarness` + `tools/harness/xcharness.py`: automatische Spieltests im Sealskin-Container, Szenarien `module-toggle` und `mp-round`.
+- Live-An/Aus von Modulen ohne Szenenwechsel (`XcModuleBehaviour`), Modul-Seiten im XC-Menü.
 - Tests: 122 Protokoll-Tests, 44 Server-Tests (inkl. End-to-End über echtes UDP).

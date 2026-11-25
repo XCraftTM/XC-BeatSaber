@@ -1,0 +1,22 @@
+#nullable enable
+using XC.Multiplayer.Game.Abstractions;
+using XC.Multiplayer.Game.V1_40_8;
+using XC.Multiplayer.Game.V1_40_8.Patches;
+using XC.Multiplayer.Gameplay;
+using Zenject;
+
+namespace XC.Multiplayer.Installers
+{
+    /// <summary>Solo level bindings (also used for multiplayer rounds).</summary>
+    internal sealed class MpGameplayInstaller : Installer
+    {
+        public override void InstallBindings()
+        {
+            Container.BindInterfacesAndSelfTo<SongStartGate>().AsSingle();
+            Container.BindInterfacesTo<SongStartPatch>().AsSingle();
+            Container.BindInterfacesTo<ScoreSource>().AsSingle();
+            Container.Bind<ScoreSubmissionBlocker>().AsSingle();
+            Container.BindInterfacesTo<RoundGameplayController>().AsSingle();
+        }
+    }
+}

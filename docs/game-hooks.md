@@ -48,7 +48,7 @@ So ruft das Spiel es selbst auf (`SinglePlayerLevelSelectionFlowCoordinator`): `
 ## H4 Level-Daten
 | Member | Assembly | Verified |
 |---|---|---|
-| `BeatmapLevelsModel.GetBeatmapLevel(string levelId) : BeatmapLevel?` (injiziert) | DataModels | 1.40.8 |
+| `BeatmapLevelsModel.GetBeatmapLevel(string levelId) : BeatmapLevel?` (injiziert), `GetAllPacks()` → `BeatmapLevelPack.AllBeatmapLevels()`. ⚠️ `ostAndExtrasBeatmapLevelsRepository` bleibt leer. Besitz: `entitlements.GetLevelEntitlementStatusAsync(levelId, ct) == EntitlementStatus.Owned` (braucht Referenz AdditionalContentModel.Interfaces); DLC-Levels sind auch ohne Besitz geladen | DataModels | 1.40.8 |
 | `readonly struct BeatmapKey(string levelId, BeatmapCharacteristicSO beatmapCharacteristic, BeatmapDifficulty difficulty)` | DataModels | 1.40.8 |
 | `BeatmapCharacteristicCollection.GetBeatmapCharacteristicBySerializedName(string)` (injiziert); `BeatmapCharacteristicSO.serializedName` | DataModels | 1.40.8 |
 | `BeatmapDifficulty { Easy, Normal, Hard, Expert, ExpertPlus }` (gleiche Reihenfolge wie `XC.Protocol.Models.Difficulty`) | BeatmapCore | 1.40.8 |
@@ -57,7 +57,7 @@ So ruft das Spiel es selbst auf (`SinglePlayerLevelSelectionFlowCoordinator`): `
 ## H5 Song-Zeit
 - `AudioTimeSyncController : MonoBehaviour, IAudioTimeSource`: `songTime`, `startSongTime`, `songTimeOffset`, `timeScale`, `songLength`, `state` (`Playing, Paused, Stopped`), `isReady`, `isAudioLoaded`, `StartSong(float startTimeOffset = 0f)`, `SeekTo(float)`, `Pause()`, `Resume()`, `event Action stateChangedEvent`.
 - Startablauf (`StandardLevelGameplayManager`, private `Start()`-Coroutine): wartet auf `GameSongController.waitUntilIsReadyToStartTheSong` (= Audio geladen), dann `GameSongController.StartSong()`, danach `public event Action levelDidStartEvent`.
-- Für den synchronen Start (Feature „Runde"): Level mit `startPaused` bzw. über `GameSongController.PauseSong()/ResumeSong()` bis zur Serverzeit halten. **Wie genau, wird beim Bau des Adapters entschieden und hier nachgetragen.**
+- **Genutzt (synchroner Start):** Affinity-Prefix auf `GameSongController.StartSong(float songTimeOffset)` hält den Aufruf an (`XC.Multiplayer/Game/V1_40_8/Patches/SongStartPatch`). Freigabe ruft `StartSong(offset + Verspätung)`; `AudioTimeSyncController.StartSong` spult per `SeekTo` vor. Solange gehalten, steht die Song-Zeit still.
 
 ## H6 Live-Score (Main.dll, alles public)
 - `ScoreController : IScoreController`: `multipliedScore`, `modifiedScore`, `immediateMaxPossibleModifiedScore`, `event Action<int,int> scoreDidChangeEvent` (multiplied, modified).
@@ -67,6 +67,7 @@ So ruft das Spiel es selbst auf (`SinglePlayerLevelSelectionFlowCoordinator`): `
 - `BeatmapObjectManager`: `event Action<NoteController> noteWasMissedEvent`, `event NoteWasCutDelegate noteWasCutEvent` mit `delegate void NoteWasCutDelegate(NoteController, in NoteCutInfo)`.
 
 ## H9 Spieler-Identität
+- **Genutzt:** `MultiplayerSession` (Name und Steam-ID im Hello; `[InjectOptional]` im App-Container funktioniert).
 - `IPlatformUserModel` (**PlatformUserModel.dll**): `Task<UserInfo> GetUserInfo(CancellationToken)`. `UserInfo`: `platform` (`Test, Steam, Oculus, PS4, PS5`), `platformUserId`, `userName`.
 
 ## H10 Pause

@@ -1,0 +1,334 @@
+#nullable enable
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using SiraUtil.Logging;
+using XC.Core.Api;
+using XC.Core.Config;
+using XC.Core.Networking;
+using XC.Multiplayer.Config;
+using XC.Protocol;
+using XC.Protocol.Models;
+using XC.Protocol.Packets;
+using XC.Protocol.Packets.Connection;
+using XC.Protocol.Packets.Gameplay;
+using XC.Protocol.Packets.Lobby;
+using Zenject;
+
+namespace XC.Multiplayer.Session
+{
+    /// <summary>
+    /// App-wide multiplayer state: server connection, current room and round.
+    /// Survives scene changes (menu ↔ level). All members are main-thread only.
+    /// </summary>
+    /// <remarks>
+    /// Switching the module off leaves the room and disconnects (live toggle,
+    /// docs/module-system.md). The UI and the round logic only talk to this class.
+    /// </remarks>
+    internal sealed class MultiplayerSession : XcModuleBehaviour<MultiplayerModule>, ITickable
+    {
+        private const string FallbackPlayerName = "Player";
+
+        private readonly SiraLog _log;
+        private readonly JsonConfigStore _configStore;
+        private readonly MainThreadQueue _mainThread = new MainThreadQueue();
+        private readonly ServerApiClient _api = new ServerApiClient();
+        private readonly IPlatformUserModel? _platformUser;
+
+        private XcConnection? _connection;
+        private (string Code, string HostKey)? _pendingJoin;
+        private UserInfo? _userInfo;
+
+        public MultiplayerSession(IXcModuleState<MultiplayerModule> state, SiraLog log, JsonConfigStore configStore,
+            [InjectOptional] IPlatformUserModel? platformUser)
+            : base(state)
+        {
+            _log = log;
+            _configStore = configStore;
+            _platformUser = platformUser;
+            Config = configStore.Load<MultiplayerConfig>(MultiplayerConfig.FileName);
+            configStore.Save(MultiplayerConfig.FileName, Config);
+        }
+
+        /// <summary>Raised after any change the UI may want to show.</summary>
+        public event Action? Changed;
+
+        /// <summary>Raised when the server tells us to load a level we take part in.</summary>
+        public event Action<ActiveRound>? RoundLoading;
+
+        /// <summary>Raised when results arrived (the room is back in the lobby).</summary>
+        public event Action<ResultsPacket>? ResultsReceived;
+
+        public MultiplayerConfig Config { get; }
+
+        public SessionStatus Status { get; private set; } = SessionStatus.Offline;
+
+        public RoomModel? Room { get; private set; }
+
+        public ActiveRound? Round { get; private set; }
+
+        /// <summary>Last error for display, or null.</summary>
+        public string? LastError { get; private set; }
+
+        public XcConnection? Connection => _connection;
+
+        /// <summary>Estimated server time (valid while connected and synchronized).</summary>
+        public long ServerTimeMs => _connection?.ServerTimeMs ?? 0;
+
+        public void Tick()
+        {
+            _mainThread.Drain();
+            _connection?.Poll();
+        }
+
+        /// <summary>Creates a room on the server and joins it as host.</summary>
+        public void CreateRoom() => RunServerTask("create room", async () =>
+        {
+            (string code, string hostKey, int udpPort) = await _api.CreateRoomAsync(Config.ServerUrl).ConfigureAwait(false);
+            _mainThread.Post(() => ConnectAndJoin(udpPort, code, hostKey));
+        });
+
+        /// <summary>Joins an existing room by code.</summary>
+        public void JoinRoom(string code) => RunServerTask("join room", async () =>
+        {
+            (int protocol, int udpPort) = await _api.GetStatusAsync(Config.ServerUrl).ConfigureAwait(false);
+            if (protocol != ProtocolInfo.ProtocolVersion)
+            {
+                throw new InvalidOperationException($"Server speaks protocol {protocol}, this XC version {ProtocolInfo.ProtocolVersion}. Please update.");
+            }
+
+            _mainThread.Post(() => ConnectAndJoin(udpPort, code.Trim().ToUpperInvariant(), string.Empty));
+        });
+
+        /// <summary>Leaves the room and disconnects.</summary>
+        public void Leave()
+        {
+            _pendingJoin = null;
+            if (_connection != null)
+            {
+                _connection.Send(new LeaveRoomPacket());
+                _connection.Disconnect();
+                _connection.Dispose();
+                _connection = null;
+            }
+
+            Room = null;
+            Round = null;
+            SetStatus(SessionStatus.Offline);
+        }
+
+        public void SetReady(bool ready) => SendPlayerState(ready, Room?.LocalPlayer?.MapAvailability ?? MapAvailability.Unknown);
+
+        public void ReportMapAvailability(MapAvailability availability) =>
+            SendPlayerState(Room?.LocalPlayer?.IsReady == true && availability == MapAvailability.Ready, availability);
+
+        public void SelectLevel(LevelSelection selection) => _connection?.Send(new SelectLevelPacket { Selection = selection });
+
+        public void StartRound(bool force) => _connection?.Send(new StartRequestPacket { Force = force });
+
+        public void SendLevelLoaded(bool success) => _connection?.Send(new LevelLoadedPacket { Success = success });
+
+        public void SendScore(ScoreSnapshot score) => _connection?.Send(new ScoreUpdatePacket { Score = score });
+
+        /// <summary>Sends the final result once per round.</summary>
+        public void SendLevelFinished(PlayerResult result)
+        {
+            if (Round == null || Round.ResultSent)
+            {
+                return;
+            }
+
+            Round.ResultSent = true;
+            _connection?.Send(new LevelFinishedPacket { Result = result });
+        }
+
+        protected override void OnModuleEnabled() => _ = RefreshUserInfoAsync();
+
+        protected override void OnModuleDisabled() => Leave();
+
+        private void SendPlayerState(bool ready, MapAvailability availability) =>
+            _connection?.Send(new SetPlayerStatePacket { IsReady = ready, MapAvailability = availability });
+
+        private void RunServerTask(string what, Func<Task> work)
+        {
+            LastError = null;
+            SetStatus(SessionStatus.Connecting);
+            Task.Run(async () =>
+            {
+                try
+                {
+                    await work().ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _mainThread.Post(() => Fail($"Could not {what}: {ex.Message}"));
+                }
+            });
+        }
+
+        private void ConnectAndJoin(int udpPort, string code, string hostKey)
+        {
+            Leave();
+            SetStatus(SessionStatus.Connecting);
+            _pendingJoin = (code, hostKey);
+            _connection = new XcConnection(new SiraNetworkLog(_log));
+            _connection.Connected += OnConnected;
+            _connection.Disconnected += OnDisconnected;
+            _connection.PacketReceived += OnPacket;
+            _connection.Connect(new Uri(Config.ServerUrl).Host, udpPort, BuildHello());
+        }
+
+        private HelloPacket BuildHello()
+        {
+            var hello = new HelloPacket
+            {
+                ProtocolVersion = ProtocolInfo.ProtocolVersion,
+                ModVersion = typeof(MultiplayerSession).Assembly.GetName().Version?.ToString(3) ?? "0.0.0",
+                UserId = _userInfo?.platformUserId ?? string.Empty,
+                UserName = Truncate(_userInfo?.userName ?? FallbackPlayerName, ProtocolInfo.MaxPlayerNameLength),
+                Platform = _userInfo?.platform switch
+                {
+                    UserInfo.Platform.Steam => Platform.Steam,
+                    UserInfo.Platform.Oculus => Platform.Oculus,
+                    _ => Platform.Unknown,
+                },
+            };
+            hello.Capabilities.Add("XC.Multiplayer");
+            return hello;
+        }
+
+        private void OnConnected()
+        {
+            if (_pendingJoin is (string code, string hostKey))
+            {
+                _connection?.Send(new JoinRoomPacket { RoomCode = code, HostKey = hostKey });
+            }
+        }
+
+        private void OnDisconnected(ErrorPacket? reason)
+        {
+            _connection = null;
+            Room = null;
+            Round = null;
+            Fail(reason == null ? "Disconnected from the server." : $"Disconnected: {reason.Message}");
+        }
+
+        private void OnPacket(IXcPacket packet)
+        {
+            try
+            {
+                SessionPacketHandler.Apply(this, packet);
+            }
+            catch (Exception ex)
+            {
+                State.ReportFailure($"handling {packet.Id}", ex);
+            }
+        }
+
+        internal void HandleRoomState(RoomStatePacket state)
+        {
+            _pendingJoin = null;
+            Room = new RoomModel(state, _connection?.PlayerId ?? 0);
+            _log.Info($"Joined room {state.RoomCode} with {state.Players.Count} player(s).");
+            SetStatus(SessionStatus.InRoom);
+        }
+
+        internal void HandleLoadLevel(LoadLevelPacket load)
+        {
+            if (Room == null)
+            {
+                return;
+            }
+
+            Room.Phase = RoomPhase.Loading;
+            Room.LastResults = null;
+            Room.ClearLiveScores();
+            bool participating = load.ParticipantIds.Contains(Room.LocalPlayerId);
+            Round = participating ? new ActiveRound(load.Selection, load.ParticipantIds.ToList(), load.AllowScoreSubmission) : null;
+            NotifyChanged();
+            if (Round != null)
+            {
+                RoundLoading?.Invoke(Round);
+            }
+        }
+
+        internal void HandleLevelStart(LevelStartPacket start)
+        {
+            if (Room != null)
+            {
+                Room.Phase = RoomPhase.Playing;
+            }
+
+            if (Round != null)
+            {
+                Round.Participants = start.ParticipantIds.ToList();
+                Round.StartTimeServerMs = start.StartTimeServerMs;
+                _log.Info($"Round starts in {start.StartTimeServerMs - ServerTimeMs} ms.");
+            }
+
+            NotifyChanged();
+        }
+
+        internal void HandleResults(ResultsPacket results)
+        {
+            if (Room != null)
+            {
+                Room.Phase = RoomPhase.Lobby;
+                Room.LastResults = results;
+            }
+
+            Round = null;
+            NotifyChanged();
+            ResultsReceived?.Invoke(results);
+        }
+
+        internal void HandleError(ErrorPacket error)
+        {
+            _log.Warn($"Server error {error.Code}: {error.Message}");
+            LastError = $"{error.Code}: {error.Message}";
+            if (error.Code == ErrorCode.Kicked || error.Code == ErrorCode.RoomNotFound)
+            {
+                Room = null;
+                Status = _connection != null ? SessionStatus.Connecting : SessionStatus.Offline;
+            }
+
+            NotifyChanged();
+        }
+
+        internal void NotifyChanged() => Changed?.Invoke();
+
+        private void SetStatus(SessionStatus status)
+        {
+            Status = status;
+            NotifyChanged();
+        }
+
+        private void Fail(string message)
+        {
+            _log.Warn(message);
+            LastError = message;
+            Status = SessionStatus.Offline;
+            NotifyChanged();
+        }
+
+        private async Task RefreshUserInfoAsync()
+        {
+            if (_platformUser == null)
+            {
+                return;
+            }
+
+            try
+            {
+                _userInfo = await _platformUser.GetUserInfo(CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"Could not read the platform user: {ex.Message}");
+            }
+        }
+
+        private static string Truncate(string text, int maxLength) => text.Length <= maxLength ? text : text.Substring(0, maxLength);
+    }
+}

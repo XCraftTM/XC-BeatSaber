@@ -34,6 +34,9 @@ namespace XC.Core.Modules
 
         internal IReadOnlyList<(InstallLocation Location, Type InstallerType)> Installers => _installers;
 
+        /// <summary>Pages this module adds to the XC menu (title, flow coordinator type).</summary>
+        internal List<(string Title, Type FlowCoordinatorType)> MenuPages { get; } = new List<(string, Type)>();
+
         internal void RaiseEnabledChanged() => EnabledChanged?.Invoke(State == ModuleState.Enabled);
 
         internal void AddInstaller(InstallLocation location, Type installerType) =>

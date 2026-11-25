@@ -28,7 +28,24 @@ namespace XC.TestHarness.Commands
             _levelStarter = new LevelStarter(host, log);
         }
 
-        public JToken Execute(HarnessCommand command) => command.Action switch
+        /// <summary>Error text the runner recognizes as "try again shortly".</summary>
+        public const string BusyMessage = "busy: UI transition in progress";
+
+        private static readonly string[] UiActions = { "click", "toggle", "set-string", "select-cell" };
+
+        public JToken Execute(HarnessCommand command)
+        {
+            // A human cannot click during a menu animation, and HMUI ignores some
+            // presentations then, so UI actions wait until transitions are over.
+            if (UiActions.Contains(command.Action) && Resources.FindObjectsOfTypeAll<ViewController>().Any(v => v.isInTransition))
+            {
+                throw new InvalidOperationException(BusyMessage);
+            }
+
+            return Dispatch(command);
+        }
+
+        private JToken Dispatch(HarnessCommand command) => command.Action switch
         {
             "state" => State(),
             "click" => Click(command),
@@ -37,6 +54,8 @@ namespace XC.TestHarness.Commands
             "log" => Mark(command),
             "pause" => Pause(),
             "start-level" => _levelStarter.Start(command),
+            "set-string" => SetString(command),
+            "select-cell" => SelectCell(command),
             _ => throw new ArgumentException($"Unknown action '{command.Action}'."),
         };
 
@@ -86,6 +105,56 @@ namespace XC.TestHarness.Commands
             bool before = toggle.isOn;
             toggle.isOn = value;
             return new JObject { ["label"] = UiScanner.ToggleLabel(toggle), ["before"] = before, ["after"] = toggle.isOn };
+        }
+
+        /// <summary>Types into a BSML string-setting as if the keyboard's Enter was pressed.</summary>
+        private JObject SetString(HarnessCommand command)
+        {
+            string label = command.Text("label");
+            string value = command.Text("value");
+            BeatSaberMarkupLanguage.Components.Settings.StringSetting? setting = Resources
+                .FindObjectsOfTypeAll<BeatSaberMarkupLanguage.Components.Settings.StringSetting>()
+                .Where(s => s.isActiveAndEnabled && s.gameObject.activeInHierarchy)
+                .FirstOrDefault(s => label.Length == 0 || UiScanner.Clean(s.GetComponentsInChildren<TMPro.TMP_Text>()
+                    .Select(t => t.text).FirstOrDefault()).StartsWith(label, StringComparison.OrdinalIgnoreCase));
+            if (setting == null)
+            {
+                throw new InvalidOperationException($"No visible string setting '{label}'.");
+            }
+
+            setting.EnterPressed(value);
+            return new JObject { ["value"] = value };
+        }
+
+        /// <summary>Selects the first visible table cell whose texts contain <c>text</c>.</summary>
+        private JObject SelectCell(HarnessCommand command)
+        {
+            string wanted = command.Text("text");
+            foreach (TableView table in Resources.FindObjectsOfTypeAll<TableView>().Where(t => t.isActiveAndEnabled))
+            {
+                TableCell? cell = table.visibleCells.FirstOrDefault(c => c.GetComponentsInChildren<TMPro.TMP_Text>()
+                    .Any(t => UiScanner.Clean(t.text).IndexOf(wanted, StringComparison.OrdinalIgnoreCase) >= 0));
+                if (cell != null)
+                {
+                    table.SelectCellWithIdx(cell.idx, callbackTable: true);
+                    return new JObject { ["selected"] = wanted, ["index"] = cell.idx };
+                }
+            }
+
+            // Not visible: search BSML list data and scroll there (lists can be long).
+            foreach (BeatSaberMarkupLanguage.Components.CustomListTableData list in Resources
+                .FindObjectsOfTypeAll<BeatSaberMarkupLanguage.Components.CustomListTableData>().Where(l => l.isActiveAndEnabled))
+            {
+                int index = list.Data.ToList().FindIndex(d => (d.Text ?? string.Empty).IndexOf(wanted, StringComparison.OrdinalIgnoreCase) >= 0);
+                if (index >= 0)
+                {
+                    list.TableView.ScrollToCellWithIdx(index, TableView.ScrollPositionType.Center, false);
+                    list.TableView.SelectCellWithIdx(index, callbackTable: true);
+                    return new JObject { ["selected"] = list.Data[index].Text, ["index"] = index, ["scrolled"] = true };
+                }
+            }
+
+            throw new InvalidOperationException($"No table cell containing '{wanted}'.");
         }
 
         private JObject Screenshot(HarnessCommand command)

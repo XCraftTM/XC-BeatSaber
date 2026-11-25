@@ -1,4 +1,5 @@
 #nullable enable
+using HMUI;
 using Zenject;
 
 namespace XC.Core.Api
@@ -17,5 +18,13 @@ namespace XC.Core.Api
 
         /// <summary>Installer for solo gameplay (the level XC Multiplayer plays as well).</summary>
         void InstallInGameplay<TInstaller>() where TInstaller : Installer;
+
+        /// <summary>
+        /// Adds a button to the XC menu that opens <typeparamref name="TFlowCoordinator"/>.
+        /// The module's menu installer must bind the flow coordinator
+        /// (e.g. <c>Container.Bind&lt;T&gt;().FromNewComponentOnNewGameObject().AsSingle()</c>).
+        /// The button is only shown while the module is enabled.
+        /// </summary>
+        void AddMenuPage<TFlowCoordinator>(string title) where TFlowCoordinator : XcPageFlowCoordinator;
     }
 }
