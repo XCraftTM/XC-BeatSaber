@@ -14,8 +14,8 @@ namespace XC.Multiplayer.UI
 {
     /// <summary>
     /// Content of the "Multiplayer" tab left of the lobby: room code (stars until pressed),
-    /// new code, song search, players/leaderboard switch and all room settings. The host edits
-    /// the settings, everybody else sees them read-only.
+    /// new code and all room settings. The host edits the settings, everybody else sees them
+    /// read-only. Songs: BetterSongSearch has its own tab; players/leaderboard: RightScreenSwitcher.
     /// </summary>
     /// <remarks>
     /// Not a view controller: the adapter hands over the game's own multiplayer tab panel
@@ -42,24 +42,22 @@ namespace XC.Multiplayer.UI
 
         private static readonly string[] Bound =
         {
-            nameof(HasCode), nameof(CodeText), nameof(CanReroll), nameof(HasLevel), nameof(BoardText), nameof(Hint),
+            nameof(HasCode), nameof(CodeText), nameof(CanReroll), nameof(Hint),
             nameof(IsPublic), nameof(Layout), nameof(ResultsTimeout), nameof(AllowSubmission), nameof(ForbiddenMods),
             nameof(PickMode), nameof(PerPlayerDifficulty), nameof(PerPlayerModifiers), nameof(Countdown), nameof(SkipResults),
         };
 
         private readonly MultiplayerSession _session;
         private readonly LobbyViewState _view;
-        private readonly Game.Abstractions.ISongBrowserMod _songSearch;
         private GameObject? _root;
 
         [UIObject("controls")]
         private GameObject _controls = null!;
 
-        public RoomOptionsTab(MultiplayerSession session, LobbyViewState view, Game.Abstractions.ISongBrowserMod songSearch)
+        public RoomOptionsTab(MultiplayerSession session, LobbyViewState view)
         {
             _session = session;
             _view = view;
-            _songSearch = songSearch;
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;
@@ -73,15 +71,6 @@ namespace XC.Multiplayer.UI
 
         [UIValue("can-reroll")]
         public bool CanReroll => _session.Room?.IsHost == true && !_session.Room.IsQuickPlay;
-
-        [UIValue("has-song-search")]
-        public bool HasSongSearch => _songSearch.IsAvailable;
-
-        [UIValue("has-level")]
-        public bool HasLevel => _session.Room?.Selection != null;
-
-        [UIValue("board-text")]
-        public string BoardText => _view.ShowsLeaderboard ? "Show players" : "Show leaderboard";
 
         [UIValue("hint")]
         public string Hint => _session.Room?.IsHost == true ? "Changes apply to everybody right away" : "Only the host can change these";
@@ -168,6 +157,9 @@ namespace XC.Multiplayer.UI
             }
         }
 
+        /// <summary>The built content (null before <see cref="AttachTo"/>); the adapter tunes its scroll view.</summary>
+        public RectTransform? Root => _root != null ? (RectTransform)_root.transform : null;
+
         /// <summary>Builds the content inside <paramref name="panel"/> (the tab's panel) once.</summary>
         public void AttachTo(RectTransform panel)
         {
@@ -218,12 +210,6 @@ namespace XC.Multiplayer.UI
 
         [UIAction("reroll-code")]
         private void RerollCode() => _session.RerollCode();
-
-        [UIAction("open-song-search")]
-        private void OpenSongSearch() => _songSearch.Open();
-
-        [UIAction("toggle-board")]
-        private void ToggleBoard() => _view.ToggleLeaderboard();
 
         [UIAction("format-seconds")]
         private string FormatSeconds(int seconds) => $"{seconds} s";

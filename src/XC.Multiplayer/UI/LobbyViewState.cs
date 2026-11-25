@@ -28,10 +28,14 @@ namespace XC.Multiplayer.UI
             CodeVisibilityChanged?.Invoke();
         }
 
-        public void ToggleLeaderboard()
+        /// <summary>Lobby tab (players) or Global tab (leaderboard of the level).</summary>
+        public void SetShowsLeaderboard(bool leaderboard)
         {
-            ShowsLeaderboard = !ShowsLeaderboard;
-            RightScreenChanged?.Invoke();
+            if (ShowsLeaderboard != leaderboard)
+            {
+                ShowsLeaderboard = leaderboard;
+                RightScreenChanged?.Invoke();
+            }
         }
 
         /// <summary>Back to the player list (entering the lobby screen).</summary>

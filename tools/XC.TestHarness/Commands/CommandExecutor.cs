@@ -149,6 +149,19 @@ namespace XC.TestHarness.Commands
         private JObject SelectSegment(HarnessCommand command)
         {
             string wanted = command.Text("text");
+
+            // Like a real click: select the cell itself. The control reacts to its cell's event, and
+            // cells that mods add to a tab bar (BetterSongSearch's "Better Song Search") only react this way.
+            foreach (HMUI.SegmentedControlCell cell in Resources.FindObjectsOfTypeAll<HMUI.SegmentedControlCell>().Where(c => c.isActiveAndEnabled))
+            {
+                TMPro.TMP_Text? label = cell.GetComponentInChildren<TMPro.TMP_Text>();
+                if (label != null && string.Equals(UiScanner.Clean(label.text), wanted, StringComparison.OrdinalIgnoreCase))
+                {
+                    cell.SetSelected(true, HMUI.SelectableCell.TransitionType.Instant, cell, false);
+                    return new JObject { ["selected"] = wanted, ["cell"] = cell.cellNumber };
+                }
+            }
+
             foreach (HMUI.TextSegmentedControl control in Resources.FindObjectsOfTypeAll<HMUI.TextSegmentedControl>().Where(c => c.isActiveAndEnabled))
             {
                 TMPro.TMP_Text[] texts = control.GetComponentsInChildren<TMPro.TMP_Text>();

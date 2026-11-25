@@ -159,8 +159,8 @@
     },
     {
       "name": "leaderboard tab",
-      "do": "click",
-      "text": "Show leaderboard"
+      "do": "select-segment",
+      "text": "Global"
     },
     {
       "name": "leaderboard of the level",
@@ -176,8 +176,8 @@
     },
     {
       "name": "players again",
-      "do": "click",
-      "text": "Show players"
+      "do": "select-segment",
+      "text": "Lobby"
     },
     {
       "mark_log": true

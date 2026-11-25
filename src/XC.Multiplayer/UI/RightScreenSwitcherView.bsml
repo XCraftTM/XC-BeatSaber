@@ -1,0 +1,7 @@
+<!-- Lobby / Global tabs below the right screen: the room's players or the level's leaderboard
+     (BeatLeader/ScoreSaber if installed). Host = RightScreenSwitcher. -->
+<horizontal xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
+            xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
+            child-expand-width='true' pref-width='60' pref-height='7' bg='round-rect-panel' pad-left='2' pad-right='2'>
+  <text-segments id='segments' contents='tabs' select-cell='tab-selected' />
+</horizontal>

@@ -39,6 +39,7 @@ namespace XC.Multiplayer.Installers
             Container.Bind<LobbyViewState>().AsSingle();
             Container.Bind<RoomOptionsTab>().AsSingle();
             Container.Bind<TitleIcons>().AsSingle();
+            Container.Bind<RightScreenSwitcher>().AsSingle();
             Container.Bind<SongCard>().AsSingle();
             Container.Bind<DifficultyPicker>().AsSingle();
             Container.Bind<StatusViewController>().FromNewComponentAsViewController().AsSingle();

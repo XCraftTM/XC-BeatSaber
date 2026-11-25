@@ -14,7 +14,7 @@ tools/harness/xcharness.py  ──schreibt──►  <Spiel>/UserData/XC.TestHar
 - **Plugin** `tools/XC.TestHarness` (BSIPA, net472): führt Befehle aus und kennt die aktiven Zenject-Kontexte (`menu`, `gameplay`).
 - **Runner** `tools/harness/xcharness.py` (Python, nur Standardbibliothek): startet bei Bedarf Steam und das Spiel im Sealskin-Container, arbeitet Szenarien ab und legt Berichte unter `/home/CodeProjects/test-runs/<zeit>-<name>/` ab (`report.json`, `game.log`, Screenshots).
 - UI-Aktionen warten automatisch, bis keine Menü-Animation mehr läuft (Antwort `busy`, der Runner wiederholt). Ein Mensch kann während einer Animation nicht klicken, und HMUI ignoriert dann manche Aktionen.
-- Dateibasiert statt Netzwerk: Der Spielordner ist ein Volume des Containers, es wird kein Port gebraucht.
+- Bei jedem Neustart des Spiels (`--restart`, `restart`) löscht der Runner die gespeicherten Raum-Einstellungen (`RoomDefaults`, `RoomForbiddenMods` in `UserData/XC/XC.Multiplayer.json`), damit Szenarien nichts voneinander erben. Ohne `--restart` gelten die Werte des vorigen Szenarios weiter. Der Spielordner ist ein Volume des Containers, es wird kein Port gebraucht.
 
 ## Befehle (Plugin)
 | Aktion | Argumente | Ergebnis |
@@ -32,7 +32,7 @@ tools/harness/xcharness.py  ──schreibt──►  <Spiel>/UserData/XC.TestHar
 | `click-cell-button` | `text`, `field` | klickt in der sichtbaren Tabellenzeile mit `text` den Knopf im privaten Feld `field` (z. B. `_useBeatmapButton` der Original-Spielerliste) |
 | `avatar-look` | – | eigenes Avatar-Aussehen des Spiels als `hash:hex;…` (asynchron: erst `ready=false`, dann der Wert) |
 | `set-setting` | `label`, `value` | setzt eine BSML-Listen- oder Zahlen-Einstellung über ihre Beschriftung (`"Round robin"`, `"2"`) |
-| `select-segment` | `text` | wählt das Segment mit diesem Text (z. B. Schwierigkeits-Tabs) wie ein Klick |
+| `select-segment` | `text` | wählt das Segment mit diesem Text (z. B. Schwierigkeits-Tabs) wie ein Klick: über die Zelle selbst, damit auch Zellen reagieren, die Mods anhängen (BSS) |
 | `back` | – | drückt den Zurück-Knopf (Handler des aktiven FlowCoordinators) |
 | `start-level` | `levelId`, `characteristic` (Standard), `difficulty` (Normal), `startTimeSec`, `noFail` (true) | startet ein Solo-Level wie die Song-Auswahl (game-hooks H2); das Ergebnis landet in `state.lastLevelResult` |
 

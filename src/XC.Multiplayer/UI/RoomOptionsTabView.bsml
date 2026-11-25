@@ -1,5 +1,5 @@
 <!-- Content of the "Multiplayer" tab left of the lobby (the game's own tab, selected first): room code,
-     room actions and all room settings. Host = RoomOptionsTab. Scrolls, the tab is as high as "Player Options".
+     the new-code button and all room settings (songs: BetterSongSearch has its own tab; players/leaderboard: tabs below the right screen). Host = RoomOptionsTab. Scrolls, the tab is as high as "Player Options".
      Width 76: the scroll viewport is narrower than the 90-unit panel (scroll bar); wider content was clipped on the left. -->
 <scroll-view xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'>
   <!-- The scroll content does not size its children: the column sizes itself (vertical-fit). -->
@@ -14,12 +14,6 @@
               hover-hint='New room code (the old one stops working)' />
     </horizontal>
 
-    <horizontal spacing='2' child-expand-width='false' child-align='MiddleCenter' pref-height='7'>
-      <button text='Find songs' on-click='open-song-search' active='~has-song-search' pref-width='36' pref-height='7'
-              hover-hint='Find and download songs (BetterSongSearch) without leaving the room' />
-      <button text='~board-text' on-click='toggle-board' active='~has-level' pref-width='36' pref-height='7'
-              hover-hint='Right screen: switch between the players and the leaderboard of the level (ScoreSaber/BeatLeader if installed)' />
-    </horizontal>
 
     <text text='~hint' font-size='3' align='Center' color='#BBBBBB' />
 

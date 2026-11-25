@@ -1,4 +1,7 @@
 #nullable enable
+using System.Collections.Generic;
+using XC.Protocol.Models;
+
 namespace XC.Multiplayer.Config
 {
     /// <summary>Settings of XC Multiplayer, stored in UserData/XC/XC.Multiplayer.json.</summary>
@@ -42,5 +45,15 @@ namespace XC.Multiplayer.Config
 
         /// <summary>Last Quick Play difficulty filter (bit mask Easy = 1 … Expert+ = 16, 0 = all).</summary>
         public byte QuickPlayDifficulties { get; set; }
+
+        /// <summary>
+        /// The host's last room settings (tab "Multiplayer"); a newly created room starts with
+        /// them. Null until the host changed something. <c>IsPublic</c> is not kept: every new
+        /// room starts private, so a code is never listed by surprise.
+        /// </summary>
+        public RoomSettings? RoomDefaults { get; set; }
+
+        /// <summary>The host's last blocked mods (#5), applied to newly created rooms like <see cref="RoomDefaults"/>.</summary>
+        public List<string>? RoomForbiddenMods { get; set; }
     }
 }

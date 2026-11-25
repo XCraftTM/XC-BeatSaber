@@ -3,6 +3,7 @@
 ## [Unveröffentlicht] – 0.1.0
 ### Behoben
 - Lobby: Tab *Environments* wieder da (eigene Umgebungs-Einstellung, gilt im Level).
+- Lobby: Raum-Einstellungen des Hosts werden gespeichert und gelten für jeden neu erstellten Raum (außer *Public room*). Tabs **Lobby / Global** unter der Spielerliste statt *Show leaderboard*; *Find songs* entfällt (BetterSongSearch hat einen eigenen Tab). Der Multiplayer-Tab scrollt wie *Player Options* statt seitenweise. Die Titel-Knöpfe verrutschen nicht mehr, wenn der Code gezeigt wird.
 - Lobby: Die Symbolleiste neben dem Titel war in VR nicht klickbar (lag als Teil der Lobby-Ansicht unter der Titelansicht). Ersetzt durch den Original-Tab **Multiplayer** links (vorausgewählt: Code-Knopf `*****` zum Aufdecken, neuer Code, BetterSongSearch, Rangliste/Spieler, alle Raum-Einstellungen; vorher eigener Tab rechts) und drei Knöpfe in der Titelansicht wie bei MP+ (Schloss zu/offen, neuer Code, Auge), auch im Song-Browser, der jetzt den Lobby-Titel behält.
 - Lobby: Der Host kann Modifier schon vor dem ersten Song wählen; sie gehen mit dem ersten Song an den Server.
 - Raum verlassen: Das Spiel stand bis zu 0,5 s still (`NetManager.Stop` wartete auf den Empfangs-Thread von LiteNetLib); jetzt im Hintergrund. Der Bestätigungsdialog schließt ohne zweite Animation. Gemessen: Modusauswahl nach ~0,35 s.

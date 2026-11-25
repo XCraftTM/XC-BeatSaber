@@ -37,6 +37,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private LobbyControlsPanel _controls = null!;
         private RoomOptionsTab _tab = null!;
         private TitleIcons _titleIcons = null!;
+        private RightScreenSwitcher _switcher = null!;
         private LobbyViewState _view = null!;
         private StatusViewController _status = null!;
         private MultiplayerSettingsViewController _settings = null!;
@@ -66,7 +67,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         [Inject]
         public void Construct(MultiplayerSession session, VanillaViews views, LobbyPresenter presenter, VanillaUiGuard guard,
-            LobbyControlsPanel controls, RoomOptionsTab tab, TitleIcons titleIcons, LobbyViewState view,
+            LobbyControlsPanel controls, RoomOptionsTab tab, TitleIcons titleIcons, RightScreenSwitcher switcher, LobbyViewState view,
             StatusViewController status, MultiplayerSettingsViewController settings, XcLevelSelectionFlowCoordinator levelSelection,
             Multiplayer.Game.V1_40_8.LevelCatalog catalog, Game.Abstractions.ISongBrowserMod songSearch, SongCard songCard, DifficultyPicker difficulties, SiraLog log)
         {
@@ -77,6 +78,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _controls = controls;
             _tab = tab;
             _titleIcons = titleIcons;
+            _switcher = switcher;
             _view = view;
             _status = status;
             _settings = settings;
@@ -119,6 +121,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 SetVanillaOnlyButtonsVisible(true);
                 UseMultiplayerTab(false);
                 _titleIcons.SetVisible(false);
+                _switcher.SetVisible(false);
+                LiftLeaderboard(false);
                 _guard.XcLobbyActive = false;
             }
         }
@@ -205,15 +209,63 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             bool inLobby = isActivated && top == _lobbySetup && childFlowCoordinator == null;
             bool visible = _session.Room != null && (inLobby || inSongBrowser);
             _titleIcons.SetVisible(visible);
+            _switcher.SetVisible(inLobby && _session.Room?.Selection != null);
             if (!visible)
             {
                 return;
             }
 
             _titleIcons.Refresh();
+            _titleIcons.PlaceRightOf(TitleRightEdgeWithCode());
+        }
+
+        /// <summary>
+        /// Where the title text ends while the code is shown. The icons always sit there, so they
+        /// do not jump when the code is shown or hidden (the title is centred and grows both ways).
+        /// </summary>
+        private Vector3 TitleRightEdgeWithCode()
+        {
             _titleText.ForceMeshUpdate();
             Bounds bounds = _titleText.textBounds;
-            _titleIcons.PlaceRightOf(_titleText.rectTransform.TransformPoint(new Vector3(bounds.max.x, bounds.center.y, 0f)));
+            float right = bounds.max.x;
+            int horizontal = (int)_titleText.alignment & HorizontalAlignmentMask;
+            if (horizontal != (int)TMPro.HorizontalAlignmentOptions.Right)
+            {
+                float widthWithCode = _titleText.GetPreferredValues(LobbyTitle(withCode: true)).x;
+                float left = horizontal == (int)TMPro.HorizontalAlignmentOptions.Left ? bounds.min.x : bounds.center.x - widthWithCode / 2f;
+                right = Math.Max(right, left + widthWithCode);
+            }
+
+            return _titleText.rectTransform.TransformPoint(new Vector3(right, bounds.center.y, 0f));
+        }
+
+        /// <summary>TextAlignmentOptions keeps the horizontal part in the low byte.</summary>
+        private const int HorizontalAlignmentMask = 0xFF;
+
+        /// <summary>
+        /// The room options tab scrolls like the "Player Options" tab next to it. BSML's scroll view
+        /// copies the EULA's settings, which moved a whole page per joystick push (straight to the end).
+        /// </summary>
+        private void MatchPlayerOptionsScrolling()
+        {
+            ScrollView? ours = _tab.Root != null ? _tab.Root.GetComponentInChildren<ScrollView>(true) : null;
+            ScrollView? template = FieldAccessor<GameplaySetupViewController, PlayerSettingsPanelController>.Get(_gameplaySetup, "_playerSettingsPanelController").GetComponent<ScrollView>();
+            if (ours == null || template == null)
+            {
+                _log.Warn("Room options scrolling left as it is: scroll view not found.");
+                return;
+            }
+
+            ours._scrollType = template._scrollType;
+            ours._fixedCellSize = template._fixedCellSize;
+            ours._scrollItemRelativeThresholdPosition = template._scrollItemRelativeThresholdPosition;
+            ours._pageStepNormalizedSize = template._pageStepNormalizedSize;
+            foreach (string field in new[] { "_smooth", "_joystickScrollSpeed", "_joystickQuickSnapMaxTime" })
+            {
+                FieldAccessor<ScrollView, float>.Set(ours, field, FieldAccessor<ScrollView, float>.Get(template, field));
+            }
+
+            _log.Info($"Room options scroll like Player Options: {template._scrollType}, joystick {FieldAccessor<ScrollView, float>.Get(template, "_joystickScrollSpeed")}, cell {template._fixedCellSize}.");
         }
 
         protected override void BackButtonWasPressed(ViewController topViewController)
@@ -261,8 +313,11 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _browser = ServerBrowserPresenter.TryCreate(_views, _session, _log);
             _multiplayerTab = FieldAccessor<GameplaySetupViewController, MultiplayerSettingsPanelController>.Get(_gameplaySetup, "_multiplayerSettingsPanelController");
             _tab.AttachTo((RectTransform)_multiplayerTab.transform);
+            MatchPlayerOptionsScrolling();
             FlowCoordinator self = this;
-            TitleViewController title = FieldAccessor<FlowCoordinator, ScreenSystem>.Get(self, "_screenSystem").titleViewController;
+            ScreenSystem screens = FieldAccessor<FlowCoordinator, ScreenSystem>.Get(self, "_screenSystem");
+            _switcher.AttachTo((RectTransform)screens.rightScreen.transform);
+            TitleViewController title = screens.titleViewController;
             _titleText = FieldAccessor<TitleViewController, TMPro.TextMeshProUGUI>.Get(title, "_text");
             _titleIcons.AttachTo(title.rectTransform);
             _controls.AttachTo(_lobbySetup.rectTransform, FieldAccessor<LobbySetupViewController, Button>.Get(_lobbySetup, "_startGameReadyButton").GetComponent<UnityEngine.RectTransform>());
@@ -420,11 +475,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             UpdateLobbyTitle();
         }
 
-        private void OnRightScreenChanged()
-        {
-            _tab.Refresh();
-            ShowRightScreen();
-        }
+        private void OnRightScreenChanged() => ShowRightScreen();
 
         /// <summary>Right screen: the player list, or the leaderboard of the selected level.</summary>
         private void ShowRightScreen()
@@ -444,21 +495,45 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                     _leaderboardLevel = shown;
                     _leaderboard.SetData(key);
                     SetRightScreenViewController(_leaderboard, ViewController.AnimationType.None);
+                    LiftLeaderboard(true);
                     _log.Info($"Leaderboard shown for {selection.SongName}.");
                 }
             }
             else if (rightScreenViewController != _playerList)
             {
                 _leaderboardLevel = string.Empty;
+                LiftLeaderboard(false);
                 SetRightScreenViewController(_playerList, ViewController.AnimationType.None);
                 _presenter.Invalidate();
                 RefreshLobby();
             }
         }
 
+        private Vector2? _leaderboardHomePosition;
+
+        /// <summary>
+        /// The Lobby/Global tabs sit at the bottom of the right screen, where leaderboards like
+        /// BeatLeader show their stats row; in the XC lobby the leaderboard moves up by their height.
+        /// The game's song browser uses the same view, so the old position comes back afterwards.
+        /// </summary>
+        private void LiftLeaderboard(bool lift)
+        {
+            RectTransform rect = _leaderboard.rectTransform;
+            if (lift && _leaderboardHomePosition == null)
+            {
+                _leaderboardHomePosition = rect.anchoredPosition;
+                rect.anchoredPosition += new Vector2(0f, RightScreenSwitcher.ReservedHeightUnits);
+            }
+            else if (!lift && _leaderboardHomePosition is Vector2 home)
+            {
+                rect.anchoredPosition = home;
+                _leaderboardHomePosition = null;
+            }
+        }
+
         private string _leaderboardLevel = string.Empty;
 
-        private string LobbyTitle()
+        private string LobbyTitle(bool withCode = false)
         {
             RoomModel? room = _session.Room;
             if (room == null)
@@ -467,7 +542,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
 
             // Status lives in the title bar; the code only while the player chose to show it.
-            string code = !room.IsQuickPlay && _view.CodeVisible ? $" · {room.Code}" : string.Empty;
+            string code = !room.IsQuickPlay && (withCode || _view.CodeVisible) ? $" · {room.Code}" : string.Empty;
             return $"{PageTitle}{code} · {_controls.RoomStatus}";
         }
 

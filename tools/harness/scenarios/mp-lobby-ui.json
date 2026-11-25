@@ -112,8 +112,8 @@
     },
     {
       "name": "open BetterSongSearch from the lobby",
-      "do": "click",
-      "text": "Find songs"
+      "do": "select-segment",
+      "text": "Better Song Search"
     },
     {
       "name": "BSS shown on top of the lobby",

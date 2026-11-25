@@ -192,6 +192,7 @@ namespace XC.Multiplayer.Session
                 || updated.PerPlayerDifficulty != current.PerPlayerDifficulty || updated.PerPlayerModifiers != current.PerPlayerModifiers)
             {
                 UpdateSettings(updated);
+                RememberRoomSettings(updated);
             }
         }
 
@@ -201,6 +202,47 @@ namespace XC.Multiplayer.Session
             var rules = new RoomRulesPacket();
             rules.ForbiddenModIds.AddRange(forbiddenModIds.Take(ProtocolInfo.MaxForbiddenMods));
             _connection?.Send(rules);
+            Config.RoomForbiddenMods = rules.ForbiddenModIds.ToList();
+            SaveConfig();
+        }
+
+        /// <summary>Keeps the host's choice for the next room he creates (not the public flag).</summary>
+        private void RememberRoomSettings(RoomSettings settings)
+        {
+            RoomSettings remembered = settings.Copy();
+            remembered.IsPublic = false;
+            Config.RoomDefaults = remembered;
+            SaveConfig();
+        }
+
+        /// <summary>
+        /// A room we just created starts with the host's last settings and blocked mods. The
+        /// server checks and clamps them like any other change.
+        /// </summary>
+        private void ApplyRememberedRoomSettings(RoomModel room)
+        {
+            if (Config.RoomDefaults is RoomSettings saved)
+            {
+                RoomSettings settings = room.Settings.Copy();
+                settings.ResultsTimeoutSec = saved.ResultsTimeoutSec;
+                settings.AllowScoreSubmission = saved.AllowScoreSubmission;
+                settings.Layout = saved.Layout;
+                settings.CountdownSec = saved.CountdownSec;
+                settings.SkipResults = saved.SkipResults;
+                settings.SongSelection = saved.SongSelection;
+                settings.PerPlayerDifficulty = saved.PerPlayerDifficulty;
+                settings.PerPlayerModifiers = saved.PerPlayerModifiers;
+                UpdateSettings(settings);
+                _log.Info("New room uses the last room settings.");
+            }
+
+            if (Config.RoomForbiddenMods is { Count: > 0 } mods)
+            {
+                var rules = new RoomRulesPacket();
+                rules.ForbiddenModIds.AddRange(mods.Take(ProtocolInfo.MaxForbiddenMods));
+                _connection?.Send(rules);
+                _log.Info($"New room blocks the last blocked mods: {string.Join(", ", mods)}.");
+            }
         }
 
         /// <summary>Suggests a level and/or modifiers to the host (replaces the own suggestion).</summary>
@@ -444,9 +486,16 @@ namespace XC.Multiplayer.Session
 
         internal void HandleRoomState(RoomStatePacket state)
         {
+            // A host key means we created this room (CreateRoom), not joined someone else's.
+            bool createdByUs = _pendingJoin is (_, string hostKey) && hostKey.Length > 0;
             _pendingJoin = null;
             Room = new RoomModel(state, _connection?.PlayerId ?? 0);
             _log.Info($"Joined room {state.RoomCode} with {state.Players.Count} player(s).");
+            if (createdByUs && Room.IsHost && !Room.IsQuickPlay)
+            {
+                ApplyRememberedRoomSettings(Room);
+            }
+
             SetStatus(SessionStatus.InRoom);
         }
 

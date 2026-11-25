@@ -101,7 +101,24 @@ def restart_game_windows():
     wait_for_menu(STARTUP_TIMEOUT_SEC)
 
 
+def forget_room_defaults():
+    """XC remembers the host's last room settings across sessions; scenarios must not inherit
+    them from each other (e.g. blocked mods), so every restart starts with the defaults."""
+    path = os.path.join(GAME_DIR, "UserData", "XC", "XC.Multiplayer.json")
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8-sig") as f:
+        config = json.load(f)
+    if config.get("RoomDefaults") is None and not config.get("RoomForbiddenMods"):
+        return
+    config["RoomDefaults"] = None
+    config["RoomForbiddenMods"] = None
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(config, f, indent=2)
+
+
 def restart_game():
+    forget_room_defaults()
     if IS_WINDOWS:
         restart_game_windows()
         return
