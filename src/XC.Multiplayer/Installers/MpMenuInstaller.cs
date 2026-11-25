@@ -18,6 +18,7 @@ namespace XC.Multiplayer.Installers
             Container.Bind<ILevelLauncher>().To<LevelLauncher>().AsSingle();
             Container.BindInterfacesTo<RoundLauncher>().AsSingle();
             Container.BindInterfacesTo<MapAvailabilityReporter>().AsSingle();
+            Container.BindInterfacesTo<MapShareUploader>().AsSingle();
             Container.Bind<ILobbyMusic>().To<LobbyMusic>().AsSingle();
             Container.BindInterfacesTo<LobbyMusicController>().AsSingle();
             Container.BindInterfacesTo<LobbySounds>().AsSingle();

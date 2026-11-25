@@ -84,6 +84,18 @@ namespace XC.Server.Configuration
         /// </summary>
         public int QuickPlayPartialReadyWaitSec { get; set; } = 30;
 
+        /// <summary>Map sharing (maps not on BeatSaver): largest archive in MB.</summary>
+        public int MaxSharedMapMb { get; set; } = 50;
+
+        /// <summary>Map sharing: all cached archives together, MB (oldest are dropped first).</summary>
+        public int SharedMapCacheMb { get; set; } = 300;
+
+        /// <summary>Map sharing: how long an archive stays downloadable, minutes.</summary>
+        public int SharedMapLifetimeMin { get; set; } = 60;
+
+        /// <summary>Map sharing: how long the server waits for the asked player to upload, seconds.</summary>
+        public int MapShareUploadTimeoutSec { get; set; } = 60;
+
         /// <summary>Returns the UDP port clients should connect to.</summary>
         public int GetPublicUdpPort(int actualPort) => PublicUdpPort > 0 ? PublicUdpPort : actualPort;
     }

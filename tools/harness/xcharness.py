@@ -312,6 +312,59 @@ def substitute(value, variables):
     return value
 
 
+def download_beatsaver_zip(key, out_dir):
+    """Downloads a BeatSaver map zip (for bots that need the notes: --note-map)."""
+    import urllib.request
+    req = urllib.request.Request(f"https://api.beatsaver.com/maps/id/{key}", headers={"User-Agent": "XC-Harness/0.1"})
+    url = json.load(urllib.request.urlopen(req, timeout=30))["versions"][0]["downloadURL"]
+    path = os.path.join(out_dir, f"{key}.zip")
+    with open(path, "wb") as f:
+        f.write(urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "XC-Harness/0.1"}), timeout=60).read())
+    return path
+
+
+def make_shared_test_map(key, out_dir, requirements=None, tag="XC share test"):
+    """A map that is NOT on BeatSaver (map sharing test): the BeatSaver map `key` with a
+    changed Info.dat, so it gets a new SongCore hash. Returns (hash, zip path). Also removes an
+    earlier shared copy from the game so it has to be shared again. Mod requirements are
+    replaced by `requirements` (default: only those XC accepts from other players)."""
+    import hashlib, io, urllib.request, zipfile
+    req = urllib.request.Request(f"https://api.beatsaver.com/maps/id/{key}", headers={"User-Agent": "XC-Harness/0.1"})
+    meta = json.load(urllib.request.urlopen(req, timeout=30))
+    url = meta["versions"][0]["downloadURL"]
+    data = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "XC-Harness/0.1"}), timeout=60).read()
+    src = zipfile.ZipFile(io.BytesIO(data))
+    files = {n.split("/")[-1]: src.read(n) for n in src.namelist() if not n.endswith("/")}
+    info_name = next(n for n in files if n.lower() == "info.dat")
+    info = json.loads(files[info_name].decode("utf-8-sig"))
+    info["_songSubName"] = (info.get("_songSubName", "") + f" ({tag})").strip()
+    allowed = {"chroma", "noodle extensions", "mapping extensions"}
+    for beatmap_set in info["_difficultyBeatmapSets"]:
+        for beatmap in beatmap_set["_difficultyBeatmaps"]:
+            custom = beatmap.get("_customData")
+            if custom is not None and "_requirements" in custom:
+                custom["_requirements"] = list(requirements) if requirements is not None else \
+                    [r for r in custom["_requirements"] if r.lower() in allowed]
+    info_text = json.dumps(info, indent=2)
+    files[info_name] = info_text.encode("utf-8")
+    # SongCore: SHA-1 over the Info.dat text plus every difficulty file in Info.dat order.
+    sha = hashlib.sha1(info_text.encode("utf-8"))
+    for beatmap_set in info["_difficultyBeatmapSets"]:
+        for beatmap in beatmap_set["_difficultyBeatmaps"]:
+            if beatmap["_beatmapFilename"] in files:
+                sha.update(files[beatmap["_beatmapFilename"]])
+    h = sha.hexdigest().upper()
+    zip_path = os.path.join(out_dir, f"shared-{h}.zip")
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as out:
+        for name, content in files.items():
+            out.writestr(name, content)
+    shared = os.path.join(GAME_DIR, "Beat Saber_Data", "CustomLevels", f"XC shared {h}")
+    if os.path.isdir(shared):
+        import shutil
+        shutil.rmtree(shared)
+    return h, zip_path
+
+
 def capture(spec, variables, timeout):
     """Waits until a visible text (or, with "source": "log", a game log line) matches
     spec['regex'] and stores group 1 as spec['var']."""
@@ -361,6 +414,16 @@ def run_step(step, log, out_dir, variables=None, bots=None):
                 return data["look"][:40]
             time.sleep(0.5)
         raise StepFailed("avatar look not ready")
+    if "download_map" in step:
+        spec = step["download_map"]
+        variables[spec.get("var", "mapzip")] = download_beatsaver_zip(spec["key"], out_dir)
+        return variables[spec.get("var", "mapzip")]
+    if "make_shared_test_map" in step:
+        spec = step["make_shared_test_map"]
+        h, zip_path = make_shared_test_map(spec.get("key", "43a1f"), out_dir, spec.get("requirements"), spec.get("tag", f"XC share test {int(time.time()) % 100000}"))
+        variables[spec.get("var", "hash")] = h
+        variables[spec.get("zip_var", "zip")] = zip_path
+        return h
     if "delete_custom_level" in step:
         # Removes test downloads so the next run downloads again; only folders starting with the given BeatSaver key.
         key = step["delete_custom_level"]
@@ -438,7 +501,7 @@ def run_scenario(path, restart, out_root):
     if restart or not game_running() or "gameplay" in safe_contexts():
         restart_game()
     else:
-        wait_for_menu(30)
+        wait_for_menu(60)
     log = LogWatcher()
     variables, bots = {}, Bots(out_dir)
     results, failed = [], False

@@ -7,17 +7,49 @@ namespace XC.Core.UI
     /// <summary>
     /// BSML host for one row of the module list (used by the for-each macro).
     /// </summary>
-    internal sealed class ModuleListItem
+    internal sealed class ModuleListItem : System.ComponentModel.INotifyPropertyChanged
     {
         private readonly ModuleDescriptor _descriptor;
         private readonly ModuleRegistry _registry;
         private readonly System.Action<System.Type> _openPage;
+        private readonly System.Action<string, System.Type> _openSettings;
+        private readonly Api.IXcModuleStatus? _status;
 
-        public ModuleListItem(ModuleDescriptor descriptor, ModuleRegistry registry, System.Action<System.Type> openPage)
+        public ModuleListItem(ModuleDescriptor descriptor, ModuleRegistry registry, System.Action<System.Type> openPage,
+            System.Action<string, System.Type> openSettings, Api.IXcModuleStatus? status)
         {
             _descriptor = descriptor;
             _registry = registry;
             _openPage = openPage;
+            _openSettings = openSettings;
+            _status = status;
+            if (_status != null)
+            {
+                // Lives as long as the list (rebuilt when the XC menu opens); a stale handler only notifies.
+                _status.StatusChanged += () => PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Status)));
+            }
+        }
+
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+        /// <summary>Live status line of the module (e.g. connection), empty for none.</summary>
+        [UIValue("status")]
+        public string Status => _descriptor.State == ModuleState.Enabled ? _status?.StatusText ?? string.Empty : string.Empty;
+
+        [UIValue("has-status")]
+        public bool HasStatus => _status != null;
+
+        /// <summary>True if the module has a settings view and is enabled.</summary>
+        [UIValue("has-settings")]
+        public bool HasSettings => _descriptor.SettingsViews.Count > 0 && _descriptor.State == ModuleState.Enabled;
+
+        [UIAction("open-settings")]
+        public void OpenSettings()
+        {
+            if (_descriptor.SettingsViews.Count > 0)
+            {
+                _openSettings($"{_descriptor.Module.DisplayName} · {_descriptor.SettingsViews[0].Title}", _descriptor.SettingsViews[0].ViewControllerType);
+            }
         }
 
         [UIValue("label")]

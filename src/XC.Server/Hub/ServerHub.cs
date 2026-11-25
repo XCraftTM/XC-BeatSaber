@@ -39,6 +39,7 @@ namespace XC.Server.Hub
         private readonly IPacketSink _sink;
         private readonly ILogger<ServerHub> _logger;
         private readonly RoomRegistry _rooms;
+        private readonly Sharing.MapShareStore _maps;
 
         // Host rights of replaced sessions, by user id (see ReplaceOlderSessionsOf).
         private const long ReconnectHostGraceMs = 60_000;
@@ -52,6 +53,9 @@ namespace XC.Server.Hub
             _sink = sink;
             _logger = loggerFactory.CreateLogger<ServerHub>();
             _rooms = new RoomRegistry(_options, sink, loggerFactory);
+            const long Mb = 1024L * 1024;
+            _maps = new Sharing.MapShareStore(_options.MaxSharedMapMb * Mb, _options.SharedMapCacheMb * Mb,
+                _options.SharedMapLifetimeMin * 60_000L, _options.MapShareUploadTimeoutSec * 1000L);
         }
 
         /// <summary>Server build version reported to clients.</summary>
@@ -144,6 +148,86 @@ namespace XC.Server.Hub
                 }
 
                 _rooms.Tick(nowMs);
+                foreach ((string hash, IReadOnlyCollection<int> waiting) in _maps.Expire(nowMs))
+                {
+                    _logger.LogInformation("Map share {Hash}: upload timed out.", hash);
+                    NotifyMapShare(hash, waiting, available: false);
+                }
+            }
+        }
+
+        /// <summary>PUT /maps/{hash}?token=…: stores a shared map. False if the token or size is not accepted.</summary>
+        public bool AcceptSharedMap(string hash, string token, byte[] data)
+        {
+            lock (_gate)
+            {
+                hash = hash.ToUpperInvariant();
+                IReadOnlyCollection<int>? waiting = _maps.Complete(hash, token, data, _clock.NowMs);
+                if (waiting == null)
+                {
+                    return false;
+                }
+
+                _logger.LogInformation("Map share {Hash}: {Bytes} bytes uploaded, {Count} player(s) waiting.", hash, data.Length, waiting.Count);
+                NotifyMapShare(hash, waiting, available: true);
+                return true;
+            }
+        }
+
+        /// <summary>GET /maps/{hash}: the shared archive, or null.</summary>
+        public byte[]? GetSharedMap(string hash)
+        {
+            lock (_gate)
+            {
+                return _maps.Get(hash.ToUpperInvariant(), _clock.NowMs);
+            }
+        }
+
+        /// <summary>Largest accepted shared archive (PUT body limit).</summary>
+        public long MaxSharedMapBytes => _maps.MaxMapBytes;
+
+        /// <summary>
+        /// A player lacks the room's map and BeatSaver does not have it: ask a member who has it
+        /// to upload it. Only the room's current selection can be requested.
+        /// </summary>
+        private ErrorCode? HandleMapShareRequest(PlayerSession session, Room room, string requestedHash)
+        {
+            string hash = requestedHash.ToUpperInvariant();
+            if (!Sharing.MapShareStore.IsValidHash(hash) || room.Selection?.Level.CustomLevelHash?.ToUpperInvariant() != hash)
+            {
+                return ErrorCode.InvalidState;
+            }
+
+            if (_maps.Get(hash, _clock.NowMs) != null)
+            {
+                NotifyMapShare(hash, new[] { session.SessionId }, available: true);
+                return null;
+            }
+
+            if (_maps.IsUploadPending(hash))
+            {
+                _maps.AddWaiting(hash, session.SessionId);
+                return null;
+            }
+
+            RoomMember? holder = room.Members.FirstOrDefault(m => m.PlayerId != session.SessionId && m.MapAvailability == MapAvailability.Ready);
+            if (holder == null)
+            {
+                NotifyMapShare(hash, new[] { session.SessionId }, available: false);
+                return null;
+            }
+
+            string token = _maps.RequestUpload(hash, holder.PlayerId, session.SessionId, _clock.NowMs);
+            _sink.Send(holder.PlayerId, new UploadMapSharePacket { Hash = hash, Token = token });
+            _logger.LogInformation("Map share {Hash}: asked player {Holder} to upload for {Requester}.", hash, holder.PlayerId, session.SessionId);
+            return null;
+        }
+
+        private void NotifyMapShare(string hash, IEnumerable<int> playerIds, bool available)
+        {
+            foreach (int id in playerIds)
+            {
+                _sink.Send(id, new MapShareStatusPacket { Hash = hash, Available = available });
             }
         }
 
@@ -272,6 +356,8 @@ namespace XC.Server.Hub
                 RoomRulesPacket p => room.UpdateRules(id, p.ForbiddenModIds),
                 SuggestPacket p => room.Suggest(id, p.Suggestion, nowMs),
                 SetPlayerOptionsPacket p => room.SetPlayerOptions(id, p.Options),
+                MapProgressPacket p => room.RelayMapProgress(id, p.Percent),
+                RequestMapSharePacket p => HandleMapShareRequest(session, room, p.Hash),
                 KickPlayerPacket p => room.Kick(id, p.PlayerId, nowMs),
                 TransferHostPacket p => room.TransferHost(id, p.PlayerId),
                 StartRequestPacket p => room.RequestStart(id, p.Force, nowMs),
@@ -280,6 +366,7 @@ namespace XC.Server.Hub
                 LevelFinishedPacket p => room.Round.OnLevelFinished(id, p.Result, nowMs),
                 JoinRoundPacket _ => room.Round.OnJoinRound(id),
                 PoseUpdatePacket p => room.RelayPose(id, p.Pose),
+                NoteEventsPacket p => room.Round.OnNoteEvents(id, p.Events),
                 RerollCodePacket _ => id != room.HostPlayerId ? ErrorCode.NotHost : _rooms.Reroll(room) ? (ErrorCode?)null : ErrorCode.Unknown,
                 _ => ErrorCode.InvalidPacket,
             };

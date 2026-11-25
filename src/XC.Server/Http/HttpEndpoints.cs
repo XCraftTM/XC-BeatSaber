@@ -48,6 +48,12 @@ namespace XC.Server.Http
             app.MapGet("/status", GetStatusAsync);
             app.MapPost("/rooms", CreateRoomAsync).RequireRateLimiting(RoomCreationPolicy);
             app.MapGet("/rooms", (ServerHub hub) => Results.Ok(hub.GetPublicRooms()));
+            app.MapPut("/maps/{hash}", UploadMapAsync);
+            app.MapGet("/maps/{hash}", (string hash, ServerHub hub) =>
+            {
+                byte[]? data = hub.GetSharedMap(hash);
+                return data == null ? Results.NotFound() : Results.File(data, "application/zip", hash + ".zip");
+            });
             app.MapPost("/quickplay", QuickPlayAsync).RequireRateLimiting(RoomCreationPolicy);
             app.MapGet("/rooms/{code}", (string code, ServerHub hub) =>
             {
@@ -70,6 +76,29 @@ namespace XC.Server.Http
                 rooms,
                 players,
             });
+        }
+
+        /// <summary>PUT /maps/{hash}?token=…: a player uploads a map the server asked for (one-time token).</summary>
+        private static async System.Threading.Tasks.Task<IResult> UploadMapAsync(string hash, string? token, HttpRequest request, ServerHub hub)
+        {
+            if (string.IsNullOrEmpty(token) || request.ContentLength > hub.MaxSharedMapBytes)
+            {
+                return Results.BadRequest();
+            }
+
+            using var body = new System.IO.MemoryStream();
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await request.Body.ReadAsync(buffer, 0, buffer.Length)) > 0)
+            {
+                body.Write(buffer, 0, read);
+                if (body.Length > hub.MaxSharedMapBytes)
+                {
+                    return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+                }
+            }
+
+            return hub.AcceptSharedMap(hash, token, body.ToArray()) ? Results.NoContent() : Results.BadRequest();
         }
 
         /// <summary>POST /quickplay?difficulties=&lt;mask&gt; → code of an open Quick Play room.</summary>

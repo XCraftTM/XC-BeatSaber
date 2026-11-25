@@ -113,6 +113,23 @@ namespace XC.Server.Rooms
             return null;
         }
 
+        /// <summary>
+        /// A participant's note events (live replay): relayed to everybody else in the room,
+        /// spectators included. Ignored outside a running round or from non-participants.
+        /// </summary>
+        public ErrorCode? OnNoteEvents(int playerId, System.Collections.Generic.IReadOnlyList<NoteEvent> events)
+        {
+            if (Phase != RoomPhase.Playing || !IsActiveParticipant(playerId))
+            {
+                return null;   // late batches right after the round are harmless
+            }
+
+            var relay = new PlayerNoteEventsPacket { PlayerId = playerId };
+            relay.Events.AddRange(events);
+            _room.Broadcast(relay, exceptPlayerId: playerId);
+            return null;
+        }
+
         /// <summary>A participant reports the load result.</summary>
         public ErrorCode? OnLevelLoaded(int playerId, bool success, long nowMs)
         {

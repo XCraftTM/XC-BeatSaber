@@ -70,6 +70,42 @@ namespace XC.Multiplayer.Session
             return result;
         }
 
+        /// <summary>PUT /maps/{hash}?token=… (map sharing: the asked holder uploads).</summary>
+        public async Task UploadSharedMapAsync(string baseUrl, string hash, string token, byte[] archive)
+        {
+            using var content = new ByteArrayContent(archive);
+            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/zip");
+            using HttpResponseMessage response = await _http.PutAsync(Combine(baseUrl, $"maps/{hash}?token={Uri.EscapeDataString(token)}"), content).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+        }
+
+        /// <summary>GET /maps/{hash} with progress 0..1 (size limited).</summary>
+        public async Task<byte[]> DownloadSharedMapAsync(string baseUrl, string hash, long maxBytes, IProgress<float>? progress)
+        {
+            using HttpResponseMessage response = await _http.GetAsync(Combine(baseUrl, $"maps/{hash}"), HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            long? total = response.Content.Headers.ContentLength;
+            using System.IO.Stream stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            using var buffer = new System.IO.MemoryStream();
+            var chunk = new byte[64 * 1024];
+            int read;
+            while ((read = await stream.ReadAsync(chunk, 0, chunk.Length).ConfigureAwait(false)) > 0)
+            {
+                buffer.Write(chunk, 0, read);
+                if (buffer.Length > maxBytes)
+                {
+                    throw new InvalidOperationException("Shared map is too large.");
+                }
+
+                if (total is long size && size > 0)
+                {
+                    progress?.Report((float)buffer.Length / size);
+                }
+            }
+
+            return buffer.ToArray();
+        }
+
         public void Dispose() => _http.Dispose();
 
         private static string Combine(string baseUrl, string path) => baseUrl.TrimEnd('/') + "/" + path;

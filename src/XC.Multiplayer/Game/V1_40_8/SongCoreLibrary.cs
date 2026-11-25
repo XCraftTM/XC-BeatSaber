@@ -16,6 +16,17 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         public string CustomLevelsPath { get; } = Path.Combine(UnityGame.InstallPath, "Beat Saber_Data", "CustomLevels");
 
+        /// <remarks>
+        /// SongCore keeps the folder per level id in CustomLevelLoader._loadedBeatmapSaveData
+        /// (private, docs/game-hooks.md H12). Verified: 1.40.8 / SongCore 3.15.3.
+        /// </remarks>
+        public string? FolderOf(string levelId)
+        {
+            var loaded = FieldAccessor<CustomLevelLoader, System.Collections.Generic.Dictionary<string, CustomLevelLoader.LoadedSaveData>>
+                .Get(Loader.CustomLevelLoader, "_loadedBeatmapSaveData");
+            return loaded.TryGetValue(levelId, out CustomLevelLoader.LoadedSaveData data) ? data.customLevelFolderInfo.folderPath : null;
+        }
+
         public async Task RefreshAsync()
         {
             var done = new TaskCompletionSource<bool>();

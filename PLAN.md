@@ -225,7 +225,7 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 ### Phase 1 – XC Core
 - [x] Plugin-Grundgerüst, Logging, Config, Modul-Registry (`IXcModule`) – baut, nicht im Spiel getestet
 - [x] XC-Menü-Button, Flow-Coordinator, Modul-Liste mit Schaltern, Aqua-Farben
-- [ ] Einstellungsseiten pro Modul
+- [x] Einstellungsseiten pro Modul (`AddSettingsView`) + Statuszeile (`IXcModuleStatus`)
 - [x] Fehler-Isolation pro Modul (nicht im Spiel getestet)
 - [x] Beispielmodul `XC.Sample` (Vorlage + Test des Systems)
 - **Fertig, wenn:** Beispielmodul lässt sich im Spiel an-/abschalten; Doku `module-system.md` steht.
@@ -235,7 +235,7 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 - [x] `XC.Server`: REST `/status`, `/rooms`, UDP-Sessions, Docker-Image
 - [ ] Deployment auf Rootserver (nach Freigabe)
 - [x] Client: Verbindung, Zeit-Sync (`XcConnection`, spielunabhängig)
-- [ ] Verbindungsstatus im XC-Menü
+- [x] Verbindungsstatus im XC-Menü (Statuszeile des Moduls)
 - [x] `XC.FakeClient` (verbinden, Raum betreten, Runde spielen)
 - **Fertig, wenn:** Spiel + FakeClient im selben Raum, Zeit-Offset stabil (Streuung < ~10 ms).
 
@@ -270,9 +270,9 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 
 ### Phase 8 – #3 Zuschauen (Live-Replay)
 - [x] Zuschauer-Modus Stufe A (eigene Säbel/Score aus, keine Noten, Avatar des Zielspielers) – automatisch getestet (`mp-spectate`)
-- [ ] Stufe B: Noten-Ereignis-Stream (Live-Replay mit Noten), Puffer-Verzögerung
+- [x] Stufe B: Noten-Ereignis-Stream (Live-Replay mit Noten) – automatisch getestet (`mp-spectate-replay`); Puffer-Verzögerung noch offen
 - [x] Positionierung hinter-rechts, Umschalten zwischen Spielern (*Previous*/*Next*)
-- [ ] Tests mit Noodle/Chroma-Maps
+- [x] Tests mit Noodle/Chroma-Maps: 43a1f (Chroma + Noodle, v3) in Runde (`mp-map-share`) und beim Zuschauen mit Live-Replay (`mp-spectate-replay`) ohne Fehler; Maps mit Vivify werden bei der Weitergabe abgelehnt (lädt Asset-Bundles)
 
 ### Phase 9 – Polish & Release (privat für Freunde)
 - [x] README/Installation (Release-Zip mit Anleitung, `tools/scripts/package_release.py`), CHANGELOG, Versions-Matrix
@@ -281,13 +281,13 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 - [ ] Optional: Verteilung über XC Conduit
 
 ### Ideen aus BeatUpRcelyte (Unlicense, Bericht vom 25.11.2026)
-- [ ] Download-Fortschritt pro Spieler in der Spielerliste (Status + Prozent, unzuverlässig mit Sequenznummer, Endzustand zuverlässig)
-- [ ] Map-Weitergabe zwischen Spielern für Maps, die nicht auf BeatSaver sind (Blöcke + SHA-256, Größenlimit, nur Mod-Requirements von einer Positivliste)
+- [x] Download-Fortschritt pro Spieler in der Spielerliste (Status + Prozent, unzuverlässig mit Sequenznummer, Endzustand zuverlässig)
+- [x] Map-Weitergabe zwischen Spielern (über den Server per HTTP statt Peer-to-Peer) für Maps, die nicht auf BeatSaver sind (Blöcke + SHA-256, Größenlimit, nur Mod-Requirements von einer Positivliste)
 - [x] Schwierigkeit/Modifier pro Spieler (Raumoption) und „Schwierigkeit wechseln" im Pausenmenü (umgesetzt über Wiedereinstieg wie Jump-in)
 - [x] Weitere Song-Modi: Host, Abstimmung, reihum, zufälliger Spieler (Server-Pool offen)
 - [x] Posen/Scores an überlastete Verbindungen auslassen, wenn deren Reliable-Queue staut
 - [x] Wiederverbinden mit derselben User-ID ersetzt die alte Sitzung sofort
-- [x] Host-Option: Countdown-Länge, Ergebnisse überspringen · [ ] Option „Noten der anderen ausblenden" (mit Stufe B)
+- [x] Host-Option: Countdown-Länge, Ergebnisse überspringen · [x] Option „Noten der anderen ausblenden" (*Others' notes*)
 
 ### Später
 - Port auf 1.44.1 (neue Adapter `Game/V1_44_1`), weitere XC-Module, Steam-Ticket-Auth, Democracy-/Abstimmungs-Modus, Replays speichern (fällt aus dem Zuschauen fast gratis ab), Noten der anderen auf ihren Bahnen (braucht den Noten-Ereignis-Stream aus Phase 8 Stufe B).

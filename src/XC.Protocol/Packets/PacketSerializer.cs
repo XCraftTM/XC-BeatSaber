@@ -116,6 +116,11 @@ namespace XC.Protocol.Packets
             Register(() => new PickerChangedPacket());
             Register(() => new SetPlayerOptionsPacket());
             Register(() => new PlayerOptionsPacket());
+            Register(() => new MapProgressPacket());
+            Register(() => new PlayerMapProgressPacket());
+            Register(() => new RequestMapSharePacket());
+            Register(() => new MapShareStatusPacket());
+            Register(() => new UploadMapSharePacket());
 
             Register(() => new StartRequestPacket());
             Register(() => new LoadLevelPacket());
@@ -128,6 +133,8 @@ namespace XC.Protocol.Packets
             Register(() => new JoinRoundPacket());
             Register(() => new PoseUpdatePacket());
             Register(() => new PlayerPosePacket());
+            Register(() => new NoteEventsPacket());
+            Register(() => new PlayerNoteEventsPacket());
         }
 
         private void Register(Func<IXcPacket> factory)

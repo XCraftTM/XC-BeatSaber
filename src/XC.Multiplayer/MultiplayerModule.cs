@@ -25,6 +25,8 @@ namespace XC.Multiplayer
             builder.InstallInMenu<MpMenuInstaller>();
             builder.InstallInGameplay<MpGameplayInstaller>();
             builder.AddMenuPage<XcLobbyFlowCoordinator>("Multiplayer");
+            builder.AddSettingsView<UI.MultiplayerSettingsViewController>("Settings");
+            builder.SetStatusProvider<UI.MultiplayerStatus>();
         }
     }
 }

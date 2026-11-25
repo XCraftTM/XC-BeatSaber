@@ -11,5 +11,8 @@ namespace XC.Multiplayer.Game.Abstractions
 
         /// <summary>Rescans custom levels; completes when the game knows the new ones.</summary>
         Task RefreshAsync();
+
+        /// <summary>Folder of a loaded custom level, or null (map sharing: the holder packs it).</summary>
+        string? FolderOf(string levelId);
     }
 }

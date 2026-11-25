@@ -257,5 +257,18 @@ namespace XC.Server.Tests
             f.Send(7, new JoinRoomPacket { RoomCode = code });
             Assert.Equal(7, f.Sink.LastTo<HostChangedPacket>(2).HostPlayerId);
         }
+    
+        [Fact]
+        public void MapProgress_IsRelayedToTheOthers_Clamped()
+        {
+            var f = new HubFixture();
+            f.CreateRoomWithPlayers(2);
+            f.Send(2, new MapProgressPacket { Percent = 250 });
+
+            PlayerMapProgressPacket atHost = f.Sink.LastTo<PlayerMapProgressPacket>(1);
+            Assert.Equal(2, atHost.PlayerId);
+            Assert.Equal(100, atHost.Percent);
+            Assert.Empty(f.Sink.To<PlayerMapProgressPacket>(2));
+        }
     }
 }

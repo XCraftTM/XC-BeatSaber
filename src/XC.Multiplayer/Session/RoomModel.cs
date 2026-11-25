@@ -20,6 +20,7 @@ namespace XC.Multiplayer.Session
         private readonly Dictionary<int, AvatarLook> _avatarLooks = new Dictionary<int, AvatarLook>();
         private readonly Dictionary<int, int> _roundTripsMs = new Dictionary<int, int>();
         private readonly Dictionary<int, PlayerOptions> _options = new Dictionary<int, PlayerOptions>();
+        private readonly Dictionary<int, int> _downloadPercent = new Dictionary<int, int>();
         private readonly Dictionary<int, (PlayerPose Pose, float ReceivedTime)> _poses = new Dictionary<int, (PlayerPose, float)>();
 
         internal RoomModel(RoomStatePacket state, int localPlayerId)
@@ -116,6 +117,9 @@ namespace XC.Multiplayer.Session
             };
         }
 
+        /// <summary>Map download progress per player (0–100), only while they download.</summary>
+        public IReadOnlyDictionary<int, int> DownloadPercent => _downloadPercent;
+
         /// <summary>Round-trip time per player in milliseconds (server measured, every 2 s).</summary>
         public IReadOnlyDictionary<int, int> RoundTripsMs => _roundTripsMs;
 
@@ -158,6 +162,7 @@ namespace XC.Multiplayer.Session
             _avatarLooks.Remove(playerId);
             _roundTripsMs.Remove(playerId);
             _options.Remove(playerId);
+            _downloadPercent.Remove(playerId);
         }
 
         internal void ApplyPlayerState(PlayerStateChangedPacket packet)
@@ -182,6 +187,8 @@ namespace XC.Multiplayer.Session
         internal void SetRoundTrip(int playerId, int roundTripMs) => _roundTripsMs[playerId] = roundTripMs;
 
         internal void SetOptions(int playerId, PlayerOptions options) => _options[playerId] = options;
+
+        internal void SetDownloadProgress(int playerId, int percent) => _downloadPercent[playerId] = percent;
 
         internal void SetSuggestion(int playerId, Suggestion suggestion)
         {

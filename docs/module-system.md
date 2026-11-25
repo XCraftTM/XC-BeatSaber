@@ -63,7 +63,9 @@ Binden: `Container.BindInterfacesAndSelfTo<MyBehaviour>().AsSingle();`
 
 **Seiten von außerhalb öffnen:** `IXcPages.OpenFromMainMenu<TPage>()` (im Menü-Kontext injizieren) zeigt eine Seite direkt aus dem Hauptmenü; `Close()` kehrt dann dorthin zurück (z. B. XC Multiplayer auf dem Knopf „Online“).
 
-Einstellungs-Views pro Modul folgen, wenn das XC-Menü steht (`AddSettingsView<T>()`).
+**Einstellungen pro Modul:** `builder.AddSettingsView<TViewController>("Titel")` zeigt in der Modulzeile des XC-Menüs ein Zahnrad; es öffnet den View-Controller (vom Menü-Installer des Moduls gebunden, z. B. `FromNewComponentAsViewController`) im XC-Menü, Zurück führt in die Liste.
+
+**Statuszeile:** `builder.SetStatusProvider<TStatus>()` mit `TStatus : IXcModuleStatus` (`StatusText`, `StatusChanged`) zeigt unter der Beschreibung eine Live-Zeile (Multiplayer: „● Online · private room · 3 player(s) · 12 ms"). `TStatus` wird im App-Installer des Moduls als es selbst gebunden.
 
 ## Neues Modul anlegen
 1. `src/XC.<Name>/XC.<Name>.csproj` mit `<Import Project="../Client.Build.props" />`, Referenz auf `XC.Core`.

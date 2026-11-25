@@ -37,6 +37,12 @@ namespace XC.Core.Modules
         /// <summary>Pages this module adds to the XC menu (title, flow coordinator type).</summary>
         internal List<(string Title, Type FlowCoordinatorType)> MenuPages { get; } = new List<(string, Type)>();
 
+        /// <summary>Settings views shown from the module's gear button in the XC menu.</summary>
+        internal List<(string Title, Type ViewControllerType)> SettingsViews { get; } = new List<(string, Type)>();
+
+        /// <summary>Type of the module's status provider (<see cref="Api.IXcModuleStatus"/>), or null.</summary>
+        internal Type? StatusProviderType { get; set; }
+
         internal void RaiseEnabledChanged() => EnabledChanged?.Invoke(State == ModuleState.Enabled);
 
         internal void AddInstaller(InstallLocation location, Type installerType) =>

@@ -49,6 +49,8 @@ JSON-Dateien unter `tools/harness/scenarios/`. Schritte:
 | `{"spawn_bots": {"room": "${code}", "count": 2, "song_sec": 60}}` | startet `XC.FakeClient`-Bots gegen den Dev-Server (`xc-server-dev`), Log `bots-<name>.log` |
 | `{"expect_bot_log": "regex"}` | wartet auf eine Zeile im Bot-Log |
 | `{"capture_bot_log": {"bots": "Host", "regex": "…(x)…", "var": "code"}}` | liest einen Wert aus dem Bot-Log (z. B. den Raum-Code, wenn ein Bot Host ist) |
+| `{"make_shared_test_map": {"key": "43a1f", "var": "hash", "zip_var": "zip"}}` | baut aus einer BeatSaver-Map eine mit neuem Hash (nicht auf BeatSaver) als Zip und entfernt ältere geteilte Kopien im Spiel; Mod-Anforderungen werden auf die erlaubten gekürzt (`"requirements": [...]` setzt sie explizit), jeder Lauf bekommt einen neuen Hash |
+| `{"download_map": {"key": "43a1f", "var": "mapzip"}}` | lädt ein BeatSaver-Zip für Bots (`--note-map`) |
 | `{"delete_custom_level": "43a1f"}` | löscht `CustomLevels/<key> (…)` im Testspiel (nur BeatSaver-Keys) |
 | `{"sleep": s}` / `{"restart": true}` | warten / Spiel neu starten |
 | `"optional": true` (an jedem Schritt) | Fehler wird als `SKIP` gemeldet statt abzubrechen (z. B. *Download*, wenn der Song schon da ist) |
@@ -78,5 +80,7 @@ Voraussetzungen: Sealskin „Gaming Desktop" läuft, Steam ist darin angemeldet 
 | `mp-quickplay.json` | Quick Play: Original-Auswahl (All), Bot tritt demselben Quick-Play-Raum bei und schlägt einen Song vor, alle bereit → Server wählt, wartet auf Maps, Countdown mit Gong, READY/SET/GO, synchroner Start | ✅ 25.11.2026 |
 | `mp-online-button.json` | Knopf „Online“ im Hauptmenü öffnet XC Multiplayer (XC-Einstellungen links), Zurück führt ins Hauptmenü | ✅ 25.11.2026 |
 | `mp-room-options.json` | Raumoptionen: reihum wählen, eigene Schwierigkeit (Bots Hard, Spiel wechselt im Pausenmenü auf Expert und steigt wieder ein), 2-s-Countdown, Ergebnisse überspringen, danach ist Bot1 dran | ✅ 25.11.2026 |
+| `mp-map-share.json` | Map-Weitergabe: Bot-Host spielt eine Map, die es auf BeatSaver nicht gibt; Spiel fragt, Bot lädt hoch, Spiel lädt sie vom Server, prüft und spielt | – |
+| `mp-spectate-replay.json` | Zuschauen Stufe B: Bots senden echte Notenereignisse der Map 43a1f, das Spiel schaut zu und spielt die Treffer nach | – |
 | `mp-pause.json` | Pause in der Runde: XC-Pausenmenü, der Song läuft weiter; *Continue* schließt es, *Menu* verlässt das Level | ✅ 25.11.2026 |
 | `module-toggle.json` | XC-Menü, Live-An/Aus von XC.Sample, Solo-Level mit Modul aktiv, Verlassen per Pausenmenü, keine Fehler | ✅ 25.11.2026 |

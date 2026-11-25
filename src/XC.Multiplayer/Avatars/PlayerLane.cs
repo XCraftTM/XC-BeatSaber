@@ -23,10 +23,13 @@ namespace XC.Multiplayer.Avatars
         // Low alpha = little glow (see remarks); a miss glows strongly for a moment.
         private static readonly Color EdgeColor = new Color(0f, 0.55f, 0.8f, 0.25f);
         private static readonly Color MissColor = new Color(1f, 0.1f, 0.1f, 0.8f);
+        private static readonly Color LeftHitColor = new Color(0.9f, 0.25f, 0.3f, 0.6f);
+        private static readonly Color RightHitColor = new Color(0.2f, 0.5f, 1f, 0.6f);
 
         private readonly GameObject _root;
         private readonly Renderer[] _edges;
         private float _flashUntil;
+        private Color _flashColor = MissColor;
         private int _lastMisses = -1;
 
         public PlayerLane(Transform parent, Material material)
@@ -50,11 +53,11 @@ namespace XC.Multiplayer.Avatars
             _lastMisses = misses;
             if (newMiss)
             {
-                _flashUntil = Time.unscaledTime + FlashSec;
+                Pulse(MissColor);
             }
 
             float flash = Mathf.Clamp01((_flashUntil - Time.unscaledTime) / FlashSec);
-            Color color = Color.Lerp(EdgeColor, MissColor, flash);
+            Color color = Color.Lerp(EdgeColor, _flashColor, flash);
             foreach (Renderer edge in _edges)
             {
                 edge.material.color = color;
@@ -64,6 +67,21 @@ namespace XC.Multiplayer.Avatars
         }
 
         public void SetVisible(bool visible) => _root.SetActive(visible);
+
+        /// <summary>Lights the lane up in <paramref name="color"/> for a moment (a note of this player).</summary>
+        public void Pulse(Color color)
+        {
+            _flashColor = color;
+            _flashUntil = Time.unscaledTime + FlashSec;
+        }
+
+        /// <summary>Pulse colour for a note event: note colour on good cuts, red otherwise.</summary>
+        public static Color ColorFor(XC.Protocol.Models.NoteEvent noteEvent) => noteEvent.Result switch
+        {
+            XC.Protocol.Models.NoteResult.GoodCut when noteEvent.Color == 0 => LeftHitColor,
+            XC.Protocol.Models.NoteResult.GoodCut when noteEvent.Color == 1 => RightHitColor,
+            _ => MissColor,
+        };
 
         /// <summary>
         /// Runs the lane straight along the local platform (parallel to the own track) from the

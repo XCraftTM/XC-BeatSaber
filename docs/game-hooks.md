@@ -114,6 +114,10 @@ So ruft das Spiel es selbst auf (`SinglePlayerLevelSelectionFlowCoordinator`): `
 - **Segmente:** `HMUI.TextSegmentedControl` (Assembly `SegmentedControl.dll`, über BSML `text-segments`), `SetTexts`, `SelectCellWithNumber`.
 - **Counters+ 2.3.11** (für 1.40.0, Repo NuggoDEV/CountersPlus; optional): eigener Zähler über das Manifest-Feature `CountersPlus.CustomCounter` (`CounterLocation`, `ConfigDefaults`) und `CountersPlus.Counters.Custom.BasicCustomCounter` (`CounterInit`/`CounterDestroy`, `CanvasUtility.CreateTextFromSettings(Settings)`). Counters+ ist gegen net48 gebaut (`ResolveAssemblyReferenceIgnoreTargetFrameworkAttributeVersionMismatch`). Die Datei wird nur kompiliert, wenn `Plugins/Counters+.dll` beim Bauen vorhanden ist. **Genutzt:** `ModAdapters/CountersPlusLiveCounter`. Verified 1.40.8.
 
+## H6b Noten-Ereignisse (#3 Stufe B)
+- `BeatmapObjectManager.noteWasCutEvent` (`NoteWasCutDelegate(NoteController, in NoteCutInfo)`, `NoteCutInfo.allIsOK`), `noteWasMissedEvent`, `noteWasSpawnedEvent`, `noteWasDespawnedEvent`; `NoteData.time` (Sekunden), `lineIndex`, `noteLineLayer`, `colorType`, `gameplayType` (Bomb). `NoteController.Dissolve(float)` lässt eine Note beim Zuschauer verschwinden. **Genutzt:** `NoteEventSource`, `NoteReplay`. Verified 1.40.8.
+- SongCore: Ordner eines Custom-Levels über `Loader.CustomLevelLoader._loadedBeatmapSaveData[levelId].customLevelFolderInfo.folderPath` (privat, FieldAccessor). **Genutzt:** `SongCoreLibrary.FolderOf` (Map-Weitergabe).
+
 ## H8b Zuschauen (#3)
 - Eigene Säbel ausblenden: `SaberModelController` (Main) → `gameObject.SetActive(false)` (Modell + Trail), die `Saber`-Logik bleibt aktiv. Noten weg über den Zen-Modus (`GameplayModifiers.zenMode`). **Genutzt:** `Game/V1_40_8/SpectatorView`. Verified 1.40.8.
 

@@ -12,6 +12,10 @@ namespace XC.Multiplayer.Lobby
     /// </summary>
     internal sealed class MapAvailabilityReporter : XcModuleBehaviour<MultiplayerModule>
     {
+        // Map sharing: how long to wait for another player's upload, and the largest archive.
+        private const int ShareTimeoutMs = 90_000;
+        private const long MaxSharedArchiveBytes = 60L * 1024 * 1024;
+
         private readonly MultiplayerSession _session;
         private readonly ILevelCatalog _catalog;
         private readonly ISongLibrary _library;
@@ -87,7 +91,8 @@ namespace XC.Multiplayer.Lobby
             {
                 _log.Info($"Downloading missing map {hash} from BeatSaver.");
                 using var beatSaver = new BeatSaverClient();
-                string folder = await System.Threading.Tasks.Task.Run(() => beatSaver.DownloadAsync(hash, _library.CustomLevelsPath));
+                var progress = new DownloadProgressReporter(_session);
+                string folder = await System.Threading.Tasks.Task.Run(() => beatSaver.DownloadAsync(hash, _library.CustomLevelsPath, progress));
                 await _library.RefreshAsync();
                 bool available = await _catalog.IsAvailableAsync(level);
                 _log.Info($"Map {hash} {(available ? "is ready" : "was downloaded but is still not playable")} ({folder}).");
@@ -95,7 +100,56 @@ namespace XC.Multiplayer.Lobby
             }
             catch (System.Exception ex)
             {
-                _log.Warn($"Download of {hash} failed: {ex.Message}");
+                _log.Warn($"Download of {hash} from BeatSaver failed ({ex.Message}); asking the other players.");
+                return await TryShareAsync(hash, level);
+            }
+        }
+
+        /// <summary>
+        /// Map sharing: the server gets the map from a player who has it; it is then downloaded
+        /// from the server and checked before SongCore sees it (Lobby/SharedMapArchive).
+        /// </summary>
+        private async System.Threading.Tasks.Task<bool> TryShareAsync(string hash, LevelRef level)
+        {
+            var answer = new System.Threading.Tasks.TaskCompletionSource<bool>();
+            void OnStatus(string h, bool available)
+            {
+                if (string.Equals(h, hash, System.StringComparison.OrdinalIgnoreCase))
+                {
+                    answer.TrySetResult(available);
+                }
+            }
+
+            _session.MapShareStatusReceived += OnStatus;
+            try
+            {
+                _session.RequestMapShare(hash);
+                System.Threading.Tasks.Task finished = await System.Threading.Tasks.Task.WhenAny(answer.Task, System.Threading.Tasks.Task.Delay(ShareTimeoutMs));
+                if (finished != answer.Task || !answer.Task.Result)
+                {
+                    _log.Warn($"Nobody could share map {hash}.");
+                    return false;
+                }
+            }
+            finally
+            {
+                _session.MapShareStatusReceived -= OnStatus;
+            }
+
+            try
+            {
+                var progress = new DownloadProgressReporter(_session);
+                byte[] archive = await _session.Api.DownloadSharedMapAsync(_session.Config.ServerUrl, hash, MaxSharedArchiveBytes, progress);
+                string target = System.IO.Path.Combine(_library.CustomLevelsPath, $"XC shared {hash}");
+                await System.Threading.Tasks.Task.Run(() => SharedMapArchive.Unpack(archive, target));
+                await _library.RefreshAsync();
+                bool available = await _catalog.IsAvailableAsync(level);
+                _log.Info($"Shared map {hash} {(available ? "is ready" : "was unpacked but is not playable")} ({archive.Length} bytes).");
+                return available;
+            }
+            catch (System.Exception ex)
+            {
+                _log.Warn($"Shared map {hash} rejected or failed: {ex.Message}");
                 return false;
             }
         }

@@ -45,6 +45,15 @@ namespace XC.FakeClient
         /// <summary>Own difficulty every bot reports (per-player options), or null.</summary>
         public string? OwnDifficulty { get; private set; }
 
+        /// <summary>Map zip (v2) whose notes the bots report as note events while playing (difficulty: --note-difficulty).</summary>
+        public string? NoteMapZip { get; private set; }
+
+        /// <summary>Difficulty for --note-map.</summary>
+        public string NoteDifficulty { get; private set; } = "Normal";
+
+        /// <summary>Zip file the bots upload when the server asks them to share the room's map.</summary>
+        public string? ShareMapZip { get; private set; }
+
         /// <summary>The creating bot makes its room public (server browser).</summary>
         public bool PublicRoom { get; private set; }
 
@@ -69,6 +78,9 @@ namespace XC.FakeClient
   --avatar-look <x>   Avatar look to send, ""hash:hex;hash:hex"" (from the harness 'avatar-look')
   --quickplay <mask>  Join Quick Play (difficulty mask: Easy=1 Normal=2 Hard=4 Expert=8 Expert+=16, 31 = all)
   --public            The creating bot makes its room public (server browser)
+  --share-map <zip>   Upload this zip when the server asks to share the room's map
+  --note-map <zip>    Send note events for the notes of this map (live replay tests)
+  --note-difficulty <d> Difficulty for --note-map (default Normal)
   --own-difficulty <d> Every bot reports its own difficulty (Easy/Normal/Hard/Expert/ExpertPlus)
   --verbose           More logging";
 
@@ -100,6 +112,9 @@ namespace XC.FakeClient
                     case "--avatar-look": options.AvatarLook = Next(); break;
                     case "--quickplay": options.QuickPlayMask = NextInt(); break;
                     case "--public": options.PublicRoom = true; break;
+                    case "--share-map": options.ShareMapZip = Next(); break;
+                    case "--note-map": options.NoteMapZip = Next(); break;
+                    case "--note-difficulty": options.NoteDifficulty = Next(); break;
                     case "--own-difficulty": options.OwnDifficulty = Next(); break;
                     default: throw new ArgumentException($"Unknown option {args[i]}.");
                 }

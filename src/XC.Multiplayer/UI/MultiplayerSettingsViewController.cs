@@ -34,6 +34,13 @@ namespace XC.Multiplayer.UI
             set => Change(() => _session.Config.ShowAvatars = value);
         }
 
+        [UIValue("show-notes")]
+        public bool ShowNotes
+        {
+            get => _session.Config.ShowOtherPlayersNotes;
+            set => Change(() => _session.Config.ShowOtherPlayersNotes = value);
+        }
+
         [UIValue("music-volume")]
         public int MusicVolume
         {

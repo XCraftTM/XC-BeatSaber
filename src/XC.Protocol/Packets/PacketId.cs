@@ -101,6 +101,27 @@ namespace XC.Protocol.Packets
         /// <summary>Server → clients: a player's own difficulty/modifiers.</summary>
         PlayerOptions = 42,
 
+        /// <summary>Client → server: map download progress.</summary>
+        MapProgress = 43,
+
+        /// <summary>Server → clients: a player's map download progress.</summary>
+        PlayerMapProgress = 44,
+
+        /// <summary>Client → server: get a map BeatSaver does not have from another player.</summary>
+        RequestMapShare = 45,
+
+        /// <summary>Server → client: the shared map is downloadable (or not available).</summary>
+        MapShareStatus = 46,
+
+        /// <summary>Server → client: please upload this map.</summary>
+        UploadMapShare = 47,
+
+        /// <summary>Participant → server: note events (live replay).</summary>
+        NoteEvents = 71,
+
+        /// <summary>Server → clients: a participant's note events.</summary>
+        PlayerNoteEvents = 72,
+
         /// <summary>Host → server: start the round (optionally forced).</summary>
         StartRequest = 60,
 

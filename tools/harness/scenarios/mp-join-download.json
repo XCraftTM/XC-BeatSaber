@@ -93,6 +93,11 @@
       "timeout": 120
     },
     {
+      "name": "the others saw the download progress",
+      "bots": "Host", "expect_bot_log": "Download progress of player \\d+: 100%",
+      "timeout": 10
+    },
+    {
       "name": "ready button",
       "expect": {
         "buttons_contain": "Ready"

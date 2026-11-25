@@ -271,6 +271,47 @@ namespace XC.Multiplayer.Session
         /// <summary>Own difficulty/modifiers for the room's level (used when the room allows per-player options).</summary>
         public void SetOwnOptions(PlayerOptions options) => _connection?.Send(new SetPlayerOptionsPacket { Options = options });
 
+        /// <summary>Note events of another player (player id, events), for spectators and lanes.</summary>
+        public event Action<int, IReadOnlyList<NoteEvent>>? NoteEventsReceived;
+
+        /// <summary>Sends a batch of own note events (live replay).</summary>
+        public void SendNoteEvents(IEnumerable<NoteEvent> events)
+        {
+            var packet = new NoteEventsPacket();
+            packet.Events.AddRange(events);
+            _connection?.Send(packet);
+        }
+
+        internal void HandleNoteEvents(PlayerNoteEventsPacket packet) => NoteEventsReceived?.Invoke(packet.PlayerId, packet.Events);
+
+        /// <summary>The server asks this client to upload a map for others (hash, one-time token).</summary>
+        public event Action<string, string>? MapUploadRequested;
+
+        /// <summary>Answer to <see cref="RequestMapShare"/>: hash and whether it can be downloaded.</summary>
+        public event Action<string, bool>? MapShareStatusReceived;
+
+        /// <summary>Asks the server to get the room's map from a player who has it (not on BeatSaver).</summary>
+        public void RequestMapShare(string hash) => _connection?.Send(new RequestMapSharePacket { Hash = hash });
+
+        /// <summary>HTTP access to the server (map sharing).</summary>
+        internal ServerApiClient Api => _api;
+
+        internal void HandleMapUploadRequest(UploadMapSharePacket request) => MapUploadRequested?.Invoke(request.Hash, request.Token);
+
+        internal void HandleMapShareStatus(MapShareStatusPacket status) => MapShareStatusReceived?.Invoke(status.Hash, status.Available);
+
+        /// <summary>Runs <paramref name="action"/> on the Unity main thread (next session tick).</summary>
+        public void RunOnMainThread(Action action) => _mainThread.Post(action);
+
+        /// <summary>Own map download progress (0–100): shown locally and sent to the others.</summary>
+        public void ReportDownloadProgress(int percent)
+        {
+            percent = System.Math.Max(0, System.Math.Min(100, percent));
+            Room?.SetDownloadProgress(Room.LocalPlayerId, percent);
+            _connection?.Send(new MapProgressPacket { Percent = (byte)percent });
+            NotifyChanged();
+        }
+
         /// <summary>
         /// In a running round: play on with another difficulty. The level is left and joined
         /// again at the shared position (like jump-in) once the menu is back.

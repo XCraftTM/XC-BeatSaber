@@ -20,6 +20,7 @@ Auf dem Rootserver (Stand 25.11.2026) sind 5180/tcp und 7650/udp frei.
 | `StartLeadMs` | 3500 | Vorlauf zwischen `LevelStart` und Song-Start (darin zeigen die Clients „Ready, Set, Go") |
 | `MapWaitSec` | 40 | Nach *Start*: so lange wird auf Map-Downloads gewartet |
 | `StartCountdownSec` | 5 | Standard-Lobby-Countdown neuer Räume (Host kann 0–30 s einstellen; Unready/Verlassen gesperrt) |
+| `MaxSharedMapMb` / `SharedMapCacheMb` / `SharedMapLifetimeMin` / `MapShareUploadTimeoutSec` | 50 / 300 / 60 / 60 | Map-Weitergabe: Größe pro Map, Speicher gesamt, Lebensdauer, Wartezeit auf den Upload |
 | `QuickPlayPartialReadyWaitSec` | 30 | Quick Play: Start auch, wenn mindestens die Hälfte so lange bereit ist |
 | `HandshakeTimeoutSec` | 5 | Zeit bis `Hello` |
 | `EmptyRoomTimeoutSec` | 120 | Leere Räume löschen |

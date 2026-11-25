@@ -98,6 +98,23 @@ namespace XC.FakeClient
             Connection.Connect(host, port, hello);
         }
 
+        /// <summary>Server URL and zip for map sharing (set by Program when --share-map is given).</summary>
+        public (string BaseUrl, string Zip)? ShareMap { get; set; }
+
+        private async System.Threading.Tasks.Task UploadSharedMapAsync(UploadMapSharePacket upload)
+        {
+            if (ShareMap is not (string baseUrl, string zip))
+            {
+                _log.Info($"Asked to share {upload.Hash}, but no --share-map was given.");
+                return;
+            }
+
+            using var http = new System.Net.Http.HttpClient();
+            using var content = new System.Net.Http.ByteArrayContent(System.IO.File.ReadAllBytes(zip));
+            using var response = await http.PutAsync($"{baseUrl}/maps/{upload.Hash}?token={System.Uri.EscapeDataString(upload.Token)}", content);
+            _log.Info($"Uploaded shared map {upload.Hash}: {(int)response.StatusCode}.");
+        }
+
         /// <summary>Own difficulty for the room's level (per-player options).</summary>
         public void SetOwnDifficulty(Difficulty difficulty)
         {
@@ -186,6 +203,8 @@ namespace XC.FakeClient
                 case PlayerLeftPacket left: _players.Remove(left.PlayerId); break;
                 case HostChangedPacket host: _hostPlayerId = host.HostPlayerId; break;
                 case PickerChangedPacket picker: OnPickerChanged(picker.PlayerId); break;
+                case UploadMapSharePacket upload: _ = UploadSharedMapAsync(upload); break;
+                case PlayerMapProgressPacket progress: _log.Info($"Download progress of player {progress.PlayerId}: {progress.Percent}%."); break;
                 case PlayerOptionsPacket options:
                     _log.Info($"Options of player {options.PlayerId}: difficulty {(options.Options.HasDifficulty ? options.Options.Difficulty.ToString() : "room")}.");
                     break;
@@ -284,11 +303,52 @@ namespace XC.FakeClient
 
             _startTimeServerMs = start.StartTimeServerMs;
             _finishedRound = false;
+            _nextNote = 0;
             _nextScoreLocalMs = long.MinValue;
             LastStartErrorMs = null;
             long waitMs = start.StartTimeServerMs - Connection.ServerTimeMs;
             _log.Info($"Song starts in {waitMs} ms (clock offset {Connection.Clock.OffsetMs} ms, spread {Connection.Clock.SpreadMs} ms, rtt {Connection.Clock.RoundTripMs} ms).");
         }
+
+        /// <summary>Notes of the played map (--note-map), for note events; null = no events.</summary>
+        public NoteMap? Notes { get; set; }
+
+        private int _nextNote;
+
+        /// <summary>Every note whose time has come: a good cut, every tenth a miss (live replay tests).</summary>
+        private void SendNoteEvents(long songTimeMs)
+        {
+            if (Notes == null)
+            {
+                return;
+            }
+
+            var batch = new NoteEventsPacket();
+            while (_nextNote < Notes.Notes.Count && Notes.Notes[_nextNote].NoteTimeSec * 1000f <= songTimeMs && batch.Events.Count < NoteEventsPacket.MaxEvents)
+            {
+                NoteEvent note = Notes.Notes[_nextNote];
+                bool bomb = note.Color == 255;
+                batch.Events.Add(new NoteEvent
+                {
+                    NoteTimeSec = note.NoteTimeSec,
+                    LineIndex = note.LineIndex,
+                    LineLayer = note.LineLayer,
+                    Color = note.Color,
+                    Result = _nextNote % 10 == 9 && !bomb ? NoteResult.Miss : NoteResult.GoodCut,
+                    Score = 110,
+                });
+                _nextNote++;
+            }
+
+            if (batch.Events.Count > 0)
+            {
+                Connection.Send(batch);
+                SentNoteEvents += batch.Events.Count;
+            }
+        }
+
+        /// <summary>Note events sent so far.</summary>
+        public int SentNoteEvents { get; private set; }
 
         private void SimulatePlaying(long nowLocalMs)
         {
@@ -315,6 +375,7 @@ namespace XC.FakeClient
                 _nextScoreLocalMs = nowLocalMs + ScoreSendIntervalMs;
                 Connection.Send(new ScoreUpdatePacket { Score = BuildScore(songTimeMs) });
                 SentScores++;
+                SendNoteEvents(songTimeMs);
             }
         }
 

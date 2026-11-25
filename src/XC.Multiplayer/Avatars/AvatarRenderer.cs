@@ -72,10 +72,29 @@ namespace XC.Multiplayer.Avatars
             }
         }
 
-        protected override void OnModuleEnabled() => _active = true;
+        protected override void OnModuleEnabled()
+        {
+            _active = true;
+            if (_inLevel)
+            {
+                _session.NoteEventsReceived += OnNoteEvents;
+            }
+        }
+
+        /// <summary>Lanes: every note of the others lights their lane in the note colour (red on mistakes).</summary>
+        private void OnNoteEvents(int playerId, System.Collections.Generic.IReadOnlyList<NoteEvent> events)
+        {
+            if (!_session.Config.ShowOtherPlayersNotes || events.Count == 0 || !_lanes.TryGetValue(playerId, out PlayerLane? lane))
+            {
+                return;
+            }
+
+            lane.Pulse(PlayerLane.ColorFor(events[events.Count - 1]));
+        }
 
         protected override void OnModuleDisabled()
         {
+            _session.NoteEventsReceived -= OnNoteEvents;
             _active = false;
             Clear();
         }
@@ -176,6 +195,11 @@ namespace XC.Multiplayer.Avatars
             lane.SetVisible(wanted);
             lane.AlignWithLocalTrack();
             int misses = room.LiveScores.TryGetValue(playerId, out ScoreSnapshot? score) ? score.Misses : 0;
+            if (!_session.Config.ShowOtherPlayersNotes)
+            {
+                misses = 0;   // option off: the lanes stay calm
+            }
+
             if (wanted && lane.Update(misses))
             {
                 _log.Info($"Lane of {room.NameOf(playerId)} flashed (miss {misses}).");

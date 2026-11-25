@@ -269,6 +269,13 @@ namespace XC.Server.Rooms
             return null;
         }
 
+        /// <summary>Relays a player's map download progress to the others (fire-and-forget).</summary>
+        public ErrorCode? RelayMapProgress(int playerId, byte percent)
+        {
+            Broadcast(new PlayerMapProgressPacket { PlayerId = playerId, Percent = (byte)Math.Min((int)percent, 100) }, exceptPlayerId: playerId);
+            return null;
+        }
+
         /// <summary>A player's own difficulty/modifiers; relayed to everybody (spectators need them).</summary>
         public ErrorCode? SetPlayerOptions(int playerId, PlayerOptions options)
         {

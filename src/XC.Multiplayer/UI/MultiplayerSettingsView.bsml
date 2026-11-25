@@ -6,6 +6,8 @@
                   hover-hint='The main menu &quot;Online&quot; button opens XC Multiplayer' />
   <toggle-setting text='Show players' value='show-avatars' apply-on-change='true'
                   hover-hint='Show the other players as avatars in lobby and level' />
+  <toggle-setting text='Others&apos; notes' value='show-notes' apply-on-change='true'
+                  hover-hint='Lanes of the other players light up in note colours on their hits and red on misses' />
   <slider-setting text='Lobby music' value='music-volume' min='0' max='100' increment='10' integer-only='true' formatter='format-percent' apply-on-change='true'
                   hover-hint='Volume of the running song while you wait in the lobby (0 = off)' />
   <string-setting text='Server' value='server-url' apply-on-change='true'

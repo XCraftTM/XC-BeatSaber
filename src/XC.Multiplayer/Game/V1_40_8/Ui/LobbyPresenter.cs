@@ -103,6 +103,13 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             {
                 int id = player.Info.PlayerId;
                 string name = room.ViolatesRules(id) ? $"{player.Info.Name} <color=#FF5A5A>(forbidden mods)</color>" : player.Info.Name;
+                if (player.MapAvailability == MapAvailability.Downloading)
+                {
+                    // Download progress (BeatSaver or another player), like a small progress bar.
+                    int percent = room.DownloadPercent.TryGetValue(id, out int p) ? p : 0;
+                    name += $" <size=65%><color=#00E5FF>⬇ {percent}%</color></size>";
+                }
+
                 if (room.RoundTripsMs.TryGetValue(id, out int roundTripMs))
                 {
                     name += $" <size=65%><color=#{PingColor(roundTripMs)}>{RoundedPing(roundTripMs)} ms</color></size>";
@@ -247,7 +254,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             foreach (RoomPlayer p in room.Players)
             {
                 s.Append('|').Append(p.Info.PlayerId).Append(p.Info.Name).Append(p.IsReady).Append(p.MapAvailability).Append(room.ViolatesRules(p.Info.PlayerId))
-                    .Append(room.RoundTripsMs.TryGetValue(p.Info.PlayerId, out int roundTripMs) ? RoundedPing(roundTripMs) : -1);
+                    .Append(room.RoundTripsMs.TryGetValue(p.Info.PlayerId, out int roundTripMs) ? RoundedPing(roundTripMs) : -1)
+                    .Append(p.MapAvailability == MapAvailability.Downloading && room.DownloadPercent.TryGetValue(p.Info.PlayerId, out int pct) ? pct / 5 : -1);
             }
 
             return s.ToString();

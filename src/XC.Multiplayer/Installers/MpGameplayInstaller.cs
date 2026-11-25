@@ -20,6 +20,10 @@ namespace XC.Multiplayer.Installers
             Container.BindInterfacesTo<PausePatch>().AsSingle();
             Container.BindInterfacesTo<MultiplayerPauseMenu>().AsSingle();
             Container.BindInterfacesTo<RoundGameplayController>().AsSingle();
+            Container.BindInterfacesTo<NoteEventSource>().AsSingle();
+            Container.BindInterfacesTo<NoteReplay>().AsSingle();
+            Container.BindInterfacesTo<NoteEventStreamer>().AsSingle();
+            Container.BindInterfacesTo<SpectatorReplay>().AsSingle();
             Container.BindInterfacesTo<LiveScoreboard>().AsSingle();
             Container.BindInterfacesTo<Avatars.AvatarRenderer>().AsSingle().WithArguments(true);
             Container.Bind<UI.SpectatorControlsViewController>().FromNewComponentAsViewController().AsSingle();

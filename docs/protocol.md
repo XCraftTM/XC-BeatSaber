@@ -117,6 +117,13 @@ Die Spalte „Max. Payload" ist eine obere Schranke (alle Strings voll, 3-Byte-U
 | 40 | [`PickerChangedPacket`](#pickerchanged) | Server → clients | ReliableOrdered |
 | 41 | [`SetPlayerOptionsPacket`](#setplayeroptions--playeroptions) | Client → server | ReliableOrdered |
 | 42 | [`PlayerOptionsPacket`](#setplayeroptions--playeroptions) | Server → clients | ReliableOrdered |
+| 43 | [`MapProgressPacket`](#mapprogress--playermapprogress) | Client → server | Sequenced |
+| 44 | [`PlayerMapProgressPacket`](#mapprogress--playermapprogress) | Server → clients | Sequenced |
+| 45 | [`RequestMapSharePacket`](#map-weitergabe) | Client → server | ReliableOrdered |
+| 46 | [`MapShareStatusPacket`](#map-weitergabe) | Server → client | ReliableOrdered |
+| 47 | [`UploadMapSharePacket`](#map-weitergabe) | Server → client | ReliableOrdered |
+| 71 | [`NoteEventsPacket`](#noteevents--playernoteevents) | Teilnehmer → server | ReliableOrdered |
+| 72 | [`PlayerNoteEventsPacket`](#noteevents--playernoteevents) | Server → clients | ReliableOrdered |
 | 60 | [`StartRequestPacket`](#startrequest) | Host → server | ReliableOrdered |
 | 61 | [`LoadLevelPacket`](#loadlevel) | Server → clients | ReliableOrdered |
 | 62 | [`LevelLoadedPacket`](#levelloaded) | Client → server | ReliableOrdered |
@@ -448,6 +455,28 @@ IDs der aktivierten BSIPA-Plugins (≤ 200, je ≤ 48 Zeichen). Wird nach `Welco
 
 **Id** 41 / 42 · **Version** 1. `PlayerOptions`: bool `HasDifficulty` + byte `Difficulty` + bool `HasModifiers` + uint32 `Modifiers` (ohne Song-Geschwindigkeit). Der Client meldet seine eigene Wahl, der Server verteilt sie (auch an Neue beim Beitritt). Wirkt nur, wenn `RoomSettings.PerPlayerDifficulty`/`PerPlayerModifiers` an ist; jeder Client startet das Level dann mit seiner Wahl, Zuschauer mit der des Ziels. Ein Teilnehmer, der das Level mit `Quit` verlassen hat (z. B. Schwierigkeit wechseln), darf per `JoinRound` wieder einsteigen.
 
+### MapProgress / PlayerMapProgress
+
+**Id** 43 / 44 · **Version** 1 · **Kanal** Sequenced. `Percent` byte (0–100, Server begrenzt). Der Client meldet beim Laden einer fehlenden Map den Fortschritt in 5-%-Schritten; der Server verteilt ihn mit `PlayerId` an die anderen (Spielerliste: „⬇ 45%").
+
+### Map-Weitergabe
+
+Für Maps, die nicht auf BeatSaver sind (Idee aus BeatUpRcelyte, Umsetzung über HTTP):
+```
+Client ── RequestMapShare(hash) ──► Server   (nur der Hash der aktuellen Auswahl des Raums)
+  Server hat sie schon ──► MapShareStatus(hash, true)
+  sonst ── UploadMapShare(hash, einmal-token) ──► ein Spieler mit MapAvailability Ready
+           Spieler ── PUT /maps/{hash}?token=… (Zip, ≤ MaxSharedMapMb) ──► Server
+  Server ── MapShareStatus(hash, true) ──► alle Wartenden   (false: niemand hat sie / Upload-Zeitüberschreitung)
+Client ── GET /maps/{hash} ──► Zip prüfen (flach, nur .dat/.json/.egg/.ogg/.wav/.png/.jpg, ≤ 150 MB entpackt,
+          Requirements nur Chroma/Noodle/Mapping Extensions) ─► entpacken nach CustomLevels/XC shared <hash>
+```
+Der Server öffnet die Archive nie; er hält sie höchstens `SharedMapLifetimeMin` (60 min) und insgesamt `SharedMapCacheMb` (300 MB).
+
+### NoteEvents / PlayerNoteEvents
+
+**Id** 71 / 72 · **Version** 1 · **Kanal** ReliableOrdered. Bis zu 64 `NoteEvent` je Paket, etwa 10 Pakete/s: float `NoteTimeSec` (Zeit der Note in der Map) · byte `LineIndex` · byte `LineLayer` · byte `Color` (0 links, 1 rechts, 255 Bombe) · byte `Result` (`GoodCut`, `BadCut`, `Miss`, `BombHit`) · uint16 `Score` (derzeit 0). Nur von aktiven Teilnehmern im Spiel; der Server verteilt sie an alle anderen. Zuschauer spielen die Map lokal synchron und lösen die passende Note bei einem Treffer auf (Live-Replay, #3 Stufe B); die Bahnen der anderen leuchten pro Note auf. Grundlage für spätere Replays.
+
 ### PlayerPings
 
 **Id** 39 · **Version** 1 · **Kanal** ReliableOrdered. Alle 2 s pro Raum: uint16 Anzahl (≤ MaxPlayersPerRoom) + je int32 `PlayerId` und uint16 Round-Trip-Zeit in ms (vom Server gemessen, LiteNetLib `RoundTripTime`, auf 65535 begrenzt). Anzeige in der Spielerliste.
@@ -513,6 +542,8 @@ Kopf und Hände (Avatare, Phase 5), Standard 30 Hz (`PoseSendRateHz`). Der Serve
 | `GET` | `/status` | `200 { name, version, protocolVersion, udpPort, rooms, players }` |
 | `POST` | `/rooms` | `201 { code, hostKey, udpPort }` · `503` Server voll · `429` mehr als 10/min pro IP |
 | `GET` | `/rooms/{code}` | `200 { code, playerCount, maxPlayers, phase, songName, name, kind, difficulties }` · `404` |
+| `PUT` | `/maps/{hash}?token=…` | Map-Weitergabe: Upload des angefragten Spielers (`204`, `400` falscher Token, `413` zu groß) |
+| `GET` | `/maps/{hash}` | Map-Weitergabe: Zip herunterladen (`404`, wenn nicht vorhanden) |
 | `GET` | `/rooms` | `200 [ … ]` öffentliche Räume mit Spielern (gleiche Felder) für den Server-Browser |
 | `POST` | `/quickplay?difficulties=<mask>` | `200 { code, udpPort }`: offener Quick-Play-Raum mit genau diesem Filter, sonst neu erstellt · `503` · `429` |
 

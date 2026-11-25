@@ -32,6 +32,15 @@ namespace XC.Multiplayer.Session
                     return;
                 case PongPacket _:
                     return;
+                case PlayerNoteEventsPacket notes:
+                    session.HandleNoteEvents(notes);
+                    return;
+                case UploadMapSharePacket upload:
+                    session.HandleMapUploadRequest(upload);
+                    return;
+                case MapShareStatusPacket shareStatus:
+                    session.HandleMapShareStatus(shareStatus);
+                    return;
                 case PlayerPosePacket pose:
                     // 30 Hz per player: stored only, no Changed event (the UI does not need it).
                     room?.SetPose(pose.PlayerId, pose.Pose, UnityEngine.Time.unscaledTime);
@@ -80,6 +89,9 @@ namespace XC.Multiplayer.Session
                     break;
                 case PlayerOptionsPacket options:
                     room.SetOptions(options.PlayerId, options.Options);
+                    break;
+                case PlayerMapProgressPacket progress:
+                    room.SetDownloadProgress(progress.PlayerId, progress.Percent);
                     break;
                 case PlayerPingsPacket pings:
                     foreach ((int playerId, ushort roundTripMs) in pings.Pings)

@@ -45,7 +45,8 @@ namespace XC.Multiplayer.Lobby
                 selection = round.Selection;
             }
 
-            // Spectators watch without notes (Zen mode) and cannot fail.
+            // Spectators play the notes locally without sabers (the watched player's cuts are
+            // replayed, #3 stage B) and cannot fail.
             selection = round.IsSpectating ? WithoutNotes(selection) : selection;
             _log.Info($"Loading {selection.SongName} [{selection.Level.Difficulty}] ({selection.Modifiers}){(round.IsSpectating ? " to spectate" : string.Empty)}.");
             if (_launcher.Start(selection, round.JoinOffsetSec, outcome => OnLevelFinished(round, outcome)))
@@ -64,7 +65,7 @@ namespace XC.Multiplayer.Lobby
             SongName = selection.SongName,
             SongAuthor = selection.SongAuthor,
             Mapper = selection.Mapper,
-            Modifiers = selection.Modifiers | ModifierFlags.ZenMode | ModifierFlags.NoFail,
+            Modifiers = selection.Modifiers | ModifierFlags.NoFail,
             SongSpeed = selection.SongSpeed,
         };
 

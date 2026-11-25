@@ -23,5 +23,11 @@ namespace XC.Core.Modules
 
         public void AddMenuPage<TFlowCoordinator>(string title) where TFlowCoordinator : XcPageFlowCoordinator =>
             _descriptor.MenuPages.Add((title, typeof(TFlowCoordinator)));
+
+        public void AddSettingsView<TViewController>(string title) where TViewController : ViewController =>
+            _descriptor.SettingsViews.Add((title, typeof(TViewController)));
+
+        public void SetStatusProvider<TStatus>() where TStatus : IXcModuleStatus =>
+            _descriptor.StatusProviderType = typeof(TStatus);
     }
 }

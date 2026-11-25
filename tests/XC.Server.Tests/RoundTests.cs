@@ -300,5 +300,25 @@ namespace XC.Server.Tests
 
             Assert.Single(f.Sink.To<ResultsPacket>(1));
         }
+    
+        [Fact]
+        public void NoteEvents_AreRelayedToTheOthers_OnlyWhilePlaying()
+        {
+            var f = ReadyRoom(2);
+            var batch = new NoteEventsPacket();
+            batch.Events.Add(new NoteEvent { NoteTimeSec = 3.25f, LineIndex = 1, LineLayer = 0, Color = 0, Result = NoteResult.GoodCut, Score = 110 });
+            f.Send(1, batch);
+            Assert.Empty(f.Sink.To<PlayerNoteEventsPacket>(2));   // lobby: ignored
+
+            f.Send(1, new StartRequestPacket());
+            f.Send(1, new LevelLoadedPacket { Success = true });
+            f.Send(2, new LevelLoadedPacket { Success = true });
+            f.Send(1, batch);
+
+            PlayerNoteEventsPacket relayed = f.Sink.LastTo<PlayerNoteEventsPacket>(2);
+            Assert.Equal(1, relayed.PlayerId);
+            Assert.Equal(110, relayed.Events.Single().Score);
+            Assert.Empty(f.Sink.To<PlayerNoteEventsPacket>(1));
+        }
     }
 }

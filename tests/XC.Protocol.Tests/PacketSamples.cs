@@ -179,6 +179,38 @@ namespace XC.Protocol.Tests
                     return new RerollCodePacket();
                 case PacketId.RoomCodeChanged:
                     return new RoomCodeChangedPacket { RoomCode = S(ProtocolInfo.RoomCodeLength, "FGHJK") };
+                case PacketId.NoteEvents:
+                {
+                    var p = new NoteEventsPacket();
+                    for (int i = 0; i < N(NoteEventsPacket.MaxEvents, 3); i++)
+                    {
+                        p.Events.Add(new NoteEvent { NoteTimeSec = 1.5f + i, LineIndex = 2, LineLayer = 1, Color = 1, Result = NoteResult.GoodCut, Score = 115 });
+                    }
+
+                    return p;
+                }
+
+                case PacketId.PlayerNoteEvents:
+                {
+                    var p = new PlayerNoteEventsPacket { PlayerId = 3 };
+                    for (int i = 0; i < N(NoteEventsPacket.MaxEvents, 2); i++)
+                    {
+                        p.Events.Add(new NoteEvent { NoteTimeSec = 2f + i, Result = NoteResult.Miss });
+                    }
+
+                    return p;
+                }
+
+                case PacketId.RequestMapShare:
+                    return new RequestMapSharePacket { Hash = S(RequestMapSharePacket.MaxHashLength, "D265D40935983502AD6F05DDEB5417F3E37C2290") };
+                case PacketId.MapShareStatus:
+                    return new MapShareStatusPacket { Hash = S(RequestMapSharePacket.MaxHashLength, "D265D40935983502AD6F05DDEB5417F3E37C2290"), Available = true };
+                case PacketId.UploadMapShare:
+                    return new UploadMapSharePacket { Hash = S(UploadMapSharePacket.MaxHashLength, "D265"), Token = S(UploadMapSharePacket.MaxTokenLength, "tok") };
+                case PacketId.MapProgress:
+                    return new MapProgressPacket { Percent = 42 };
+                case PacketId.PlayerMapProgress:
+                    return new PlayerMapProgressPacket { PlayerId = 2, Percent = 77 };
                 case PacketId.SetPlayerOptions:
                     return new SetPlayerOptionsPacket { Options = new PlayerOptions { HasDifficulty = true, Difficulty = Difficulty.Hard, HasModifiers = true, Modifiers = ModifierFlags.NoFail } };
                 case PacketId.PlayerOptions:

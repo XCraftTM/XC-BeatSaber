@@ -165,6 +165,16 @@ namespace XC.FakeClient
                 bool isCreator = i == 0 && hostKey.Length > 0;
                 var bot = new FakeBot($"{options.NamePrefix}{i + 1}", i, autoHost: isCreator, songSec, minPlayersToStart,
                     FakeBot.HostSelection(options.LevelId, options.SongName), options.Verbose);
+                if (options.NoteMapZip != null)
+                {
+                    bot.Notes = NoteMap.Load(options.NoteMapZip, options.NoteDifficulty);
+                }
+
+                if (options.ShareMapZip != null)
+                {
+                    bot.ShareMap = (options.HttpUrl, options.ShareMapZip);
+                }
+
                 bot.Connect(host, port);
                 bots.Add(bot);
                 await WaitUntilAsync(bots, () => bot.Connection.State == ConnectionState.Connected, "connect", token);

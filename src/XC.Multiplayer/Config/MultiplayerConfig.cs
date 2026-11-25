@@ -28,6 +28,9 @@ namespace XC.Multiplayer.Config
         /// <summary>Show other players as simple avatars (head, sabers, name).</summary>
         public bool ShowAvatars { get; set; } = true;
 
+        /// <summary>Lanes of the others pulse in note colours on hits (off: only the red miss flash stays off too).</summary>
+        public bool ShowOtherPlayersNotes { get; set; } = true;
+
         /// <summary>The main menu's "Online" button opens XC Multiplayer (instead of vanilla multiplayer).</summary>
         public bool ReplaceOnlineButton { get; set; } = true;
 

@@ -26,5 +26,18 @@ namespace XC.Core.Api
         /// The button is only shown while the module is enabled.
         /// </summary>
         void AddMenuPage<TFlowCoordinator>(string title) where TFlowCoordinator : XcPageFlowCoordinator;
+
+        /// <summary>
+        /// Adds a settings button (gear) to the module's row in the XC menu that shows
+        /// <typeparamref name="TViewController"/>. The module's menu installer must bind it
+        /// (e.g. <c>Container.Bind&lt;T&gt;().FromNewComponentAsViewController().AsSingle()</c>).
+        /// </summary>
+        void AddSettingsView<TViewController>(string title) where TViewController : ViewController;
+
+        /// <summary>
+        /// Shows a live status line for the module in the XC menu. <typeparamref name="TStatus"/>
+        /// must be bound as itself in the module's app installer.
+        /// </summary>
+        void SetStatusProvider<TStatus>() where TStatus : IXcModuleStatus;
     }
 }

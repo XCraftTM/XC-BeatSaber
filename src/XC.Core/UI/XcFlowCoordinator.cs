@@ -20,6 +20,7 @@ namespace XC.Core.UI
             _moduleList = moduleList;
             _navigator = navigator;
             _moduleList.PageRequested += OpenPage;
+            _moduleList.SettingsRequested += OpenSettings;
         }
 
         private void OpenPage(System.Type flowCoordinatorType)
@@ -28,6 +29,18 @@ namespace XC.Core.UI
             var page = (XcPageFlowCoordinator)_moduleList.MenuContainer.Resolve(flowCoordinatorType);
             _navigator.Open(page, this);
         }
+
+        /// <summary>Shows a module's settings view inside the XC menu; back returns to the list.</summary>
+        private void OpenSettings(string title, System.Type viewControllerType)
+        {
+            if (_moduleList.MenuContainer.TryResolve(viewControllerType) is ViewController settings && !isInTransition)
+            {
+                _settingsView = settings;
+                PresentViewController(settings, () => SetTitle(title));
+            }
+        }
+
+        private ViewController? _settingsView;
 
         protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
         {
@@ -41,6 +54,13 @@ namespace XC.Core.UI
 
         protected override void BackButtonWasPressed(ViewController topViewController)
         {
+            if (_settingsView != null && topViewController == _settingsView)
+            {
+                DismissViewController(_settingsView, ViewController.AnimationDirection.Horizontal, () => SetTitle(XcTheme.Colored(Title, XcTheme.AquaHex)));
+                _settingsView = null;
+                return;
+            }
+
             BeatSaberUI.MainFlowCoordinator.DismissFlowCoordinator(this);
         }
     }

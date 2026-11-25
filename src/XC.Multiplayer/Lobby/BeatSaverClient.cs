@@ -34,18 +34,14 @@ namespace XC.Multiplayer.Lobby
         }
 
         /// <summary>Downloads and extracts the map; returns the folder it was put in.</summary>
-        public async Task<string> DownloadAsync(string hash, string customLevelsPath)
+        public async Task<string> DownloadAsync(string hash, string customLevelsPath, IProgress<float>? progress = null)
         {
             JObject map = JObject.Parse(await _http.GetStringAsync($"{ApiBaseUrl}/maps/hash/{hash.ToLowerInvariant()}").ConfigureAwait(false));
             JToken version = map["versions"]?.FirstOrDefault(v => string.Equals(v.Value<string>("hash"), hash, StringComparison.OrdinalIgnoreCase))
                 ?? throw new InvalidOperationException("BeatSaver has no version with this hash.");
             string url = version.Value<string>("downloadURL") ?? throw new InvalidOperationException("No download URL.");
 
-            byte[] zip = await _http.GetByteArrayAsync(url).ConfigureAwait(false);
-            if (zip.Length > MaxZipBytes)
-            {
-                throw new InvalidOperationException("Map archive is too large.");
-            }
+            byte[] zip = await DownloadWithProgressAsync(url, progress).ConfigureAwait(false);
 
             string folderName = SafeFolderName($"{map.Value<string>("id")} ({map["metadata"]?.Value<string>("songName")} - {map["metadata"]?.Value<string>("levelAuthorName")})");
             string target = Path.Combine(customLevelsPath, folderName);
@@ -54,6 +50,39 @@ namespace XC.Multiplayer.Lobby
         }
 
         public void Dispose() => _http.Dispose();
+
+        /// <summary>Reads the archive in chunks and reports 0..1 (size limit checked while reading).</summary>
+        private async Task<byte[]> DownloadWithProgressAsync(string url, IProgress<float>? progress)
+        {
+            const int ChunkBytes = 64 * 1024;
+            using HttpResponseMessage response = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            long? total = response.Content.Headers.ContentLength;
+            if (total > MaxZipBytes)
+            {
+                throw new InvalidOperationException("Map archive is too large.");
+            }
+
+            using Stream stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            using var buffer = new MemoryStream(total is long known ? (int)known : ChunkBytes);
+            var chunk = new byte[ChunkBytes];
+            int read;
+            while ((read = await stream.ReadAsync(chunk, 0, chunk.Length).ConfigureAwait(false)) > 0)
+            {
+                buffer.Write(chunk, 0, read);
+                if (buffer.Length > MaxZipBytes)
+                {
+                    throw new InvalidOperationException("Map archive is too large.");
+                }
+
+                if (total is long size && size > 0)
+                {
+                    progress?.Report((float)buffer.Length / size);
+                }
+            }
+
+            return buffer.ToArray();
+        }
 
         private static void Extract(byte[] zip, string target)
         {

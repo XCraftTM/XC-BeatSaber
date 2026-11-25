@@ -22,6 +22,10 @@
 - Raumoptionen: Song-Auswahl-Modi (Host, Abstimmung, reihum, zufälliger Spieler; Paket `PickerChanged` 40), eigene Schwierigkeit/Modifier pro Spieler (`SetPlayerOptions` 41/`PlayerOptions` 42), Schwierigkeit wechseln im Pausenmenü (Wiedereinstieg an der gemeinsamen Position), Countdown-Länge, Ergebnisse überspringen. `RoomSettings` v3, `RoomState` v4.
 - Server: Wiederverbinden mit derselben User-ID ersetzt die alte Sitzung sofort (Fehler `Replaced`, Host-Rechte bleiben 60 s), Posen/Live-Scores werden bei gestauter Verbindung ausgelassen.
 - Harness: Fehler anderer Mods lassen Szenarien nicht mehr scheitern; neue Befehle `set-setting`, `select-segment`; Namensprüfung umfasst `XC.Protocol` (Kollision `SongSelectionMode` → `SongPickMode`).
+- XC Core: Einstellungen pro Modul (Zahnrad im XC-Menü, `AddSettingsView`) und Statuszeile (`IXcModuleStatus`); Multiplayer zeigt Verbindung, Raumart, Spieler und Ping.
+- Download-Fortschritt pro Spieler in der Spielerliste (`MapProgress` 43/`PlayerMapProgress` 44).
+- Map-Weitergabe für Maps, die nicht auf BeatSaver sind (`RequestMapShare` 45, `MapShareStatus` 46, `UploadMapShare` 47, `PUT/GET /maps/{hash}`), mit Prüfung von Größe, Dateitypen und Mod-Anforderungen.
+- Zuschauen Stufe B: Notenereignisse (`NoteEvents` 71/`PlayerNoteEvents` 72), Zuschauer spielt die Map lokal und sieht die Treffer des Spielers; Bahnen leuchten pro Note (abschaltbar: *Others' notes*).
 - Live-Rangliste als Counters+-Zähler „XC Live“ (optional, frei positionierbar).
 - BetterSongSearch in der Lobby: „Play“ wird zu „Select“ und öffnet den XC-Song-Browser mit dem Song; Bahnen laufen parallel zur eigenen Plattform.
 - Behoben: Verlassen eines Raums warf eine NullReferenceException (Disconnect-Ereignis während `Leave`).

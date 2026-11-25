@@ -18,6 +18,9 @@ namespace XC.Core.UI
         /// <summary>Raised when a module page button was pressed (flow coordinator type).</summary>
         public event System.Action<System.Type>? PageRequested;
 
+        /// <summary>Raised when a module's settings (gear) button was pressed (title, view controller type).</summary>
+        public event System.Action<string, System.Type>? SettingsRequested;
+
         [Inject]
         public void Construct(ModuleRegistry registry, DiContainer container)
         {
@@ -30,7 +33,12 @@ namespace XC.Core.UI
 
 
         [UIValue("modules")]
-        public List<object> Modules => _registry.Modules.Select(m => (object)new ModuleListItem(m, _registry, t => PageRequested?.Invoke(t))).ToList();
+        public List<object> Modules => _registry.Modules.Select(m => (object)new ModuleListItem(m, _registry,
+            t => PageRequested?.Invoke(t), (title, t) => SettingsRequested?.Invoke(title, t), StatusOf(m))).ToList();
+
+        // Status providers live in the app container (parent of the menu container).
+        private Api.IXcModuleStatus? StatusOf(ModuleDescriptor module) =>
+            module.StatusProviderType == null ? null : _container.TryResolve(module.StatusProviderType) as Api.IXcModuleStatus;
 
         [UIValue("has-no-modules")]
         public bool HasNoModules => _registry.Modules.Count == 0;

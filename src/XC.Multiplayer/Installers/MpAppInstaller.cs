@@ -11,6 +11,7 @@ namespace XC.Multiplayer.Installers
         {
             Container.BindInterfacesAndSelfTo<MultiplayerSession>().AsSingle();
             Container.Bind<Gameplay.LiveRankingDisplays>().AsSingle();
+            Container.BindInterfacesAndSelfTo<UI.MultiplayerStatus>().AsSingle();
             // App context so levels (pause menu: switch difficulty) can read level data too.
             Container.BindInterfacesAndSelfTo<Game.V1_40_8.LevelCatalog>().AsSingle();
             Container.Bind<Game.Abstractions.ILevelInfoSource>().To<Game.V1_40_8.LevelInfoSource>().AsSingle();
