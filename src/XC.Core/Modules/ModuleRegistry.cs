@@ -1,0 +1,169 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using IPA.Loader;
+using XC.Core.Api;
+using XC.Core.Config;
+using Zenject;
+using IPALogger = IPA.Logging.Logger;
+
+namespace XC.Core.Modules
+{
+    /// <summary>
+    /// Knows every XC module, whether it is enabled, and runs its installers.
+    /// See docs/module-system.md.
+    /// </summary>
+    public sealed class ModuleRegistry
+    {
+        private const string ConfigName = "XC.Core";
+
+        private readonly List<ModuleDescriptor> _modules = new List<ModuleDescriptor>();
+        private readonly JsonConfigStore _store;
+        private readonly IPALogger _logger;
+        private readonly CoreConfig _config;
+
+        internal ModuleRegistry(JsonConfigStore store, IPALogger logger)
+        {
+            _store = store;
+            _logger = logger;
+            _config = store.Load<CoreConfig>(ConfigName);
+            if (store.LastError != null)
+            {
+                logger.Warn(store.LastError);
+            }
+        }
+
+        /// <summary>Raised after a module's state changed (for the UI).</summary>
+        public event Action? Changed;
+
+        /// <summary>All discovered modules in discovery order.</summary>
+        public IReadOnlyList<ModuleDescriptor> Modules => _modules;
+
+        /// <summary>Core settings (server URL etc.).</summary>
+        public CoreConfig Config => _config;
+
+        /// <summary>Enables or disables a module; takes effect on the next context build.</summary>
+        public void SetEnabled(string moduleId, bool enabled)
+        {
+            ModuleDescriptor? descriptor = _modules.FirstOrDefault(m => m.Module.Id == moduleId);
+            if (descriptor == null || descriptor.State == ModuleState.Failed)
+            {
+                return;
+            }
+
+            descriptor.State = enabled ? ModuleState.Enabled : ModuleState.Disabled;
+            _config.EnabledModules[moduleId] = enabled;
+            if (!_store.Save(ConfigName, _config))
+            {
+                _logger.Warn(_store.LastError ?? "Saving the XC config failed.");
+            }
+
+            _logger.Info($"Module {moduleId} {(enabled ? "enabled" : "disabled")} (applies after the next scene change).");
+            Changed?.Invoke();
+        }
+
+        /// <summary>Finds IXcModule implementations in the given plugins and configures them.</summary>
+        internal void Discover(IEnumerable<PluginMetadata> plugins)
+        {
+            foreach (PluginMetadata plugin in plugins)
+            {
+                if (plugin.Assembly == null)
+                {
+                    continue;
+                }
+
+                foreach (Type type in FindModuleTypes(plugin.Assembly))
+                {
+                    AddModule(type, plugin);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Runs one module installer in <paramref name="container"/> if the module is enabled.
+        /// Exceptions disable only this module (AGENTS.md rule 11).
+        /// </summary>
+        internal void RunInstaller(ModuleDescriptor descriptor, Type installerType, DiContainer container)
+        {
+            if (descriptor.State != ModuleState.Enabled)
+            {
+                return;
+            }
+
+            try
+            {
+                var installer = (InstallerBase)container.Instantiate(installerType);
+                installer.InstallBindings();
+            }
+            catch (Exception ex)
+            {
+                // Bindings made before the exception stay in this container until it is
+                // rebuilt; the module is not installed again anywhere after this.
+                MarkFailed(descriptor, $"installer {installerType.Name} failed: {ex.Message}");
+                _logger.Error(ex);
+            }
+        }
+
+        private void AddModule(Type type, PluginMetadata plugin)
+        {
+            IXcModule module;
+            try
+            {
+                module = (IXcModule)Activator.CreateInstance(type);
+            }
+            catch (Exception ex)
+            {
+                _logger.Error($"Module type {type.FullName} in {plugin.Id} could not be created: {ex.Message}");
+                return;
+            }
+
+            var descriptor = new ModuleDescriptor(module, plugin.HVersion.ToString());
+            _modules.Add(descriptor);
+            if (module.Id != plugin.Id)
+            {
+                _logger.Warn($"Module id {module.Id} differs from its plugin id {plugin.Id}.");
+            }
+
+            bool enabled = !_config.EnabledModules.TryGetValue(module.Id, out bool stored) || stored;
+            descriptor.State = enabled ? ModuleState.Enabled : ModuleState.Disabled;
+
+            try
+            {
+                module.Configure(new ModuleBuilder(descriptor));
+                _logger.Info($"Module {module.Id} {descriptor.Version}: {descriptor.State}, {descriptor.Installers.Count} installer(s).");
+            }
+            catch (Exception ex)
+            {
+                MarkFailed(descriptor, $"Configure failed: {ex.Message}");
+                _logger.Error(ex);
+            }
+        }
+
+        private void MarkFailed(ModuleDescriptor descriptor, string reason)
+        {
+            descriptor.State = ModuleState.Failed;
+            descriptor.FailureReason = reason;
+            _logger.Error($"Module {descriptor.Module.Id} disabled: {reason}");
+            Changed?.Invoke();
+        }
+
+        private static IEnumerable<Type> FindModuleTypes(Assembly assembly)
+        {
+            Type[] types;
+            try
+            {
+                types = assembly.GetTypes();
+            }
+            catch (ReflectionTypeLoadException ex)
+            {
+                // Some types may reference missing optional mods; use the ones that loaded.
+                types = ex.Types.Where(t => t != null).ToArray();
+            }
+
+            return types.Where(t => typeof(IXcModule).IsAssignableFrom(t)
+                && !t.IsAbstract && !t.IsInterface && t.GetConstructor(Type.EmptyTypes) != null);
+        }
+    }
+}

@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    XC Core: BSIPA plugin "XC.Core" (module system, XC menu, shared services).
+    Needs the game: set BeatSaberDir in XC.Core.csproj.user (AGENTS.md 4.1).
+  -->
+  <Import Project="../Client.Build.props" />
+
+  <PropertyGroup>
+    <AssemblyName>XC.Core</AssemblyName>
+    <RootNamespace>XC.Core</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="manifest.json" />
+    <EmbeddedResource Include="UI/**/*.bsml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../XC.Protocol/XC.Protocol.csproj" />
+    <ProjectReference Include="../../third_party/LiteNetLib/XC.LiteNetLib.csproj" SetTargetFramework="TargetFramework=net472" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Game -->
+    <Reference Include="Main" HintPath="$(BeatSaberManaged)/Main.dll" Private="false" />
+    <Reference Include="HMUI" HintPath="$(BeatSaberManaged)/HMUI.dll" Private="false" />
+    <Reference Include="HMLib" HintPath="$(BeatSaberManaged)/HMLib.dll" Private="false" />
+    <Reference Include="BeatSaber.ViewSystem" HintPath="$(BeatSaberManaged)/BeatSaber.ViewSystem.dll" Private="false" />
+    <Reference Include="Zenject" HintPath="$(BeatSaberManaged)/Zenject.dll" Private="false" />
+    <Reference Include="Zenject-usage" HintPath="$(BeatSaberManaged)/Zenject-usage.dll" Private="false" />
+    <Reference Include="UnityEngine" HintPath="$(BeatSaberManaged)/UnityEngine.dll" Private="false" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(BeatSaberManaged)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(BeatSaberManaged)/Newtonsoft.Json.dll" Private="false" />
+    <!-- Mods -->
+    <Reference Include="IPA.Loader" HintPath="$(IpaManagedDir)/IPA.Loader.dll" Private="false" />
+    <Reference Include="Hive.Versioning" HintPath="$(IpaLibsDir)/Hive.Versioning.dll" Private="false" />
+    <Reference Include="SiraUtil" HintPath="$(BeatSaberDir)/Plugins/SiraUtil.dll" Private="false" />
+    <Reference Include="BSML" HintPath="$(BeatSaberDir)/Plugins/BSML.dll" Private="false" />
+  </ItemGroup>
+</Project>

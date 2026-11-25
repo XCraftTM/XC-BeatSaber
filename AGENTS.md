@@ -95,8 +95,11 @@ dotnet run --project tools/XC.FakeClient -- --room ABCD --bots 2
 docker build -f src/XC.Server/Dockerfile -t xc-server .
 ```
 
-### 4.2a Ohne Windows/Spiel (Linux, CI, Claude Code)
-- Bauen und testen lassen sich `XC.LiteNetLib` (auch net472), `XC.Protocol`, `XC.Server`, `XC.FakeClient` und alle Tests: `dotnet test XC.sln`.
+### 4.2a Linux / Homelab / ohne Spiel
+- Entwickelt und getestet wird auf Eriks **Homelab** (Linux). Der Server zieht erst am Ende auf den Rootserver um.
+- Ohne Spiel-Dateien: `dotnet test XC.NoGame.slnf` (Protokoll, Server, FakeClient, Tests).
+- Mit Spiel-Dateien (Homelab: `/home/CodeProjects/BeatSaber-1.40.8`, per DepotDownloader geladen, nie ins Repo): `dotnet build XC.sln` baut zusätzlich die Spiel-Plugins und kopiert sie nach `Plugins/`/`Libs/` des Spielordners. Starten lässt sich das Spiel dort nicht (kein Windows, keine GPU/VR): Spieltests macht Erik unter Windows.
+- Gemeinsame Build-Logik der Spiel-Plugins: `src/Client.Build.props` + `src/Client.Build.targets`.
 - Ende-zu-Ende ohne Spiel: Server starten, dann `dotnet run --project tools/XC.FakeClient -- --scenario smoke --bots 3` (Exit-Code 0 = bestanden).
 - `src/XC.Core/Networking/**` und `src/XC.Core/Time/LocalClock.cs` werden zusätzlich in FakeClient und Server-Tests kompiliert (verlinkte Dateien). **Dort sind Spiel- und Unity-Typen verboten.**
 

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    XC.Sample: minimal XC module. Template for new modules and the in-game test
+    of the module system (PLAN.md Phase 1). Ships only for testing.
+  -->
+  <Import Project="../Client.Build.props" />
+
+  <PropertyGroup>
+    <AssemblyName>XC.Sample</AssemblyName>
+    <RootNamespace>XC.Sample</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="manifest.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../XC.Core/XC.Core.csproj" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Zenject" HintPath="$(BeatSaberManaged)/Zenject.dll" Private="false" />
+    <Reference Include="Zenject-usage" HintPath="$(BeatSaberManaged)/Zenject-usage.dll" Private="false" />
+    <Reference Include="IPA.Loader" HintPath="$(IpaManagedDir)/IPA.Loader.dll" Private="false" />
+    <Reference Include="SiraUtil" HintPath="$(BeatSaberDir)/Plugins/SiraUtil.dll" Private="false" />
+  </ItemGroup>
+</Project>

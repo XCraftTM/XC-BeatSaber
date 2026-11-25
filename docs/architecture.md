@@ -9,8 +9,9 @@
 | `third_party/LiteNetLib` → `XC.LiteNetLib.dll` | net472, netstandard2.0 | – | ✅ baut |
 | `src/XC.Protocol` | netstandard2.0 | – | ✅ fertig, getestet |
 | `src/XC.Server` | net10.0 | Protocol, XC.LiteNetLib | ✅ fertig, getestet |
-| `src/XC.Core` | net472 (BSIPA-Plugin) | Protocol, XC.LiteNetLib, Spiel, BSIPA, SiraUtil, BSML | 🟡 nur `Networking/` + `Time/` (spielunabhängig), noch kein `.csproj` |
-| `src/XC.Multiplayer` | net472 (BSIPA-Plugin) | XC.Core.Api | ⏳ wartet auf Spiel-DLLs |
+| `src/XC.Core` | net472 (BSIPA-Plugin) | Protocol, XC.LiteNetLib, Spiel, BSIPA, SiraUtil, BSML | 🟡 baut: Modulsystem, XC-Menü (Modul-Liste), Config, Netzwerk-Client. Nicht im Spiel getestet |
+| `src/XC.Sample` | net472 (BSIPA-Plugin) | XC.Core | 🟡 baut, Beispielmodul |
+| `src/XC.Multiplayer` | net472 (BSIPA-Plugin) | XC.Core.Api | ⏳ |
 | `tools/XC.FakeClient` | net10.0 | Protocol, XC.LiteNetLib, **verlinkte Dateien aus XC.Core** | ✅ |
 | `tests/*` | net10.0, xUnit | – | ✅ |
 

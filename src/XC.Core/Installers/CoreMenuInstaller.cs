@@ -1,0 +1,17 @@
+#nullable enable
+using XC.Core.UI;
+using Zenject;
+
+namespace XC.Core.Installers
+{
+    /// <summary>Main menu bindings of XC Core: the "XC" button and the XC menu.</summary>
+    internal sealed class CoreMenuInstaller : Installer
+    {
+        public override void InstallBindings()
+        {
+            Container.Bind<ModuleListViewController>().FromNewComponentAsViewController().AsSingle();
+            Container.Bind<XcFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();
+            Container.BindInterfacesTo<XcMenuButton>().AsSingle();
+        }
+    }
+}

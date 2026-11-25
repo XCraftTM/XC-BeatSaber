@@ -203,28 +203,30 @@ XC-BeatSaber/
 | `XC.Protocol` | ✅ 25 Pakete, Serialisierung, Zeit-Sync-Schätzer, 122 Tests |
 | `XC.Server` | ✅ REST + UDP, Lobby (Host, Kick, Übergabe, Map, Ready), Runde (Laden, synchroner Start, Live-Scores, Ergebnisse), Force Start, sofort zurück, Rate-Limits, 44 Tests, Docker-Image |
 | `XC.FakeClient` | ✅ `idle` + `smoke`; Smoke-Test gegen Docker-Container: 4 Bots, Start-Versatz ≤ 5 ms, Uhr-Streuung ≤ 7 ms |
-| `XC.Core` (Spiel) | 🟡 nur `Networking/` + `Time/` (spielunabhängig, über FakeClient/Tests geprüft) |
+| `XC.Core` (Spiel) | 🟡 baut gegen 1.40.8: Modulsystem (Auto-Discovery, An/Aus pro Szenenwechsel, Fehler-Isolation), XC-Menü-Button + Modul-Liste, JSON-Config, Netzwerk-Client. **Im Spiel noch nicht getestet** |
+| `XC.Sample` | 🟡 baut, Beispielmodul |
 | `XC.Multiplayer` (Spiel) | ⏳ |
 | Deployment Rootserver | ⏳ wartet auf Freigabe (Subdomain, UDP-Freigabe) |
 
-**Blocker für die Spiel-Seite:** Spiel-DLLs von 1.40.8 (`Beat Saber_Data/Managed`) zum Kompilieren und für `docs/game-hooks.md`. Weg: DepotDownloader mit QR-Login (siehe `docs/version-matrix.md`) oder Upload des `Managed`-Ordners. Spielen und Testen im Spiel bleibt bei Erik (Windows + VR/fpfc).
+**Arbeitsweise:** Entwicklung und Tests auf dem Homelab. Beat Saber 1.40.8 liegt dort (DepotDownloader, QR-Login), `game-hooks.md` ist geprüft. Spiel-Tests macht Erik unter Windows (VR oder fpfc). Der Server zieht erst zum Schluss auf den Rootserver.
 
 
 Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP (Phasen 0–4)**: zusammen eine Custom-Map synchron spielen, mit Live-Scores und Ergebnis. Alles danach baut darauf auf.
 
 ### Phase 0 – Setup & Aufklärung
 - [ ] Entscheidungen E1–E7 bestätigen
-- [ ] Beat Saber 1.40.8 per BSManager + BSIPA, SiraUtil, BSML, SongCore
+- [x] Beat Saber 1.40.8 + BSIPA, SiraUtil, BSML, SongCore (Homelab, zum Bauen)
 - [ ] Gaming-PC: Visual Studio 2022/Rider + BeatSaberModdingTools, .NET SDK (für net472-Builds und .NET 10), Git; Claude Code im Repo
-- [ ] Spiel-DLLs mit ILSpy/dnSpyEx ansehen (nur lokal) → `docs/game-hooks.md` mit den Punkten aus 2.3 und den echten Signaturen füllen
+- [x] Spiel-DLLs mit ILSpy ansehen (nur lokal) → `docs/game-hooks.md` mit echten Signaturen gefüllt
 - [x] Prüfen: LiteNetLib aus Quellcode als `XC.LiteNetLib` für net472 bauen (baut auch unter Linux)
 - **Fertig, wenn:** Leeres Test-Plugin lädt im Spiel; `game-hooks.md` ist befüllt.
 
 ### Phase 1 – XC Core
-- [ ] Plugin-Grundgerüst, Logging, Config, Modul-Registry (`IXcModule`)
-- [ ] XC-Menü-Button, Flow-Coordinator, Modul-Liste mit Schaltern, Einstellungsseiten, Aqua-Theme
-- [ ] Fehler-Isolation pro Modul
-- [ ] Beispielmodul `XC.Sample` (Vorlage + Test des Systems)
+- [x] Plugin-Grundgerüst, Logging, Config, Modul-Registry (`IXcModule`) – baut, nicht im Spiel getestet
+- [x] XC-Menü-Button, Flow-Coordinator, Modul-Liste mit Schaltern, Aqua-Farben
+- [ ] Einstellungsseiten pro Modul
+- [x] Fehler-Isolation pro Modul (nicht im Spiel getestet)
+- [x] Beispielmodul `XC.Sample` (Vorlage + Test des Systems)
 - **Fertig, wenn:** Beispielmodul lässt sich im Spiel an-/abschalten; Doku `module-system.md` steht.
 
 ### Phase 2 – Protokoll, Server-Grundgerüst, Verbindung

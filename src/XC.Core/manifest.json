@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/bsmg/BSIPA-MetadataFileSchema/master/Schema.json",
+  "id": "XC.Core",
+  "name": "XC Core",
+  "author": "XC",
+  "version": "0.1.0",
+  "gameVersion": "1.40.8",
+  "description": "XC framework: module system, XC menu and shared services for XC modules.",
+  "dependsOn": {
+    "BSIPA": "^4.3.6",
+    "SiraUtil": "^3.2.1",
+    "BeatSaberMarkupLanguage": "^1.12.5"
+  }
+}

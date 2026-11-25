@@ -1,0 +1,30 @@
+<Project>
+  <!-- Imported after *.csproj.user (see Client.Build.props). -->
+  <PropertyGroup>
+    <BeatSaberDir Condition="'$(BeatSaberDir)' == ''">$(XC_BEATSABER_DIR)</BeatSaberDir>
+    <BeatSaberManaged>$(BeatSaberDir)/Beat Saber_Data/Managed</BeatSaberManaged>
+    <!--
+      BSIPA moves its files into the game on first launch (IPA.exe). Before that
+      they are still under IPA/. Support both layouts.
+    -->
+    <IpaManagedDir Condition="Exists('$(BeatSaberManaged)/IPA.Loader.dll')">$(BeatSaberManaged)</IpaManagedDir>
+    <IpaManagedDir Condition="'$(IpaManagedDir)' == ''">$(BeatSaberDir)/IPA/Data/Managed</IpaManagedDir>
+    <IpaLibsDir Condition="Exists('$(BeatSaberDir)/Libs/Hive.Versioning.dll')">$(BeatSaberDir)/Libs</IpaLibsDir>
+    <IpaLibsDir Condition="'$(IpaLibsDir)' == ''">$(BeatSaberDir)/IPA/Libs</IpaLibsDir>
+  </PropertyGroup>
+
+  <Target Name="XcCheckBeatSaberDir" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(BeatSaberDir)' == '' Or !Exists('$(BeatSaberManaged)')"
+           Text="BeatSaberDir is not set or wrong ('$(BeatSaberDir)'). Create $(MSBuildProjectName).csproj.user (see AGENTS.md 4.1) or set XC_BEATSABER_DIR." />
+  </Target>
+
+  <Target Name="XcCopyToPlugins" AfterTargets="Build" Condition="'$(CopyToPlugins)' == 'true' And Exists('$(BeatSaberDir)/Plugins')">
+    <ItemGroup>
+      <!-- Our own libraries (XC.Protocol, XC.LiteNetLib) go to Libs/, where BSIPA resolves dependencies. -->
+      <XcLibraries Include="@(ReferenceCopyLocalPaths)" Condition="$([System.String]::Copy('%(Filename)').StartsWith('XC.')) And '%(Extension)' == '.dll'" />
+    </ItemGroup>
+    <Copy SourceFiles="$(TargetPath);$(TargetDir)$(TargetName).pdb" DestinationFolder="$(BeatSaberDir)/Plugins" />
+    <Copy SourceFiles="@(XcLibraries)" DestinationFolder="$(BeatSaberDir)/Libs" />
+    <Message Importance="high" Text="Copied $(TargetFileName) to Plugins/ and @(XcLibraries->'%(Filename)%(Extension)') to Libs/" />
+  </Target>
+</Project>

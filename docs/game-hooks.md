@@ -1,24 +1,88 @@
 # Spiel-Berührungspunkte (Game Hooks)
 
-> ⚠️ **Noch nichts verifiziert.** Diese Liste ist die Arbeitsvorlage für Phase 0. Jeder Eintrag braucht Klasse, Methode und exakte Signatur aus dem Decompiler (ILSpy/dnSpyEx) für **1.40.8**.
-> Bis dahin gilt AGENTS.md Regel 10: keine Signaturen raten, kein Patch-Code.
+> Geprüft am 25.11.2026 gegen **Beat Saber 1.40.8_7379** (Unity 2022.3.33f1) mit SiraUtil 3.2.1, BSML 1.12.5, SongCore 3.15.3, BSIPA 4.3.6.
+> Quelle: ILSpy-Dekompilat, nur lokal unter `/home/CodeProjects/tools/decompiled/1.40.8` (nie ins Repo, Regel 9).
+> Alle hier genutzten Member sind `public`, ein Assembly-Publicizer ist bisher **nicht** nötig.
+> Spiel-Typen ohne Namespace-Angabe liegen im globalen Namespace.
 
-| # | Zweck | Vermuteter Ort (unverifiziert) | Signatur 1.40.8 | Verified |
-|---|---|---|---|---|
-| H1 | XC-Menü-Button | BSML `MenuButtons`-API (Mod-API, nicht Spiel) | – | ☐ |
-| H2 | Level als Solo starten, mit Practice-Startzeit | `MenuTransitionsHelper.StartStandardLevel(...)` | ? | ☐ |
-| H3 | Level-Ende (Cleared/Failed/Quit) + Ergebnis | Callback von H2 / `StandardLevelScenesTransitionSetupDataSO` | ? | ☐ |
-| H4 | Level-Daten auflösen (LevelId → Level, Characteristic, Difficulty) | `BeatmapLevelsModel`, `BeatmapKey`, SongCore-API | ? | ☐ |
-| H5 | Song-Zeit lesen/setzen | `AudioTimeSyncController` | ? | ☐ |
-| H6 | Score, Combo, Accuracy, Energie live | `ScoreController`, `ComboController`, `RelativeScoreAndImmediateRankCounter`, `GameEnergyCounter` | ? | ☐ |
-| H7 | Noten-Ereignisse (Phase 8) | `BeatmapObjectManager` | ? | ☐ |
-| H8 | Kopf-/Hand-Posen (Phase 5) | `PlayerTransforms` / VR-Controller | ? | ☐ |
-| H9 | Spieler-Daten (Name, User-ID, Einstellungen) | `IPlatformUserModel`, `PlayerDataModel` | ? | ☐ |
-| H10 | Pause erkennen / fortsetzen (E3) | `PauseController` | ? | ☐ |
-| H11 | Score-Upload unterbinden (E4) | Practice-/Modifier-Mechanik oder BeatLeader/ScoreSaber-API | ? | ☐ |
-| H12 | Map-Download nach Hash | BeatSaver-API + `SongCore.Loader.RefreshSongs` | ? | ☐ |
+Spalte **Genutzt**: wo XC den Punkt verwendet. „–" = geprüft, aber noch nicht im Code.
 
-## Vorgehen für Erik (oder Claude Code mit Spiel-DLLs)
-1. `Beat Saber_Data/Managed/Main.dll` (und ggf. `BeatmapCore.dll`, `GameplayCore.dll`) in ILSpy öffnen.
-2. Für jede Zeile: Klasse suchen, Methode + Parameter exakt notieren, Zeile ausfüllen, „Verified" auf `1.40.8` setzen.
-3. Dekompilierten Code **nicht** ins Repo kopieren (Regel 9), nur Signaturen.
+## H1 Menü & UI (BSML / HMUI)
+| Member | Assembly | Genutzt | Verified |
+|---|---|---|---|
+| `BeatSaberMarkupLanguage.MenuButtons.MenuButton(string text, string hoverHint, Action onClick, bool interactable = true)` | BSML | `XC.Core/UI/XcMenuButton` | 1.40.8 |
+| `MenuButtons.RegisterButton(MenuButton)` / `UnregisterButton(MenuButton)`. Injizieren statt `MenuButtons.Instance` (wirft, solange der Menü-Container installiert wird) | BSML | `XcMenuButton` | 1.40.8 |
+| `BeatSaberUI.MainFlowCoordinator` (static), Extension `PresentFlowCoordinator(this FlowCoordinator, FlowCoordinator, Action = null, AnimationDirection = Horizontal, bool immediately = false, bool replaceTopViewController = false)`, `DismissFlowCoordinator(this FlowCoordinator, FlowCoordinator, Action = null, AnimationDirection = Horizontal, bool immediately = false)` | BSML | `XcMenuButton`, `XcFlowCoordinator` | 1.40.8 |
+| `HMUI.FlowCoordinator` (**BeatSaber.ViewSystem.dll**): `protected abstract void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)`, `protected virtual void BackButtonWasPressed(ViewController)`, `ProvideInitialViewControllers(...)`, `SetTitle(string, ...)`, `showBackButton`. ⚠️ HMUI-`DismissFlowCoordinator` hat Callback und Richtung in anderer Reihenfolge als die BSML-Extension | BeatSaber.ViewSystem | `XcFlowCoordinator` | 1.40.8 |
+| `BeatSaberMarkupLanguage.ViewControllers.BSMLAutomaticViewController`, `BeatSaberMarkupLanguage.Attributes.ViewDefinitionAttribute(string)`, `UIValue`, Makro `macro.for-each hosts='…'` | BSML | `ModuleListViewController` | 1.40.8 |
+
+## H2 Level starten (Solo)
+`MenuTransitionsHelper : MonoBehaviour` (Main.dll), im Menü-Container injizierbar.
+
+```
+StartStandardLevel(string gameMode, in BeatmapKey beatmapKey, BeatmapLevel beatmapLevel,
+    OverrideEnvironmentSettings overrideEnvironmentSettings, ColorScheme playerOverrideColorScheme,
+    bool playerOverrideLightshowColors, ColorScheme beatmapOverrideColorScheme,
+    GameplayModifiers gameplayModifiers, PlayerSpecificSettings playerSpecificSettings,
+    PracticeSettings practiceSettings, EnvironmentsListModel environmentsListModel,
+    string backButtonText, bool useTestNoteCutSoundEffects, bool startPaused,
+    Action beforeSceneSwitchToGameplayCallback, Action<DiContainer> afterSceneSwitchToGameplayCallback,
+    Action<StandardLevelScenesTransitionSetupDataSO, LevelCompletionResults> levelFinishedCallback,
+    Action<StandardLevelScenesTransitionSetupDataSO, LevelCompletionResults> levelRestartedCallback,
+    RecordingToolManager.SetupData? recordingToolData = null)
+```
+Zweite Überladung: zusätzlich `IBeatmapLevelData beatmapLevelData` nach `beatmapLevel`; Restart-Callback dann `Action<LevelScenesTransitionSetupDataSO, LevelCompletionResults>`.
+
+So ruft das Spiel es selbst auf (`SinglePlayerLevelSelectionFlowCoordinator`): `gameMode = "Solo"`, `startPaused = false`, Farben aus `ColorSchemesSettings.GetOverrideColorScheme()` / `ShouldOverrideLightshowColors()` und `beatmapLevel.GetColorScheme(characteristic, difficulty)`, Back-Text `Localization.Get("BUTTON_MENU")`. `EnvironmentsListModel` ist im Menü injizierbar.
+
+| Typ | Details | Verified |
+|---|---|---|
+| `PracticeSettings` (DataModels) | `PracticeSettings(float startSongTime, float songSpeedMul)`; Properties `startSongTime`, `songSpeedMul`, `startInAdvanceAndClearNotes` (Standard true); `const float kDelayBeforeStart = 1f` | 1.40.8 |
+| `GameplayModifiers` (GameplayCore) | `GameplayModifiers(EnergyType energyType, bool noFailOn0Energy, bool instaFail, bool failOnSaberClash, EnabledObstacleType enabledObstacleType, bool noBombs, bool fastNotes, bool strictAngles, bool disappearingArrows, SongSpeed songSpeed, bool noArrows, bool ghostNotes, bool proMode, bool zenMode, bool smallCubes)`. Enums: `EnergyType {Bar, Battery}`, `EnabledObstacleType {All, FullHeightOnly, NoObstacles}`, `SongSpeed {Normal, Faster, Slower, SuperFast}` (×1 / 1.2 / 0.85 / 1.5) | 1.40.8 |
+| `PlayerDataModel.playerData` → `PlayerData.playerSpecificSettings`, `.overrideEnvironmentSettings`, `.colorSchemesSettings` | public Getter | 1.40.8 |
+
+## H3 Level-Ende
+- Callback: `Action<StandardLevelScenesTransitionSetupDataSO, LevelCompletionResults>`. Kommt **nach** der Rückkehr ins Menü. Bei `levelEndAction == Restart` wird stattdessen der Restart-Callback gerufen.
+- `LevelCompletionResults` (GameplayCore), public readonly Felder: `levelEndStateType` (`Incomplete, Cleared, Failed`), `levelEndAction` (`None, Quit, Restart`), `modifiedScore`, `multipliedScore`, `maxCombo`, `missedCount`, `badCutsCount`, `goodCutsCount`, `energy`, `endSongTime`, `fullCombo`, `rank`, `invalidated`.
+
+## H4 Level-Daten
+| Member | Assembly | Verified |
+|---|---|---|
+| `BeatmapLevelsModel.GetBeatmapLevel(string levelId) : BeatmapLevel?` (injiziert) | DataModels | 1.40.8 |
+| `readonly struct BeatmapKey(string levelId, BeatmapCharacteristicSO beatmapCharacteristic, BeatmapDifficulty difficulty)` | DataModels | 1.40.8 |
+| `BeatmapCharacteristicCollection.GetBeatmapCharacteristicBySerializedName(string)` (injiziert); `BeatmapCharacteristicSO.serializedName` | DataModels | 1.40.8 |
+| `BeatmapDifficulty { Easy, Normal, Hard, Expert, ExpertPlus }` (gleiche Reihenfolge wie `XC.Protocol.Models.Difficulty`) | BeatmapCore | 1.40.8 |
+| `SongCore.Loader.GetLevelByHash(string hash)` (static, sucht `custom_level_` + Hash in Großbuchstaben), `GetLevelById(string)`, `Loader.Instance.RefreshSongs(bool fullRefresh = true)`, `static event Action<Loader, ConcurrentDictionary<string, BeatmapLevel>> SongsLoadedEvent`, `static bool AreSongsLoaded`. ⚠️ `CustomLevels` ist nach **Ordnerpfad** geschlüsselt, nicht nach Hash | SongCore | 1.40.8 |
+
+## H5 Song-Zeit
+- `AudioTimeSyncController : MonoBehaviour, IAudioTimeSource`: `songTime`, `startSongTime`, `songTimeOffset`, `timeScale`, `songLength`, `state` (`Playing, Paused, Stopped`), `isReady`, `isAudioLoaded`, `StartSong(float startTimeOffset = 0f)`, `SeekTo(float)`, `Pause()`, `Resume()`, `event Action stateChangedEvent`.
+- Startablauf (`StandardLevelGameplayManager`, private `Start()`-Coroutine): wartet auf `GameSongController.waitUntilIsReadyToStartTheSong` (= Audio geladen), dann `GameSongController.StartSong()`, danach `public event Action levelDidStartEvent`.
+- Für den synchronen Start (Feature „Runde"): Level mit `startPaused` bzw. über `GameSongController.PauseSong()/ResumeSong()` bis zur Serverzeit halten. **Wie genau, wird beim Bau des Adapters entschieden und hier nachgetragen.**
+
+## H6 Live-Score (Main.dll, alles public)
+- `ScoreController : IScoreController`: `multipliedScore`, `modifiedScore`, `immediateMaxPossibleModifiedScore`, `event Action<int,int> scoreDidChangeEvent` (multiplied, modified).
+- `ComboController : IComboController`: `maxCombo`, `event Action<int> comboDidChangeEvent`, `comboBreakingEventHappenedEvent`. Kein Property für die aktuelle Combo → aus dem Event mitzählen.
+- `RelativeScoreAndImmediateRankCounter`: `relativeScore` (0..1), `event Action relativeScoreOrImmediateRankDidChangeEvent`.
+- `GameEnergyCounter : IGameEnergyCounter`: `energy` (0..1), `event Action<float> gameEnergyDidChangeEvent`.
+- `BeatmapObjectManager`: `event Action<NoteController> noteWasMissedEvent`, `event NoteWasCutDelegate noteWasCutEvent` mit `delegate void NoteWasCutDelegate(NoteController, in NoteCutInfo)`.
+
+## H9 Spieler-Identität
+- `IPlatformUserModel` (**PlatformUserModel.dll**): `Task<UserInfo> GetUserInfo(CancellationToken)`. `UserInfo`: `platform` (`Test, Steam, Oculus, PS4, PS5`), `platformUserId`, `userName`.
+
+## H10 Pause
+- `PauseController`: Events `didPauseEvent`, `didStartToResumeEvent`, `didResumeEvent`, `didReturnToMenuEvent`, `event Action<Action<bool>> canPauseEvent`.
+- `IGamePause`: `isPaused`, `didPauseEvent`, `willResumeEvent`, `didResumeEvent`.
+
+## H11 Score-Upload (E4)
+- `SiraUtil.Submissions.Submission` (gebunden bei `Location.Player`): `Ticket DisableScoreSubmission(string source, string? subsource = null)`, `Remove(Ticket)`. Kein „Prolong"-API in 3.2.1.
+
+## Mod-Infrastruktur
+| Member | Assembly | Genutzt | Verified |
+|---|---|---|---|
+| `[IPA.Plugin(RuntimeOptions.SingleStartInit)]`, `[IPA.Init]`, Logger `IPA.Logging.Logger` | IPA.Loader | `XC.Core/Plugin`, `XC.Sample/Plugin` | BSIPA 4.3.6 |
+| `IPA.Loader.PluginManager.EnabledPlugins`, `PluginMetadata.Id`, `.Assembly`, `.HVersion` | IPA.Loader | `ModuleRegistry` | BSIPA 4.3.6 |
+| `IPA.Utilities.UnityGame.UserDataPath` | IPA.Loader | `Plugin` (Config-Pfad) | BSIPA 4.3.6 |
+| `SiraUtil.Zenject.Zenjector`: `Install<T>(Location, params object[])`, `Install(Location, Action<DiContainer>)`, `UseLogger(Logger?)`. `Location`: `App, Menu, StandardPlayer, …, Player, Singleplayer` | SiraUtil | `Plugin`, `ModuleInstallerBridge` | 3.2.1 |
+| `SiraUtil.Affinity`: `IAffinity`, `AffinityPatch(Type, string?, …)`, `AffinityPrefix`/`AffinityPostfix`. Patch-Klasse als `IAffinity` binden (`BindInterfacesTo<T>()`) | SiraUtil | – | 3.2.1 |
+| `SiraUtil.Logging.SiraLog`: `Info/Warn/Error/Debug(object)` | SiraUtil | `XC.Sample` | 3.2.1 |
+| `Zenject.InstallerBase.InstallBindings()`, `DiContainer.Instantiate(Type)` | Zenject | `ModuleRegistry.RunInstaller` | 1.40.8 |

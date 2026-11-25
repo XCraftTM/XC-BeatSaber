@@ -3,13 +3,13 @@
 Modulares Mod-Framework **XC Core** mit dem ersten Modul **XC Multiplayer** und eigenem **XC Server**.
 Zielversion: Beat Saber **1.40.8** (PC).
 
-> Stand 0.1.0: Protokoll, Server, Bot-Client und der spielunabhängige Netzwerk-Client sind fertig und getestet.
-> Die Spiel-Plugins (`XC.Core`, `XC.Multiplayer`) brauchen die Spiel-DLLs und sind noch nicht gebaut, siehe [`PLAN.md`](./PLAN.md).
+> Stand 0.1.0: Protokoll, Server und Bot-Client fertig und getestet. `XC.Core` (Modulsystem, XC-Menü) und `XC.Sample` bauen gegen Beat Saber 1.40.8, sind aber **noch nicht im Spiel getestet**. `XC.Multiplayer` (Spiel-Teil) ist in Arbeit, siehe [`PLAN.md`](./PLAN.md).
 
 ## Schnellstart (ohne Spiel)
 
 ```bash
-dotnet test XC.sln                                    # alle Tests (Protokoll + Server)
+dotnet test XC.NoGame.slnf                            # alle Tests (Protokoll + Server), ohne Spiel
+dotnet build XC.sln                                   # inkl. Spiel-Plugins (braucht BeatSaberDir, siehe AGENTS.md 4.1)
 dotnet run --project src/XC.Server                    # Server: REST :5180, UDP :7650
 dotnet run --project tools/XC.FakeClient -- --scenario smoke --bots 3   # automatische Testrunde
 dotnet run --project tools/XC.FakeClient -- --bots 2                    # Bots bleiben online, Raum-Code wird angezeigt

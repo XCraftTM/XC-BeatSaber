@@ -1,0 +1,37 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using XC.Core.Api;
+
+namespace XC.Core.Modules
+{
+    /// <summary>A discovered module, its declared installers and its state.</summary>
+    public sealed class ModuleDescriptor
+    {
+        private readonly List<(InstallLocation Location, Type InstallerType)> _installers =
+            new List<(InstallLocation, Type)>();
+
+        internal ModuleDescriptor(IXcModule module, string version)
+        {
+            Module = module;
+            Version = version;
+        }
+
+        /// <summary>The module instance.</summary>
+        public IXcModule Module { get; }
+
+        /// <summary>Plugin version from the BSIPA manifest.</summary>
+        public string Version { get; }
+
+        /// <summary>Current state.</summary>
+        public ModuleState State { get; internal set; }
+
+        /// <summary>Error message when <see cref="State"/> is Failed.</summary>
+        public string? FailureReason { get; internal set; }
+
+        internal IReadOnlyList<(InstallLocation Location, Type InstallerType)> Installers => _installers;
+
+        internal void AddInstaller(InstallLocation location, Type installerType) =>
+            _installers.Add((location, installerType));
+    }
+}

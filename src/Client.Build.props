@@ -1,0 +1,21 @@
+<Project>
+  <!--
+    Shared settings for the in-game plugins (XC.Core, XC.Multiplayer, future modules).
+    The game folder comes from <BeatSaberDir>, set in a git-ignored *.csproj.user
+    (AGENTS.md §4.1) or via the XC_BEATSABER_DIR environment variable.
+    Game and mod DLLs are referenced from there and never copied into the repo.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <DebugType>portable</DebugType>
+    <!-- Copy the built plugin into <BeatSaberDir>/Plugins after each build. -->
+    <CopyToPlugins Condition="'$(CopyToPlugins)' == ''">true</CopyToPlugins>
+    <!-- Game assemblies are not strong-name consistent with the reference assemblies. -->
+    <NoWarn>$(NoWarn);MSB3277;MSB3243</NoWarn>
+    <!--
+      The SDK imports *.csproj.user late. Paths derived from BeatSaberDir are
+      therefore defined in Client.Build.targets, which runs after that import.
+    -->
+    <CustomAfterMicrosoftCommonTargets>$(MSBuildThisFileDirectory)Client.Build.targets</CustomAfterMicrosoftCommonTargets>
+  </PropertyGroup>
+</Project>
