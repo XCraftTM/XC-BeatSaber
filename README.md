@@ -32,6 +32,7 @@ Inhalt: `Plugins/XC.Core.dll`, `Plugins/XC.Multiplayer.dll`, `Libs/XC.Protocol.d
 | [`docs/server-operations.md`](./docs/server-operations.md) | Server betreiben (Docker, Ports, Proxy) |
 | [`docs/game-hooks.md`](./docs/game-hooks.md) | Spiel-Berührungspunkte (noch unverifiziert) |
 | [`docs/version-matrix.md`](./docs/version-matrix.md) | Spielversion ↔ Abhängigkeiten |
+| [`docs/windows-dev.md`](./docs/windows-dev.md) | Weiterentwickeln auf dem Windows-PC (Einrichtung, Prompt für Claude Code, VR-Testliste) |
 
 ## Lizenzen
 Eigener Code: noch festzulegen. `third_party/LiteNetLib`: MIT (siehe `third_party/LiteNetLib/LICENSE.txt`).

@@ -17,7 +17,7 @@ Download-Muster: `https://beatmods.com/cdn/mod/<zipHash>.zip`
 | SongCore 3.15.3 | https://beatmods.com/cdn/mod/146b940124681179768738b8ab336103.zip |
 
 ## Kompatibilität (automatisch getestet, Homelab, fpfc)
-Alle 9 Harness-Szenarien laufen grün mit diesen zusätzlich installierten Mods (25.11.2026):
+Alle 18 Harness-Szenarien laufen grün mit diesen zusätzlich installierten Mods (25.11.2026):
 
 | Mod | Version | Ergebnis |
 |---|---|---|
@@ -25,14 +25,16 @@ Alle 9 Harness-Szenarien laufen grün mit diesen zusätzlich installierten Mods 
 | BetterSongSearch | 0.8.1 | ✅ (Lobby-Knopf öffnet BSS, `mp-lobby-ui`) |
 | Counters+ | 2.3.11 (GitHub, für 1.40.0) | ✅ Zähler „XC Live“ (`mp-round`) |
 | BeatSaberPlus | 6.4.5 | installiert (Vergleich/Inspiration), Regression läuft mit |
-| Chroma / NoodleExtensions / MappingExtensions | 2.9.20 / 1.7.18 / 1.7.6 (+ Heck 1.7.14, CustomJSONData 2.6.8, LookupID 1.0.1) | installiert, Regression läuft mit; Noodle-/Chroma-Maps im MP noch nicht getestet |
+| Chroma / NoodleExtensions / MappingExtensions | 2.9.20 / 1.7.18 / 1.7.6 (+ Heck 1.7.14, CustomJSONData 2.6.8, LookupID 1.0.1) | ✅ Noodle-/Chroma-Map 43a1f in Runde und beim Zuschauen (`mp-map-share`, `mp-spectate-replay`) |
 | PlaylistManager (+ BeatSaberPlaylistsLib 1.7.2, BeatSaverSharp 3.4.5, ImageSharp 2.0.0) | 1.7.3 | ✅ |
 | HitScoreVisualizer | 3.5.3 | ✅ |
 | SongPlayHistory (+ BS Utils 1.14.2, Ini Parser 2.5.9) | 2.2.3 | ✅ |
 | IntroSkip | 4.0.6 | ✅ + Soft-Disable-Adapter |
 | SongDetailsCache (+ protobuf-net 3.0.102) | 1.4.0 | ✅ |
 
-Nicht getestet: Leaderboard-Mods (ScoreSaber/BeatLeader, brauchen Login), Camera2, Custom Avatars, Noodle/Chroma.
+| ScoreSaber / BeatLeader (+ LeaderboardCore 1.7.0) | 3.3.17 / 0.9.33 | installiert, Regression läuft mit (Ranglisten-Tab in der Lobby); Login/Upload nicht getestet |
+
+Nicht getestet: Camera2, Custom Avatars, Saber-Mods (sollten über das Saber-Prefab automatisch auch für Mitspieler gelten).
 
 ## Spiel-Download (Steam, nur lokal, nie ins Repo)
 - App `620980`, Depot `620981`, Manifest für 1.40.8: **`8437413909225671968`**
