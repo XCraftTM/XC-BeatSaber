@@ -300,10 +300,19 @@ def substitute(value, variables):
 
 
 def capture(spec, variables, timeout):
-    """Waits until a visible text matches spec['regex'] and stores group 1 as spec['var']."""
+    """Waits until a visible text (or, with "source": "log", a game log line) matches
+    spec['regex'] and stores group 1 as spec['var']."""
     regex = re.compile(spec["regex"])
     deadline = time.time() + timeout
     while time.time() < deadline:
+        if spec.get("source") == "log":
+            with open(LOG_FILE, encoding="utf-8", errors="replace") as f:
+                matches = regex.findall(f.read())
+            if matches:
+                variables[spec["var"]] = matches[-1]
+                return matches[-1]
+            time.sleep(0.5)
+            continue
         for text in command("state").get("texts", []):
             match = regex.search(text)
             if match:

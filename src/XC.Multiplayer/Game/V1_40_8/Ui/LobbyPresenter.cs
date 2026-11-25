@@ -58,10 +58,10 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _lobby.Setup(mask, room.IsHost, true, true, false, false);
             }
 
-            _lobby.SetLobbyState(ToLobbyState(room.Phase));
+            _lobby.SetLobbyState(LobbyStateFor(room));
             _lobby.SetLobbyPlayerData(LocalPlayerData(room));
             _lobby.SetStartGameEnabled(room.Phase != RoomPhase.Lobby ? CannotStartGameReason.AllPlayersNotInLobby
-                : room.Selection == null ? CannotStartGameReason.NoSongSelected
+                : room.Selection == null && !room.IsQuickPlay ? CannotStartGameReason.NoSongSelected
                 : CannotStartGameReason.None);
             _lobby.SetPlayersMissingLevelText(MissingLevelText(room));
             RefreshPlayerList(room);
@@ -114,7 +114,17 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 };
 
                 // The vanilla cell shows these as the player's suggestion (host can "use" them).
-                if (room.Suggestions.TryGetValue(id, out Suggestion? suggestion))
+                // The host's own row shows what is actually selected, like in vanilla.
+                if (id == room.HostPlayerId && room.Selection != null)
+                {
+                    if (ToBeatmapKey(room.Selection.Level) is BeatmapKey selectedKey)
+                    {
+                        playerData.SetBeatmapKey(selectedKey);
+                    }
+
+                    playerData.SetGameplayModifiers(ModifierMapper.ToGame(room.Selection.Modifiers, room.Selection.SongSpeed));
+                }
+                else if (room.Suggestions.TryGetValue(id, out Suggestion? suggestion))
                 {
                     if (suggestion.Level != null && ToBeatmapKey(suggestion.Level.Level) is BeatmapKey key)
                     {
@@ -155,6 +165,26 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             return text.ToString();
         }
 
+        /// <summary>
+        /// Vanilla states drive the buttons: GameStarting hides the host's Start and makes the
+        /// clients' Unready non-interactable (final countdown); LobbyCountdown still lets
+        /// clients unready while maps download.
+        /// </summary>
+        private static MultiplayerLobbyState LobbyStateFor(RoomModel room)
+        {
+            if (room.Phase != RoomPhase.Lobby)
+            {
+                return ToLobbyState(room.Phase);
+            }
+
+            return room.StartStage switch
+            {
+                StartStage.Countdown => MultiplayerLobbyState.GameStarting,
+                StartStage.WaitingForMaps => room.IsHost ? MultiplayerLobbyState.GameStarting : MultiplayerLobbyState.LobbyCountdown,
+                _ => MultiplayerLobbyState.LobbySetup,
+            };
+        }
+
         private static MultiplayerLobbyState ToLobbyState(RoomPhase phase) => phase switch
         {
             RoomPhase.Loading => MultiplayerLobbyState.GameStarting,
@@ -165,7 +195,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private static string Signature(RoomModel room)
         {
             var s = new StringBuilder();
-            s.Append(room.HostPlayerId).Append('|').Append(room.Phase).Append('|');
+            s.Append(room.HostPlayerId).Append('|').Append(room.Phase).Append('|').Append(room.StartStage).Append('|');
             foreach (KeyValuePair<int, Suggestion> pair in room.Suggestions)
             {
                 s.Append('s').Append(pair.Key).Append(pair.Value.Level?.Level.LevelId).Append(pair.Value.Level?.Level.Difficulty)

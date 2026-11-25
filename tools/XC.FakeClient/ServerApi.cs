@@ -26,6 +26,13 @@ namespace XC.FakeClient
             return await response.Content.ReadFromJsonAsync<CreatedRoomDto>() ?? throw new InvalidOperationException("Empty /rooms response.");
         }
 
+        public async Task<CreatedRoomDto> QuickPlayAsync(int difficultyMask)
+        {
+            HttpResponseMessage response = await _http.PostAsync($"quickplay?difficulties={difficultyMask}", content: null);
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<CreatedRoomDto>() ?? throw new InvalidOperationException("Empty /quickplay response.");
+        }
+
         public void Dispose() => _http.Dispose();
 
         internal sealed class StatusDto

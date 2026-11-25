@@ -1,0 +1,13 @@
+<vertical xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
+          xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
+          child-control-height='true' child-expand-height='false' spacing='1' pad='4' pref-width='90'>
+  <text text='XC settings' font-size='5' align='Center' />
+  <toggle-setting text='Online button' value='replace-online' apply-on-change='true'
+                  hover-hint='The main menu &quot;Online&quot; button opens XC Multiplayer' />
+  <toggle-setting text='Show players' value='show-avatars' apply-on-change='true'
+                  hover-hint='Show the other players as avatars in lobby and level' />
+  <slider-setting text='Lobby music' value='music-volume' min='0' max='100' increment='10' integer-only='true' formatter='format-percent' apply-on-change='true'
+                  hover-hint='Volume of the running song while you wait in the lobby (0 = off)' />
+  <string-setting text='Server' value='server-url' apply-on-change='true'
+                  hover-hint='XC server address (REST URL); takes effect on the next connect' />
+</vertical>

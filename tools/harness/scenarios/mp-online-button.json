@@ -1,0 +1,15 @@
+{
+  "name": "mp-online-button",
+  "description": "The main menu 'Online' button opens XC Multiplayer (mode selection with XC settings on the left); back returns to the main menu.",
+  "steps": [
+    {"name": "online button", "do": "click", "text": "Online"},
+    {"name": "XC mode selection with settings", "expect": {"top_contains": "MultiplayerModeSelectionViewController", "flow_contains": "XcLobbyFlowCoordinator", "texts_contain": ["XC settings", "Lobby music"]}, "timeout": 10},
+    {"sleep": 1},
+    {"do": "screenshot", "file": "online-mode-selection"},
+    {"name": "setting saved", "do": "toggle", "label": "Show players", "value": false},
+    {"do": "toggle", "label": "Show players", "value": true},
+    {"do": "back"},
+    {"name": "back in the main menu", "expect": {"buttons_contain": "Online"}, "timeout": 10},
+    {"name": "no errors", "expect_no_errors": true}
+  ]
+}

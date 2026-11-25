@@ -109,6 +109,9 @@ namespace XC.Protocol.Packets
             Register(() => new SuggestPacket());
             Register(() => new PlayerSuggestionPacket());
             Register(() => new PlayerAvatarLookPacket());
+            Register(() => new RerollCodePacket());
+            Register(() => new RoomCodeChangedPacket());
+            Register(() => new RoomCountdownPacket());
 
             Register(() => new StartRequestPacket());
             Register(() => new LoadLevelPacket());

@@ -39,6 +39,12 @@ namespace XC.FakeClient
 
         public int TimeoutSec { get; private set; } = 60;
 
+        /// <summary>Join Quick Play with this difficulty mask instead of a room code (0 = not used).</summary>
+        public int QuickPlayMask { get; private set; }
+
+        /// <summary>The creating bot makes its room public (server browser).</summary>
+        public bool PublicRoom { get; private set; }
+
         public static string Usage =>
 @"XC.FakeClient - bot players for testing XC.Server
 
@@ -58,6 +64,8 @@ namespace XC.FakeClient
   --mods <a,b>        Mod ids the bots report as enabled (room rules tests)
   --suggest <id>      After joining, suggest this level (Normal, No Fail) to the host
   --avatar-look <x>   Avatar look to send, ""hash:hex;hash:hex"" (from the harness 'avatar-look')
+  --quickplay <mask>  Join Quick Play (difficulty mask: Easy=1 Normal=2 Hard=4 Expert=8 Expert+=16, 31 = all)
+  --public            The creating bot makes its room public (server browser)
   --verbose           More logging";
 
         public static FakeClientOptions Parse(string[] args)
@@ -86,6 +94,8 @@ namespace XC.FakeClient
                     case "--mods": options.Mods = Next().Split(','); break;
                     case "--suggest": options.SuggestLevelId = Next(); break;
                     case "--avatar-look": options.AvatarLook = Next(); break;
+                    case "--quickplay": options.QuickPlayMask = NextInt(); break;
+                    case "--public": options.PublicRoom = true; break;
                     default: throw new ArgumentException($"Unknown option {args[i]}.");
                 }
             }

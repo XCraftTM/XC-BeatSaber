@@ -76,6 +76,9 @@ namespace XC.Multiplayer.Session
 
         public MultiplayerConfig Config { get; }
 
+        /// <summary>Writes <see cref="Config"/> to UserData/XC (after changes in the settings panel).</summary>
+        public void SaveConfig() => _configStore.Save(MultiplayerConfig.FileName, Config);
+
         /// <summary>
         /// Mods XC can switch off itself (soft-disable adapters). They are not reported to
         /// the server, so they never block "ready"; XC neutralizes them when a room forbids them.
@@ -109,6 +112,19 @@ namespace XC.Multiplayer.Session
             _mainThread.Post(() => ConnectAndJoin(udpPort, code, hostKey));
         });
 
+        /// <summary>Quick Play: joins (or lets the server create) an open Quick Play room for these difficulties.</summary>
+        public void QuickPlay(DifficultyMask difficulties) => RunServerTask("start Quick Play", async () =>
+        {
+            (string code, int udpPort) = await _api.QuickPlayAsync(Config.ServerUrl, difficulties).ConfigureAwait(false);
+            _mainThread.Post(() => ConnectAndJoin(udpPort, code, string.Empty));
+        });
+
+        /// <summary>Public rooms for the browser (HTTP, no connection needed).</summary>
+        public System.Threading.Tasks.Task<System.Collections.Generic.List<PublicRoom>> GetPublicRoomsAsync() => _api.GetPublicRoomsAsync(Config.ServerUrl);
+
+        /// <summary>Host: give the room a new code.</summary>
+        public void RerollCode() => _connection?.Send(new RerollCodePacket());
+
         /// <summary>Joins an existing room by code.</summary>
         public void JoinRoom(string code) => RunServerTask("join room", async () =>
         {
@@ -125,12 +141,18 @@ namespace XC.Multiplayer.Session
         public void Leave()
         {
             _pendingJoin = null;
-            if (_connection != null)
+            XcConnection? connection = _connection;
+            if (connection != null)
             {
-                _connection.Send(new LeaveRoomPacket());
-                _connection.Disconnect();
-                _connection.Dispose();
+                // Disconnect() raises Disconnected synchronously; a deliberate leave is no
+                // error, so the handlers go first (they also reset _connection).
                 _connection = null;
+                connection.Connected -= OnConnected;
+                connection.Disconnected -= OnDisconnected;
+                connection.PacketReceived -= OnPacket;
+                connection.Send(new LeaveRoomPacket());
+                connection.Disconnect();
+                connection.Dispose();
             }
 
             Room = null;

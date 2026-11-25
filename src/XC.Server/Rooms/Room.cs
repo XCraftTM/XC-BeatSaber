@@ -29,9 +29,12 @@ namespace XC.Server.Rooms
         private readonly IPacketSink _sink;
         private readonly ILogger _logger;
 
-        public Room(string code, string hostKey, long nowMs, XcServerOptions options, IPacketSink sink, ILogger logger)
+        public Room(string code, string hostKey, long nowMs, XcServerOptions options, IPacketSink sink, ILogger logger,
+            RoomKind kind = RoomKind.Custom, DifficultyMask difficulties = DifficultyMask.All)
         {
             Code = code;
+            Kind = kind;
+            Difficulties = difficulties == DifficultyMask.None ? DifficultyMask.All : difficulties;
             HostKey = hostKey;
             EmptySinceMs = nowMs;
             _options = options;
@@ -39,10 +42,28 @@ namespace XC.Server.Rooms
             _logger = logger;
             Settings = new RoomSettings().Clamped(options.MaxPlayersPerRoom);
             Round = new RoundCoordinator(this, options, logger);
+            Start = new StartSequence(this, options, logger);
+            QuickPlay = kind == RoomKind.QuickPlay ? new QuickPlayCoordinator(this, options) : null;
+            if (kind == RoomKind.QuickPlay)
+            {
+                Settings.IsPublic = true;   // found through Quick Play and the browser
+            }
         }
 
-        /// <summary>Room code (upper case).</summary>
-        public string Code { get; }
+        /// <summary>Room code (upper case). Changes on reroll (<see cref="RoomRegistry.Reroll"/>).</summary>
+        public string Code { get; private set; }
+
+        /// <summary>Custom room (host) or Quick Play (run by the server).</summary>
+        public RoomKind Kind { get; }
+
+        /// <summary>Allowed difficulties (Quick Play filter).</summary>
+        public DifficultyMask Difficulties { get; }
+
+        /// <summary>Way from "Start" to loading (map downloads, lobby countdown).</summary>
+        public StartSequence Start { get; }
+
+        /// <summary>Automatic start of Quick Play rooms, null for custom rooms.</summary>
+        public QuickPlayCoordinator? QuickPlay { get; }
 
         /// <summary>Secret that grants host rights when joining.</summary>
         public string HostKey { get; }
@@ -85,7 +106,7 @@ namespace XC.Server.Rooms
             EmptySinceMs = null;
 
             bool hasHostKey = hostKey.Length > 0 && string.Equals(hostKey, HostKey, StringComparison.Ordinal);
-            bool becomesHost = HostPlayerId == 0 || hasHostKey;
+            bool becomesHost = Kind == RoomKind.Custom && (HostPlayerId == 0 || hasHostKey);
 
             Broadcast(new PlayerJoinedPacket { Player = member.ToRoomPlayer() }, exceptPlayerId: member.PlayerId);
             if (becomesHost)
@@ -142,6 +163,9 @@ namespace XC.Server.Rooms
             {
                 SetHost(_members[0].PlayerId);
             }
+
+            QuickPlay?.Tick(nowMs);
+            Start.Tick(nowMs);
         }
 
         /// <summary>Handles a player's ready/availability wish.</summary>
@@ -155,21 +179,34 @@ namespace XC.Server.Rooms
             {
                 error = ErrorCode.ForbiddenMods;
             }
+            else if (!wantsReady && member.IsReady && Start.Stage == StartStage.Countdown)
+            {
+                error = ErrorCode.InvalidState;   // the final countdown cannot be stopped by unready
+            }
             else if (wantsReady && Phase != RoomPhase.Lobby)
             {
                 error = ErrorCode.InvalidState;
+            }
+            else if (Kind == RoomKind.QuickPlay && Selection == null)
+            {
+                // Quick Play: "ready" means "start when you like"; the level is picked later.
             }
             else if (wantsReady && Selection == null)
             {
                 error = ErrorCode.NoLevelSelected;
             }
-            else if (wantsReady && availability != MapAvailability.Ready)
+            else if (wantsReady && availability != MapAvailability.Ready && Kind == RoomKind.Custom)
             {
                 error = ErrorCode.MapNotReady;
             }
 
             // A refused ready request still updates the availability.
-            member.IsReady = wantsReady && error == null;
+            member.IsReady = error == ErrorCode.InvalidState && !wantsReady ? member.IsReady : wantsReady && error == null;
+            if (!member.IsReady && Kind == RoomKind.QuickPlay && Start.Stage == StartStage.WaitingForMaps)
+            {
+                Start.RemoveCandidate(playerId);
+            }
+
             BroadcastPlayerState(member);
             return error;
         }
@@ -177,21 +214,13 @@ namespace XC.Server.Rooms
         /// <summary>Host selects a level; resets everybody's ready state and availability.</summary>
         public ErrorCode? SelectLevel(int playerId, LevelSelection selection)
         {
-            ErrorCode? error = RequireHostInLobby(playerId);
+            ErrorCode? error = RequireHostInLobby(playerId) ?? (Start.IsActive ? ErrorCode.InvalidState : (ErrorCode?)null);
             if (error != null)
             {
                 return error;
             }
 
-            Selection = selection;
-            Broadcast(new SelectLevelPacket { Selection = selection });
-            foreach (RoomMember member in _members)
-            {
-                member.IsReady = false;
-                member.MapAvailability = MapAvailability.Unknown;
-                BroadcastPlayerState(member);
-            }
-
+            ApplySelection(selection, resetReady: true);
             _logger.LogInformation("Room {Code}: level {LevelId} ({Difficulty}) selected.", Code, selection.Level.LevelId, selection.Level.Difficulty);
             return null;
         }
@@ -202,6 +231,11 @@ namespace XC.Server.Rooms
             if (Phase != RoomPhase.Lobby)
             {
                 return ErrorCode.InvalidState;
+            }
+
+            if (Kind == RoomKind.QuickPlay && suggestion.Level != null && !Difficulties.Contains(suggestion.Level.Level.Difficulty))
+            {
+                return ErrorCode.InvalidState;   // outside the room's difficulty filter
             }
 
             RoomMember member = Find(playerId) ?? throw new InvalidOperationException("Member not in room.");
@@ -329,26 +363,80 @@ namespace XC.Server.Rooms
                 return ErrorCode.NoLevelSelected;
             }
 
-            List<RoomMember> participants = force
-                ? _members.Where(m => m.MapAvailability == MapAvailability.Ready && !Violates(m)).ToList()
-                : _members.ToList();
+            if (Start.IsActive)
+            {
+                return ErrorCode.InvalidState;
+            }
 
-            if (!force && participants.Any(m => !m.IsReady))
+            // Force start (#1, vanilla "Start"): everybody without forbidden mods takes part;
+            // players without the map get MapWaitSec to download it.
+            List<RoomMember> candidates = force ? _members.Where(m => !Violates(m)).ToList() : _members.ToList();
+            if (!force && candidates.Any(m => !m.IsReady))
             {
                 return ErrorCode.NotAllReady;
             }
 
-            if (participants.Count == 0)
+            if (candidates.Count == 0 || candidates.All(m => m.MapAvailability == MapAvailability.Unavailable))
             {
                 return ErrorCode.MapNotReady;
             }
 
-            Round.Start(Selection, participants.Select(m => m.PlayerId).ToList(), nowMs);
+            Start.Begin(candidates.Select(m => m.PlayerId), nowMs);
             return null;
         }
 
         /// <summary>Called periodically for timeouts.</summary>
-        public void Tick(long nowMs) => Round.Tick(nowMs);
+        public void Tick(long nowMs)
+        {
+            Round.Tick(nowMs);
+            QuickPlay?.Tick(nowMs);
+            Start.Tick(nowMs);
+        }
+
+        /// <summary>Sets the level (host or Quick Play) and tells everybody.</summary>
+        /// <param name="selection">The level.</param>
+        /// <param name="resetReady">Custom rooms: everybody has to confirm again. Quick Play keeps "ready".</param>
+        public void ApplySelection(LevelSelection selection, bool resetReady)
+        {
+            Selection = selection;
+            Broadcast(new SelectLevelPacket { Selection = selection });
+            foreach (RoomMember member in _members)
+            {
+                member.IsReady = member.IsReady && !resetReady;
+                member.MapAvailability = MapAvailability.Unknown;
+                BroadcastPlayerState(member);
+            }
+        }
+
+        /// <summary>Starts a round with the given members (Quick Play countdown end).</summary>
+        public void StartRound(List<int> participantIds, long nowMs)
+        {
+            if (Selection != null && participantIds.Count > 0)
+            {
+                Round.Start(Selection, participantIds, nowMs);
+            }
+        }
+
+        /// <summary>True if the member has a forbidden mod enabled.</summary>
+        public bool ViolatesRules(RoomMember member) => Violates(member);
+
+        /// <summary>Gives the room a new code (registry only) and tells everybody.</summary>
+        internal void ChangeCode(string code)
+        {
+            Code = code;
+            foreach (RoomMember member in _members)
+            {
+                member.Session.RoomCode = code;
+            }
+
+            Broadcast(new RoomCodeChangedPacket { RoomCode = code });
+            _logger.LogInformation("Room got the new code {Code}.", code);
+        }
+
+        /// <summary>Display name for the room browser (no user ids).</summary>
+        public string DisplayName => Kind == RoomKind.QuickPlay
+            ? "Quick Play"
+            : (_members.FirstOrDefault(m => m.PlayerId == HostPlayerId)?.Session.Info.Name ?? "Empty") + "'s room";
 
         /// <summary>Finds a member by player id.</summary>
         public RoomMember? Find(int playerId) => _members.FirstOrDefault(m => m.PlayerId == playerId);
@@ -401,6 +489,10 @@ namespace XC.Server.Rooms
                 Settings = Settings,
                 Selection = Selection,
                 RoundStartTimeServerMs = Round.StartTimeServerMs,
+                Kind = Kind,
+                Difficulties = Difficulties,
+                StartStage = Start.Stage,
+                CountdownEndServerMs = Start.EndServerMs,
             };
             state.Players.AddRange(_members.Select(m => m.ToRoomPlayer()));
             state.ForbiddenModIds.AddRange(_forbiddenModIds);

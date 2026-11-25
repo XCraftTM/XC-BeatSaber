@@ -15,16 +15,13 @@ namespace XC.Multiplayer.Avatars
     /// menu and once in levels; each instance owns the avatars of its scene.
     /// </summary>
     /// <remarks>
-    /// Menu: ring around the player outside the menu screens, facing them. Level: beside the track,
-    /// looking the same way as the player, so it feels like playing side by side.
+    /// Menu: ring around the player outside the menu screens, facing them. Level: the room's
+    /// <see cref="PlayerLayout"/> on one shared ring (<see cref="RingLayout"/>), with lanes in the Lanes layout.
     /// </remarks>
     internal sealed class AvatarRenderer : XcModuleBehaviour<MultiplayerModule>, ITickable
     {
         private const float StalePoseSec = 3f;
         private const float MenuRadiusMetres = 4f;
-        private const float LevelSideOffsetMetres = 3.4f;
-        private const float LevelSlotSpacingMetres = 1.4f;
-        private const float LevelForwardMetres = 2f;
 
         // Spectating (#3): the watched player stands in front-left, so the viewer sees
         // them from behind-right (PLAN.md #3).
@@ -40,6 +37,8 @@ namespace XC.Multiplayer.Avatars
         private readonly SiraLog _log;
         private readonly bool _inLevel;
         private readonly Dictionary<int, RemoteAvatar> _avatars = new Dictionary<int, RemoteAvatar>();
+        private readonly Dictionary<int, PlayerLane> _lanes = new Dictionary<int, PlayerLane>();
+        private List<int> _slotOrder = new List<int>();
         private Material? _material;
         private bool _active;
 
@@ -65,6 +64,7 @@ namespace XC.Multiplayer.Avatars
             List<int> remoteIds = room.Players.Select(p => p.Info.PlayerId).Where(id => id != room.LocalPlayerId).ToList();
             RemoveMissing(remoteIds);
             int? target = _inLevel && _session.Round?.IsSpectating == true ? _session.Round.SpectateTargetId : (int?)null;
+            _slotOrder = RingLayout.Sorted(room.Players.Select(p => p.Info.PlayerId));
             int slot = 0;
             foreach (int id in remoteIds)
             {
@@ -105,8 +105,9 @@ namespace XC.Multiplayer.Avatars
             avatar.SetVisible(fresh);
             if (fresh)
             {
-                (Vector3 position, Quaternion rotation) = Anchor(slot);
+                (Vector3 position, Quaternion rotation) = Anchor(room, playerId, slot);
                 avatar.SetAnchor(position, rotation);
+                UpdateLane(room, playerId, avatar, slot >= 0);
                 avatar.Apply(sample.Pose, Time.deltaTime, viewer);
             }
         }
@@ -136,7 +137,7 @@ namespace XC.Multiplayer.Avatars
             }
         }
 
-        private (Vector3, Quaternion) Anchor(int slot)
+        private (Vector3, Quaternion) Anchor(RoomModel room, int playerId, int slot)
         {
             if (slot < 0)
             {
@@ -145,9 +146,8 @@ namespace XC.Multiplayer.Avatars
 
             if (_inLevel)
             {
-                float side = slot % 2 == 0 ? -1f : 1f;
-                float x = side * (LevelSideOffsetMetres + slot / 2 * LevelSlotSpacingMetres);
-                return (new Vector3(x, 0f, LevelForwardMetres), Quaternion.identity);
+                // One shared ring for everybody (see RingLayout), so mutual looks line up.
+                return RingLayout.Anchor(room.Settings.Layout, _slotOrder, room.LocalPlayerId, playerId);
             }
 
             float angle = MenuAnglesDeg[slot % MenuAnglesDeg.Length];
@@ -156,6 +156,29 @@ namespace XC.Multiplayer.Avatars
 
             // Face the local player: their forward (+z) points back to the origin.
             return (position, around * Quaternion.Euler(0f, 180f, 0f));
+        }
+
+        /// <summary>Lanes layout: each remote player gets a lane that flashes red on misses.</summary>
+        private void UpdateLane(RoomModel room, int playerId, RemoteAvatar avatar, bool wanted)
+        {
+            wanted = wanted && _inLevel && room.Settings.Layout == PlayerLayout.Lanes;
+            if (!_lanes.TryGetValue(playerId, out PlayerLane? lane))
+            {
+                if (!wanted)
+                {
+                    return;
+                }
+
+                lane = new PlayerLane(avatar.Root, Material());
+                _lanes[playerId] = lane;
+            }
+
+            lane.SetVisible(wanted);
+            int misses = room.LiveScores.TryGetValue(playerId, out ScoreSnapshot? score) ? score.Misses : 0;
+            if (wanted && lane.Update(misses))
+            {
+                _log.Info($"Lane of {room.NameOf(playerId)} flashed (miss {misses}).");
+            }
         }
 
         private Material Material()
@@ -177,6 +200,7 @@ namespace XC.Multiplayer.Avatars
             {
                 _avatars[id].Destroy();
                 _avatars.Remove(id);
+                _lanes.Remove(id);   // destroyed with the avatar root
             }
         }
 
@@ -188,6 +212,7 @@ namespace XC.Multiplayer.Avatars
             }
 
             _avatars.Clear();
+            _lanes.Clear();
         }
     }
 }

@@ -25,6 +25,9 @@ namespace XC.Protocol.Models
         /// <summary>Encoded size in bytes.</summary>
         public const int SizeBytes = 1 + 2 + 1;
 
+        /// <summary>Encoded size of the fields added later (<see cref="WriteExtras"/>) in bytes.</summary>
+        public const int ExtrasSizeBytes = 1 + 1;
+
         /// <summary>Maximum number of players in the room.</summary>
         public byte MaxPlayers { get; set; } = ProtocolInfo.MaxPlayersPerRoom;
 
@@ -37,6 +40,12 @@ namespace XC.Protocol.Models
         /// <summary>Whether leaderboard mods may submit scores of normal rounds (E4).</summary>
         public bool AllowScoreSubmission { get; set; }
 
+        /// <summary>Later field: listed in the public room browser.</summary>
+        public bool IsPublic { get; set; }
+
+        /// <summary>Later field: how the other players are placed during a level.</summary>
+        public PlayerLayout Layout { get; set; } = PlayerLayout.Lanes;
+
         /// <summary>Returns a copy with every value forced into its allowed range.</summary>
         public RoomSettings Clamped(int serverMaxPlayers)
         {
@@ -46,7 +55,36 @@ namespace XC.Protocol.Models
                 MaxPlayers = (byte)Math.Max(MinMaxPlayers, Math.Min((int)MaxPlayers, maxPlayers)),
                 ResultsTimeoutSec = (ushort)Math.Max(MinResultsTimeoutSec, Math.Min((int)ResultsTimeoutSec, MaxResultsTimeoutSec)),
                 AllowScoreSubmission = AllowScoreSubmission,
+                IsPublic = IsPublic,
+                Layout = Enum.IsDefined(typeof(PlayerLayout), Layout) ? Layout : PlayerLayout.Lanes,
             };
+        }
+
+        /// <summary>Returns a field-by-field copy.</summary>
+        public RoomSettings Copy() => new RoomSettings
+        {
+            MaxPlayers = MaxPlayers,
+            ResultsTimeoutSec = ResultsTimeoutSec,
+            AllowScoreSubmission = AllowScoreSubmission,
+            IsPublic = IsPublic,
+            Layout = Layout,
+        };
+
+        /// <summary>
+        /// Writes the fields added after v1. The packets that carry settings append them
+        /// at their end (their own version tells the reader whether they are present).
+        /// </summary>
+        public void WriteExtras(XcWriter writer)
+        {
+            writer.WriteBool(IsPublic);
+            writer.WriteByte((byte)Layout);
+        }
+
+        /// <summary>Reads what <see cref="WriteExtras"/> wrote.</summary>
+        public void ReadExtras(XcReader reader)
+        {
+            IsPublic = reader.ReadBool();
+            Layout = reader.ReadEnum<PlayerLayout>();
         }
 
         /// <summary>Writes this model.</summary>

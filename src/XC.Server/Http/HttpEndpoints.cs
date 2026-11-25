@@ -42,11 +42,13 @@ namespace XC.Server.Http
             });
         }
 
-        /// <summary>Maps GET /status, POST /rooms and GET /rooms/{code}.</summary>
+        /// <summary>Maps GET /status, POST /rooms, GET /rooms, GET /rooms/{code} and POST /quickplay.</summary>
         public static IEndpointRouteBuilder MapXcEndpoints(this IEndpointRouteBuilder app)
         {
             app.MapGet("/status", GetStatusAsync);
             app.MapPost("/rooms", CreateRoomAsync).RequireRateLimiting(RoomCreationPolicy);
+            app.MapGet("/rooms", (ServerHub hub) => Results.Ok(hub.GetPublicRooms()));
+            app.MapPost("/quickplay", QuickPlayAsync).RequireRateLimiting(RoomCreationPolicy);
             app.MapGet("/rooms/{code}", (string code, ServerHub hub) =>
             {
                 RoomSummary? summary = hub.GetRoomSummary(code);
@@ -70,7 +72,20 @@ namespace XC.Server.Http
             });
         }
 
-        private static async System.Threading.Tasks.Task<IResult> CreateRoomAsync(ServerHub hub, UdpTransport transport, IOptions<XcServerOptions> options)
+        /// <summary>POST /quickplay?difficulties=&lt;mask&gt; → code of an open Quick Play room.</summary>
+        private static async System.Threading.Tasks.Task<IResult> QuickPlayAsync(int? difficulties, ServerHub hub, UdpTransport transport, IOptions<XcServerOptions> options)
+        {
+            string? code = hub.FindQuickPlayRoom((XC.Protocol.Models.DifficultyMask)(byte)(difficulties ?? 0));
+            if (code == null)
+            {
+                return Results.Problem("Server is full.", statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            int udpPort = await transport.Started;
+            return Results.Ok(new { code, udpPort = options.Value.GetPublicUdpPort(udpPort) });
+        }
+
+                private static async System.Threading.Tasks.Task<IResult> CreateRoomAsync(ServerHub hub, UdpTransport transport, IOptions<XcServerOptions> options)
         {
             CreatedRoom? room = hub.CreateRoom();
             if (room == null)

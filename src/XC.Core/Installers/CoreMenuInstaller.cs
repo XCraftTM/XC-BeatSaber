@@ -10,6 +10,7 @@ namespace XC.Core.Installers
         public override void InstallBindings()
         {
             Container.Bind<ModuleListViewController>().FromNewComponentAsViewController().AsSingle();
+            Container.BindInterfacesAndSelfTo<XcPageNavigator>().AsSingle();
             Container.Bind<XcFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();
             Container.BindInterfacesTo<XcMenuButton>().AsSingle();
         }

@@ -24,6 +24,10 @@ namespace XC.Multiplayer.Session
         {
             LocalPlayerId = localPlayerId;
             Code = state.RoomCode;
+            Kind = state.Kind;
+            Difficulties = state.Difficulties;
+            StartStage = state.StartStage;
+            CountdownEndServerMs = state.CountdownEndServerMs;
             Phase = state.Phase;
             HostPlayerId = state.HostPlayerId;
             Settings = state.Settings;
@@ -37,7 +41,25 @@ namespace XC.Multiplayer.Session
             }
         }
 
-        public string Code { get; }
+        public string Code { get; internal set; }
+
+        /// <summary>Custom room (host) or Quick Play (server-run).</summary>
+        public RoomKind Kind { get; }
+
+        /// <summary>Allowed difficulties (Quick Play filter).</summary>
+        public DifficultyMask Difficulties { get; }
+
+        /// <summary>Start progress: waiting for map downloads, or the final lobby countdown.</summary>
+        public StartStage StartStage { get; internal set; }
+
+        /// <summary>True during the final lobby countdown (unready and leaving are blocked).</summary>
+        public bool IsCountingDown => StartStage == StartStage.Countdown;
+
+        /// <summary>Server time the current start stage ends, 0 if none.</summary>
+        public long CountdownEndServerMs { get; internal set; }
+
+        /// <summary>True for Quick Play rooms.</summary>
+        public bool IsQuickPlay => Kind == RoomKind.QuickPlay;
 
         public int LocalPlayerId { get; }
 

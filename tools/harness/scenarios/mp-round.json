@@ -41,41 +41,33 @@
           "Players",
           "Player Options"
         ],
-        "buttons_contain": "Room settings"
+        "buttons_contain": "hint:New room code"
       },
       "timeout": 20
     },
     {
       "name": "read room code",
       "capture": {
-        "regex": "XC Multiplayer · ([A-Z0-9]{5})",
+        "source": "log",
+        "regex": "Joined room ([A-Z0-9]{5})",
         "var": "code"
       }
     },
     {
-      "name": "open room settings",
-      "do": "click",
-      "text": "Room settings"
-    },
-    {
       "name": "host enables leaderboard upload",
       "do": "toggle",
-      "label": "Allow leaderboard upload",
+      "label": "Upload",
       "value": true
     },
     {
       "name": "server confirmed the setting",
       "expect": {
         "toggle": {
-          "label": "Allow leaderboard upload",
+          "label": "Upload",
           "on": true
         }
       },
       "timeout": 5
-    },
-    {
-      "do": "click",
-      "text": "Close"
     },
     {
       "name": "two bots join",
@@ -159,12 +151,49 @@
       "file": "mp-lobby"
     },
     {
+      "name": "leaderboard tab",
+      "do": "click",
+      "text": "hint:Switch between players and the leaderboard"
+    },
+    {
+      "name": "leaderboard of the level",
+      "expect_log": "Leaderboard shown for Beat Saber",
+      "timeout": 5
+    },
+    {
+      "sleep": 1
+    },
+    {
+      "do": "screenshot",
+      "file": "mp-lobby-leaderboard"
+    },
+    {
+      "name": "players again",
+      "do": "click",
+      "text": "hint:Switch between players and the leaderboard"
+    },
+    {
       "mark_log": true
     },
     {
       "name": "host starts",
       "do": "click",
       "text": "Start"
+    },
+    {
+      "name": "lobby countdown, back blocked",
+      "expect": {
+        "texts_match": "Starting in \\d s"
+      },
+      "timeout": 10
+    },
+    {
+      "do": "screenshot",
+      "file": "mp-lobby-countdown"
+    },
+    {
+      "name": "back is ignored during the countdown",
+      "do": "back"
     },
     {
       "name": "level loads",
@@ -177,6 +206,22 @@
       "name": "song held until server start",
       "expect_log": "holding the song",
       "timeout": 30
+    },
+    {
+      "name": "Ready-Set-Go countdown",
+      "expect_log": "Intro countdown shown",
+      "timeout": 30
+    },
+    {
+      "name": "countdown text visible",
+      "expect": {
+        "texts_match": "READY!|SET!|GO!"
+      },
+      "timeout": 5
+    },
+    {
+      "do": "screenshot",
+      "file": "mp-intro-countdown"
     },
     {
       "name": "song released in sync",

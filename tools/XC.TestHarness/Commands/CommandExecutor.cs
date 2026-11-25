@@ -87,7 +87,8 @@ namespace XC.TestHarness.Commands
             string wanted = command.Text("text");
             int index = command.Args.Value<int?>("index") ?? 0;
             Button[] matches = UiScanner.VisibleButtons()
-                .Where(b => string.Equals(UiScanner.ButtonText(b), wanted, StringComparison.OrdinalIgnoreCase))
+                .Where(b => string.Equals(UiScanner.ButtonText(b), wanted, StringComparison.OrdinalIgnoreCase)
+                    || (wanted.StartsWith("hint:", StringComparison.Ordinal) && UiScanner.ButtonText(b).StartsWith(wanted, StringComparison.OrdinalIgnoreCase)))
                 .ToArray();
             if (matches.Length <= index)
             {

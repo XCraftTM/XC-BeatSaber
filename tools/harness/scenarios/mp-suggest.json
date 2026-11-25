@@ -25,7 +25,8 @@
     },
     {
       "capture": {
-        "regex": "XC Multiplayer · ([A-Z0-9]{5})",
+        "source": "log",
+        "regex": "Joined room ([A-Z0-9]{5})",
         "var": "code"
       }
     },

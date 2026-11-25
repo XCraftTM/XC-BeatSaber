@@ -80,6 +80,15 @@ namespace XC.Protocol.Packets
         /// <summary>Server → clients: a player's avatar look.</summary>
         PlayerAvatarLook = 35,
 
+        /// <summary>Host → server: give the room a new code.</summary>
+        RerollCode = 36,
+
+        /// <summary>Server → clients: the room code changed.</summary>
+        RoomCodeChanged = 37,
+
+        /// <summary>Server → clients: Quick Play start countdown started or stopped.</summary>
+        RoomCountdown = 38,
+
         /// <summary>Host → server: start the round (optionally forced).</summary>
         StartRequest = 60,
 

@@ -32,8 +32,9 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private VanillaViews _views = null!;
         private LobbyPresenter _presenter = null!;
         private VanillaUiGuard _guard = null!;
-        private LobbyInfoViewController _info = null!;
+        private LobbyControlsPanel _controls = null!;
         private StatusViewController _status = null!;
+        private MultiplayerSettingsViewController _settings = null!;
         private XcLevelSelectionFlowCoordinator _levelSelection = null!;
         private Multiplayer.Game.V1_40_8.LevelCatalog _catalog = null!;
         private SiraLog _log = null!;
@@ -45,6 +46,9 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private ServerPlayerListViewController _playerList = null!;
         private SelectModifiersViewController _modifiers = null!;
         private MultiplayerResultsViewController _results = null!;
+        private JoinQuickPlayViewController _quickPlay = null!;
+        private PlatformLeaderboardViewController _leaderboard = null!;
+        private ServerBrowserPresenter? _browser;
         private SimpleDialogPromptViewController _dialog = null!;
 
         private ResultsPacket? _pendingResults;
@@ -52,15 +56,16 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         [Inject]
         public void Construct(MultiplayerSession session, VanillaViews views, LobbyPresenter presenter, VanillaUiGuard guard,
-            LobbyInfoViewController info, StatusViewController status, XcLevelSelectionFlowCoordinator levelSelection,
+            LobbyControlsPanel controls, StatusViewController status, MultiplayerSettingsViewController settings, XcLevelSelectionFlowCoordinator levelSelection,
             Multiplayer.Game.V1_40_8.LevelCatalog catalog, SiraLog log)
         {
             _session = session;
             _views = views;
             _presenter = presenter;
             _guard = guard;
-            _info = info;
+            _controls = controls;
             _status = status;
+            _settings = settings;
             _levelSelection = levelSelection;
             _catalog = catalog;
             _log = log;
@@ -73,7 +78,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 ResolveVanillaViews();
                 SetTitle(PageTitle);
                 showBackButton = true;
-                ProvideInitialViewControllers(RootForStatus());
+                ViewController root = RootForStatus();
+                ProvideInitialViewControllers(root, root == _modeSelection ? _settings : null);
             }
 
             if (addedToHierarchy)
@@ -106,17 +112,30 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _guard.XcLobbyActive = true;
                 _gameplaySetup.Setup(false, false, true, false, PlayerSettingsPanelController.PlayerSettingsPanelLayout.Multiplayer);
                 SetLeftScreenViewController(_gameplaySetup, animationType);
+                _controls.ResetBoard();
                 SetRightScreenViewController(_playerList, animationType);
-                SetBottomScreenViewController(_info, animationType);
+                SetBottomScreenViewController(null, animationType);
+                _controls.SetVisible(true);
                 _presenter.Invalidate();
                 RefreshLobby();
-                SetTitle(_session.Room != null ? $"{PageTitle} · {_session.Room.Code}" : PageTitle, animationType);
+                SetTitle(LobbyTitle(), animationType);
+            }
+            else if (newViewController == _modeSelection)
+            {
+                // XC settings on the left of the mode selection (empty in vanilla).
+                SetLeftScreenViewController(_settings, animationType);
+                SetRightScreenViewController(null, animationType);
+                SetBottomScreenViewController(null, animationType);
+                _controls.SetVisible(false);
+                _guard.XcLobbyActive = false;
+                SetTitle(TitleFor(newViewController), animationType);
             }
             else
             {
                 SetLeftScreenViewController(null, animationType);
                 SetRightScreenViewController(null, animationType);
                 SetBottomScreenViewController(null, animationType);
+                _controls.SetVisible(false);
                 _guard.XcLobbyActive = false;
                 SetTitle(TitleFor(newViewController), animationType);
             }
@@ -134,11 +153,17 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         protected override void BackButtonWasPressed(ViewController topViewController)
         {
+            if (topViewController == _lobbySetup && _session.Room?.IsCountingDown == true)
+            {
+                return;   // the match starts in a few seconds; leaving is blocked like in vanilla
+            }
+
             if (topViewController == _modifiers)
             {
                 CommitModifiers();
             }
-            else if (topViewController == _codeEntry || topViewController == _results || topViewController == _dialog)
+            else if (topViewController == _codeEntry || topViewController == _results || topViewController == _dialog
+                || topViewController == _quickPlay || (_browser != null && topViewController == _browser.View))
             {
                 DismissViewController(topViewController);
             }
@@ -166,6 +191,11 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _modifiers = _views.Get<SelectModifiersViewController>();
             _results = _views.Get<MultiplayerResultsViewController>();
             _dialog = _views.Get<SimpleDialogPromptViewController>();
+            _quickPlay = _views.Get<JoinQuickPlayViewController>();
+            _leaderboard = _views.Get<PlatformLeaderboardViewController>();
+            _browser = ServerBrowserPresenter.TryCreate(_views, _session, _log);
+            _controls.AttachTo(_lobbySetup.rectTransform, FieldAccessor<LobbySetupViewController, Button>.Get(_lobbySetup, "_startGameReadyButton").GetComponent<UnityEngine.RectTransform>());
+            _controls.SetVisible(false);
         }
 
         private void Subscribe(bool on)
@@ -185,7 +215,14 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _results.backToMenuPressedEvent += OnResultsBackToMenu;
                 _levelSelection.LevelChosen += OnLevelChosen;
                 _levelSelection.Cancelled += CloseLevelSelection;
-                _info.LeaveRequested += AskToLeave;
+                _controls.LeaveRequested += AskToLeave;
+                _controls.CodeVisibilityChanged += UpdateLobbyTitle;
+                _controls.BoardToggled += ShowRightScreen;
+                _quickPlay.didFinishEvent += OnQuickPlayFinished;
+                if (_browser != null)
+                {
+                    _browser.Finished += OnBrowserFinished;
+                }
                 PlayerTable().kickPlayerEvent += OnKick;
                 PlayerTable().selectSuggestedLevelEvent += UseSuggestedLevel;
                 PlayerTable().selectSuggestedGameplayModifiersEvent += UseSuggestedModifiers;
@@ -205,7 +242,14 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _results.backToMenuPressedEvent -= OnResultsBackToMenu;
                 _levelSelection.LevelChosen -= OnLevelChosen;
                 _levelSelection.Cancelled -= CloseLevelSelection;
-                _info.LeaveRequested -= AskToLeave;
+                _controls.LeaveRequested -= AskToLeave;
+                _controls.CodeVisibilityChanged -= UpdateLobbyTitle;
+                _controls.BoardToggled -= ShowRightScreen;
+                _quickPlay.didFinishEvent -= OnQuickPlayFinished;
+                if (_browser != null)
+                {
+                    _browser.Finished -= OnBrowserFinished;
+                }
                 PlayerTable().kickPlayerEvent -= OnKick;
                 PlayerTable().selectSuggestedLevelEvent -= UseSuggestedLevel;
                 PlayerTable().selectSuggestedGameplayModifiersEvent -= UseSuggestedModifiers;
@@ -273,7 +317,70 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _presenter.Refresh(_session.Room);
             }
 
-            _info.Refresh();
+            _controls.Refresh();
+            UpdateLobbyTitle();
+            if (_controls.ShowsLeaderboard)
+            {
+                ShowRightScreen();   // follows level changes
+            }
+        }
+
+        /// <summary>Right screen: the player list, or the leaderboard of the selected level.</summary>
+        private void ShowRightScreen()
+        {
+            LevelSelection? selection = _session.Room?.Selection;
+            if (topViewController != _lobbySetup || isInTransition)
+            {
+                return;
+            }
+
+            if (_controls.ShowsLeaderboard && selection != null && _presenter.ToBeatmapKey(selection.Level) is BeatmapKey key)
+            {
+                // SetData loads scores from the leaderboard services, so only when the level changed.
+                string shown = $"{selection.Level.LevelId}|{selection.Level.Characteristic}|{selection.Level.Difficulty}";
+                if (shown != _leaderboardLevel || rightScreenViewController != _leaderboard)
+                {
+                    _leaderboardLevel = shown;
+                    _leaderboard.SetData(key);
+                    SetRightScreenViewController(_leaderboard, ViewController.AnimationType.None);
+                    _log.Info($"Leaderboard shown for {selection.SongName}.");
+                }
+            }
+            else if (rightScreenViewController != _playerList)
+            {
+                _leaderboardLevel = string.Empty;
+                SetRightScreenViewController(_playerList, ViewController.AnimationType.None);
+                _presenter.Invalidate();
+                RefreshLobby();
+            }
+        }
+
+        private string _leaderboardLevel = string.Empty;
+
+        private string LobbyTitle()
+        {
+            RoomModel? room = _session.Room;
+            if (room == null)
+            {
+                return PageTitle;
+            }
+
+            // Status lives in the title bar; the code only while the player chose to show it.
+            string code = !room.IsQuickPlay && _controls.CodeVisible ? $" · {room.Code}" : string.Empty;
+            return $"{PageTitle}{code} · {_controls.RoomStatus}";
+        }
+
+        private string _shownLobbyTitle = string.Empty;
+
+        /// <summary>The code is only in the title while the player chose to show it (streamers).</summary>
+        private void UpdateLobbyTitle()
+        {
+            string title = LobbyTitle();
+            if (topViewController == _lobbySetup && title != _shownLobbyTitle)
+            {
+                _shownLobbyTitle = title;
+                SetTitle(title, ViewController.AnimationType.None);
+            }
         }
 
         private void OnModeSelected(MultiplayerModeSelectionViewController controller, MultiplayerModeSelectionViewController.MenuButton button)
@@ -286,10 +393,84 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 case MultiplayerModeSelectionViewController.MenuButton.JoinWithCode:
                     PresentViewController(_codeEntry, null, ViewController.AnimationDirection.Vertical);
                     break;
+                case MultiplayerModeSelectionViewController.MenuButton.QuickPlay:
+                    PrepareQuickPlayView();
+                    _quickPlay.Setup(new QuickPlaySetupData(), new MultiplayerModeSettings
+                    {
+                        quickPlayBeatmapDifficulty = _session.Config.QuickPlayDifficulties == 0 ? BeatmapDifficultyMask.All : (BeatmapDifficultyMask)_session.Config.QuickPlayDifficulties,
+                        quickPlaySongPackMaskSerializedName = string.Empty,
+                        quickPlayEnableLevelSelection = true,
+                    });
+                    SelectAllDifficultiesIfWanted();
+                    PresentViewController(_quickPlay, null, ViewController.AnimationDirection.Vertical);
+                    break;
+                case MultiplayerModeSelectionViewController.MenuButton.GameBrowser when _browser != null:
+                    _browser.Prepare();
+                    PresentViewController(_browser.View, null, ViewController.AnimationDirection.Vertical);
+                    break;
                 default:
-                    ShowDialog("Not available", "Quick Play and the server browser are not available on XC servers yet.", "OK", null);
+                    ShowDialog("Not available", "The server browser could not be loaded.", "OK", null);
                     break;
             }
+        }
+
+        /// <summary>
+        /// XC Quick Play picks from the players' suggestions (also custom songs), so the vanilla
+        /// music pack filter is hidden; "All" difficulties is a built-in option of the dropdown.
+        /// </summary>
+        private void PrepareQuickPlayView()
+        {
+            FieldAccessor<JoinQuickPlayViewController, BeatmapDifficultyDropdown>.Get(_quickPlay, "_beatmapDifficultyDropdown").includeAllDifficulties = true;
+            QuickPlaySongPacksDropdown packs = FieldAccessor<JoinQuickPlayViewController, QuickPlaySongPacksDropdown>.Get(_quickPlay, "_songPacksDropdown");
+            packs.gameObject.SetActive(false);   // the row "MusicPacksDropdown" (label + dropdown)
+            FieldAccessor<JoinQuickPlayViewController, Toggle>.Get(_quickPlay, "_levelSelectionToggle").transform.parent.gameObject.SetActive(false);
+        }
+
+                /// <summary>
+        /// The dropdown maps the mask "All" to its first matching entry (Easy, since All
+        /// contains Easy); "All" is entry 0 once includeAllDifficulties is on.
+        /// </summary>
+        private void SelectAllDifficultiesIfWanted()
+        {
+            if (_session.Config.QuickPlayDifficulties == 0 || _session.Config.QuickPlayDifficulties == (byte)BeatmapDifficultyMask.All)
+            {
+                BeatmapDifficultyDropdown dropdown = FieldAccessor<JoinQuickPlayViewController, BeatmapDifficultyDropdown>.Get(_quickPlay, "_beatmapDifficultyDropdown");
+                FieldAccessor<BeatmapDifficultyDropdown, SimpleTextDropdown>.Get(dropdown, "_simpleTextDropdown").SelectCellWithIdx(0);
+            }
+        }
+
+                private void OnQuickPlayFinished(bool join)
+        {
+            BeatmapDifficultyMask mask = _quickPlay.multiplayerModeSettings.quickPlayBeatmapDifficulty;
+            DismissViewController(_quickPlay, ViewController.AnimationDirection.Vertical, () =>
+            {
+                if (join)
+                {
+                    _session.Config.QuickPlayDifficulties = (byte)mask;
+                    _session.QuickPlay((DifficultyMask)(byte)mask);
+                }
+            });
+        }
+
+        /// <summary>Server browser: join the chosen room, or create one.</summary>
+        private void OnBrowserFinished(string? code)
+        {
+            if (_browser == null)
+            {
+                return;
+            }
+
+            DismissViewController(_browser.View, ViewController.AnimationDirection.Vertical, () =>
+            {
+                if (code == null)
+                {
+                    _session.CreateRoom();
+                }
+                else
+                {
+                    _session.JoinRoom(code);
+                }
+            });
         }
 
         private void OnCodeEntered(bool join, string code)
@@ -519,11 +700,10 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             PresentViewController(_dialog);
         }
 
-        /// <summary>Hides Quick Play and the server browser, which XC does not offer (restored for vanilla).</summary>
+        /// <summary>Hides vanilla-only parts (restored for vanilla multiplayer).</summary>
         private void SetVanillaOnlyButtonsVisible(bool visible)
         {
-            FieldAccessor<MultiplayerModeSelectionViewController, Button>.Get(_modeSelection, "_quickPlayButton").gameObject.SetActive(visible);
-            FieldAccessor<MultiplayerModeSelectionViewController, Button>.Get(_modeSelection, "_gameBrowserButton").gameObject.SetActive(visible);
+            FieldAccessor<MultiplayerModeSelectionViewController, Button>.Get(_modeSelection, "_gameBrowserButton").gameObject.SetActive(visible || _browser != null);
             FieldAccessor<MultiplayerModeSelectionViewController, TMPro.TextMeshProUGUI>.Get(_modeSelection, "_maintenanceMessageText").gameObject.SetActive(visible);
 
             // Platform invites (Steam/Oculus) belong to vanilla multiplayer.
@@ -536,6 +716,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private string TitleFor(ViewController viewController) =>
             viewController == _codeEntry ? "Join with code"
             : viewController == _modifiers ? "Modifiers"
+            : viewController == _quickPlay ? "Quick Play"
+            : _browser != null && viewController == _browser.View ? "Server Browser"
             // The vanilla results screen has its own "Results" header; repeating it in the
             // title bar showed it twice (reported in VR screenshot).
             : viewController == _results && _session.Room != null ? $"{PageTitle} · {_session.Room.Code}"

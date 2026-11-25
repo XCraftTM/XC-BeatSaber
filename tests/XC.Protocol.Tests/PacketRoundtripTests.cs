@@ -3,7 +3,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using XC.Protocol.Models;
 using XC.Protocol.Packets;
+using XC.Protocol.Packets.Lobby;
 using XC.Protocol.Serialization;
 using Xunit;
 
@@ -113,6 +115,24 @@ namespace XC.Protocol.Tests
             FieldInfo? field = packetType.GetField("MaxPayloadSizeBytes", BindingFlags.Public | BindingFlags.Static);
             Assert.NotNull(field);
             return (int)field!.GetValue(null)!;
+        }
+    
+        [Fact]
+        public void RoomStateV2_WithoutV3Fields_ReadsDefaults()
+        {
+            var serializer = _serializer;
+            var state = (RoomStatePacket)PacketSamples.Create(PacketId.RoomState, max: false);
+            byte[] v3 = serializer.Encode(state);
+
+            // v3 appended settings extras (2), kind (1), difficulties (1), start stage (1), countdown end (8).
+            byte[] v2 = v3.Take(v3.Length - (RoomSettings.ExtrasSizeBytes + 1 + 1 + 1 + 8)).ToArray();
+            v2[2] = 2;
+            var read = (RoomStatePacket)serializer.Decode(v2);
+
+            Assert.Equal(RoomKind.Custom, read.Kind);
+            Assert.False(read.Settings.IsPublic);
+            Assert.Equal(PlayerLayout.Lanes, read.Settings.Layout);
+            Assert.Equal(DifficultyMask.All, read.Difficulties);
         }
     }
 }

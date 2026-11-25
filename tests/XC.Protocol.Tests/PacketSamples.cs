@@ -64,6 +64,10 @@ namespace XC.Protocol.Tests
                         Settings = Settings(),
                         Selection = Selection(max),
                         RoundStartTimeServerMs = 99,
+                        Kind = RoomKind.QuickPlay,
+                        Difficulties = DifficultyMask.Expert | DifficultyMask.ExpertPlus,
+                        StartStage = StartStage.WaitingForMaps,
+                        CountdownEndServerMs = 5_000,
                     };
                     for (int i = 0; i < N(ProtocolInfo.MaxPlayersPerRoom, 3); i++)
                     {
@@ -170,6 +174,12 @@ namespace XC.Protocol.Tests
                     return new PlayerAvatarLookPacket { PlayerId = 2, Look = Look(max) };
                 case PacketId.JoinRound:
                     return new JoinRoundPacket();
+                case PacketId.RerollCode:
+                    return new RerollCodePacket();
+                case PacketId.RoomCodeChanged:
+                    return new RoomCodeChangedPacket { RoomCode = S(ProtocolInfo.RoomCodeLength, "FGHJK") };
+                case PacketId.RoomCountdown:
+                    return new RoomCountdownPacket { Stage = StartStage.Countdown, EndServerMs = 123_456 };
                 default:
                     throw new ArgumentOutOfRangeException(nameof(id), id, "Add a sample for this packet.");
             }
@@ -202,7 +212,7 @@ namespace XC.Protocol.Tests
         }
 
         private static RoomSettings Settings() =>
-            new RoomSettings { MaxPlayers = 8, ResultsTimeoutSec = 15, AllowScoreSubmission = true };
+            new RoomSettings { MaxPlayers = 8, ResultsTimeoutSec = 15, AllowScoreSubmission = true, IsPublic = true, Layout = PlayerLayout.Gallery };
 
         private static RoomPlayer Player(int index, bool max) => new RoomPlayer
         {

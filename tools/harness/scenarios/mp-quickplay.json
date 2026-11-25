@@ -1,0 +1,28 @@
+{
+  "name": "mp-quickplay",
+  "description": "Quick Play: original difficulty selection (All), server-run room without host; a bot joins the same Quick Play room and suggests a song, everybody is ready, the server picks the song, waits for maps, counts down (gong) and starts the round with READY/SET/GO.",
+  "steps": [
+    {"do": "click", "text": "XC"},
+    {"do": "click", "text": "Multiplayer"},
+    {"do": "click", "text": "Quick Play"},
+    {"name": "original Quick Play view", "expect": {"top_contains": "JoinQuickPlayViewController", "buttons_contain": "All"}, "timeout": 10},
+    {"do": "screenshot", "file": "quickplay-select"},
+    {"do": "click", "text": "Join"},
+    {"name": "Quick Play lobby", "expect": {"texts_contain": ["Players", "XC Multiplayer · Quick Play", "Suggest a level and press Ready"]}, "timeout": 20},
+    {"capture": {"source": "log", "regex": "Joined room ([A-Z0-9]{5})", "var": "code"}},
+    {"name": "bot joins Quick Play and suggests Beat Saber", "spawn_bots": {"room": "", "count": 1, "song_sec": 20, "name": "Bot", "args": ["--quickplay", "31", "--suggest", "BeatSaber", "--song-name", "Beat Saber"]}},
+    {"name": "bot is in the same room", "expect": {"texts_contain": ["Bot1"]}, "timeout": 20},
+    {"sleep": 1},
+    {"do": "screenshot", "file": "quickplay-lobby"},
+    {"mark_log": true},
+    {"name": "get ready", "do": "click", "text": "Ready"},
+    {"name": "server picked the suggestion", "expect": {"texts_contain": ["Beat Saber"], "texts_match": "Starting in \\d s|Waiting for downloads"}, "timeout": 15},
+    {"name": "gong", "expect_log": "Start gong played", "timeout": 20},
+    {"do": "screenshot", "file": "quickplay-countdown"},
+    {"name": "level loads", "expect": {"context": "gameplay"}, "timeout": 40},
+    {"name": "Ready-Set-Go", "expect_log": "Intro countdown shown", "timeout": 30},
+    {"name": "song released in sync", "expect_log": "Releasing song start \\(\\d+ ms late\\)", "timeout": 30},
+    {"name": "bot plays too", "expect_bot_log": "Song starts in", "timeout": 10},
+    {"name": "no errors", "expect_no_errors": true}
+  ]
+}

@@ -143,7 +143,12 @@ namespace XC.FakeClient
 
             string roomCode = options.RoomCode ?? string.Empty;
             string hostKey = string.Empty;
-            if (roomCode.Length == 0)
+            if (options.QuickPlayMask > 0)
+            {
+                roomCode = (await api.QuickPlayAsync(options.QuickPlayMask)).Code;
+                Console.WriteLine($"Quick Play room {roomCode}.");
+            }
+            else if (roomCode.Length == 0)
             {
                 ServerApi.CreatedRoomDto created = await api.CreateRoomAsync();
                 roomCode = created.Code;
@@ -170,6 +175,11 @@ namespace XC.FakeClient
 
                 bot.Join(roomCode, isCreator ? hostKey : string.Empty, options.Mods);
                 await WaitUntilAsync(bots, () => bot.InRoom, "join", token);
+                if (isCreator && options.PublicRoom)
+                {
+                    bot.MakeRoomPublic();
+                }
+
                 if (options.SuggestLevelId != null)
                 {
                     bot.Suggest(options.SuggestLevelId, options.SongName);

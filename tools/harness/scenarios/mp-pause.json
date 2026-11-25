@@ -1,6 +1,6 @@
 {
   "name": "mp-pause",
-  "description": "E3: pause during a round, resume jumps to the synchronized song position (vanilla-style UI).",
+  "description": "Pause in a multiplayer round: the XC pause menu appears while the song keeps running (no vanilla pause, no resync needed); Continue closes it, Menu leaves the level; results follow.",
   "steps": [
     {
       "do": "click",
@@ -36,7 +36,8 @@
     {
       "name": "read room code",
       "capture": {
-        "regex": "XC Multiplayer · ([A-Z0-9]{5})",
+        "source": "log",
+        "regex": "Joined room ([A-Z0-9]{5})",
         "var": "code"
       }
     },
@@ -138,7 +139,16 @@
       "do": "pause"
     },
     {
-      "sleep": 3
+      "name": "XC pause menu, song keeps running",
+      "expect_log": "Multiplayer pause menu shown",
+      "timeout": 5
+    },
+    {
+      "sleep": 2
+    },
+    {
+      "do": "screenshot",
+      "file": "pause-menu"
     },
     {
       "name": "continue",
@@ -146,9 +156,9 @@
       "text": "Continue"
     },
     {
-      "name": "resynchronized after resume",
-      "expect_log": "Resynchronized to \\d+\\.\\d+ s after the start",
-      "timeout": 10
+      "name": "menu closed",
+      "expect_log": "pause menu closed",
+      "timeout": 5
     },
     {
       "sleep": 4

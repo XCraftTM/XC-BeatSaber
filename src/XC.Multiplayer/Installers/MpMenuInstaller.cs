@@ -21,16 +21,21 @@ namespace XC.Multiplayer.Installers
             Container.BindInterfacesTo<MapAvailabilityReporter>().AsSingle();
             Container.Bind<ILobbyMusic>().To<LobbyMusic>().AsSingle();
             Container.BindInterfacesTo<LobbyMusicController>().AsSingle();
+            Container.BindInterfacesTo<LobbySounds>().AsSingle();
+            Container.BindInterfacesTo<StartGongController>().AsSingle();
             Container.BindInterfacesTo<MenuAvatarCapture>().AsSingle();
             Container.BindInterfacesTo<Avatars.AvatarRenderer>().AsSingle().WithArguments(false);
 
             // Lobby UI built from the game's own multiplayer screens (Game/V1_40_8/Ui).
             Container.Bind<VanillaUiGuard>().AsSingle();
             Container.BindInterfacesTo<ServerPlayerListPatch>().AsSingle();
+            Container.BindInterfacesTo<OnlineButtonPatch>().AsSingle();
+            Container.BindInterfacesTo<Game.V1_40_8.ModAdapters.BetterSongSearchAdapter>().AsSingle();
             Container.Bind<VanillaViews>().AsSingle();
             Container.Bind<LobbyPresenter>().AsSingle();
-            Container.Bind<LobbyInfoViewController>().FromNewComponentAsViewController().AsSingle();
+            Container.BindInterfacesAndSelfTo<LobbyControlsPanel>().AsSingle();
             Container.Bind<StatusViewController>().FromNewComponentAsViewController().AsSingle();
+            Container.Bind<MultiplayerSettingsViewController>().FromNewComponentAsViewController().AsSingle();
             Container.Bind<XcLevelSelectionFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();
             Container.Bind<XcLobbyFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();
         }

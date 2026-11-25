@@ -75,6 +75,13 @@ namespace XC.Multiplayer.Session
                 case PlayerSuggestionPacket suggestion:
                     room.SetSuggestion(suggestion.PlayerId, suggestion.Suggestion);
                     break;
+                case RoomCodeChangedPacket code:
+                    room.Code = code.RoomCode;
+                    break;
+                case RoomCountdownPacket countdown:
+                    room.StartStage = countdown.Stage;
+                    room.CountdownEndServerMs = countdown.EndServerMs;
+                    break;
                 case RoomRulesPacket rules:
                     room.ForbiddenModIds = rules.ForbiddenModIds.ToList();
                     break;

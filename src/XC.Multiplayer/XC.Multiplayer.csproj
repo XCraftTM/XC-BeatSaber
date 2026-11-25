@@ -29,6 +29,8 @@
     <Reference Include="PlatformUserModel" HintPath="$(BeatSaberManaged)/PlatformUserModel.dll" Private="false" />
     <Reference Include="BGLib.UnityExtension" HintPath="$(BeatSaberManaged)/BGLib.UnityExtension.dll" Private="false" />
     <Reference Include="HMUI" HintPath="$(BeatSaberManaged)/HMUI.dll" Private="false" />
+    <Reference Include="Unity.Addressables" HintPath="$(BeatSaberManaged)/Unity.Addressables.dll" Private="false" />
+    <Reference Include="Unity.ResourceManager" HintPath="$(BeatSaberManaged)/Unity.ResourceManager.dll" Private="false" />
     <Reference Include="BeatSaber.AvatarCore" HintPath="$(BeatSaberManaged)/BeatSaber.AvatarCore.dll" Private="false" />
     <Reference Include="BeatSaber.BeatAvatarSDK" HintPath="$(BeatSaberManaged)/BeatSaber.BeatAvatarSDK.dll" Private="false" />
     <Reference Include="BGNetCore" HintPath="$(BeatSaberManaged)/BGNetCore.dll" Private="false" />

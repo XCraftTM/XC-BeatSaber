@@ -61,6 +61,8 @@ namespace XC.FakeClient
 
         public RoomPhase Phase { get; private set; } = RoomPhase.Lobby;
 
+        private bool _isQuickPlay;
+
         public bool InRoom { get; private set; }
 
         public bool IsHost => InRoom && _hostPlayerId == Connection.PlayerId;
@@ -170,8 +172,19 @@ namespace XC.FakeClient
                 case LevelStartPacket start: OnLevelStart(start); break;
                 case ResultsPacket results: OnResults(results); break;
                 case ErrorPacket error: OnError(error); break;
+                case RoomCountdownPacket countdown:
+                    _log.Info(countdown.EndServerMs == 0 ? "Countdown stopped." : $"Countdown started ({(countdown.EndServerMs - Connection.ServerTimeMs) / 1000.0:0.0} s).");
+                    break;
+                case RoomCodeChangedPacket code: _log.Info($"Room code changed to {code.RoomCode}."); break;
                 case PlayerScorePacket score: ReceivedScores++; break;
             }
+        }
+
+        /// <summary>Host bot: lists the room in the server browser.</summary>
+        public void MakeRoomPublic()
+        {
+            Connection.Send(new RoomSettingsPacket { Settings = new RoomSettings { IsPublic = true } });
+            _log.Info("Room made public.");
         }
 
         private void ApplyRoomState(RoomStatePacket state)
@@ -185,7 +198,13 @@ namespace XC.FakeClient
                 _players[player.Info.PlayerId] = player;
             }
 
-            _log.Info($"Joined room {state.RoomCode} ({state.Players.Count} player(s), host {state.HostPlayerId}).");
+            _log.Info($"Joined room {state.RoomCode} ({state.Kind}, {state.Players.Count} player(s), host {state.HostPlayerId}).");
+            _isQuickPlay = state.Kind == RoomKind.QuickPlay;
+            if (_isQuickPlay && state.Selection == null)
+            {
+                // Quick Play: ready right away, the server picks the level later.
+                Connection.Send(new SetPlayerStatePacket { IsReady = true, MapAvailability = MapAvailability.Unknown });
+            }
             if (state.Selection != null)
             {
                 OnLevelSelected(state.Selection);
@@ -306,12 +325,15 @@ namespace XC.FakeClient
             };
         }
 
+        private const long MissIntervalMs = 4000;
+
         private ScoreSnapshot BuildScore(long songTimeMs) => new ScoreSnapshot
         {
             Score = (int)(songTimeMs * PointsPerSecond / 1000),
             AccuracyBasisPoints = (ushort)_random.Next(8_500, 9_800),
-            Combo = (int)(songTimeMs / 500),
-            Misses = 0,
+            // One simulated miss every MissIntervalMs (lane flash test); the combo restarts then.
+            Combo = (int)(songTimeMs % MissIntervalMs / 500),
+            Misses = (int)(songTimeMs / MissIntervalMs),
             SongTimeMs = (int)songTimeMs,
             EnergyPercent = 100,
         };

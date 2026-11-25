@@ -1,0 +1,205 @@
+{
+  "name": "mp-lobby-ui",
+  "description": "Lobby controls in the middle: code hidden by default, show it, new code, make the room public; then the room shows up in the server browser and can be joined from there.",
+  "steps": [
+    {
+      "do": "click",
+      "text": "XC"
+    },
+    {
+      "do": "click",
+      "text": "Multiplayer"
+    },
+    {
+      "do": "click",
+      "text": "Create Server"
+    },
+    {
+      "name": "lobby with hidden code, private",
+      "expect": {
+        "texts_contain": [
+          "Players",
+          "• • • • •",
+          "XC Multiplayer · Private"
+        ]
+      },
+      "timeout": 20
+    },
+    {
+      "sleep": 1
+    },
+    {
+      "do": "screenshot",
+      "file": "lobby-code-hidden"
+    },
+    {
+      "name": "show the code",
+      "do": "click",
+      "text": "hint:Show / hide the room code"
+    },
+    {
+      "name": "code in the title",
+      "expect": {
+        "texts_match": "XC Multiplayer · [A-Z0-9]{5} · Private"
+      },
+      "timeout": 5
+    },
+    {
+      "capture": {
+        "regex": "XC Multiplayer · ([A-Z0-9]{5})",
+        "var": "code"
+      }
+    },
+    {
+      "name": "new code",
+      "do": "click",
+      "text": "hint:New room code"
+    },
+    {
+      "name": "old code gone",
+      "expect": {
+        "texts_not_contain": [
+          "${code}"
+        ],
+        "texts_match": "XC Multiplayer · [A-Z0-9]{5} · Private"
+      },
+      "timeout": 5
+    },
+    {
+      "capture": {
+        "regex": "XC Multiplayer · ([A-Z0-9]{5})",
+        "var": "newcode"
+      }
+    },
+    {
+      "name": "make it public",
+      "do": "click",
+      "text": "hint:Private"
+    },
+    {
+      "name": "public in the title",
+      "expect": {
+        "texts_contain": [
+          "· Public"
+        ]
+      },
+      "timeout": 5
+    },
+    {
+      "sleep": 1
+    },
+    {
+      "do": "screenshot",
+      "file": "lobby-public"
+    },
+    {
+      "name": "bot joins with the new code",
+      "spawn_bots": {
+        "room": "${newcode}",
+        "count": 1,
+        "song_sec": 20,
+        "name": "Bot"
+      }
+    },
+    {
+      "name": "bot in the player list",
+      "expect": {
+        "texts_contain": [
+          "Bot1"
+        ]
+      },
+      "timeout": 20
+    },
+    {
+      "name": "open BetterSongSearch from the lobby",
+      "do": "click",
+      "text": "hint:Find and download songs"
+    },
+    {
+      "name": "BSS shown on top of the lobby",
+      "expect": {
+        "flow_contains": "BSSFlowCoordinator"
+      },
+      "timeout": 15
+    },
+    {
+      "sleep": 2
+    },
+    {
+      "do": "screenshot",
+      "file": "lobby-bss"
+    },
+    {
+      "name": "close BSS",
+      "do": "back"
+    },
+    {
+      "name": "back in the lobby",
+      "expect": {
+        "top_contains": "LobbySetupViewController",
+        "texts_contain": [
+          "Bot1"
+        ]
+      },
+      "timeout": 15
+    },
+    {
+      "name": "leave with the back button",
+      "do": "back"
+    },
+    {
+      "do": "click",
+      "text": "Leave"
+    },
+    {
+      "name": "back in mode selection",
+      "expect": {
+        "buttons_contain": "Server Browser"
+      },
+      "timeout": 10
+    },
+    {
+      "sleep": 1
+    },
+    {
+      "do": "click",
+      "text": "Server Browser"
+    },
+    {
+      "name": "room listed (host passed to the bot)",
+      "expect": {
+        "texts_contain": [
+          "Bot1's room"
+        ]
+      },
+      "timeout": 15
+    },
+    {
+      "do": "screenshot",
+      "file": "server-browser"
+    },
+    {
+      "do": "select-cell",
+      "text": "Bot1's room"
+    },
+    {
+      "do": "click",
+      "text": "Join"
+    },
+    {
+      "name": "joined from the browser",
+      "expect": {
+        "texts_contain": [
+          "Players",
+          "Bot1",
+          "· Public"
+        ]
+      },
+      "timeout": 20
+    },
+    {
+      "name": "no errors",
+      "expect_no_errors": true
+    }
+  ]
+}

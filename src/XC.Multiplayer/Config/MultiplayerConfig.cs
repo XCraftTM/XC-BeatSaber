@@ -27,5 +27,11 @@ namespace XC.Multiplayer.Config
 
         /// <summary>Show other players as simple avatars (head, sabers, name).</summary>
         public bool ShowAvatars { get; set; } = true;
+
+        /// <summary>The main menu's "Online" button opens XC Multiplayer (instead of vanilla multiplayer).</summary>
+        public bool ReplaceOnlineButton { get; set; } = true;
+
+        /// <summary>Last Quick Play difficulty filter (bit mask Easy = 1 … Expert+ = 16, 0 = all).</summary>
+        public byte QuickPlayDifficulties { get; set; }
     }
 }

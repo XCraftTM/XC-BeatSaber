@@ -19,7 +19,9 @@ namespace XC.Server.Tests
     {
         public HubFixture(XcServerOptions? options = null)
         {
-            Options = options ?? new XcServerOptions();
+            // Most tests check the round itself; they start at once (no map wait, no
+            // lobby countdown). StartSequenceTests pass their own options.
+            Options = options ?? new XcServerOptions { MapWaitSec = 0, StartCountdownSec = 0 };
             Hub = new ServerHub(Microsoft.Extensions.Options.Options.Create(Options), Clock, Sink, NullLoggerFactory.Instance);
         }
 

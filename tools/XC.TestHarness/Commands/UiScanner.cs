@@ -26,7 +26,15 @@ namespace XC.TestHarness.Commands
         public static string ButtonText(Component button)
         {
             TMP_Text? text = button.GetComponentsInChildren<TMP_Text>().FirstOrDefault(t => t.isActiveAndEnabled);
-            return Clean(text?.text);
+            string label = Clean(text?.text);
+            if (label.Length > 0)
+            {
+                return label;
+            }
+
+            // Icon buttons have no text: name them by their tooltip ("hint:Leave the room").
+            HMUI.HoverHint? hint = button.GetComponent<HMUI.HoverHint>();
+            return hint == null ? string.Empty : "hint:" + Clean(hint.text);
         }
 
         /// <summary>

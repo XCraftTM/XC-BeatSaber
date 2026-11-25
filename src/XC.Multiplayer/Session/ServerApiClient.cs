@@ -34,6 +34,42 @@ namespace XC.Multiplayer.Session
             return (json.Value<string>("code") ?? string.Empty, json.Value<string>("hostKey") ?? string.Empty, json.Value<int>("udpPort"));
         }
 
+        /// <summary>POST /quickplay → (code, UDP port).</summary>
+        public async Task<(string Code, int UdpPort)> QuickPlayAsync(string baseUrl, XC.Protocol.Models.DifficultyMask difficulties)
+        {
+            string url = Combine(baseUrl, "quickplay?difficulties=" + ((int)difficulties).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            using HttpResponseMessage response = await _http.PostAsync(url, new StringContent(string.Empty)).ConfigureAwait(false);
+            string body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new InvalidOperationException($"Server answered {(int)response.StatusCode}: {body}");
+            }
+
+            JObject json = JObject.Parse(body);
+            return (json.Value<string>("code") ?? string.Empty, json.Value<int>("udpPort"));
+        }
+
+        /// <summary>GET /rooms → public rooms.</summary>
+        public async Task<System.Collections.Generic.List<PublicRoom>> GetPublicRoomsAsync(string baseUrl)
+        {
+            JArray rooms = JArray.Parse(await _http.GetStringAsync(Combine(baseUrl, "rooms")).ConfigureAwait(false));
+            var result = new System.Collections.Generic.List<PublicRoom>();
+            foreach (JToken room in rooms)
+            {
+                result.Add(new PublicRoom(
+                    room.Value<string>("code") ?? string.Empty,
+                    room.Value<string>("name") ?? string.Empty,
+                    room.Value<string>("kind") == "QuickPlay",
+                    room.Value<int>("playerCount"),
+                    room.Value<int>("maxPlayers"),
+                    room.Value<string>("phase") ?? string.Empty,
+                    room.Value<string>("songName"),
+                    (XC.Protocol.Models.DifficultyMask)room.Value<int>("difficulties")));
+            }
+
+            return result;
+        }
+
         public void Dispose() => _http.Dispose();
 
         private static string Combine(string baseUrl, string path) => baseUrl.TrimEnd('/') + "/" + path;

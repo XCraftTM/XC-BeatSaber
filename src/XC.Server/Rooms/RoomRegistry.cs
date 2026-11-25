@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Extensions.Logging;
 using XC.Server.Configuration;
+using XC.Protocol.Models;
 using XC.Server.Hub;
 
 namespace XC.Server.Rooms
@@ -36,25 +37,63 @@ namespace XC.Server.Rooms
         public IEnumerable<Room> All => _rooms.Values;
 
         /// <summary>Creates an empty room, or returns null if the server is full.</summary>
-        public Room? Create(long nowMs)
+        public Room? Create(long nowMs, RoomKind kind = RoomKind.Custom, DifficultyMask difficulties = DifficultyMask.All)
         {
             if (_rooms.Count >= _options.MaxRooms)
             {
                 return null;
             }
 
+            string? code = FreeCode();
+            if (code == null)
+            {
+                return null;
+            }
+
+            var room = new Room(code, RoomCodeGenerator.CreateHostKey(), nowMs, _options, _sink, _loggerFactory.CreateLogger<Room>(), kind, difficulties);
+            _rooms[code] = room;
+            _logger.LogInformation("Room {Code} created ({Kind}, {Count} room(s)).", code, kind, _rooms.Count);
+            return room;
+        }
+
+        /// <summary>
+        /// Quick Play: an open Quick Play room with exactly this difficulty filter and a free
+        /// seat (lobby phase preferred), or a new one. Null if the server is full.
+        /// </summary>
+        public Room? FindOrCreateQuickPlay(DifficultyMask difficulties, long nowMs)
+        {
+            Room? open = _rooms.Values
+                .Where(r => r.Kind == RoomKind.QuickPlay && r.Difficulties == difficulties && r.Members.Count < r.Settings.MaxPlayers)
+                .OrderBy(r => r.Phase == RoomPhase.Lobby ? 0 : 1)
+                .ThenByDescending(r => r.Members.Count)
+                .FirstOrDefault();
+            return open ?? Create(nowMs, RoomKind.QuickPlay, difficulties);
+        }
+
+        /// <summary>Gives a room a new code; the old one stops working. False if no code was free.</summary>
+        public bool Reroll(Room room)
+        {
+            string? code = FreeCode();
+            if (code == null)
+            {
+                return false;
+            }
+
+            _rooms.Remove(room.Code);
+            _rooms[code] = room;
+            room.ChangeCode(code);
+            return true;
+        }
+
+        private string? FreeCode()
+        {
             for (int attempt = 0; attempt < MaxCodeAttempts; attempt++)
             {
                 string code = RoomCodeGenerator.CreateRoomCode();
-                if (_rooms.ContainsKey(code))
+                if (!_rooms.ContainsKey(code))
                 {
-                    continue;
+                    return code;
                 }
-
-                var room = new Room(code, RoomCodeGenerator.CreateHostKey(), nowMs, _options, _sink, _loggerFactory.CreateLogger<Room>());
-                _rooms[code] = room;
-                _logger.LogInformation("Room {Code} created ({Count} room(s)).", code, _rooms.Count);
-                return room;
             }
 
             return null;

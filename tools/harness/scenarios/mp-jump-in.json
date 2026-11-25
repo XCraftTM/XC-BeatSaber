@@ -74,7 +74,7 @@
           "Players"
         ],
         "texts_match": [
-          "XC Multiplayer · ${code}"
+          "XC Multiplayer · Private"
         ]
       },
       "timeout": 20
@@ -82,7 +82,7 @@
     {
       "name": "join round offered",
       "expect": {
-        "buttons_contain": "Join round"
+        "buttons_contain": "Join"
       },
       "timeout": 20
     },
@@ -101,7 +101,7 @@
     {
       "name": "jump in",
       "do": "click",
-      "text": "Join round"
+      "text": "Join"
     },
     {
       "name": "level loads",

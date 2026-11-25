@@ -31,7 +31,9 @@ namespace XC.Server.Tests
 
         public async Task InitializeAsync()
         {
-            _app = Program.Build(new[] { "--Urls=http://127.0.0.1:0", "--XcServer:UdpPort=0", "--Logging:LogLevel:Default=Warning" });
+            _app = Program.Build(new[] { "--Urls=http://127.0.0.1:0", "--XcServer:UdpPort=0", "--Logging:LogLevel:Default=Warning",
+                // Start at once (the lobby countdown is covered by StartSequenceTests).
+                "--XcServer:StartCountdownSec=0", "--XcServer:MapWaitSec=0" });
             await _app.StartAsync();
             _udpPort = await _app.Services.GetRequiredService<UdpTransport>().Started;
             _http = new HttpClient { BaseAddress = new Uri(_app.Urls.First()) };

@@ -32,18 +32,10 @@
       "timeout": 20
     },
     {
-      "do": "click",
-      "text": "Room settings"
-    },
-    {
       "name": "forbid IntroSkip",
       "do": "set-string",
-      "label": "Forbidden mods",
+      "label": "Blocked",
       "value": "IntroSkip"
-    },
-    {
-      "do": "click",
-      "text": "Close"
     },
     {
       "name": "XC neutralizes IntroSkip",

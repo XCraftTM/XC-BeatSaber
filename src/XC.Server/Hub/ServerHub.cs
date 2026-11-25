@@ -164,9 +164,36 @@ namespace XC.Server.Hub
                     return null;
                 }
 
-                return new RoomSummary(room.Code, room.Members.Count, room.Settings.MaxPlayers, room.Phase.ToString(), room.Selection?.SongName);
+                return Summarize(room);
             }
         }
+
+        /// <summary>Public rooms for GET /rooms (the browser): public custom rooms and Quick Play rooms with players.</summary>
+        public List<RoomSummary> GetPublicRooms()
+        {
+            lock (_gate)
+            {
+                return _rooms.All
+                    .Where(r => r.Settings.IsPublic && r.Members.Count > 0)
+                    .OrderBy(r => r.Kind)
+                    .ThenByDescending(r => r.Members.Count)
+                    .Select(Summarize)
+                    .ToList();
+            }
+        }
+
+        /// <summary>POST /quickplay: code of an open Quick Play room for these difficulties (created if needed), or null if full.</summary>
+        public string? FindQuickPlayRoom(DifficultyMask difficulties)
+        {
+            lock (_gate)
+            {
+                DifficultyMask mask = difficulties & DifficultyMask.All;
+                return _rooms.FindOrCreateQuickPlay(mask == DifficultyMask.None ? DifficultyMask.All : mask, _clock.NowMs)?.Code;
+            }
+        }
+
+        private static RoomSummary Summarize(Room room) => new RoomSummary(room.Code, room.Members.Count, room.Settings.MaxPlayers,
+            room.Phase.ToString(), room.Selection?.SongName, room.DisplayName, room.Kind.ToString(), (int)room.Difficulties);
 
         /// <summary>Counters for GET /status.</summary>
         public (int Rooms, int Players) GetCounts()
@@ -248,6 +275,7 @@ namespace XC.Server.Hub
                 LevelFinishedPacket p => room.Round.OnLevelFinished(id, p.Result, nowMs),
                 JoinRoundPacket _ => room.Round.OnJoinRound(id),
                 PoseUpdatePacket p => room.RelayPose(id, p.Pose),
+                RerollCodePacket _ => id != room.HostPlayerId ? ErrorCode.NotHost : _rooms.Reroll(room) ? (ErrorCode?)null : ErrorCode.Unknown,
                 _ => ErrorCode.InvalidPacket,
             };
 

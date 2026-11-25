@@ -12,11 +12,13 @@ namespace XC.Core.UI
         private const string Title = "XC";
 
         private ModuleListViewController _moduleList = null!;
+        private XcPageNavigator _navigator = null!;
 
         [Inject]
-        public void Construct(ModuleListViewController moduleList)
+        public void Construct(ModuleListViewController moduleList, XcPageNavigator navigator)
         {
             _moduleList = moduleList;
+            _navigator = navigator;
             _moduleList.PageRequested += OpenPage;
         }
 
@@ -24,12 +26,8 @@ namespace XC.Core.UI
         {
             // Module pages are bound by the module's menu installer (see IXcModuleBuilder.AddMenuPage).
             var page = (XcPageFlowCoordinator)_moduleList.MenuContainer.Resolve(flowCoordinatorType);
-            page.CloseRequested -= ClosePage;
-            page.CloseRequested += ClosePage;
-            PresentFlowCoordinator(page);
+            _navigator.Open(page, this);
         }
-
-        private void ClosePage(XcPageFlowCoordinator page) => DismissFlowCoordinator(page);
 
         protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
         {

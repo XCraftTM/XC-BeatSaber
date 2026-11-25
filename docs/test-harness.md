@@ -20,7 +20,7 @@ tools/harness/xcharness.py  ──schreibt──►  <Spiel>/UserData/XC.TestHar
 | Aktion | Argumente | Ergebnis |
 |---|---|---|
 | `state` | – | `contexts`, aktive `flow`-Coordinators, sichtbare `buttons`, `toggles` (`label`, `on`), `texts`, `lastLevelResult` |
-| `click` | `text`, optional `index` | klickt den sichtbaren Button mit genau diesem Text (Groß/klein egal) |
+| `click` | `text`, optional `index` | klickt den sichtbaren Button mit genau diesem Text (Groß/klein egal). Symbol-Knöpfe ohne Text heißen `hint:<Tooltip>`; `text` `hint:Anfang` trifft den Tooltip-Anfang |
 | `toggle` | `label`, `value` | setzt den sichtbaren Schalter, dessen Beschriftung mit `label` beginnt |
 | `screenshot` | `file` | PNG unter `screenshots/` (Unity `ScreenCapture`) |
 | `log` | `text` | schreibt `[MARK] text` ins Spiel-Log |
@@ -43,7 +43,7 @@ JSON-Dateien unter `tools/harness/scenarios/`. Schritte:
 | `{"expect_log": "regex", "timeout": s}` | wartet auf eine Log-Zeile **nach** der letzten Markierung |
 | `{"mark_log": true}` | setzt die Log-Markierung auf „jetzt" |
 | `{"expect_no_errors": true}` | keine `ERROR`/`CRITICAL`-Zeilen seit der Markierung |
-| `{"capture": {"regex": "…(x)…", "var": "name"}}` | wartet auf einen sichtbaren Text und speichert Gruppe 1 als `${name}` |
+| `{"capture": {"regex": "…(x)…", "var": "name"}}` | wartet auf einen sichtbaren Text (mit `"source": "log"`: auf eine Zeile im Spiel-Log, letzte gewinnt) und speichert Gruppe 1 als `${name}` |
 | `{"spawn_bots": {"room": "${code}", "count": 2, "song_sec": 60}}` | startet `XC.FakeClient`-Bots gegen den Dev-Server (`xc-server-dev`), Log `bots-<name>.log` |
 | `{"expect_bot_log": "regex"}` | wartet auf eine Zeile im Bot-Log |
 | `{"capture_bot_log": {"bots": "Host", "regex": "…(x)…", "var": "code"}}` | liest einen Wert aus dem Bot-Log (z. B. den Raum-Code, wenn ein Bot Host ist) |
@@ -64,12 +64,15 @@ Voraussetzungen: Sealskin „Gaming Desktop" läuft, Steam ist darin angemeldet 
 | Datei | Prüft | Letzter Lauf |
 |---|---|---|
 | `mp-rules.json` | #5: Bots melden IntroSkip, Host verbietet es → Bots markiert + nicht ready, Server verweigert Ready; Regel aufheben → Bots wieder ready | ✅ 25.11.2026 |
-| `mp-round.json` | Multiplayer-MVP: Raum erstellen, 2 Bots treten bei, Song wählen, alle bereit, synchroner Start (Song gehalten → freigegeben), Level verlassen, Ergebnisse, keine Fehler | ✅ 25.11.2026 |
+| `mp-round.json` | Multiplayer-MVP: Raum erstellen, 2 Bots treten bei, Song wählen, alle bereit, Lobby-Countdown (Zurück gesperrt), READY/SET/GO im Level, synchroner Start (Song gehalten → freigegeben), Level verlassen, Ergebnisse, keine Fehler | ✅ 25.11.2026 |
 | `mp-jump-in.json` | #4 + #6: zwei Bots spielen schon, das Spiel tritt per Code bei, hört die Lobby-Musik an der Rundenposition und steigt mitten im Song ein (Practice-Start, Freigabe an der gemeinsamen Position) | ✅ 25.11.2026 |
 | `mp-avatars.json` | Phase 5: Bots senden Posen und das echte Avatar-Aussehen des Spiels; Original-Avatare erscheinen in Lobby und Level | ✅ 25.11.2026 |
 | `mp-spectate.json` | #3 Stufe A: Bots spielen, das Spiel tritt bei, schaut zu (Avatar vorne-links, keine Noten), schaltet mit *Next* auf den zweiten Spieler | ✅ 25.11.2026 |
 | `mp-introskip.json` | #5 Soft-Disable: Spiel mit installiertem IntroSkip, Host verbietet es → XC neutralisiert IntroSkip, Spieler nicht blockiert, IntroSkip im Level übersprungen | ✅ 25.11.2026 |
 | `mp-suggest.json` | Bot schlägt Song + No Fail vor, Host übernimmt beides über die Original-Spielerliste | ✅ 25.11.2026 |
 | `mp-join-download.json` | Phase 3: Bot ist Host mit echter BeatSaver-Map, Spiel tritt per Code bei, lädt die Map automatisch, spielt die Runde | ✅ 25.11.2026 |
-| `mp-pause.json` | E3: Pause in der Runde, Fortsetzen springt auf die synchrone Song-Position | ✅ 25.11.2026 |
+| `mp-lobby-ui.json` | Lobby-Leiste: Code verdeckt, zeigen, neuer Code, öffentlich; Bot tritt bei, Spiel verlässt den Raum und tritt über den Original-Server-Browser wieder bei | ✅ 25.11.2026 |
+| `mp-quickplay.json` | Quick Play: Original-Auswahl (All), Bot tritt demselben Quick-Play-Raum bei und schlägt einen Song vor, alle bereit → Server wählt, wartet auf Maps, Countdown mit Gong, READY/SET/GO, synchroner Start | ✅ 25.11.2026 |
+| `mp-online-button.json` | Knopf „Online“ im Hauptmenü öffnet XC Multiplayer (XC-Einstellungen links), Zurück führt ins Hauptmenü | ✅ 25.11.2026 |
+| `mp-pause.json` | Pause in der Runde: XC-Pausenmenü, der Song läuft weiter; *Continue* schließt es, *Menu* verlässt das Level | ✅ 25.11.2026 |
 | `module-toggle.json` | XC-Menü, Live-An/Aus von XC.Sample, Solo-Level mit Modul aktiv, Verlassen per Pausenmenü, keine Fehler | ✅ 25.11.2026 |

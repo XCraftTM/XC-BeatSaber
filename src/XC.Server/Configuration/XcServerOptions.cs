@@ -38,10 +38,11 @@ namespace XC.Server.Configuration
 
         /// <summary>
         /// Delay between sending LevelStart and the actual song start, so the
-        /// packet reaches every client in time. BeatTogether uses 500 ms + buffer;
-        /// we start with 1500 ms and tune it with real measurements.
+        /// packet reaches every client in time. BeatTogether uses 500 ms + buffer.
+        /// Clients show the vanilla "Ready, Set, Go" countdown in this time, so it is
+        /// ~3 s of countdown plus a safety margin.
         /// </summary>
-        public int StartLeadMs { get; set; } = 1500;
+        public int StartLeadMs { get; set; } = 3500;
 
         /// <summary>Connections that do not send Hello within this time are dropped.</summary>
         public int HandshakeTimeoutSec { get; set; } = 5;
@@ -70,6 +71,18 @@ namespace XC.Server.Configuration
 
         /// <summary>POST /rooms requests allowed per client IP and minute.</summary>
         public int RoomCreationsPerMinute { get; set; } = 10;
+
+        /// <summary>After "Start": how long players without the map get to download it, in seconds.</summary>
+        public int MapWaitSec { get; set; } = 40;
+
+        /// <summary>Lobby countdown once everybody has the map, in seconds (unready/leave blocked).</summary>
+        public int StartCountdownSec { get; set; } = 5;
+
+        /// <summary>
+        /// Quick Play: if only some players are ready, the countdown starts anyway after this
+        /// many seconds (at least half of them must be ready).
+        /// </summary>
+        public int QuickPlayPartialReadyWaitSec { get; set; } = 30;
 
         /// <summary>Returns the UDP port clients should connect to.</summary>
         public int GetPublicUdpPort(int actualPort) => PublicUdpPort > 0 ? PublicUdpPort : actualPort;

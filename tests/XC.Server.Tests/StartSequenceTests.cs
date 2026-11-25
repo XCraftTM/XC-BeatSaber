@@ -1,0 +1,98 @@
+#nullable enable
+using System.Linq;
+using XC.Protocol.Models;
+using XC.Protocol.Packets.Gameplay;
+using XC.Protocol.Packets.Lobby;
+using XC.Server.Configuration;
+using Xunit;
+
+namespace XC.Server.Tests
+{
+    /// <summary>"Start" → wait for map downloads (≤ 40 s) → 5 s lobby countdown → load.</summary>
+    public sealed class StartSequenceTests
+    {
+        private static HubFixture RoomWithSelection(out XcServerOptions options)
+        {
+            options = new XcServerOptions();
+            var f = new HubFixture(options);
+            f.CreateRoomWithPlayers(2);
+            f.SelectDemoLevel();
+            f.Send(1, new SetPlayerStatePacket { MapAvailability = MapAvailability.Ready });
+            return f;
+        }
+
+        [Fact]
+        public void Start_WaitsForDownload_ThenCountsDown_ThenLoadsWithEverybody()
+        {
+            HubFixture f = RoomWithSelection(out XcServerOptions options);
+            f.Send(2, new SetPlayerStatePacket { MapAvailability = MapAvailability.Downloading });
+            f.Send(1, new StartRequestPacket { Force = true });
+            Assert.Equal(StartStage.WaitingForMaps, f.Sink.LastTo<RoomCountdownPacket>(2).Stage);
+            Assert.Empty(f.Sink.To<LoadLevelPacket>(1));
+
+            f.Clock.Advance(10_000);
+            f.Send(2, new SetPlayerStatePacket { IsReady = true, MapAvailability = MapAvailability.Ready });
+            f.Hub.Tick();
+            RoomCountdownPacket countdown = f.Sink.LastTo<RoomCountdownPacket>(2);
+            Assert.Equal(StartStage.Countdown, countdown.Stage);
+            Assert.Equal(f.Clock.NowMs + options.StartCountdownSec * 1000L, countdown.EndServerMs);
+
+            f.Clock.NowMs = countdown.EndServerMs;
+            f.Hub.Tick();
+            Assert.Equal(new[] { 1, 2 }, f.Sink.LastTo<LoadLevelPacket>(1).ParticipantIds.OrderBy(id => id));
+        }
+
+        [Fact]
+        public void Start_DownloadTooSlow_StartsWithoutThatPlayer()
+        {
+            HubFixture f = RoomWithSelection(out XcServerOptions options);
+            f.Send(2, new SetPlayerStatePacket { MapAvailability = MapAvailability.Downloading });
+            f.Send(1, new StartRequestPacket { Force = true });
+
+            f.Clock.Advance(options.MapWaitSec * 1000L);
+            f.Hub.Tick();
+            f.Clock.Advance(options.StartCountdownSec * 1000L);
+            f.Hub.Tick();
+
+            Assert.Equal(new[] { 1 }, f.Sink.LastTo<LoadLevelPacket>(1).ParticipantIds);
+        }
+
+        [Fact]
+        public void Start_UnavailableMap_DoesNotWait()
+        {
+            HubFixture f = RoomWithSelection(out _);
+            f.Send(2, new SetPlayerStatePacket { MapAvailability = MapAvailability.Unavailable });
+            f.Send(1, new StartRequestPacket { Force = true });
+
+            Assert.Equal(StartStage.Countdown, f.Sink.LastTo<RoomCountdownPacket>(1).Stage);
+        }
+
+        [Fact]
+        public void Countdown_BlocksUnready_AndLevelChange()
+        {
+            HubFixture f = RoomWithSelection(out _);
+            f.Send(2, new SetPlayerStatePacket { IsReady = true, MapAvailability = MapAvailability.Ready });
+            f.Send(1, new StartRequestPacket { Force = true });
+            Assert.Equal(StartStage.Countdown, f.Sink.LastTo<RoomCountdownPacket>(2).Stage);
+
+            f.Send(2, new SetPlayerStatePacket { IsReady = false, MapAvailability = MapAvailability.Ready });
+            Assert.Equal(ErrorCode.InvalidState, f.ErrorsTo(2).Last());
+            Assert.True(f.Sink.LastTo<PlayerStateChangedPacket>(1).IsReady);
+
+            f.SelectDemoLevel();
+            Assert.Equal(ErrorCode.InvalidState, f.ErrorsTo(1).Last());
+        }
+
+        [Fact]
+        public void WaitingPlayerLeaves_StartContinuesWithTheOthers()
+        {
+            HubFixture f = RoomWithSelection(out _);
+            f.Send(2, new SetPlayerStatePacket { MapAvailability = MapAvailability.Downloading });
+            f.Send(1, new StartRequestPacket { Force = true });
+            f.Send(2, new LeaveRoomPacket());
+            f.Hub.Tick();
+
+            Assert.Equal(StartStage.Countdown, f.Sink.LastTo<RoomCountdownPacket>(1).Stage);
+        }
+    }
+}

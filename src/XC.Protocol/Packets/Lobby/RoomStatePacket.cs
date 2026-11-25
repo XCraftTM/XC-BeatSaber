@@ -7,20 +7,20 @@ namespace XC.Protocol.Packets.Lobby
 {
     /// <summary>Server → client: Full snapshot of a room. Sent to a player right after joining.</summary>
     /// <remarks>
-    /// Id: RoomState · Version: 2 · Channel: ReliableOrdered · Docs: docs/protocol.md#roomstate
+    /// Id: RoomState · Version: 3 · Channel: ReliableOrdered · Docs: docs/protocol.md#roomstate
     /// v2: appended ForbiddenModIds and RuleViolatorIds (#5).
     /// </remarks>
     public sealed class RoomStatePacket : IXcPacket
     {
         /// <summary>Upper bound of the encoded payload in bytes (checked by tests).</summary>
-        public const int MaxPayloadSizeBytes = 2 + ProtocolInfo.RoomCodeLength * 3 + 1 + 4 + RoomSettings.SizeBytes + 1 + LevelSelection.MaxSizeBytes + 2 + ProtocolInfo.MaxPlayersPerRoom * RoomPlayer.MaxSizeBytes + 8
+        public const int MaxPayloadSizeBytes = 2 + ProtocolInfo.RoomCodeLength * 3 + 1 + 4 + RoomSettings.SizeBytes + 1 + LevelSelection.MaxSizeBytes + 2 + ProtocolInfo.MaxPlayersPerRoom * RoomPlayer.MaxSizeBytes + 8 /* v3: */ + RoomSettings.ExtrasSizeBytes + 1 + 1 + 1 + 8
             + 2 + ProtocolInfo.MaxForbiddenMods * (2 + ProtocolInfo.MaxModIdLength * 3) + 2 + ProtocolInfo.MaxPlayersPerRoom * 4;
 
         /// <inheritdoc />
         public PacketId Id => PacketId.RoomState;
 
         /// <inheritdoc />
-        public byte Version => 2;
+        public byte Version => 3;
 
         /// <inheritdoc />
         public DeliveryChannel Channel => DeliveryChannel.ReliableOrdered;
@@ -52,6 +52,18 @@ namespace XC.Protocol.Packets.Lobby
         /// <summary>v2: players that currently have a forbidden mod enabled.</summary>
         public List<int> RuleViolatorIds { get; } = new List<int>();
 
+        /// <summary>v3: who runs the room.</summary>
+        public RoomKind Kind { get; set; }
+
+        /// <summary>v3: allowed difficulties (Quick Play), <see cref="DifficultyMask.All"/> otherwise.</summary>
+        public DifficultyMask Difficulties { get; set; } = DifficultyMask.All;
+
+        /// <summary>v3: start progress (waiting for maps / countdown).</summary>
+        public StartStage StartStage { get; set; }
+
+        /// <summary>v3: server time the current start stage ends, 0 if none runs.</summary>
+        public long CountdownEndServerMs { get; set; }
+
         /// <inheritdoc />
         public void Write(XcWriter writer)
         {
@@ -78,6 +90,12 @@ namespace XC.Protocol.Packets.Lobby
             {
                 writer.WriteInt(id);
             }
+
+            Settings.WriteExtras(writer);
+            writer.WriteByte((byte)Kind);
+            writer.WriteByte((byte)Difficulties);
+            writer.WriteByte((byte)StartStage);
+            writer.WriteLong(CountdownEndServerMs);
         }
 
         /// <inheritdoc />
@@ -113,6 +131,17 @@ namespace XC.Protocol.Packets.Lobby
             {
                 RuleViolatorIds.Add(reader.ReadInt());
             }
+
+            if (version < 3)
+            {
+                return;   // v2 senders: custom room, private, lanes
+            }
+
+            Settings.ReadExtras(reader);
+            Kind = reader.ReadEnum<RoomKind>();
+            Difficulties = (DifficultyMask)reader.ReadByte() & DifficultyMask.All;
+            StartStage = reader.ReadEnum<StartStage>();
+            CountdownEndServerMs = reader.ReadLong();
         }
     }
 }

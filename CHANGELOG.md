@@ -5,6 +5,17 @@
 - `LocalClock` lief auf Linux nach ~107 Tagen Uptime über (negative Zeit): Bots schickten keine Live-Scores. Jetzt überlauffreie Umrechnung + Tests.
 
 ### Neu
+- Lobby-Steuerung in der Mitte unter *Start* (statt Leiste am Boden + Einstellungs-Modal): Code standardmäßig verdeckt, Symbol-Knöpfe (Code zeigen, neuer Code, öffentlich/privat) mit Tooltips, Host-Einstellungen direkt einstellbar, Status in der Titelleiste.
+- Host sieht in der Spielerliste seine eigene Auswahl.
+- Server-Browser (Original-Bildschirm, öffentliche Räume, `GET /rooms`) und Quick Play (Original-Auswahl, serverseitige Räume ohne Host, Countdown, `POST /quickplay`). Pakete `RerollCode` 36, `RoomCodeChanged` 37, `RoomCountdown` 38; `RoomState` v3, `RoomSettings` v2.
+- Start-Ablauf wie im Original: Maps laden (bis 40 s), 5 s Lobby-Countdown mit Original-Gong (Unready/Zurück gesperrt), im Level „READY! / SET! / GO!" bis zum synchronen Start (`StartLeadMs` 3500). `RoomCountdown` mit `StartStage`.
+- Testumgebung: 1912×1068 Vollbild, FPFC-Sichtfeld 80°; Harness klickt Symbol-Knöpfe über den Tooltip (`hint:`).
+- „Online“ im Hauptmenü öffnet XC Multiplayer (abschaltbar); XC-Einstellungen links neben der Moduswahl.
+- Eigenes Pausenmenü im Multiplayer: der Song läuft weiter, kein Sync-Verlust.
+- Lobby: Rangliste des Levels rechts umschaltbar; BetterSongSearch direkt aus der Lobby.
+- Anordnung der Mitspieler im Level: *Lanes* (eigene Bahnen, rot bei Fehlern) oder *Gallery* (hinten links/rechts), auf einem gemeinsamen Ring, damit gegenseitige Blicke stimmen.
+- Core-API: `IXcPages.OpenFromMainMenu<T>()`.
+- Behoben: Verlassen eines Raums warf eine NullReferenceException (Disconnect-Ereignis während `Leave`).
 - Original-Avatare: andere Spieler erscheinen mit ihrem im Spiel eingestellten Avatar (Pakete `SetAvatarLook` 7, `PlayerAvatarLook` 35).
 - Vorschläge wie im Original: Gäste schlagen Song/Modifier vor (Pakete `Suggest` 33, `PlayerSuggestion` 34), der Host übernimmt sie in der Spielerliste.
 - Ergebnis-Screen: doppeltes „Results“ (Titelleiste + Ansicht) behoben.

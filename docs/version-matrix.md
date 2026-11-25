@@ -22,6 +22,7 @@ Alle 9 Harness-Szenarien laufen grün mit diesen zusätzlich installierten Mods 
 | Mod | Version | Ergebnis |
 |---|---|---|
 | BetterSongList | 0.4.2 | ✅ |
+| BetterSongSearch | 0.8.1 | ✅ (Lobby-Knopf öffnet BSS, `mp-lobby-ui`) |
 | PlaylistManager (+ BeatSaberPlaylistsLib 1.7.2, BeatSaverSharp 3.4.5, ImageSharp 2.0.0) | 1.7.3 | ✅ |
 | HitScoreVisualizer | 3.5.3 | ✅ |
 | SongPlayHistory (+ BS Utils 1.14.2, Ini Parser 2.5.9) | 2.2.3 | ✅ |

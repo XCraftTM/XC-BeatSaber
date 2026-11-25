@@ -58,17 +58,22 @@ Spieler ── SetPlayerState(ready, map) ──► Server ── PlayerStateCha
 
 ### Runde (MVP, #1 Force Start, #2 Schnell zurück)
 ```
-Host ── StartRequest(force) ──► Server: Teilnehmer bestimmen
+Host ── StartRequest(force) ──► Server: Kandidaten bestimmen
+Server ── RoomCountdown(WaitingForMaps, jetzt + 40 s) ──► alle   (fehlende Maps laden)
+  (alle Kandidaten Ready/Unavailable ODER Frist) ─► RoomCountdown(Countdown, jetzt + 5 s)
+  (Unready/Verlassen gesperrt, Gong in der Lobby) ─► Ende ─► Teilnehmer = Kandidaten mit Map
 Server ── LoadLevel(selection, teilnehmer, deadline) ──► alle
 Teilnehmer ── LevelLoaded(success) ──► Server
-  (alle geladen ODER Deadline 15 s) ─► Server ── LevelStart(startTime = jetzt + 1500 ms) ──► alle
+  (alle geladen ODER Deadline 15 s) ─► Server ── LevelStart(startTime = jetzt + 3500 ms) ──► alle
+  (Clients zeigen in dieser Zeit „READY! / SET! / GO!")
 Teilnehmer ── ScoreUpdate (≈4 Hz) ──► Server ── PlayerScore ──► alle anderen
 Teilnehmer ── LevelFinished(result) ──► Server
   (alle fertig ODER ResultsTimeoutSec nach dem ersten Ergebnis) ─► Server ── Results ──► alle
   → Raum ist wieder in der Lobby, alle Ready-Flags zurückgesetzt (PlayerStateChanged)
 ```
 - **Normal:** alle Spieler müssen ready sein (sonst `NotAllReady`).
-- **Force:** Teilnehmer = alle mit `MapAvailability.Ready`, egal ob ready.
+- **Force (Start des Hosts):** Kandidaten = alle ohne verbotene Mods, egal ob ready. Wer die Map nicht hat, bekommt `MapWaitSec` (40 s) zum Laden; danach spielen alle mit `MapAvailability.Ready`.
+- Während des Lobby-Countdowns lehnt der Server „Unready" (`InvalidState`) und Level-Wechsel ab. Verlassen alle Kandidaten den Raum, wird der Start abgebrochen (`RoomCountdown(None)`).
 - Wer nicht rechtzeitig lädt oder `Success = false` meldet, fliegt aus der Runde. Lädt niemand: `ErrorPacket(RoundCancelled)` + leeres `Results`.
 - Trennung während des Spiels: Spieler bleibt als `DidNotFinish` in den Ergebnissen.
 - Identität in `LevelFinished` (PlayerId/Name) wird vom Server **überschrieben**.
@@ -105,6 +110,9 @@ Die Spalte „Max. Payload" ist eine obere Schranke (alle Strings voll, 3-Byte-U
 | 33 | [`SuggestPacket`](#suggest) | Client → server | ReliableOrdered |
 | 34 | [`PlayerSuggestionPacket`](#playersuggestion) | Server → clients | ReliableOrdered |
 | 35 | [`PlayerAvatarLookPacket`](#playeravatarlook) | Server → clients | ReliableOrdered |
+| 36 | [`RerollCodePacket`](#rerollcode--roomcodechanged) | Host → server | ReliableOrdered |
+| 37 | [`RoomCodeChangedPacket`](#rerollcode--roomcodechanged) | Server → clients | ReliableOrdered |
+| 38 | [`RoomCountdownPacket`](#roomcountdown) | Server → clients | ReliableOrdered |
 | 60 | [`StartRequestPacket`](#startrequest) | Host → server | ReliableOrdered |
 | 61 | [`LoadLevelPacket`](#loadlevel) | Server → clients | ReliableOrdered |
 | 62 | [`LevelLoadedPacket`](#levelloaded) | Client → server | ReliableOrdered |
@@ -190,7 +198,7 @@ Join a room by its code. Rooms are created via REST (POST /rooms).
 
 ### RoomState
 
-**Id** 21 · **Version** 2 (v2: `ForbiddenModIds`, `RuleViolatorIds` angehängt; v1-Frames werden weiterhin gelesen) · **Richtung** Server → client · **Kanal** ReliableOrdered · **Klasse** `RoomStatePacket`
+**Id** 21 · **Version** 3 (v2: `ForbiddenModIds`, `RuleViolatorIds` angehängt; v3: Settings-Extras, `Kind`, `Difficulties`, `CountdownEndServerMs` angehängt; ältere Frames werden weiterhin gelesen) · **Richtung** Server → client · **Kanal** ReliableOrdered · **Klasse** `RoomStatePacket`
 
 Full snapshot of a room. Sent to a player right after joining.
 
@@ -203,6 +211,12 @@ Full snapshot of a room. Sent to a player right after joining.
 | `Selection` | bool + `LevelSelection` (optional) | Selected level, or null if the host has not picked one. |
 | `Players` | uint16 Anzahl + `RoomPlayer`[] (≤ MaxPlayersPerRoom) | Everybody in the room, including the receiver. |
 | `RoundStartTimeServerMs` | int64 | Start time of the running round (Playing phase), otherwise 0. Needed later for jump-in (#6) and lobby music (#4). |
+| v2 `ForbiddenModIds`, `RuleViolatorIds` | Listen | Raum-Regeln (#5). |
+| v3 Settings-Extras | bool `IsPublic` + byte `PlayerLayout` | siehe `RoomSettings`. |
+| v3 `Kind` | `RoomKind` (byte) | `Custom` (Host) oder `QuickPlay` (serverseitig, kein Host). |
+| v3 `Difficulties` | `DifficultyMask` (byte) | Quick-Play-Filter (Easy = 1 … Expert+ = 16, 31 = alle). |
+| v3 `StartStage` | `StartStage` (byte) | Start-Fortschritt (siehe RoomCountdown). |
+| v3 `CountdownEndServerMs` | int64 | Ende der aktuellen Start-Stufe, sonst 0. |
 
 ### PlayerJoined
 
@@ -268,7 +282,7 @@ Level selection. Resets everybody's ready state and map availability.
 
 ### RoomSettings
 
-**Id** 28 · **Version** 1 · **Richtung** Host → server (request), server → clients (clamped, confirmed) · **Kanal** ReliableOrdered · **Klasse** `RoomSettingsPacket`
+**Id** 28 · **Version** 2 (v2: Settings-Extras `IsPublic`, `Layout` angehängt) · **Richtung** Host → server (request), server → clients (clamped, confirmed) · **Kanal** ReliableOrdered · **Klasse** `RoomSettingsPacket`
 
 Room settings change.
 
@@ -414,6 +428,14 @@ IDs der aktivierten BSIPA-Plugins (≤ 200, je ≤ 48 Zeichen). Wird nach `Welco
 
 **Id** 7 / 35 · **Version** 1 · **Kanal** ReliableOrdered. `AvatarLook` = bis zu 4 Einträge (`uint` Avatar-System-Hash + Bytes ≤ 1024) – die Avatar-Daten des Spiels, für XC undurchsichtig. Der Client sendet sie nach dem Verbinden und bei Änderungen; der Server merkt sie sich pro Verbindung, verteilt sie im Raum und tauscht sie beim Beitritt in beide Richtungen aus.
 
+### RerollCode / RoomCodeChanged
+
+**Id** 36 / 37 · **Version** 1 · **Kanal** ReliableOrdered. Der Host bittet um einen neuen Raum-Code (keine Nutzdaten); der Server vergibt einen freien Code, der alte funktioniert sofort nicht mehr, und meldet allen `RoomCodeChanged { RoomCode }`. Quick-Play-Räume haben keinen Host, also kein Reroll.
+
+### RoomCountdown
+
+**Id** 38 · **Version** 1 · **Kanal** ReliableOrdered. `Stage` `StartStage` (byte: `None` 0, `WaitingForMaps` 1, `Countdown` 2) + `EndServerMs` int64 (Frist bzw. Startzeit, 0 bei `None`). Gilt für eigene Räume (nach *Start*) und Quick Play: Quick Play startet, wenn alle bereit sind oder mindestens die Hälfte `QuickPlayPartialReadyWaitSec` (30 s) lang; der Server wählt zufällig einen Vorschlag (ohne Modifier), schickt `SelectLevel` und beginnt mit `WaitingForMaps` (Kandidaten = die Bereiten; wer dabei Unready drückt, fällt raus).
+
 ### JoinRound
 
 **Id** 68 · **Version** 1 · **Richtung** Client → server · **Kanal** ReliableOrdered · **Klasse** `JoinRoundPacket`
@@ -436,7 +458,7 @@ Kopf und Hände (Avatare, Phase 5), Standard 30 Hz (`PoseSendRateHz`). Der Serve
 | `RoomPlayer` | `Info` PlayerInfo · `IsReady` bool · `MapAvailability` byte |
 | `LevelRef` | `LevelId` string ≤ 128 (`custom_level_<HASH>` für Custom-Maps) · `Characteristic` string ≤ 32 · `Difficulty` byte |
 | `LevelSelection` | `Level` LevelRef · `SongName`/`SongAuthor`/`Mapper` string ≤ 96 · `Modifiers` uint32 (Flags) · `SongSpeed` byte |
-| `RoomSettings` | `MaxPlayers` byte (2–10, nie unter aktueller Spielerzahl) · `ResultsTimeoutSec` uint16 (0–120, Standard 10) · `AllowScoreSubmission` bool (E4) |
+| `RoomSettings` | `MaxPlayers` byte (2–10, nie unter aktueller Spielerzahl) · `ResultsTimeoutSec` uint16 (0–120, Standard 10) · `AllowScoreSubmission` bool (E4). Extras (nur in Paketen, deren Version sie kennt, am Paketende): `IsPublic` bool · `Layout` `PlayerLayout` byte (`Lanes` = 0, `Gallery` = 1) |
 | `ScoreSnapshot` | `Score` int32 · `AccuracyBasisPoints` uint16 (10000 = 100 %) · `Combo` int32 · `Misses` int32 · `SongTimeMs` int32 · `EnergyPercent` byte (0–100) |
 | `PlayerResult` | `PlayerId` int32 · `PlayerName` string ≤ 32 · `EndReason` byte · `Score` int32 · `AccuracyBasisPoints` uint16 · `Misses` int32 · `MaxCombo` int32 |
 
@@ -471,7 +493,9 @@ Kopf und Hände (Avatare, Phase 5), Standard 30 Hz (`PoseSendRateHz`). Der Serve
 |---|---|---|
 | `GET` | `/status` | `200 { name, version, protocolVersion, udpPort, rooms, players }` |
 | `POST` | `/rooms` | `201 { code, hostKey, udpPort }` · `503` Server voll · `429` mehr als 10/min pro IP |
-| `GET` | `/rooms/{code}` | `200 { code, playerCount, maxPlayers, phase, songName }` · `404` |
+| `GET` | `/rooms/{code}` | `200 { code, playerCount, maxPlayers, phase, songName, name, kind, difficulties }` · `404` |
+| `GET` | `/rooms` | `200 [ … ]` öffentliche Räume mit Spielern (gleiche Felder) für den Server-Browser |
+| `POST` | `/quickplay?difficulties=<mask>` | `200 { code, udpPort }`: offener Quick-Play-Raum mit genau diesem Filter, sonst neu erstellt · `503` · `429` |
 
 `hostKey` ist geheim und nur für den Ersteller gedacht. `GET /rooms/{code}` gibt bewusst **keine** User-IDs heraus.
 

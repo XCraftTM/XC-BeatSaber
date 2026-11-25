@@ -16,6 +16,9 @@ namespace XC.Multiplayer.Installers
             Container.BindInterfacesTo<SongStartPatch>().AsSingle();
             Container.BindInterfacesTo<ScoreSource>().AsSingle();
             Container.Bind<ScoreSubmissionBlocker>().AsSingle();
+            Container.BindInterfacesTo<IntroCountdown>().AsSingle();
+            Container.BindInterfacesTo<PausePatch>().AsSingle();
+            Container.BindInterfacesTo<MultiplayerPauseMenu>().AsSingle();
             Container.BindInterfacesTo<RoundGameplayController>().AsSingle();
             Container.BindInterfacesTo<LiveScoreboard>().AsSingle();
             Container.BindInterfacesTo<Avatars.AvatarRenderer>().AsSingle().WithArguments(true);

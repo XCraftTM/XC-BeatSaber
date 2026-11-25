@@ -36,7 +36,8 @@
     {
       "name": "read room code",
       "capture": {
-        "regex": "XC Multiplayer · ([A-Z0-9]{5})",
+        "source": "log",
+        "regex": "Joined room ([A-Z0-9]{5})",
         "var": "code"
       }
     },
@@ -93,18 +94,10 @@
       "timeout": 10
     },
     {
-      "do": "click",
-      "text": "Room settings"
-    },
-    {
       "name": "host forbids IntroSkip",
       "do": "set-string",
-      "label": "Forbidden mods",
+      "label": "Blocked",
       "value": "IntroSkip"
-    },
-    {
-      "do": "click",
-      "text": "Close"
     },
     {
       "name": "bots marked in the player list",
@@ -126,18 +119,10 @@
       "file": "rules"
     },
     {
-      "do": "click",
-      "text": "Room settings"
-    },
-    {
       "name": "host clears the rules",
       "do": "set-string",
-      "label": "Forbidden mods",
+      "label": "Blocked",
       "value": ""
-    },
-    {
-      "do": "click",
-      "text": "Close"
     },
     {
       "name": "marks gone",

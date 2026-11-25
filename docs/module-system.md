@@ -61,6 +61,8 @@ Binden: `Container.BindInterfacesAndSelfTo<MyBehaviour>().AsSingle();`
 
 **Seiten im XC-Menü:** `builder.AddMenuPage<TFlowCoordinator>("Titel")` mit `TFlowCoordinator : XcPageFlowCoordinator`. Der Menü-Installer des Moduls bindet den Flow-Coordinator (`FromNewComponentOnNewGameObject().AsSingle()`). XC Core zeigt einen Knopf, solange das Modul aktiv ist; `Close()` bzw. der Zurück-Knopf führt ins XC-Menü zurück.
 
+**Seiten von außerhalb öffnen:** `IXcPages.OpenFromMainMenu<TPage>()` (im Menü-Kontext injizieren) zeigt eine Seite direkt aus dem Hauptmenü; `Close()` kehrt dann dorthin zurück (z. B. XC Multiplayer auf dem Knopf „Online“).
+
 Einstellungs-Views pro Modul folgen, wenn das XC-Menü steht (`AddSettingsView<T>()`).
 
 ## Neues Modul anlegen

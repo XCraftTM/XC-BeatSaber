@@ -1,6 +1,6 @@
 {
   "name": "mp-avatars",
-  "description": "Phase 5: bots send poses and the game's real avatar look; the game shows them as its own avatars (BeatAvatar) in the lobby and the level.",
+  "description": "Phase 5: bots send poses and the game's real avatar look; the game shows them as its own avatars (BeatAvatar) in the lobby and the level. Lanes layout: shared ring, a bot's lane flashes red on a miss.",
   "steps": [
     {
       "name": "main menu",
@@ -41,41 +41,33 @@
           "Players",
           "Player Options"
         ],
-        "buttons_contain": "Room settings"
+        "buttons_contain": "hint:New room code"
       },
       "timeout": 20
     },
     {
       "name": "read room code",
       "capture": {
-        "regex": "XC Multiplayer · ([A-Z0-9]{5})",
+        "source": "log",
+        "regex": "Joined room ([A-Z0-9]{5})",
         "var": "code"
       }
     },
     {
-      "name": "open room settings",
-      "do": "click",
-      "text": "Room settings"
-    },
-    {
       "name": "host enables leaderboard upload",
       "do": "toggle",
-      "label": "Allow leaderboard upload",
+      "label": "Upload",
       "value": true
     },
     {
       "name": "server confirmed the setting",
       "expect": {
         "toggle": {
-          "label": "Allow leaderboard upload",
+          "label": "Upload",
           "on": true
         }
       },
       "timeout": 5
-    },
-    {
-      "do": "click",
-      "text": "Close"
     },
     {
       "name": "read the game's own avatar look",
@@ -189,6 +181,11 @@
     },
     {
       "sleep": 4
+    },
+    {
+      "name": "lanes: a bot's lane flashes red on a miss",
+      "expect_log": "Lane of Bot\\d flashed \\(miss \\d+\\)",
+      "timeout": 20
     },
     {
       "do": "screenshot",

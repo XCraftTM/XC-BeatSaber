@@ -206,6 +206,7 @@ XC-BeatSaber/
 | `XC.Core` (Spiel) | 🟡 baut gegen 1.40.8: Modulsystem (Auto-Discovery, An/Aus pro Szenenwechsel, Fehler-Isolation), XC-Menü-Button + Modul-Liste, JSON-Config, Netzwerk-Client. **Im Spiel noch nicht getestet** |
 | `XC.Sample` | 🟡 baut, Beispielmodul |
 | `XC.Multiplayer` (Spiel) | 🟢 Läuft im Spiel (fpfc, Homelab) mit **UI aus den Original-Multiplayer-Bildschirmen**: Lobby, Beitritt per Code, Original-Song-Browser, BeatSaver-Download, synchroner Start, Pause-Resync, Live-Rangliste, Original-Ergebnisse, Einsteigen, Lobby-Musik, Raum-Regeln + IntroSkip-Soft-Disable, Avatare, Zuschauen (Stufe A). 9 automatische Szenarien grün, auch mit 13 Fremd-Mods. **In VR noch nicht getestet** |
+| Lobby/Komfort (25.11.) | ✅ Mittige Lobby-Leiste (Code verdeckt, neuer Code, öffentlich), Server-Browser, Quick Play, Start-Ablauf (Downloads ≤ 40 s, 5 s Countdown + Gong, READY/SET/GO), eigenes Pausenmenü (Song läuft weiter), Online-Knopf, XC-Einstellungen, Rangliste in der Lobby, BetterSongSearch-Knopf, Anordnung Lanes/Gallery auf gemeinsamem Ring. 13 Szenarien |
 | Deployment Rootserver | ⏳ wartet auf Freigabe (Subdomain, UDP-Freigabe) |
 
 **Arbeitsweise:** Entwicklung und Tests auf dem Homelab. Beat Saber 1.40.8 liegt dort (DepotDownloader, QR-Login), `game-hooks.md` ist geprüft. Spiel-Tests macht Erik unter Windows (VR oder fpfc). Der Server zieht erst zum Schluss auf den Rootserver.
@@ -280,7 +281,7 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 - [ ] Optional: Verteilung über XC Conduit
 
 ### Später
-- Port auf 1.44.1 (neue Adapter `Game/V1_44_1`), weitere XC-Module, Steam-Ticket-Auth, Democracy-/Abstimmungs-Modus, Server-Browser, Replays speichern (fällt aus dem Zuschauen fast gratis ab).
+- Port auf 1.44.1 (neue Adapter `Game/V1_44_1`), weitere XC-Module, Steam-Ticket-Auth, Democracy-/Abstimmungs-Modus, Replays speichern (fällt aus dem Zuschauen fast gratis ab), Noten der anderen auf ihren Bahnen (braucht den Noten-Ereignis-Stream aus Phase 8 Stufe B).
 
 ---
 

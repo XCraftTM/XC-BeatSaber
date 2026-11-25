@@ -20,20 +20,26 @@ namespace XC.Multiplayer.Gameplay
         private readonly ISongStartGate _gate;
         private readonly IScoreSource _scores;
         private readonly Game.V1_40_8.ScoreSubmissionBlocker _submissionBlocker;
+        private readonly IStartCountdown _countdown;
         private readonly SiraLog _log;
 
+        // Below this the countdown would be cut short (late LevelStart); then it is skipped.
+        private const float MinCountdownSec = 1.5f;
+
         private ActiveRound? _round;
+        private bool _countdownShown;
         private bool _released;
         private long _nextScoreSendServerMs;
 
         public RoundGameplayController(IXcModuleState<MultiplayerModule> state, MultiplayerSession session, ISongStartGate gate,
-            IScoreSource scores, Game.V1_40_8.ScoreSubmissionBlocker submissionBlocker, SiraLog log)
+            IScoreSource scores, Game.V1_40_8.ScoreSubmissionBlocker submissionBlocker, IStartCountdown countdown, SiraLog log)
             : base(state)
         {
             _session = session;
             _gate = gate;
             _scores = scores;
             _submissionBlocker = submissionBlocker;
+            _countdown = countdown;
             _log = log;
         }
 
@@ -45,6 +51,7 @@ namespace XC.Multiplayer.Gameplay
             }
 
             long nowServerMs = _session.ServerTimeMs;
+            ShowCountdownOnce(startServerMs, nowServerMs);
 
             // Normally the song is released at the round start; a player who joined
             // mid-song is released when the round reaches the level's start position.
@@ -62,6 +69,22 @@ namespace XC.Multiplayer.Gameplay
                 snapshot.SongTimeMs = (int)System.Math.Max(0, nowServerMs - startServerMs);
                 _round.LastScore = snapshot;
                 _session.SendScore(snapshot);
+            }
+        }
+
+        /// <summary>"Ready, Set, Go" up to the shared start (not for jump-in, spectating or restarts).</summary>
+        private void ShowCountdownOnce(long startServerMs, long nowServerMs)
+        {
+            if (_countdownShown || _released || !_gate.IsHolding || _round == null || _round.IsSpectating || _gate.LevelStartRoundSec > 0f)
+            {
+                return;
+            }
+
+            _countdownShown = true;
+            float seconds = (startServerMs - nowServerMs) / MillisecondsPerSecond;
+            if (seconds >= MinCountdownSec)
+            {
+                _countdown.Show(seconds);
             }
         }
 
