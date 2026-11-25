@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    XC.TestHarness: DEVELOPMENT ONLY, never ship to players.
+    Executes JSON commands from UserData/XC.TestHarness/commands so that tests can
+    drive the game without a human (click buttons, set toggles, start levels,
+    take screenshots). See docs/test-harness.md.
+  -->
+  <Import Project="../../src/Client.Build.props" />
+
+  <PropertyGroup>
+    <AssemblyName>XC.TestHarness</AssemblyName>
+    <RootNamespace>XC.TestHarness</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="manifest.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Main" HintPath="$(BeatSaberManaged)/Main.dll" Private="false" />
+    <Reference Include="DataModels" HintPath="$(BeatSaberManaged)/DataModels.dll" Private="false" />
+    <Reference Include="GameplayCore" HintPath="$(BeatSaberManaged)/GameplayCore.dll" Private="false" />
+    <Reference Include="BeatmapCore" HintPath="$(BeatSaberManaged)/BeatmapCore.dll" Private="false" />
+    <Reference Include="Colors" HintPath="$(BeatSaberManaged)/Colors.dll" Private="false" />
+    <Reference Include="HMUI" HintPath="$(BeatSaberManaged)/HMUI.dll" Private="false" />
+    <Reference Include="HMLib" HintPath="$(BeatSaberManaged)/HMLib.dll" Private="false" />
+    <Reference Include="BeatSaber.ViewSystem" HintPath="$(BeatSaberManaged)/BeatSaber.ViewSystem.dll" Private="false" />
+    <Reference Include="Zenject" HintPath="$(BeatSaberManaged)/Zenject.dll" Private="false" />
+    <Reference Include="Zenject-usage" HintPath="$(BeatSaberManaged)/Zenject-usage.dll" Private="false" />
+    <Reference Include="UnityEngine" HintPath="$(BeatSaberManaged)/UnityEngine.dll" Private="false" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(BeatSaberManaged)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine.UI" HintPath="$(BeatSaberManaged)/UnityEngine.UI.dll" Private="false" />
+    <Reference Include="UnityEngine.UIModule" HintPath="$(BeatSaberManaged)/UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="UnityEngine.ScreenCaptureModule" HintPath="$(BeatSaberManaged)/UnityEngine.ScreenCaptureModule.dll" Private="false" />
+    <Reference Include="Unity.TextMeshPro" HintPath="$(BeatSaberManaged)/Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(BeatSaberManaged)/Newtonsoft.Json.dll" Private="false" />
+    <Reference Include="IPA.Loader" HintPath="$(IpaManagedDir)/IPA.Loader.dll" Private="false" />
+    <Reference Include="SiraUtil" HintPath="$(BeatSaberDir)/Plugins/SiraUtil.dll" Private="false" />
+  </ItemGroup>
+</Project>

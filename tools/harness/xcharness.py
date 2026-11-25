@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+"""XC test runner: drives Beat Saber (with the XC.TestHarness plugin) in the
+Sealskin gaming container and checks the results. Standard library only.
+
+Usage:
+  python3 tools/harness/xcharness.py run scenarios/module-toggle.json [--restart]
+  python3 tools/harness/xcharness.py cmd state
+  python3 tools/harness/xcharness.py cmd click text=XC
+  python3 tools/harness/xcharness.py restart
+
+See docs/test-harness.md.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+
+GAME_DIR = os.environ.get("XC_GAME_DIR", "/opt/sealskin/storage/admin/xcrafttm/Games/BeatSaber-1.40.8")
+CONTAINER_IMAGE = "ghcr.io/xcrafttm/sealskin-gaming:latest"
+RUN_SCRIPT = "/config/Games/run-beatsaber.sh"
+GAME_UID = 1000
+HARNESS_DIR = os.path.join(GAME_DIR, "UserData", "XC.TestHarness")
+LOG_FILE = os.path.join(GAME_DIR, "Logs", "_latest.log")
+DEFAULT_TIMEOUT_SEC = 15
+STARTUP_TIMEOUT_SEC = 180
+
+
+class StepFailed(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- container / game
+
+def container():
+    out = subprocess.run(["docker", "ps", "--filter", f"ancestor={CONTAINER_IMAGE}", "--format", "{{.Names}}"],
+                         capture_output=True, text=True, check=True).stdout.split()
+    if not out:
+        raise StepFailed("Sealskin gaming container is not running (start 'Gaming Desktop' in Sealskin).")
+    return out[0]
+
+
+def dexec(args, user="abc", detach=False):
+    cmd = ["docker", "exec", "-u", user, "-e", "DISPLAY=:1", "-e", "HOME=/config"]
+    if detach:
+        cmd.append("-d")
+    return subprocess.run(cmd + [container()] + args, capture_output=True, text=True)
+
+
+def steam_logged_on():
+    log = "/config/.local/share/Steam/logs/connection_log.txt"
+    if dexec(["pgrep", "-f", "steamwebhelper"]).returncode != 0:
+        return False
+    tail = dexec(["sh", "-c", f"tail -n 40 {log}"]).stdout
+    states = re.findall(r"\[(Logged On|Logged Off|Logging On|Connecting|Connected)", tail)
+    return bool(states) and states[-1] == "Logged On"
+
+
+def ensure_steam():
+    if steam_logged_on():
+        return
+    print("Starting Steam ...")
+    dexec(["sh", "-c", "steam -silent > /config/Games/steam.log 2>&1"], detach=True)
+    deadline = time.time() + 120
+    while time.time() < deadline:
+        if steam_logged_on():
+            print("Steam is logged on.")
+            return
+        time.sleep(3)
+    raise StepFailed("Steam did not log on within 120 s (QR login needed in the desktop?).")
+
+
+def game_running():
+    return dexec(["pgrep", "-f", "Beat Saber.exe"]).returncode == 0
+
+
+def restart_game():
+    ensure_steam()
+    if game_running():
+        print("Stopping Beat Saber ...")
+        dexec(["pkill", "-f", "Beat Saber.exe"])
+        time.sleep(5)
+    clear_dir(os.path.join(HARNESS_DIR, "commands"))
+    print("Starting Beat Saber ...")
+    dexec(["sh", "-c", f"{RUN_SCRIPT} > /config/Games/beatsaber-run.log 2>&1"], detach=True)
+    wait_for_menu(STARTUP_TIMEOUT_SEC)
+
+
+def wait_for_menu(timeout):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            state = command("state", timeout=5)
+            if "menu" in state.get("contexts", []):
+                print("Game is in the main menu.")
+                return state
+        except StepFailed:
+            pass
+        time.sleep(2)
+    raise StepFailed(f"Game did not reach the main menu within {timeout} s.")
+
+
+def clear_dir(path):
+    if os.path.isdir(path):
+        for name in os.listdir(path):
+            os.remove(os.path.join(path, name))
+
+
+# ---------------------------------------------------------------- harness protocol
+
+def command(action, timeout=DEFAULT_TIMEOUT_SEC, **args):
+    cmd_dir = os.path.join(HARNESS_DIR, "commands")
+    res_dir = os.path.join(HARNESS_DIR, "results")
+    if not os.path.isdir(cmd_dir):
+        raise StepFailed("Harness folder missing: is the game running with XC.TestHarness?")
+    cid = f"{int(time.time() * 1000)}-{uuid.uuid4().hex[:6]}"
+    tmp = os.path.join(cmd_dir, cid + ".tmp")
+    with open(tmp, "w") as f:
+        json.dump({"id": cid, "action": action, "args": args}, f)
+    os.chown(tmp, GAME_UID, GAME_UID)
+    os.rename(tmp, os.path.join(cmd_dir, cid + ".json"))
+
+    result_path = os.path.join(res_dir, cid + ".json")
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if os.path.exists(result_path):
+            with open(result_path) as f:
+                result = json.load(f)
+            os.remove(result_path)
+            if not result.get("ok"):
+                raise StepFailed(f"{action}: {result.get('error')}")
+            return result.get("data") or {}
+        time.sleep(0.1)
+    pending = os.path.join(cmd_dir, cid + ".json")
+    if os.path.exists(pending):
+        os.remove(pending)
+    raise StepFailed(f"{action}: no answer within {timeout} s (game frozen or not running?)")
+
+
+class LogWatcher:
+    """Reads _latest.log from a remembered offset, so expectations only see new lines."""
+
+    def __init__(self):
+        self.offset = os.path.getsize(LOG_FILE) if os.path.exists(LOG_FILE) else 0
+
+    def mark(self):
+        self.offset = os.path.getsize(LOG_FILE) if os.path.exists(LOG_FILE) else 0
+
+    def new_text(self):
+        if not os.path.exists(LOG_FILE):
+            return ""
+        with open(LOG_FILE, encoding="utf-8", errors="replace") as f:
+            f.seek(self.offset)
+            return f.read()
+
+    def wait_for(self, pattern, timeout):
+        regex = re.compile(pattern)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            match = regex.search(self.new_text())
+            if match:
+                return match.group(0)
+            time.sleep(0.25)
+        raise StepFailed(f"log line /{pattern}/ not seen within {timeout} s")
+
+    def errors(self):
+        return [l for l in self.new_text().splitlines()
+                if re.search(r"\[(CRITICAL|ERROR) @", l) and "BeatSaber.VisualTests" not in l]
+
+
+# ---------------------------------------------------------------- expectations
+
+def check_state(state, expect):
+    problems = []
+    if "context" in expect and expect["context"] not in state.get("contexts", []):
+        problems.append(f"context {expect['context']} not active ({state.get('contexts')})")
+    for key, field in (("buttons_contain", "buttons"), ("texts_contain", "texts")):
+        for wanted in as_list(expect.get(key)):
+            if not any(wanted.lower() in item.lower() for item in state.get(field, [])):
+                problems.append(f"{field} without '{wanted}'")
+    if "toggle" in expect:
+        t = expect["toggle"]
+        found = [x for x in state.get("toggles", []) if x["label"].lower().startswith(t["label"].lower())]
+        if not found:
+            problems.append(f"toggle '{t['label']}' not visible")
+        elif "on" in t and found[0]["on"] != t["on"]:
+            problems.append(f"toggle '{t['label']}' is {found[0]['on']}, expected {t['on']}")
+    if "level_result" in expect:
+        actual = state.get("lastLevelResult") or {}
+        for k, v in expect["level_result"].items():
+            if actual.get(k) != v:
+                problems.append(f"lastLevelResult.{k} = {actual.get(k)}, expected {v}")
+    return problems
+
+
+def as_list(value):
+    if value is None:
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def wait_state(expect, timeout):
+    deadline = time.time() + timeout
+    problems = ["no state read"]
+    while time.time() < deadline:
+        problems = check_state(command("state"), expect)
+        if not problems:
+            return
+        time.sleep(0.5)
+    raise StepFailed("; ".join(problems))
+
+
+# ---------------------------------------------------------------- scenario runner
+
+def run_step(step, log, out_dir):
+    timeout = step.get("timeout", DEFAULT_TIMEOUT_SEC)
+    if "do" in step:
+        args = {k: v for k, v in step.items() if k not in ("do", "timeout", "name")}
+        data = command(step["do"], timeout=timeout, **args)
+        if step["do"] == "screenshot":
+            copy_screenshot(data["path"], out_dir)
+        return data
+    if "expect_log" in step:
+        return log.wait_for(step["expect_log"], timeout)
+    if "expect" in step:
+        return wait_state(step["expect"], timeout)
+    if "sleep" in step:
+        time.sleep(step["sleep"])
+        return None
+    if "mark_log" in step:
+        log.mark()
+        return None
+    if step.get("restart"):
+        restart_game()
+        log.mark()
+        return None
+    if step.get("expect_no_errors"):
+        errors = log.errors()
+        if errors:
+            raise StepFailed("errors in log:\n  " + "\n  ".join(errors[:10]))
+        return None
+    raise StepFailed(f"unknown step {step}")
+
+
+def copy_screenshot(game_path, out_dir):
+    # The game reports a Windows path (Z:\config\...); map it to the host folder.
+    name = re.split(r"[\\/]", game_path)[-1]
+    host_path = os.path.join(HARNESS_DIR, "screenshots", name)
+    deadline = time.time() + 10
+    while time.time() < deadline and not os.path.exists(host_path):
+        time.sleep(0.2)
+    if os.path.exists(host_path):
+        time.sleep(0.5)  # let Unity finish writing
+        shutil.copy(host_path, os.path.join(out_dir, name))
+
+
+def run_scenario(path, restart, out_root):
+    with open(path) as f:
+        scenario = json.load(f)
+    name = scenario.get("name", os.path.splitext(os.path.basename(path))[0])
+    out_dir = os.path.join(out_root, time.strftime("%Y%m%d-%H%M%S") + "-" + name)
+    os.makedirs(out_dir, exist_ok=True)
+    print(f"== Scenario {name} ({len(scenario['steps'])} steps) -> {out_dir}")
+
+    if restart or not game_running():
+        restart_game()
+    else:
+        wait_for_menu(30)
+    log = LogWatcher()
+    results, failed = [], False
+    for index, step in enumerate(scenario["steps"], 1):
+        label = step.get("name") or json.dumps(step, ensure_ascii=False)
+        started = time.time()
+        try:
+            run_step(step, log, out_dir)
+            status = "PASS"
+        except StepFailed as ex:
+            status, failed = f"FAIL: {ex}", True
+        duration = time.time() - started
+        print(f"  {index:2d}. [{'OK ' if status == 'PASS' else 'ERR'}] {label} ({duration:.1f}s)"
+              + ("" if status == "PASS" else f"\n      {status}"))
+        results.append({"step": index, "label": label, "status": status, "seconds": round(duration, 2)})
+        if failed:
+            try:
+                command("screenshot", file="failure")
+                copy_screenshot("failure.png", out_dir)
+            except StepFailed:
+                pass
+            break
+
+    with open(os.path.join(out_dir, "report.json"), "w") as f:
+        json.dump({"scenario": name, "passed": not failed, "steps": results}, f, indent=2)
+    with open(os.path.join(out_dir, "game.log"), "w") as f:
+        f.write(log.new_text())
+    print(f"== {'PASSED' if not failed else 'FAILED'}: {name}")
+    return not failed
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="mode", required=True)
+    run = sub.add_parser("run")
+    run.add_argument("scenarios", nargs="+")
+    run.add_argument("--restart", action="store_true", help="restart the game before the first scenario")
+    run.add_argument("--out", default="/home/CodeProjects/test-runs")
+    cmd = sub.add_parser("cmd")
+    cmd.add_argument("action")
+    cmd.add_argument("args", nargs="*", help="key=value (JSON values allowed)")
+    sub.add_parser("restart")
+    a = parser.parse_args()
+
+    try:
+        if a.mode == "restart":
+            restart_game()
+        elif a.mode == "cmd":
+            args = {}
+            for kv in a.args:
+                k, v = kv.split("=", 1)
+                try:
+                    args[k] = json.loads(v)
+                except json.JSONDecodeError:
+                    args[k] = v
+            print(json.dumps(command(a.action, **args), indent=2, ensure_ascii=False))
+        else:
+            ok = True
+            for i, scenario in enumerate(a.scenarios):
+                ok = run_scenario(scenario, a.restart and i == 0, a.out) and ok
+            sys.exit(0 if ok else 1)
+    except StepFailed as ex:
+        print(f"ERROR: {ex}")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

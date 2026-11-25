@@ -108,6 +108,7 @@ docker build -f src/XC.Server/Dockerfile -t xc-server .
 - Container: Sealskin „Gaming Desktop" (Name wechselt pro Sitzung, `docker ps --filter ancestor=ghcr.io/xcrafttm/sealskin-gaming:latest`). Steam muss laufen und angemeldet sein.
 - Start: `docker exec -u abc -d -e DISPLAY=:1 -e HOME=/config <container> /config/Games/run-beatsaber.sh` (GE-Proton, fpfc). Log: `<Spielordner>/Logs/_latest.log`.
 - Screenshot: `xwd -id <fenster>` im Container, dann `python3 /home/CodeProjects/tools/scripts/xwd2png.py` auf dem Host.
+- **Automatische Tests:** `tools/harness/xcharness.py` + Plugin `XC.TestHarness` (siehe `docs/test-harness.md`). Jede Spiel-Änderung bekommt ein Szenario, das vor dem Commit grün sein muss.
 - Grenzen: Radeon 740M, kein VR. Für Menüs, Abläufe und Logs gut, für Gefühl und Timing im VR nicht.
 
 ### 4.3 Im Spiel testen

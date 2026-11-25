@@ -1,0 +1,13 @@
+{
+  "$schema": "https://raw.githubusercontent.com/bsmg/BSIPA-MetadataFileSchema/master/Schema.json",
+  "id": "XC.TestHarness",
+  "name": "XC Test Harness (DEV ONLY)",
+  "author": "XC",
+  "version": "0.1.0",
+  "gameVersion": "1.40.8",
+  "description": "Development tool: executes test commands from UserData/XC.TestHarness. Do not install for normal play.",
+  "dependsOn": {
+    "BSIPA": "^4.3.6",
+    "SiraUtil": "^3.2.1"
+  }
+}

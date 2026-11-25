@@ -1,0 +1,26 @@
+{
+  "name": "module-toggle",
+  "description": "Phase 1: XC menu opens, Sample can be switched live, a solo level runs with Sample active, no errors.",
+  "steps": [
+    { "name": "main menu is active", "expect": { "context": "menu", "buttons_contain": "XC" } },
+    { "name": "open XC menu", "do": "click", "text": "XC" },
+    { "name": "Sample listed and on", "expect": { "toggle": { "label": "Sample", "on": true } } },
+    { "do": "screenshot", "file": "xc-menu" },
+    { "mark_log": true },
+    { "name": "switch Sample off", "do": "toggle", "label": "Sample", "value": false },
+    { "name": "Sample reacts immediately (off)", "expect_log": "XC\\.Sample is inactive", "timeout": 3 },
+    { "name": "switch Sample on", "do": "toggle", "label": "Sample", "value": true },
+    { "name": "Sample reacts immediately (on)", "expect_log": "XC\\.Sample is active", "timeout": 3 },
+    { "mark_log": true },
+    { "name": "start a solo level", "do": "start-level", "levelId": "BeatSaber", "difficulty": "Easy" },
+    { "name": "gameplay context active", "expect": { "context": "gameplay" }, "timeout": 40 },
+    { "name": "Sample active in gameplay", "expect_log": "XC\\.Sample is active", "timeout": 5 },
+    { "sleep": 5 },
+    { "do": "screenshot", "file": "in-level" },
+    { "name": "pause", "do": "pause" },
+    { "sleep": 1 },
+    { "name": "leave via pause menu", "do": "click", "text": "Menu" },
+    { "name": "back in menu with Quit result", "expect": { "context": "menu", "level_result": { "endAction": "Quit" } }, "timeout": 40 },
+    { "name": "no errors in log", "expect_no_errors": true }
+  ]
+}
