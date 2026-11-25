@@ -93,6 +93,14 @@ def restart_game():
     wait_for_menu(STARTUP_TIMEOUT_SEC)
 
 
+def safe_contexts():
+    """Active contexts, or [] if the game does not answer."""
+    try:
+        return command("state", timeout=5).get("contexts", [])
+    except StepFailed:
+        return []
+
+
 def wait_for_menu(timeout):
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -364,7 +372,7 @@ def run_scenario(path, restart, out_root):
     os.makedirs(out_dir, exist_ok=True)
     print(f"== Scenario {name} ({len(scenario['steps'])} steps) -> {out_dir}")
 
-    if restart or not game_running():
+    if restart or not game_running() or "gameplay" in safe_contexts():
         restart_game()
     else:
         wait_for_menu(30)

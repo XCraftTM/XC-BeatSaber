@@ -76,12 +76,14 @@ namespace XC.Multiplayer.Gameplay
             }
 
             _gate.Held += OnSongHeld;
+            _gate.Resumed += OnResumed;
             _gate.Arm();
         }
 
         protected override void OnModuleDisabled()
         {
             _gate.Held -= OnSongHeld;
+            _gate.Resumed -= OnResumed;
 
             // Never leave the player in a frozen level when the module is switched off.
             if (_gate.IsHolding && !_released)
@@ -93,6 +95,30 @@ namespace XC.Multiplayer.Gameplay
             _round = null;
         }
 
-        private void OnSongHeld() => _session.SendLevelLoaded(true);
+        private void OnSongHeld()
+        {
+            // After a restart from the pause menu the round is already running: no second
+            // LevelLoaded, the Tick releases the song straight at the synchronized position.
+            if (_round?.StartTimeServerMs == null)
+            {
+                _session.SendLevelLoaded(true);
+            }
+            else
+            {
+                _submissionBlocker.Block("restarted during a multiplayer round");
+            }
+        }
+
+        private void OnResumed()
+        {
+            // E3: pausing is allowed, but the player rejoins at the shared song position.
+            if (!_released || _round?.StartTimeServerMs is not long startServerMs)
+            {
+                return;
+            }
+
+            _gate.Resync((_session.ServerTimeMs - startServerMs) / MillisecondsPerSecond);
+            _submissionBlocker.Block("paused during a multiplayer round");
+        }
     }
 }

@@ -10,7 +10,9 @@
 5. Bei `LoadLevel` startet XC das Level als normales Solo-Level mit den Raum-Modifiern. Sobald das Spiel die Musik starten will, **hält** `SongStartGate` sie an (Patch auf `GameSongController.StartSong`) und meldet `LevelLoaded`.
 6. Zur Serverzeit `StartTimeServerMs` wird die Musik freigegeben; eine Verspätung (Frame-Raster) wird durch Vorspulen ausgeglichen. Gemessen: 11 ms Verspätung, ausgeglichen.
 7. Live-Scores mit `ScoreSendRateHz` (Standard 4). Ergebnis nach Rückkehr ins Menü; Ergebnisse erscheinen in der Lobby.
-8. Score-Upload: nur wenn der Raum es erlaubt (`AllowScoreSubmission`, E4), sonst SiraUtil-Submission-Ticket.
+8. **Pause (E3):** erlaubt. Nach dem Fortsetzen springt der Song auf die gemeinsame Position (`ISongStartGate.Resync`), der Score-Upload wird für diese Runde gesperrt. **Neustart** im Pausenmenü: Das Level startet neu und springt sofort auf die gemeinsame Position (kein zweites `LevelLoaded`).
+9. Room-Modifier: bisher nur **No Fail** (Schalter in der Song-Auswahl).
+10. Score-Upload: nur wenn der Raum es erlaubt (`AllowScoreSubmission`, E4), sonst SiraUtil-Submission-Ticket.
 
 ## Aufbau
 | Teil | Kontext | Klasse |
@@ -25,5 +27,4 @@
 ## Offen
 - Fehlende Custom-Maps von BeatSaver laden (aktuell: Map-Status „Unavailable").
 - Live-Score-Anzeige im Level (HUD), schönerer Ergebnis-Screen.
-- Pause (E3) und Neustart-Knopf im Pausenmenü (Neustart bricht die Synchronität).
 - Raumeinstellungen in der UI (Ergebnis-Wartezeit, Score-Upload).

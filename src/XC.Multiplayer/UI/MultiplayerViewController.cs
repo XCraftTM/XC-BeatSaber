@@ -66,7 +66,7 @@ namespace XC.Multiplayer.UI
 
         [UIValue("selection-text")]
         public string SelectionText => _session.Room?.Selection is LevelSelection s
-            ? $"Song: {s.SongName} – {s.SongAuthor} [{s.Level.Difficulty}]"
+            ? $"Song: {s.SongName} – {s.SongAuthor} [{s.Level.Difficulty}]{(s.Modifiers == ModifierFlags.None ? string.Empty : " · " + s.Modifiers)}"
             : "No song selected";
 
         [UIValue("is-host")]

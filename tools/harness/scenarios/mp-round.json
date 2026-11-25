@@ -2,38 +2,197 @@
   "name": "mp-round",
   "description": "MVP: game creates a room, two FakeClient bots join, host picks a song, everybody ready, synchronized start, live scores, results.",
   "steps": [
-    { "name": "main menu", "expect": { "context": "menu", "buttons_contain": "XC" } },
-    { "do": "click", "text": "XC" },
-    { "name": "Multiplayer page listed", "expect": { "buttons_contain": "Multiplayer" } },
-    { "do": "click", "text": "Multiplayer" },
-    { "name": "offline panel", "expect": { "texts_contain": ["Offline", "xc-server-dev"] } },
-    { "do": "screenshot", "file": "mp-offline" },
-    { "name": "create room", "do": "click", "text": "Create room" },
-    { "name": "in room as host", "expect": { "texts_contain": "you are host" }, "timeout": 20 },
-    { "name": "read room code", "capture": { "regex": "Room ([A-Z0-9]{5})", "var": "code" } },
-    { "name": "two bots join", "spawn_bots": { "room": "${code}", "count": 2, "song_sec": 60, "name": "Bot" } },
-    { "name": "bots visible in lobby", "expect": { "texts_contain": ["Bot1", "Bot2"] }, "timeout": 40 },
-    { "name": "open level picker", "do": "click", "text": "Select song" },
-    { "name": "pick 'Beat Saber'", "do": "select-cell", "text": "Beat Saber", "timeout": 10 },
-    { "name": "selection shown", "expect": { "texts_contain": "Song: Beat Saber" }, "timeout": 10 },
-    { "name": "get ready", "do": "click", "text": "Ready" },
-    { "name": "everybody ready", "expect": { "buttons_contain": "Unready" }, "timeout": 10 },
-    { "sleep": 2 },
-    { "do": "screenshot", "file": "mp-lobby" },
-    { "mark_log": true },
-    { "name": "start round", "do": "click", "text": "Start" },
-    { "name": "level loads", "expect": { "context": "gameplay" }, "timeout": 40 },
-    { "name": "song held until server start", "expect_log": "holding the song", "timeout": 30 },
-    { "name": "song released in sync", "expect_log": "Releasing song start \\(\\d+ ms late\\)", "timeout": 30 },
-    { "name": "bots start too", "expect_bot_log": "Song starts in", "timeout": 10 },
-    { "sleep": 6 },
-    { "do": "screenshot", "file": "mp-in-level" },
-    { "name": "quit the level", "do": "pause" },
-    { "sleep": 1 },
-    { "do": "click", "text": "Menu" },
-    { "name": "back in menu", "expect": { "context": "menu" }, "timeout": 40 },
-    { "name": "bots finish, results shown", "expect": { "texts_contain": ["Results:", "Bot1", "Quit"] }, "timeout": 90 },
-    { "do": "screenshot", "file": "mp-results" },
-    { "name": "no errors", "expect_no_errors": true }
+    {
+      "name": "main menu",
+      "expect": {
+        "context": "menu",
+        "buttons_contain": "XC"
+      }
+    },
+    {
+      "do": "click",
+      "text": "XC"
+    },
+    {
+      "name": "Multiplayer page listed",
+      "expect": {
+        "buttons_contain": "Multiplayer"
+      }
+    },
+    {
+      "do": "click",
+      "text": "Multiplayer"
+    },
+    {
+      "name": "offline panel",
+      "expect": {
+        "texts_contain": [
+          "Offline",
+          "xc-server-dev"
+        ]
+      }
+    },
+    {
+      "do": "screenshot",
+      "file": "mp-offline"
+    },
+    {
+      "name": "create room",
+      "do": "click",
+      "text": "Create room"
+    },
+    {
+      "name": "in room as host",
+      "expect": {
+        "texts_contain": "you are host"
+      },
+      "timeout": 20
+    },
+    {
+      "name": "read room code",
+      "capture": {
+        "regex": "Room ([A-Z0-9]{5})",
+        "var": "code"
+      }
+    },
+    {
+      "name": "two bots join",
+      "spawn_bots": {
+        "room": "${code}",
+        "count": 2,
+        "song_sec": 60,
+        "name": "Bot"
+      }
+    },
+    {
+      "name": "bots visible in lobby",
+      "expect": {
+        "texts_contain": [
+          "Bot1",
+          "Bot2"
+        ]
+      },
+      "timeout": 40
+    },
+    {
+      "name": "open level picker",
+      "do": "click",
+      "text": "Select song"
+    },
+    {
+      "name": "room modifier No Fail",
+      "do": "toggle",
+      "label": "No Fail",
+      "value": true
+    },
+    {
+      "name": "pick 'Beat Saber'",
+      "do": "select-cell",
+      "text": "Beat Saber",
+      "timeout": 10
+    },
+    {
+      "name": "selection shown",
+      "expect": {
+        "texts_contain": [
+          "Song: Beat Saber",
+          "NoFail"
+        ]
+      },
+      "timeout": 10
+    },
+    {
+      "name": "get ready",
+      "do": "click",
+      "text": "Ready"
+    },
+    {
+      "name": "everybody ready",
+      "expect": {
+        "buttons_contain": "Unready"
+      },
+      "timeout": 10
+    },
+    {
+      "sleep": 2
+    },
+    {
+      "do": "screenshot",
+      "file": "mp-lobby"
+    },
+    {
+      "mark_log": true
+    },
+    {
+      "name": "start round",
+      "do": "click",
+      "text": "Start"
+    },
+    {
+      "name": "level loads",
+      "expect": {
+        "context": "gameplay"
+      },
+      "timeout": 40
+    },
+    {
+      "name": "song held until server start",
+      "expect_log": "holding the song",
+      "timeout": 30
+    },
+    {
+      "name": "song released in sync",
+      "expect_log": "Releasing song start \\(\\d+ ms late\\)",
+      "timeout": 30
+    },
+    {
+      "name": "bots start too",
+      "expect_bot_log": "Song starts in",
+      "timeout": 10
+    },
+    {
+      "sleep": 6
+    },
+    {
+      "do": "screenshot",
+      "file": "mp-in-level"
+    },
+    {
+      "name": "quit the level",
+      "do": "pause"
+    },
+    {
+      "sleep": 1
+    },
+    {
+      "do": "click",
+      "text": "Menu"
+    },
+    {
+      "name": "back in menu",
+      "expect": {
+        "context": "menu"
+      },
+      "timeout": 40
+    },
+    {
+      "name": "bots finish, results shown",
+      "expect": {
+        "texts_contain": [
+          "Results:",
+          "Bot1",
+          "Quit"
+        ]
+      },
+      "timeout": 90
+    },
+    {
+      "do": "screenshot",
+      "file": "mp-results"
+    },
+    {
+      "name": "no errors",
+      "expect_no_errors": true
+    }
   ]
 }

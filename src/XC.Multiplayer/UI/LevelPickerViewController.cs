@@ -39,6 +39,10 @@ namespace XC.Multiplayer.UI
         [UIValue("difficulty-options")]
         public List<object> DifficultyOptions => Enum.GetNames(typeof(Difficulty)).Cast<object>().ToList();
 
+        /// <summary>Room modifier: nobody fails (the other modifiers follow later).</summary>
+        [UIValue("no-fail")]
+        public bool NoFail { get; set; }
+
         [UIValue("difficulty")]
         public string Difficulty { get; set; } = nameof(XC.Protocol.Models.Difficulty.Normal);
 
@@ -70,6 +74,7 @@ namespace XC.Multiplayer.UI
                 SongName = Truncate(level.SongName),
                 SongAuthor = Truncate(level.SongAuthor),
                 Mapper = Truncate(level.Mapper),
+                Modifiers = NoFail ? ModifierFlags.NoFail : ModifierFlags.None,
             });
             Finished?.Invoke();
         }

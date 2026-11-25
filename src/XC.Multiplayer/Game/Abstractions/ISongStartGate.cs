@@ -20,5 +20,14 @@ namespace XC.Multiplayer.Game.Abstractions
 
         /// <summary>Starts the song; <paramref name="lateBySec"/> &gt; 0 skips ahead to catch up.</summary>
         void Release(float lateBySec);
+
+        /// <summary>
+        /// Jumps to the synchronized position after a pause (E3).
+        /// <paramref name="secondsSinceStart"/> is real time since the server start time.
+        /// </summary>
+        void Resync(float secondsSinceStart);
+
+        /// <summary>Raised when the player resumes after a pause.</summary>
+        event Action? Resumed;
     }
 }
