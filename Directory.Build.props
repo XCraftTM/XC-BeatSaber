@@ -1,0 +1,19 @@
+<Project>
+  <!--
+    Shared build settings for every XC project.
+    Third-party code (third_party/) opts out of the stricter rules below.
+  -->
+  <PropertyGroup>
+    <LangVersion>10.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Authors>XC</Authors>
+    <Product>XC</Product>
+    <!-- Single source of truth for the XC version (client mods, server, protocol). -->
+    <XcVersion>0.1.0</XcVersion>
+    <Version>$(XcVersion)</Version>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+</Project>

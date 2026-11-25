@@ -1,0 +1,12 @@
+bin/
+obj/
+*.csproj.user
+*.user
+.vs/
+.idea/
+*.log
+Logs/
+.env
+*.secret.json
+TestResults/
+publish/
