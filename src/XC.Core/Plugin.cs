@@ -40,6 +40,7 @@ namespace XC.Core
                 registry.EnsureDiscovered();
                 container.BindInstance(store).AsSingle();
                 container.BindInstance(registry).AsSingle();
+                registry.BindModuleStates(container);
                 registry.RunInstallers(InstallLocation.App, container);
             });
             zenjector.Install<CoreMenuInstaller>(Location.Menu);

@@ -103,6 +103,13 @@ docker build -f src/XC.Server/Dockerfile -t xc-server .
 - Ende-zu-Ende ohne Spiel: Server starten, dann `dotnet run --project tools/XC.FakeClient -- --scenario smoke --bots 3` (Exit-Code 0 = bestanden).
 - `src/XC.Core/Networking/**` und `src/XC.Core/Time/LocalClock.cs` werden zusätzlich in FakeClient und Server-Tests kompiliert (verlinkte Dateien). **Dort sind Spiel- und Unity-Typen verboten.**
 
+### 4.2b Spiel auf dem Homelab (Sealskin-Container)
+- Testinstallation: Host `/opt/sealskin/storage/admin/xcrafttm/Games/BeatSaber-1.40.8` = im Container `/config/Games/BeatSaber-1.40.8` (BSIPA manuell eingerichtet, `steam_appid.txt`). Die `*.csproj.user` auf dem Homelab zeigen dorthin.
+- Container: Sealskin „Gaming Desktop" (Name wechselt pro Sitzung, `docker ps --filter ancestor=ghcr.io/xcrafttm/sealskin-gaming:latest`). Steam muss laufen und angemeldet sein.
+- Start: `docker exec -u abc -d -e DISPLAY=:1 -e HOME=/config <container> /config/Games/run-beatsaber.sh` (GE-Proton, fpfc). Log: `<Spielordner>/Logs/_latest.log`.
+- Screenshot: `xwd -id <fenster>` im Container, dann `python3 /home/CodeProjects/tools/scripts/xwd2png.py` auf dem Host.
+- Grenzen: Radeon 740M, kein VR. Für Menüs, Abläufe und Logs gut, für Gefühl und Timing im VR nicht.
+
 ### 4.3 Im Spiel testen
 - Ohne VR: Startargument `fpfc`. Log: `<BeatSaberDir>\Logs\_latest.log`, unsere Zeilen beginnen mit `[XC.`
 - Mitspieler simulieren: `XC.FakeClient`
@@ -153,21 +160,22 @@ namespace XC.Multiplayer.Game.V1_40_8.Patches
     /// </remarks>
     internal sealed class ExamplePatch : IAffinity
     {
-        private readonly IExampleSettings _settings;
+        private readonly IXcModuleState<MultiplayerModule> _state;
 
-        public ExamplePatch(IExampleSettings settings) => _settings = settings;
+        public ExamplePatch(IXcModuleState<MultiplayerModule> state) => _state = state;
 
         [AffinityPrefix]
         [AffinityPatch(typeof(TargetGameClass), nameof(TargetGameClass.TargetMethod))]
         private bool BeforeTargetMethod(/* exact original parameters */)
         {
+            // Modules can be switched off live, so every patch checks the state.
             // Returning true runs the original method; false skips it.
-            return !_settings.IsEnabled;
+            return !_state.IsEnabled;
         }
     }
 }
 ```
-- SiraUtil-**Affinity** bevorzugen (an Zenject-Kontext gebunden → verschwindet mit dem Modul). Direktes Harmony nur mit Begründung im Header.
+- SiraUtil-**Affinity** bevorzugen (an Zenject-Kontext gebunden). Weil Module live abschaltbar sind, prüft jeder Patch `IXcModuleState.IsEnabled` (siehe docs/module-system.md). Direktes Harmony nur mit Begründung im Header.
 - Patches enthalten **keine Feature-Logik**; sie leiten an ein Adapter-Event weiter.
 
 ### 5.4 Vorlage: Adapter-Interface

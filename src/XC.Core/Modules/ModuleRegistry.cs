@@ -47,23 +47,27 @@ namespace XC.Core.Modules
         /// <summary>Core settings (server URL etc.).</summary>
         public CoreConfig Config => _config;
 
-        /// <summary>Enables or disables a module; takes effect on the next context build.</summary>
+        /// <summary>Enables or disables a module immediately (no scene change needed).</summary>
         public void SetEnabled(string moduleId, bool enabled)
         {
             ModuleDescriptor? descriptor = _modules.FirstOrDefault(m => m.Module.Id == moduleId);
-            if (descriptor == null || descriptor.State == ModuleState.Failed)
+            ModuleState target = enabled ? ModuleState.Enabled : ModuleState.Disabled;
+
+            // UI toggles may push their current value when they are created; ignore no-ops.
+            if (descriptor == null || descriptor.State == ModuleState.Failed || descriptor.State == target)
             {
                 return;
             }
 
-            descriptor.State = enabled ? ModuleState.Enabled : ModuleState.Disabled;
+            descriptor.State = target;
             _config.EnabledModules[moduleId] = enabled;
             if (!_store.Save(ConfigName, _config))
             {
                 _logger.Warn(_store.LastError ?? "Saving the XC config failed.");
             }
 
-            _logger.Info($"Module {moduleId} {(enabled ? "enabled" : "disabled")} (applies after the next scene change).");
+            _logger.Info($"Module {moduleId} {(enabled ? "enabled" : "disabled")}.");
+            descriptor.RaiseEnabledChanged();
             Changed?.Invoke();
         }
 
@@ -95,6 +99,29 @@ namespace XC.Core.Modules
             _logger.Info($"Found {_modules.Count} XC module(s).");
         }
 
+        /// <summary>
+        /// Binds <see cref="IXcModuleState{TModule}"/> for every module into the app
+        /// container; menu and gameplay contexts inherit it.
+        /// </summary>
+        internal void BindModuleStates(DiContainer container)
+        {
+            foreach (ModuleDescriptor descriptor in _modules)
+            {
+                Type moduleType = descriptor.Module.GetType();
+                Type handleType = typeof(ModuleStateHandle<>).MakeGenericType(moduleType);
+                Type contractType = typeof(IXcModuleState<>).MakeGenericType(moduleType);
+                object handle = Activator.CreateInstance(handleType, descriptor, this);
+                container.Bind(contractType).FromInstance(handle).AsSingle();
+            }
+        }
+
+        /// <summary>Called by module code (via IXcModuleState) after an unrecoverable error.</summary>
+        internal void ReportFailure(ModuleDescriptor descriptor, string where, Exception exception)
+        {
+            _logger.Error(exception);
+            MarkFailed(descriptor, $"{where} failed: {exception.Message}");
+        }
+
         /// <summary>Runs every installer declared for <paramref name="location"/>.</summary>
         internal void RunInstallers(InstallLocation location, DiContainer container)
         {
@@ -112,12 +139,13 @@ namespace XC.Core.Modules
         }
 
         /// <summary>
-        /// Runs one module installer in <paramref name="container"/> if the module is enabled.
-        /// Exceptions disable only this module (AGENTS.md rule 11).
+        /// Runs one module installer in <paramref name="container"/>. Disabled modules are
+        /// installed too (their behaviours stay idle) so they can be switched on live;
+        /// failed modules are skipped. Exceptions disable only this module (AGENTS.md rule 11).
         /// </summary>
         private void RunInstaller(ModuleDescriptor descriptor, Type installerType, DiContainer container)
         {
-            if (descriptor.State != ModuleState.Enabled)
+            if (descriptor.State == ModuleState.Failed)
             {
                 return;
             }
@@ -173,7 +201,13 @@ namespace XC.Core.Modules
 
         private void MarkFailed(ModuleDescriptor descriptor, string reason)
         {
+            if (descriptor.State == ModuleState.Failed)
+            {
+                return;
+            }
+
             descriptor.State = ModuleState.Failed;
+            descriptor.RaiseEnabledChanged();
             descriptor.FailureReason = reason;
             _logger.Error($"Module {descriptor.Module.Id} disabled: {reason}");
             Changed?.Invoke();

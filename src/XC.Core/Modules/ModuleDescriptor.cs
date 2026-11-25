@@ -26,10 +26,15 @@ namespace XC.Core.Modules
         /// <summary>Current state.</summary>
         public ModuleState State { get; internal set; }
 
+        /// <summary>Raised when the effective enabled state changes (true = enabled).</summary>
+        internal event Action<bool>? EnabledChanged;
+
         /// <summary>Error message when <see cref="State"/> is Failed.</summary>
         public string? FailureReason { get; internal set; }
 
         internal IReadOnlyList<(InstallLocation Location, Type InstallerType)> Installers => _installers;
+
+        internal void RaiseEnabledChanged() => EnabledChanged?.Invoke(State == ModuleState.Enabled);
 
         internal void AddInstaller(InstallLocation location, Type installerType) =>
             _installers.Add((location, installerType));

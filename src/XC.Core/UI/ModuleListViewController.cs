@@ -24,6 +24,6 @@ namespace XC.Core.UI
         public bool HasNoModules => _registry.Modules.Count == 0;
 
         [UIValue("footer")]
-        public string Footer => XcTheme.Colored("Changes apply after the next scene change (menu reload or next level).", XcTheme.MutedHex);
+        public string Footer => XcTheme.Colored("Changes apply immediately.", XcTheme.MutedHex);
     }
 }
