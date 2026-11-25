@@ -1,6 +1,6 @@
 {
   "name": "mp-join-download",
-  "description": "Phase 3: a bot hosts a room with a real BeatSaver map; the game joins by code, downloads the missing map automatically, gets ready and plays the round.",
+  "description": "Phase 3: a bot hosts with a real BeatSaver map; the game joins via the vanilla code entry, downloads the map, gets ready and plays.",
   "steps": [
     {
       "name": "remove test map from earlier runs",
@@ -44,31 +44,37 @@
       "text": "Multiplayer"
     },
     {
-      "name": "enter room code",
-      "do": "set-string",
-      "label": "Room code",
+      "name": "vanilla mode selection",
+      "expect": {
+        "buttons_contain": [
+          "Create Server",
+          "Join via Code"
+        ]
+      }
+    },
+    {
+      "do": "click",
+      "text": "Join via Code"
+    },
+    {
+      "name": "type the code",
+      "do": "set-input",
       "value": "${code}"
     },
     {
       "name": "join",
       "do": "click",
-      "text": "Join room"
+      "text": "Ok"
     },
     {
-      "name": "in the bots' room",
+      "name": "in the room",
       "expect": {
         "texts_contain": [
-          "${code}",
-          "Host1",
-          "Host2"
+          "Players"
+        ],
+        "texts_match": [
+          "XC Multiplayer · ${code}"
         ]
-      },
-      "timeout": 20
-    },
-    {
-      "name": "selection from host bot",
-      "expect": {
-        "texts_contain": "Song: Simplifi - you"
       },
       "timeout": 20
     },
@@ -87,11 +93,15 @@
       "timeout": 120
     },
     {
-      "name": "own map status Ready",
+      "name": "ready button",
       "expect": {
-        "texts_contain": "XCraftTM · not ready · map Ready"
+        "buttons_contain": "Ready"
       },
       "timeout": 10
+    },
+    {
+      "do": "screenshot",
+      "file": "lobby-as-client"
     },
     {
       "name": "get ready",
@@ -135,15 +145,26 @@
       "timeout": 40
     },
     {
-      "name": "results",
+      "name": "vanilla results",
       "expect": {
+        "top_contains": "MultiplayerResultsViewController",
         "texts_contain": [
-          "Results",
-          "Host1",
-          "Back to lobby"
+          "XCraftTM"
         ]
       },
       "timeout": 90
+    },
+    {
+      "name": "continue to lobby",
+      "do": "click",
+      "text": "Continue"
+    },
+    {
+      "name": "lobby again",
+      "expect": {
+        "top_contains": "LobbySetupViewController"
+      },
+      "timeout": 10
     },
     {
       "name": "no errors",

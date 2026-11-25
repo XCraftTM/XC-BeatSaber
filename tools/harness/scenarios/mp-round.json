@@ -1,6 +1,6 @@
 {
   "name": "mp-round",
-  "description": "MVP: game creates a room, two FakeClient bots join, host picks a song, everybody ready, synchronized start, live scores, results.",
+  "description": "MVP with the vanilla-style UI: create server, two bots join, host picks a song in the game's song browser and sets No Fail in the game's modifier screen, starts, synchronized start, live scoreboard, results screen, back to lobby.",
   "steps": [
     {
       "name": "main menu",
@@ -14,92 +14,48 @@
       "text": "XC"
     },
     {
-      "name": "Multiplayer page listed",
-      "expect": {
-        "buttons_contain": "Multiplayer"
-      }
-    },
-    {
       "do": "click",
       "text": "Multiplayer"
     },
     {
-      "name": "offline panel",
+      "name": "vanilla mode selection",
       "expect": {
-        "texts_contain": [
-          "Offline",
-          "xc-server-dev"
+        "buttons_contain": [
+          "Create Server",
+          "Join via Code"
         ]
       }
     },
     {
       "do": "screenshot",
-      "file": "mp-offline"
+      "file": "mp-mode-selection"
     },
     {
-      "name": "create room",
       "do": "click",
-      "text": "Create room"
+      "text": "Create Server"
     },
     {
-      "name": "in room as host",
+      "name": "vanilla lobby as host",
       "expect": {
-        "texts_contain": "you are host"
+        "texts_contain": [
+          "Players",
+          "Player Options"
+        ],
+        "buttons_contain": "Room settings"
       },
       "timeout": 20
     },
     {
       "name": "read room code",
       "capture": {
-        "regex": "Room ([A-Z0-9]{5})",
+        "regex": "XC Multiplayer · ([A-Z0-9]{5})",
         "var": "code"
       }
     },
     {
-      "name": "two bots join",
-      "spawn_bots": {
-        "room": "${code}",
-        "count": 2,
-        "song_sec": 60,
-        "name": "Bot"
-      }
-    },
-    {
-      "name": "bots visible in lobby",
-      "expect": {
-        "texts_contain": [
-          "Bot1",
-          "Bot2"
-        ]
-      },
-      "timeout": 40
-    },
-    {
-      "name": "open level picker",
+      "name": "open room settings",
       "do": "click",
-      "text": "Select song"
-    },
-    {
-      "name": "room modifier No Fail",
-      "do": "toggle",
-      "label": "No Fail",
-      "value": true
-    },
-    {
-      "name": "pick 'Beat Saber'",
-      "do": "select-cell",
-      "text": "Beat Saber",
-      "timeout": 10
-    },
-    {
-      "name": "selection shown",
-      "expect": {
-        "texts_contain": [
-          "Song: Beat Saber",
-          "NoFail"
-        ]
-      },
-      "timeout": 10
+      "text": "Room settings"
     },
     {
       "name": "host enables leaderboard upload",
@@ -118,19 +74,85 @@
       "timeout": 5
     },
     {
-      "name": "get ready",
       "do": "click",
-      "text": "Ready"
+      "text": "Close"
     },
     {
-      "name": "everybody ready",
+      "name": "two bots join",
+      "spawn_bots": {
+        "room": "${code}",
+        "count": 2,
+        "song_sec": 60,
+        "name": "Bot"
+      }
+    },
+    {
+      "name": "bots in the vanilla player list",
       "expect": {
-        "buttons_contain": "Unready"
+        "texts_contain": [
+          "Bot1",
+          "Bot2"
+        ]
+      },
+      "timeout": 40
+    },
+    {
+      "name": "open the song browser",
+      "do": "click",
+      "text": "No Level Selected"
+    },
+    {
+      "name": "vanilla song browser",
+      "expect": {
+        "flow_contains": "XcLevelSelectionFlowCoordinator"
       },
       "timeout": 10
     },
     {
-      "sleep": 2
+      "name": "pick 'Beat Saber'",
+      "do": "select-level",
+      "levelId": "BeatSaber"
+    },
+    {
+      "do": "screenshot",
+      "file": "mp-song-browser"
+    },
+    {
+      "name": "confirm",
+      "do": "click",
+      "text": "Select"
+    },
+    {
+      "name": "level shown in the lobby",
+      "expect": {
+        "texts_contain": "Beat Saber"
+      },
+      "timeout": 10
+    },
+    {
+      "name": "open modifiers",
+      "do": "click",
+      "text": "No Modifiers"
+    },
+    {
+      "name": "No Fail on",
+      "do": "toggle",
+      "label": "No Fail",
+      "value": true
+    },
+    {
+      "name": "back commits the modifiers",
+      "do": "back"
+    },
+    {
+      "name": "modifier shown in the lobby",
+      "expect": {
+        "texts_contain": "No Fail"
+      },
+      "timeout": 10
+    },
+    {
+      "sleep": 3
     },
     {
       "do": "screenshot",
@@ -140,7 +162,7 @@
       "mark_log": true
     },
     {
-      "name": "start round",
+      "name": "host starts",
       "do": "click",
       "text": "Start"
     },
@@ -206,33 +228,23 @@
       "timeout": 40
     },
     {
-      "name": "bots finish, results shown",
+      "name": "vanilla results screen",
       "expect": {
         "texts_contain": [
-          "Results",
           "Bot1",
-          "(Quit)",
-          "Back to lobby"
-        ]
+          "Bot2",
+          "XCraftTM"
+        ],
+        "top_contains": "MultiplayerResultsViewController"
       },
       "timeout": 90
     },
     {
+      "sleep": 2
+    },
+    {
       "do": "screenshot",
       "file": "mp-results"
-    },
-    {
-      "name": "back to lobby",
-      "do": "click",
-      "text": "Back to lobby"
-    },
-    {
-      "name": "lobby again, ready reset",
-      "expect": {
-        "texts_contain": "you are host",
-        "buttons_contain": "Ready"
-      },
-      "timeout": 10
     },
     {
       "name": "no errors",

@@ -31,7 +31,7 @@ namespace XC.TestHarness.Commands
         /// <summary>Error text the runner recognizes as "try again shortly".</summary>
         public const string BusyMessage = "busy: UI transition in progress";
 
-        private static readonly string[] UiActions = { "click", "toggle", "set-string", "select-cell" };
+        private static readonly string[] UiActions = { "click", "toggle", "set-string", "select-cell", "set-input", "select-level", "back" };
 
         public JToken Execute(HarnessCommand command)
         {
@@ -56,6 +56,9 @@ namespace XC.TestHarness.Commands
             "start-level" => _levelStarter.Start(command),
             "set-string" => SetString(command),
             "select-cell" => SelectCell(command),
+            "set-input" => SetInput(command),
+            "select-level" => SelectLevel(command),
+            "back" => Back(),
             _ => throw new ArgumentException($"Unknown action '{command.Action}'."),
         };
 
@@ -66,6 +69,8 @@ namespace XC.TestHarness.Commands
                 ["contexts"] = new JArray(_host.Contexts.Keys.Cast<object>().ToArray()),
                 ["flow"] = new JArray(Resources.FindObjectsOfTypeAll<FlowCoordinator>()
                     .Where(f => f.isActivated).Select(f => f.GetType().Name).Cast<object>().ToArray()),
+                ["top"] = new JArray(Resources.FindObjectsOfTypeAll<FlowCoordinator>()
+                    .Where(f => f.isActivated && f.topViewController != null).Select(f => f.topViewController.GetType().Name).Cast<object>().ToArray()),
                 ["buttons"] = new JArray(UiScanner.VisibleButtons().Select(UiScanner.ButtonText)
                     .Where(t => t.Length > 0).Distinct().Cast<object>().ToArray()),
                 ["toggles"] = new JArray(UiScanner.VisibleToggles()
@@ -124,6 +129,56 @@ namespace XC.TestHarness.Commands
 
             setting.EnterPressed(value);
             return new JObject { ["value"] = value };
+        }
+
+        /// <summary>Presses the screen system's back button (calls the active flow coordinator's handler).</summary>
+        private JObject Back()
+        {
+            // The deepest active flow coordinator owns the back button, like in the game.
+            FlowCoordinator? top = Resources.FindObjectsOfTypeAll<FlowCoordinator>()
+                .Where(f => f.isActivated)
+                .FirstOrDefault(f => f.childFlowCoordinator == null || !f.childFlowCoordinator.isActivated);
+            if (top == null)
+            {
+                throw new InvalidOperationException("No active flow coordinator.");
+            }
+
+            System.Reflection.MethodInfo handler = typeof(FlowCoordinator).GetMethod("BackButtonWasPressed",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            handler.Invoke(top, new object[] { top.topViewController });
+            return new JObject { ["flowCoordinator"] = top.GetType().Name };
+        }
+
+        /// <summary>Types into the visible game input field (e.g. the vanilla server code entry).</summary>
+        private JObject SetInput(HarnessCommand command)
+        {
+            HMUI.InputFieldView? field = Resources.FindObjectsOfTypeAll<HMUI.InputFieldView>().FirstOrDefault(f => f.isActiveAndEnabled);
+            if (field == null)
+            {
+                throw new InvalidOperationException("No visible input field.");
+            }
+
+            field.SetText(command.Text("value"));
+
+            // SetText does not notify listeners; typing does (it enables e.g. the "Ok" button).
+            field.onValueChanged.Invoke(field);
+            return new JObject { ["value"] = field.text };
+        }
+
+        /// <summary>Selects a level by id in the visible vanilla song browser.</summary>
+        private JObject SelectLevel(HarnessCommand command)
+        {
+            string levelId = command.Text("levelId");
+            LevelCollectionNavigationController? browser = Resources.FindObjectsOfTypeAll<LevelCollectionNavigationController>().FirstOrDefault(c => c.isActiveAndEnabled);
+            if (browser == null || !_host.Contexts.TryGetValue(HarnessHost.MenuContext, out Zenject.DiContainer? menu))
+            {
+                throw new InvalidOperationException("No visible song browser.");
+            }
+
+            BeatmapLevel level = menu.Resolve<BeatmapLevelsModel>().GetBeatmapLevel(levelId)
+                ?? throw new InvalidOperationException($"Level '{levelId}' not found.");
+            browser.SelectLevel(level);
+            return new JObject { ["selected"] = levelId, ["now"] = browser.beatmapLevel?.levelID };
         }
 
         /// <summary>Selects the first visible table cell whose texts contain <c>text</c>.</summary>

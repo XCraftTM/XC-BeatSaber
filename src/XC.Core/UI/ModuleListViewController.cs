@@ -28,18 +28,14 @@ namespace XC.Core.UI
         /// <summary>The menu container, used to resolve module flow coordinators.</summary>
         public DiContainer MenuContainer => _container;
 
-        [UIValue("pages")]
-        public List<object> Pages => _registry.Modules
-            .SelectMany(m => m.MenuPages.Select(p => (object)new MenuPageItem(m, p.Title, p.FlowCoordinatorType, t => PageRequested?.Invoke(t))))
-            .ToList();
 
         [UIValue("modules")]
-        public List<object> Modules => _registry.Modules.Select(m => (object)new ModuleListItem(m, _registry)).ToList();
+        public List<object> Modules => _registry.Modules.Select(m => (object)new ModuleListItem(m, _registry, t => PageRequested?.Invoke(t))).ToList();
 
         [UIValue("has-no-modules")]
         public bool HasNoModules => _registry.Modules.Count == 0;
 
         [UIValue("footer")]
-        public string Footer => XcTheme.Colored("Switches apply immediately. Module pages appear once the XC menu is reopened.", XcTheme.MutedHex);
+        public string Footer => XcTheme.Colored("Switching a module on or off applies immediately.", XcTheme.MutedHex);
     }
 }

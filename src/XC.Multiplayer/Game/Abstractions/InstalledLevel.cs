@@ -5,9 +5,9 @@ using XC.Protocol.Models;
 namespace XC.Multiplayer.Game.Abstractions
 {
     /// <summary>A locally installed level (our type, version independent).</summary>
-    internal sealed class LevelInfo
+    internal sealed class InstalledLevel
     {
-        public LevelInfo(string levelId, string songName, string songAuthor, string mapper, IReadOnlyList<Difficulty> standardDifficulties)
+        public InstalledLevel(string levelId, string songName, string songAuthor, string mapper, IReadOnlyList<Difficulty> standardDifficulties)
         {
             LevelId = levelId;
             SongName = songName;

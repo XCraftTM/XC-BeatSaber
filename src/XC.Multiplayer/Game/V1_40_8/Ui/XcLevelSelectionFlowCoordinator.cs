@@ -1,0 +1,52 @@
+#nullable enable
+using System;
+using HMUI;
+
+namespace XC.Multiplayer.Game.V1_40_8.Ui
+{
+    /// <summary>
+    /// The game's own song browser for the host (vanilla look, custom songs included).
+    /// </summary>
+    /// <remarks>
+    /// Subclass of LevelSelectionFlowCoordinator instead of reusing
+    /// MultiplayerLevelSelectionFlowCoordinator, which closes itself without a vanilla
+    /// lobby session and hides custom levels. Verified: 1.40.8.
+    /// </remarks>
+    internal sealed class XcLevelSelectionFlowCoordinator : LevelSelectionFlowCoordinator
+    {
+        /// <summary>Raised with the chosen level (key + level) when the host presses "Select".</summary>
+        public event Action<BeatmapKey, BeatmapLevel>? LevelChosen;
+
+        /// <summary>Raised when the browser is closed without choosing.</summary>
+        public event Action? Cancelled;
+
+        protected override bool showBackButtonForMainViewController => true;
+
+        protected override bool hidePracticeButton => true;
+
+        protected override bool enableCustomLevels => true;
+
+        protected override string actionButtonText => "Select";
+
+        protected override string mainTitle => "Select Song";
+
+        /// <summary>Opens the browser on "All songs", optionally with a level preselected.</summary>
+        public void Open(BeatmapLevel? preselected)
+        {
+            Setup(new State(SelectLevelCategoryViewController.LevelCategory.All, null!, default, preselected!));
+        }
+
+        protected override void ActionButtonWasPressed() => LevelChosen?.Invoke(selectedBeatmapKey, selectedBeatmapLevel);
+
+        protected override void BackButtonWasPressed(ViewController topViewController)
+        {
+            if (isInRootViewController)
+            {
+                Cancelled?.Invoke();
+                return;
+            }
+
+            base.BackButtonWasPressed(topViewController);
+        }
+    }
+}

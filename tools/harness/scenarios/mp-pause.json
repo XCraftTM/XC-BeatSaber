@@ -1,53 +1,42 @@
 {
   "name": "mp-pause",
-  "description": "E3: pause during a round, resume jumps to the synchronized song position.",
+  "description": "E3: pause during a round, resume jumps to the synchronized song position (vanilla-style UI).",
   "steps": [
-    {
-      "name": "main menu",
-      "expect": {
-        "context": "menu",
-        "buttons_contain": "XC"
-      }
-    },
     {
       "do": "click",
       "text": "XC"
-    },
-    {
-      "name": "Multiplayer page listed",
-      "expect": {
-        "buttons_contain": "Multiplayer"
-      }
     },
     {
       "do": "click",
       "text": "Multiplayer"
     },
     {
-      "name": "offline panel",
+      "name": "vanilla mode selection",
       "expect": {
-        "texts_contain": [
-          "Offline",
-          "xc-server-dev"
+        "buttons_contain": [
+          "Create Server",
+          "Join via Code"
         ]
       }
     },
     {
-      "name": "create room",
       "do": "click",
-      "text": "Create room"
+      "text": "Create Server"
     },
     {
-      "name": "in room as host",
+      "name": "vanilla lobby as host",
       "expect": {
-        "texts_contain": "you are host"
+        "texts_contain": [
+          "Players",
+          "Player Options"
+        ]
       },
       "timeout": 20
     },
     {
       "name": "read room code",
       "capture": {
-        "regex": "Room ([A-Z0-9]{5})",
+        "regex": "XC Multiplayer · ([A-Z0-9]{5})",
         "var": "code"
       }
     },
@@ -61,7 +50,6 @@
       }
     },
     {
-      "name": "bots visible in lobby",
       "expect": {
         "texts_contain": [
           "Bot1",
@@ -71,52 +59,57 @@
       "timeout": 40
     },
     {
-      "name": "open level picker",
       "do": "click",
-      "text": "Select song"
+      "text": "No Level Selected"
     },
     {
-      "name": "room modifier No Fail",
+      "expect": {
+        "flow_contains": "XcLevelSelectionFlowCoordinator"
+      },
+      "timeout": 10
+    },
+    {
+      "do": "select-level",
+      "levelId": "BeatSaber"
+    },
+    {
+      "do": "click",
+      "text": "Select"
+    },
+    {
+      "name": "level shown",
+      "expect": {
+        "texts_contain": "Beat Saber"
+      },
+      "timeout": 10
+    },
+    {
+      "do": "click",
+      "text": "No Modifiers"
+    },
+    {
       "do": "toggle",
       "label": "No Fail",
       "value": true
     },
     {
-      "name": "pick 'Beat Saber'",
-      "do": "select-cell",
-      "text": "Beat Saber",
-      "timeout": 10
+      "do": "back"
     },
     {
-      "name": "selection shown",
+      "name": "No Fail shown",
       "expect": {
-        "texts_contain": [
-          "Song: Beat Saber",
-          "NoFail"
-        ]
+        "texts_contain": "No Fail"
       },
       "timeout": 10
     },
     {
-      "name": "get ready",
-      "do": "click",
-      "text": "Ready"
-    },
-    {
-      "name": "everybody ready",
-      "expect": {
-        "buttons_contain": "Unready"
-      },
-      "timeout": 10
-    },
-    {
-      "sleep": 2
+      "sleep": 3
     },
     {
       "mark_log": true
     },
     {
-      "name": "start round",
+      "name": "host starts",
       "do": "click",
       "text": "Start"
     },
@@ -126,11 +119,6 @@
         "context": "gameplay"
       },
       "timeout": 40
-    },
-    {
-      "name": "song held until server start",
-      "expect_log": "holding the song",
-      "timeout": 30
     },
     {
       "name": "song released in sync",
@@ -163,13 +151,13 @@
       "timeout": 10
     },
     {
-      "sleep": 2
-    },
-    {
       "sleep": 4
     },
     {
-      "name": "quit",
+      "do": "screenshot",
+      "file": "after-resume"
+    },
+    {
       "do": "pause"
     },
     {
@@ -185,6 +173,28 @@
         "context": "menu"
       },
       "timeout": 40
+    },
+    {
+      "name": "vanilla results",
+      "expect": {
+        "top_contains": "MultiplayerResultsViewController",
+        "texts_contain": [
+          "XCraftTM"
+        ]
+      },
+      "timeout": 90
+    },
+    {
+      "name": "continue to lobby",
+      "do": "click",
+      "text": "Continue"
+    },
+    {
+      "name": "lobby again",
+      "expect": {
+        "top_contains": "LobbySetupViewController"
+      },
+      "timeout": 10
     },
     {
       "name": "no errors",

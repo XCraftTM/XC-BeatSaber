@@ -1,9 +1,0 @@
-<vertical xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
-          xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
-          child-control-height='true' child-expand-height='false' vertical-fit='PreferredSize'
-          preferred-width='110' spacing='2' pad='4'>
-  <text text='Results' font-size='7' align='Center' />
-  <text text='~song-text' font-size='4' align='Center' />
-  <text text='~ranking-text' font-size='4' align='Left' word-wrapping='false' />
-  <button text='Back to lobby' on-click='back' pref-width='50' />
-</vertical>

@@ -27,6 +27,9 @@ tools/harness/xcharness.py  ──schreibt──►  <Spiel>/UserData/XC.TestHar
 | `pause` | – | pausiert das laufende Level (`PauseController.Pause()`) |
 | `set-string` | `label`, `value` | füllt ein BSML-Textfeld wie über die Tastatur |
 | `select-cell` | `text` | wählt die Listenzeile, deren Text `text` enthält (scrollt in BSML-Listen dorthin) |
+| `set-input` | `value` | schreibt in das sichtbare Spiel-Eingabefeld (z. B. Original-Code-Eingabe) und löst die Änderung aus |
+| `select-level` | `levelId` | wählt ein Level im sichtbaren Original-Song-Browser |
+| `back` | – | drückt den Zurück-Knopf (Handler des aktiven FlowCoordinators) |
 | `start-level` | `levelId`, `characteristic` (Standard), `difficulty` (Normal), `startTimeSec`, `noFail` (true) | startet ein Solo-Level wie die Song-Auswahl (game-hooks H2); das Ergebnis landet in `state.lastLevelResult` |
 
 ## Szenarien
@@ -34,7 +37,7 @@ JSON-Dateien unter `tools/harness/scenarios/`. Schritte:
 | Schritt | Bedeutung |
 |---|---|
 | `{"do": "<aktion>", …args}` | Befehl ausführen (`name` = Beschriftung im Bericht) |
-| `{"expect": {…}, "timeout": s}` | `state` abfragen, bis alles passt: `context`, `buttons_contain`, `texts_contain`, `texts_match` (Regex), `toggle {label,on}`, `level_result {…}` |
+| `{"expect": {…}, "timeout": s}` | `state` abfragen, bis alles passt: `context`, `buttons_contain`, `texts_contain`, `texts_match` (Regex), `texts_not_contain`, `flow_contains` (aktiver FlowCoordinator), `top_contains` (oberste Ansicht eines Flows), `toggle {label,on}`, `level_result {…}` |
 | `{"expect_log": "regex", "timeout": s}` | wartet auf eine Log-Zeile **nach** der letzten Markierung |
 | `{"mark_log": true}` | setzt die Log-Markierung auf „jetzt" |
 | `{"expect_no_errors": true}` | keine `ERROR`/`CRITICAL`-Zeilen seit der Markierung |

@@ -142,6 +142,9 @@ namespace XC.Multiplayer.Session
             _connection?.Send(rules);
         }
 
+        /// <summary>Host only: removes a player from the room.</summary>
+        public void Kick(int playerId) => _connection?.Send(new KickPlayerPacket { PlayerId = playerId });
+
         /// <summary>Joins the running round mid-song (#6).</summary>
         public void JoinRound() => _connection?.Send(new JoinRoundPacket());
 

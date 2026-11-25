@@ -115,6 +115,8 @@ namespace XC.Protocol.Packets
             Register(() => new LevelFinishedPacket());
             Register(() => new ResultsPacket());
             Register(() => new JoinRoundPacket());
+            Register(() => new PoseUpdatePacket());
+            Register(() => new PlayerPosePacket());
         }
 
         private void Register(Func<IXcPacket> factory)

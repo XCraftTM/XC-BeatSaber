@@ -16,6 +16,24 @@ Spalte **Genutzt**: wo XC den Punkt verwendet. „–" = geprüft, aber noch nic
 | `HMUI.FlowCoordinator` (**BeatSaber.ViewSystem.dll**): `protected abstract void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)`, `protected virtual void BackButtonWasPressed(ViewController)`, `ProvideInitialViewControllers(...)`, `SetTitle(string, ...)`, `showBackButton`. ⚠️ HMUI-`DismissFlowCoordinator` hat Callback und Richtung in anderer Reihenfolge als die BSML-Extension | BeatSaber.ViewSystem | `XcFlowCoordinator` | 1.40.8 |
 | `BeatSaberMarkupLanguage.ViewControllers.BSMLAutomaticViewController`, `BeatSaberMarkupLanguage.Attributes.ViewDefinitionAttribute(string)`, `UIValue`, Makro `macro.for-each hosts='…'` | BSML | `ModuleListViewController` | 1.40.8 |
 
+## H1b Vanilla-Multiplayer-UI (wiederverwendet, `XC.Multiplayer/Game/V1_40_8/Ui`)
+Die Szenen-Instanzen werden aus dem Menü-Container aufgelöst (Fallback: `Resources.FindObjectsOfTypeAll`). Sie werden mit Vanilla-MP geteilt, das nie gleichzeitig aktiv ist.
+| Komponente | Genutzte API | Verified |
+|---|---|---|
+| `MultiplayerModeSelectionViewController` | `didFinishEvent(vc, MenuButton {QuickPlay, CreateServer, JoinWithCode, GameBrowser})`; private Felder `_quickPlayButton`, `_gameBrowserButton`, `_maintenanceMessageText` werden per `FieldAccessor` ausgeblendet (und beim Verlassen wieder eingeblendet) | 1.40.8 |
+| `ServerCodeEntryViewController` | `didFinishEvent(bool join, string code)`; Bestätigen-Knopf heißt „Ok" | 1.40.8 |
+| `LobbySetupViewController` | `Setup(BeatmapLevelSelectionMask, isPartyOwner, allowSongSelection, allowModifierSelection, isManaged, isQuickStart)`, `SetLobbyState(MultiplayerLobbyState)`, `SetLobbyPlayerData(LobbyPlayerData)`, `SetStartGameEnabled(CannotStartGameReason)`, `SetPlayersMissingLevelText(string)`; Events `selectBeatmapEvent`, `selectModifiersEvent`, `startGameOrReadyEvent`, `cancelGameOrUnreadyEvent`. ⚠️ `allowSongSelection=false` blendet auch den gewählten Song aus → für Gäste `true` | 1.40.8 |
+| `ServerPlayerListViewController` | Affinity-Prefix überspringt `DidActivate`/`DidDeactivate` (liest sonst die getrennte Vanilla-Sitzung → NRE); Tabelle `_gameServerPlayersTableView.SetData(List<IConnectedPlayer>, ILobbyPlayersDataModel, hasKick, …)`, `kickPlayerEvent(string userId)`; `_invitePlayerButton` ausgeblendet | 1.40.8 |
+| `IConnectedPlayer` (BGNetCore), `ILobbyPlayersDataModel`, `LobbyPlayerData` (DataModels) | eigene Implementierungen `XcConnectedPlayer`, `XcLobbyPlayersDataModel` | 1.40.8 |
+| `LevelSelectionFlowCoordinator` | Unterklasse `XcLevelSelectionFlowCoordinator` (Overrides `enableCustomLevels`, `actionButtonText`, `ActionButtonWasPressed`, `BackButtonWasPressed`; `Setup(new State(LevelCategory.All, …))`). Nicht `MultiplayerLevelSelectionFlowCoordinator`: schließt sich ohne Vanilla-Sitzung sofort, keine Custom-Songs | 1.40.8 |
+| `SelectModifiersViewController` | `Setup(GameplayModifiers)`, `gameplayModifiers` (Übernahme beim Zurück-Knopf) | 1.40.8 |
+| `GameplaySetupViewController` | `Setup(false, false, true, false, PlayerSettingsPanelLayout.Multiplayer)` als linker Bildschirm | 1.40.8 |
+| `MultiplayerResultsViewController` | `Init(MultiplayerResultsData, BeatmapKey, true, true)`, `backToLobbyPressedEvent`, `backToMenuPressedEvent`. `MultiplayerResultsData` per `FormatterServices.GetUninitializedObject` + private Felder `_gameId`, `_localPlayerResultData`, `_otherPlayersData`, `_allPlayersSortedData` | 1.40.8 |
+| `SimpleDialogPromptViewController` | `Init(title, message, button1, [button2,] Action<int>)` (Verlassen bestätigen) | 1.40.8 |
+| FlowCoordinator | `ReplaceTopViewController(vc, cb, AnimationType, AnimationDirection)`, `Set{Left,Right,Bottom}ScreenViewController`, `TransitionDidFinish` (erneut abgleichen, weil Wechsel während Animationen ignoriert werden) | 1.40.8 |
+
+Neue Referenzen: `BGNetCore`, `BGLib.Polyglot`, `Interactable`. ⚠️ `BGNetCore` hat ein globales `LevelInfo` (→ unser Typ heißt `InstalledLevel`).
+
 ## H2 Level starten (Solo)
 `MenuTransitionsHelper : MonoBehaviour` (Main.dll), im Menü-Container injizierbar.
 

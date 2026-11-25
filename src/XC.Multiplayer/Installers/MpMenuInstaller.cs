@@ -1,13 +1,15 @@
 #nullable enable
 using XC.Multiplayer.Game.Abstractions;
 using XC.Multiplayer.Game.V1_40_8;
+using XC.Multiplayer.Game.V1_40_8.Patches;
+using XC.Multiplayer.Game.V1_40_8.Ui;
 using XC.Multiplayer.Lobby;
 using XC.Multiplayer.UI;
 using Zenject;
 
 namespace XC.Multiplayer.Installers
 {
-    /// <summary>Main menu bindings: UI, level catalog/launcher, round start.</summary>
+    /// <summary>Main menu bindings: vanilla-style lobby UI, level catalog/launcher, round start.</summary>
     internal sealed class MpMenuInstaller : Installer
     {
         public override void InstallBindings()
@@ -20,10 +22,15 @@ namespace XC.Multiplayer.Installers
             Container.Bind<ILobbyMusic>().To<LobbyMusic>().AsSingle();
             Container.BindInterfacesTo<LobbyMusicController>().AsSingle();
 
-            Container.Bind<MultiplayerViewController>().FromNewComponentAsViewController().AsSingle();
-            Container.Bind<LevelPickerViewController>().FromNewComponentAsViewController().AsSingle();
-            Container.Bind<RoundResultsViewController>().FromNewComponentAsViewController().AsSingle();
-            Container.Bind<MultiplayerFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();
+            // Lobby UI built from the game's own multiplayer screens (Game/V1_40_8/Ui).
+            Container.Bind<VanillaUiGuard>().AsSingle();
+            Container.BindInterfacesTo<ServerPlayerListPatch>().AsSingle();
+            Container.Bind<VanillaViews>().AsSingle();
+            Container.Bind<LobbyPresenter>().AsSingle();
+            Container.Bind<LobbyInfoViewController>().FromNewComponentAsViewController().AsSingle();
+            Container.Bind<StatusViewController>().FromNewComponentAsViewController().AsSingle();
+            Container.Bind<XcLevelSelectionFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();
+            Container.Bind<XcLobbyFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();
         }
     }
 }

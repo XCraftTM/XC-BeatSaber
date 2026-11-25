@@ -1,0 +1,8 @@
+<vertical xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
+          xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
+          child-control-height='true' child-expand-height='false' vertical-fit='PreferredSize' spacing='3' pad='6'>
+  <text text='~title' font-size='6' align='Center' />
+  <loading-indicator active='~busy' preserve-aspect='true' pref-width='12' pref-height='12' />
+  <text text='~message' font-size='4' align='Center' word-wrapping='true' />
+  <button text='~button-text' on-click='button' pref-width='40' />
+</vertical>

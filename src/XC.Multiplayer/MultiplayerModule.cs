@@ -1,7 +1,7 @@
 #nullable enable
 using XC.Core.Api;
 using XC.Multiplayer.Installers;
-using XC.Multiplayer.UI;
+using XC.Multiplayer.Game.V1_40_8.Ui;
 
 namespace XC.Multiplayer
 {
@@ -24,7 +24,7 @@ namespace XC.Multiplayer
             builder.InstallInApp<MpAppInstaller>();
             builder.InstallInMenu<MpMenuInstaller>();
             builder.InstallInGameplay<MpGameplayInstaller>();
-            builder.AddMenuPage<MultiplayerFlowCoordinator>("Multiplayer");
+            builder.AddMenuPage<XcLobbyFlowCoordinator>("Multiplayer");
         }
     }
 }

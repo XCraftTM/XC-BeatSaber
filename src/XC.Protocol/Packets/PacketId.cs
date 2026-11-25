@@ -93,6 +93,12 @@ namespace XC.Protocol.Packets
         Results = 67,
 
         /// <summary>Client → server: join the running round mid-song (#6).</summary>
-        JoinRound = 68
+        JoinRound = 68,
+
+        /// <summary>Client → server: own head/hand pose (avatars).</summary>
+        PoseUpdate = 69,
+
+        /// <summary>Server → clients: another player's pose.</summary>
+        PlayerPose = 70
     }
 }

@@ -9,7 +9,7 @@ namespace XC.Multiplayer.Game.Abstractions
     internal interface ILevelCatalog
     {
         /// <summary>All playable, owned levels (OST, extras, owned DLC, custom), sorted by song name.</summary>
-        Task<IReadOnlyList<LevelInfo>> GetLevelsAsync();
+        Task<IReadOnlyList<InstalledLevel>> GetLevelsAsync();
 
         /// <summary>True if <paramref name="level"/> is installed, owned and has the difficulty.</summary>
         Task<bool> IsAvailableAsync(LevelRef level);

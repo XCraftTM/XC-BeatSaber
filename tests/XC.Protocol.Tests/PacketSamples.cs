@@ -156,12 +156,23 @@ namespace XC.Protocol.Tests
                     return p;
                 }
 
+                case PacketId.PoseUpdate:
+                    return new PoseUpdatePacket { Pose = SamplePose() };
+                case PacketId.PlayerPose:
+                    return new PlayerPosePacket { PlayerId = 3, Pose = SamplePose() };
                 case PacketId.JoinRound:
                     return new JoinRoundPacket();
                 default:
                     throw new ArgumentOutOfRangeException(nameof(id), id, "Add a sample for this packet.");
             }
         }
+
+        private static PlayerPose SamplePose() => new PlayerPose
+        {
+            Head = new[] { 0f, 1.7f, 0f, 0f, 0.38268f, 0f, 0.92388f },
+            LeftHand = new[] { -0.3f, 1.2f, 0.4f, 0f, 0f, 0f, 1f },
+            RightHand = new[] { 0.3f, 1.2f, 0.4f, 0.5f, 0.5f, 0.5f, 0.5f },
+        };
 
         private static IEnumerable<int> Ids(int count)
         {

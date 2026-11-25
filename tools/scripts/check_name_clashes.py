@@ -13,7 +13,7 @@ import re
 import sys
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-GAME_ASSEMBLIES = ("Main", "DataModels", "GameplayCore", "BeatmapCore", "HMUI", "HMLib")
+GAME_ASSEMBLIES = ("Main", "DataModels", "GameplayCore", "BeatmapCore", "HMUI", "HMLib", "BGNetCore")
 TYPE_DECL = re.compile(r"^\s*(?:public|internal)?\s*(?:sealed |abstract |static |partial )*(?:class|interface|enum|struct) (\w+)", re.M)
 
 

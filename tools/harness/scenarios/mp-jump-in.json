@@ -1,6 +1,6 @@
 {
   "name": "mp-jump-in",
-  "description": "#6: two bots are already playing; the game joins the room by code, presses 'Join round' and starts at the current song position. Before jumping in, the lobby plays the song at the round position (#4).",
+  "description": "#4 + #6 with the vanilla-style UI: join a running round by code, hear the lobby music, jump in.",
   "steps": [
     {
       "name": "bots host and start a round",
@@ -45,20 +45,43 @@
       "text": "Multiplayer"
     },
     {
-      "do": "set-string",
-      "label": "Room code",
-      "value": "${code}"
+      "name": "vanilla mode selection",
+      "expect": {
+        "buttons_contain": [
+          "Create Server",
+          "Join via Code"
+        ]
+      }
     },
     {
       "do": "click",
-      "text": "Join room"
+      "text": "Join via Code"
     },
     {
-      "name": "room is playing, join offered",
+      "name": "type the code",
+      "do": "set-input",
+      "value": "${code}"
+    },
+    {
+      "name": "join",
+      "do": "click",
+      "text": "Ok"
+    },
+    {
+      "name": "in the room",
       "expect": {
         "texts_contain": [
-          "Playing"
+          "Players"
         ],
+        "texts_match": [
+          "XC Multiplayer · ${code}"
+        ]
+      },
+      "timeout": 20
+    },
+    {
+      "name": "join round offered",
+      "expect": {
         "buttons_contain": "Join round"
       },
       "timeout": 20
@@ -67,6 +90,10 @@
       "name": "lobby plays the round song in sync",
       "expect_log": "Lobby music: playing Beat Saber at ([1-9]\\d|[1-9])\\.\\d s",
       "timeout": 10
+    },
+    {
+      "do": "screenshot",
+      "file": "lobby-during-round"
     },
     {
       "mark_log": true
@@ -118,15 +145,33 @@
       "text": "Menu"
     },
     {
-      "name": "results include the late joiner",
+      "name": "back in menu",
       "expect": {
+        "context": "menu"
+      },
+      "timeout": 40
+    },
+    {
+      "name": "vanilla results",
+      "expect": {
+        "top_contains": "MultiplayerResultsViewController",
         "texts_contain": [
-          "Results",
-          "XCraftTM",
-          "Host1"
+          "XCraftTM"
         ]
       },
       "timeout": 90
+    },
+    {
+      "name": "continue to lobby",
+      "do": "click",
+      "text": "Continue"
+    },
+    {
+      "name": "lobby again",
+      "expect": {
+        "top_contains": "LobbySetupViewController"
+      },
+      "timeout": 10
     },
     {
       "name": "no errors",

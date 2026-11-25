@@ -205,6 +205,15 @@ def check_state(state, expect):
         for wanted in as_list(expect.get(key)):
             if not any(wanted.lower() in item.lower() for item in state.get(field, [])):
                 problems.append(f"{field} without '{wanted}'")
+    for wanted in as_list(expect.get("top_contains")):
+        if wanted not in state.get("top", []):
+            problems.append(f"view {wanted} not on top ({state.get('top')})")
+    for wanted in as_list(expect.get("flow_contains")):
+        if wanted not in state.get("flow", []):
+            problems.append(f"flow coordinator {wanted} not active ({state.get('flow')})")
+    for unwanted in as_list(expect.get("texts_not_contain")):
+        if any(unwanted.lower() in item.lower() for item in state.get("texts", [])):
+            problems.append(f"texts still contain '{unwanted}'")
     for pattern in as_list(expect.get("texts_match")):
         if not any(re.search(pattern, item) for item in state.get("texts", [])):
             problems.append(f"no visible text matches /{pattern}/")

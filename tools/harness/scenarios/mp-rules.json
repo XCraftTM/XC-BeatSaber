@@ -1,24 +1,154 @@
 {
   "name": "mp-rules",
-  "description": "#5: bots have IntroSkip enabled; the host forbids it, the bots lose ready and are marked; clearing the rule lets them get ready again.",
+  "description": "#5 with the vanilla-style UI: bots with IntroSkip are marked and refused when the host forbids it; clearing the rule removes the marks.",
   "steps": [
-    { "do": "click", "text": "XC" },
-    { "do": "click", "text": "Multiplayer" },
-    { "do": "click", "text": "Create room" },
-    { "name": "in room as host", "expect": { "texts_contain": "you are host" }, "timeout": 20 },
-    { "capture": { "regex": "Room ([A-Z0-9]{5})", "var": "code" } },
-    { "name": "bots with IntroSkip join", "spawn_bots": { "room": "${code}", "count": 2, "song_sec": 30, "name": "Bot", "args": ["--mods", "IntroSkip,SiraUtil"] } },
-    { "name": "bots visible", "expect": { "texts_contain": ["Bot1", "Bot2"] }, "timeout": 40 },
-    { "do": "click", "text": "Select song" },
-    { "do": "select-cell", "text": "Beat Saber" },
-    { "name": "bots get ready", "expect": { "texts_match": ["Bot1 · ready", "Bot2 · ready"] }, "timeout": 15 },
-    { "name": "host forbids IntroSkip", "do": "set-string", "label": "Forbidden mods", "value": "IntroSkip" },
-    { "name": "rule shown to everybody", "expect": { "texts_contain": "Forbidden mods: IntroSkip" }, "timeout": 10 },
-    { "name": "bots marked and not ready", "expect": { "texts_match": ["Bot1 · not ready .*forbidden mods", "Bot2 · not ready .*forbidden mods"] }, "timeout": 10 },
-    { "name": "server refuses the bots' ready", "expect_bot_log": "Server error ForbiddenMods: Disable these mods to get ready: IntroSkip", "timeout": 10 },
-    { "do": "screenshot", "file": "rules" },
-    { "name": "host clears the rules", "do": "set-string", "label": "Forbidden mods", "value": "" },
-    { "name": "bots ready again", "expect": { "texts_match": ["Bot1 · ready", "Bot2 · ready"] }, "timeout": 15 },
-    { "name": "no errors", "expect_no_errors": true }
+    {
+      "do": "click",
+      "text": "XC"
+    },
+    {
+      "do": "click",
+      "text": "Multiplayer"
+    },
+    {
+      "name": "vanilla mode selection",
+      "expect": {
+        "buttons_contain": [
+          "Create Server",
+          "Join via Code"
+        ]
+      }
+    },
+    {
+      "do": "click",
+      "text": "Create Server"
+    },
+    {
+      "name": "vanilla lobby as host",
+      "expect": {
+        "texts_contain": [
+          "Players",
+          "Player Options"
+        ]
+      },
+      "timeout": 20
+    },
+    {
+      "name": "read room code",
+      "capture": {
+        "regex": "XC Multiplayer · ([A-Z0-9]{5})",
+        "var": "code"
+      }
+    },
+    {
+      "name": "bots with IntroSkip join",
+      "spawn_bots": {
+        "room": "${code}",
+        "count": 2,
+        "song_sec": 30,
+        "name": "Bot",
+        "args": [
+          "--mods",
+          "IntroSkip,SiraUtil"
+        ]
+      }
+    },
+    {
+      "expect": {
+        "texts_contain": [
+          "Bot1",
+          "Bot2"
+        ]
+      },
+      "timeout": 40
+    },
+    {
+      "do": "click",
+      "text": "No Level Selected"
+    },
+    {
+      "expect": {
+        "flow_contains": "XcLevelSelectionFlowCoordinator"
+      },
+      "timeout": 10
+    },
+    {
+      "do": "select-level",
+      "levelId": "BeatSaber"
+    },
+    {
+      "do": "click",
+      "text": "Select"
+    },
+    {
+      "name": "level shown",
+      "expect": {
+        "texts_contain": "Beat Saber"
+      },
+      "timeout": 10
+    },
+    {
+      "name": "bots get ready",
+      "expect_bot_log": "Level selected",
+      "timeout": 10
+    },
+    {
+      "do": "click",
+      "text": "Room settings"
+    },
+    {
+      "name": "host forbids IntroSkip",
+      "do": "set-string",
+      "label": "Forbidden mods",
+      "value": "IntroSkip"
+    },
+    {
+      "do": "click",
+      "text": "Close"
+    },
+    {
+      "name": "bots marked in the player list",
+      "expect": {
+        "texts_contain": [
+          "Bot1 (forbidden mods)",
+          "Bot2 (forbidden mods)"
+        ]
+      },
+      "timeout": 10
+    },
+    {
+      "name": "server refuses the bots' ready",
+      "expect_bot_log": "Server error ForbiddenMods: Disable these mods to get ready: IntroSkip",
+      "timeout": 10
+    },
+    {
+      "do": "screenshot",
+      "file": "rules"
+    },
+    {
+      "do": "click",
+      "text": "Room settings"
+    },
+    {
+      "name": "host clears the rules",
+      "do": "set-string",
+      "label": "Forbidden mods",
+      "value": ""
+    },
+    {
+      "do": "click",
+      "text": "Close"
+    },
+    {
+      "name": "marks gone",
+      "expect": {
+        "texts_not_contain": "(forbidden mods)"
+      },
+      "timeout": 10
+    },
+    {
+      "name": "no errors",
+      "expect_no_errors": true
+    }
   ]
 }

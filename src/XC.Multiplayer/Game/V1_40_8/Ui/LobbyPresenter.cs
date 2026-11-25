@@ -1,0 +1,165 @@
+#nullable enable
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using IPA.Utilities;
+using XC.Multiplayer.Session;
+using XC.Protocol.Models;
+
+namespace XC.Multiplayer.Game.V1_40_8.Ui
+{
+    /// <summary>
+    /// Writes our room state into the vanilla LobbySetupViewController (level bar,
+    /// modifiers, Start/Ready button) and the vanilla player list.
+    /// </summary>
+    /// <remarks>
+    /// Updates only when something visible changed (live scores arrive several times
+    /// per second and must not rebuild the UI). Verified: 1.40.8.
+    /// </remarks>
+    internal sealed class LobbyPresenter
+    {
+        private readonly LobbySetupViewController _lobby;
+        private readonly ServerPlayerListViewController _playerList;
+        private readonly BeatmapCharacteristicCollection _characteristics;
+        private readonly XcLobbyPlayersDataModel _playersModel = new XcLobbyPlayersDataModel();
+        private string _lastSignature = string.Empty;
+        private bool? _setupAsHost;
+
+        public LobbyPresenter(LobbySetupViewController lobby, ServerPlayerListViewController playerList, BeatmapCharacteristicCollection characteristics)
+        {
+            _lobby = lobby;
+            _playerList = playerList;
+            _characteristics = characteristics;
+        }
+
+        /// <summary>Forgets the last state so the next <see cref="Refresh"/> rewrites everything.</summary>
+        public void Invalidate()
+        {
+            _lastSignature = string.Empty;
+            _setupAsHost = null;
+        }
+
+        public void Refresh(RoomModel room)
+        {
+            string signature = Signature(room);
+            if (signature == _lastSignature)
+            {
+                return;
+            }
+
+            _lastSignature = signature;
+            if (_setupAsHost != room.IsHost)
+            {
+                _setupAsHost = room.IsHost;
+                var mask = new BeatmapLevelSelectionMask(BeatmapDifficultyMask.All, GameplayModifierMask.All, SongPackMask.all);
+                // Song and modifier views stay visible for clients too (in "suggestion"
+                // style); hiding them would also hide the chosen song. Only the host's
+                // clicks open the browser (XcLobbyFlowCoordinator).
+                _lobby.Setup(mask, room.IsHost, true, true, false, false);
+            }
+
+            _lobby.SetLobbyState(ToLobbyState(room.Phase));
+            _lobby.SetLobbyPlayerData(LocalPlayerData(room));
+            _lobby.SetStartGameEnabled(room.Phase != RoomPhase.Lobby ? CannotStartGameReason.AllPlayersNotInLobby
+                : room.Selection == null ? CannotStartGameReason.NoSongSelected
+                : CannotStartGameReason.None);
+            _lobby.SetPlayersMissingLevelText(MissingLevelText(room));
+            RefreshPlayerList(room);
+        }
+
+        /// <summary>Converts our level reference to the game's key (null if the characteristic is unknown).</summary>
+        public BeatmapKey? ToBeatmapKey(LevelRef level)
+        {
+            BeatmapCharacteristicSO? characteristic = _characteristics.GetBeatmapCharacteristicBySerializedName(level.Characteristic);
+            return characteristic == null ? (BeatmapKey?)null : new BeatmapKey(level.LevelId, characteristic, (BeatmapDifficulty)(int)level.Difficulty);
+        }
+
+        private LobbyPlayerData LocalPlayerData(RoomModel room)
+        {
+            var data = new LobbyPlayerData
+            {
+                isPartyOwner = room.IsHost,
+                // During a round we are not part of, the lobby shows the vanilla spectator
+                // hint instead of "Ready" (joining is offered in the XC bar, #6).
+                isActive = room.Phase == RoomPhase.Lobby,
+                isReady = room.LocalPlayer?.IsReady == true,
+                isInLobby = true,
+            };
+            if (room.Selection != null && ToBeatmapKey(room.Selection.Level) is BeatmapKey key)
+            {
+                data.SetBeatmapKey(key);
+                data.SetGameplayModifiers(ModifierMapper.ToGame(room.Selection.Modifiers, room.Selection.SongSpeed));
+            }
+
+            return data;
+        }
+
+        private void RefreshPlayerList(RoomModel room)
+        {
+            var players = new List<IConnectedPlayer>();
+            var data = new List<KeyValuePair<string, ILobbyPlayerData>>();
+            int index = 0;
+            foreach (RoomPlayer player in room.Players)
+            {
+                int id = player.Info.PlayerId;
+                string name = room.ViolatesRules(id) ? $"{player.Info.Name} <color=#FF5A5A>(forbidden mods)</color>" : player.Info.Name;
+                var connected = new XcConnectedPlayer(id, name, id == room.LocalPlayerId, id == room.HostPlayerId, index++);
+                players.Add(connected);
+                data.Add(new KeyValuePair<string, ILobbyPlayerData>(connected.userId, new LobbyPlayerData
+                {
+                    isPartyOwner = id == room.HostPlayerId,
+                    isActive = true,
+                    isReady = player.IsReady || id == room.HostPlayerId,
+                    isInLobby = true,
+                }));
+            }
+
+            _playersModel.Set(room.LocalPlayerId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                room.HostPlayerId.ToString(System.Globalization.CultureInfo.InvariantCulture), data);
+            GameServerPlayersTableView table = FieldAccessor<ServerPlayerListViewController, GameServerPlayersTableView>.Get(_playerList, "_gameServerPlayersTableView");
+            table.SetData(players, _playersModel, room.IsHost, false, false, false);
+        }
+
+        private static string MissingLevelText(RoomModel room)
+        {
+            var downloading = room.Players.Where(p => p.MapAvailability == MapAvailability.Downloading).Select(p => p.Info.Name).ToList();
+            var missing = room.Players.Where(p => p.MapAvailability == MapAvailability.Unavailable).Select(p => p.Info.Name).ToList();
+            var text = new StringBuilder();
+            if (downloading.Count > 0)
+            {
+                text.Append("Downloading: ").Append(string.Join(", ", downloading));
+            }
+
+            if (missing.Count > 0)
+            {
+                text.Append(text.Length > 0 ? "  ·  " : string.Empty).Append("Missing the level: ").Append(string.Join(", ", missing));
+            }
+
+            return text.ToString();
+        }
+
+        private static MultiplayerLobbyState ToLobbyState(RoomPhase phase) => phase switch
+        {
+            RoomPhase.Loading => MultiplayerLobbyState.GameStarting,
+            RoomPhase.Playing => MultiplayerLobbyState.GameRunning,
+            _ => MultiplayerLobbyState.LobbySetup,
+        };
+
+        private static string Signature(RoomModel room)
+        {
+            var s = new StringBuilder();
+            s.Append(room.HostPlayerId).Append('|').Append(room.Phase).Append('|');
+            if (room.Selection != null)
+            {
+                s.Append(room.Selection.Level.LevelId).Append(room.Selection.Level.Difficulty).Append((uint)room.Selection.Modifiers).Append(room.Selection.SongSpeed);
+            }
+
+            foreach (RoomPlayer p in room.Players)
+            {
+                s.Append('|').Append(p.Info.PlayerId).Append(p.Info.Name).Append(p.IsReady).Append(p.MapAvailability).Append(room.ViolatesRules(p.Info.PlayerId));
+            }
+
+            return s.ToString();
+        }
+    }
+}

@@ -1,0 +1,26 @@
+#nullable enable
+using XC.Protocol.Models;
+using Xunit;
+
+namespace XC.Protocol.Tests
+{
+    public sealed class PlayerPoseTests
+    {
+        [Fact]
+        public void DefaultPose_IsValid() => Assert.True(new PlayerPose().IsValid());
+
+        [Fact]
+        public void FarAwayPosition_IsInvalid()
+        {
+            var pose = new PlayerPose { Head = new[] { 0f, 500f, 0f, 0f, 0f, 0f, 1f } };
+            Assert.False(pose.IsValid());
+        }
+
+        [Fact]
+        public void NonUnitRotation_IsInvalid()
+        {
+            var pose = new PlayerPose { LeftHand = new[] { 0f, 1f, 0f, 2f, 0f, 0f, 1f } };
+            Assert.False(pose.IsValid());
+        }
+    }
+}

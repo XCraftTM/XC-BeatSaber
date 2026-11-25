@@ -5,6 +5,7 @@
 - `LocalClock` lief auf Linux nach ~107 Tagen Uptime über (negative Zeit): Bots schickten keine Live-Scores. Jetzt überlauffreie Umrechnung + Tests.
 
 ### Neu
+- **UI im Stil des Original-Spiels:** Multiplayer nutzt die Original-Bildschirme (Auswahl, Code-Eingabe, Lobby, Spielerliste, Song-Browser, Modifier, Ergebnisse) mit XC-Daten; XC-Menü mit Modul-Panels.
 - Live-Rangliste im Level (schwebendes Panel).
 - Lobby-Musik (#4): Song der laufenden Runde an der Rundenposition im Menü.
 - Raum-Regeln (#5): Pakete `ClientMods` (6) und `RoomRules` (32), `RoomState` v2 und `PlayerStateChanged` v2 (erste echte Versionserhöhung inkl. Tests für alte Versionen), `ErrorCode.ForbiddenMods`. Max. Paketgröße 32 KB.
