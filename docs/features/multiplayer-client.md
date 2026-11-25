@@ -12,8 +12,10 @@
 7. Live-Scores mit `ScoreSendRateHz` (Standard 4). Im Level zeigt ein schwebendes Panel links (`Gameplay/LiveScoreboard`, BSML FloatingScreen) die Rangliste: Platz, Name, Score, Accuracy, Combo. Ergebnis nach Rückkehr ins Menü; Ergebnisse erscheinen in der Lobby.
 8. **Fehlende Custom-Maps** (`custom_level_<HASH>`) lädt XC automatisch von BeatSaver (`api.beatsaver.com/maps/hash/…`), entpackt sie nach `Beat Saber_Data/CustomLevels/<key> (<Song> - <Mapper>)` (Zip-Slip-geschützt, max. 200 MB), lässt SongCore neu scannen und meldet dann `Ready`. Während des Downloads zeigt die Lobby `map Downloading`; scheitert er, `Unavailable`. OST/DLC werden nie geladen, nur auf Besitz geprüft.
 9. **Pause (E3):** erlaubt. Nach dem Fortsetzen springt der Song auf die gemeinsame Position (`ISongStartGate.Resync`), der Score-Upload wird für diese Runde gesperrt. **Neustart** im Pausenmenü: Das Level startet neu und springt sofort auf die gemeinsame Position (kein zweites `LevelLoaded`).
-10. Room-Modifier: bisher nur **No Fail** (Schalter in der Song-Auswahl).
-11. Score-Upload: nur wenn der Raum es erlaubt (`AllowScoreSubmission`, E4), sonst SiraUtil-Submission-Ticket.
+10. **Ergebnis-Screen** (#2): eigene Ansicht mit Rangfolge, Accuracy, Misses, Combo und Status; ein Klick auf *Back to lobby*. Kommen die Ergebnisse, während man noch im Level ist, erscheinen sie nach der Rückkehr ins Menü.
+11. **Raum-Einstellungen** (nur Host, in der Lobby): *Results wait (s)* (0–120) und *Allow leaderboard upload* (E4). Der Server begrenzt die Werte und bestätigt sie allen.
+12. Room-Modifier: bisher nur **No Fail** (Schalter in der Song-Auswahl).
+13. Score-Upload: nur wenn der Raum es erlaubt (`AllowScoreSubmission`, E4), sonst SiraUtil-Submission-Ticket.
 
 ## Aufbau
 | Teil | Kontext | Klasse |
@@ -26,5 +28,3 @@
 | Spiel-Adapter 1.40.8 | – | `Game/V1_40_8/*` (siehe game-hooks.md) |
 
 ## Offen
-- Schönerer Ergebnis-Screen (eigene Ansicht statt Text in der Lobby).
-- Raumeinstellungen in der UI (Ergebnis-Wartezeit, Score-Upload).

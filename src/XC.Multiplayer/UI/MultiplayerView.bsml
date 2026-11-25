@@ -25,6 +25,9 @@
       <button text='Start' on-click='start' pref-width='32' />
       <button text='Force start' on-click='force-start' pref-width='32' />
     </horizontal>
-    <text text='~results-text' font-size='3.5' align='Left' word-wrapping='true' />
+    <vertical active='~is-host' child-control-height='true' child-expand-height='false'>
+      <increment-setting text='Results wait (s)' value='results-timeout' min='0' max='120' increment='5' integer-only='true' apply-on-change='true' />
+      <toggle-setting text='Allow leaderboard upload' value='allow-submission' apply-on-change='true' />
+    </vertical>
   </vertical>
 </vertical>

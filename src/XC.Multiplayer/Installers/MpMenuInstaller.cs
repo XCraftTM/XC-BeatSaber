@@ -20,6 +20,7 @@ namespace XC.Multiplayer.Installers
 
             Container.Bind<MultiplayerViewController>().FromNewComponentAsViewController().AsSingle();
             Container.Bind<LevelPickerViewController>().FromNewComponentAsViewController().AsSingle();
+            Container.Bind<RoundResultsViewController>().FromNewComponentAsViewController().AsSingle();
             Container.Bind<MultiplayerFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();
         }
     }

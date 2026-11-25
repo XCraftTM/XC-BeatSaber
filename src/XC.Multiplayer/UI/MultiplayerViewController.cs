@@ -17,7 +17,8 @@ namespace XC.Multiplayer.UI
         private static readonly string[] BoundProperties =
         {
             nameof(StatusText), nameof(ErrorText), nameof(HasError), nameof(IsOffline), nameof(InRoom), nameof(ServerText),
-            nameof(RoomText), nameof(PlayersText), nameof(SelectionText), nameof(IsHost), nameof(ReadyText), nameof(ResultsText),
+            nameof(RoomText), nameof(PlayersText), nameof(SelectionText), nameof(IsHost), nameof(ReadyText),
+            nameof(ResultsTimeout), nameof(AllowSubmission),
         };
 
         private MultiplayerSession _session = null!;
@@ -75,11 +76,21 @@ namespace XC.Multiplayer.UI
         [UIValue("ready-text")]
         public string ReadyText => _session.Room?.LocalPlayer?.IsReady == true ? "Unready" : "Ready";
 
-        [UIValue("results-text")]
-        public string ResultsText => _session.Room?.LastResults is { } results && results.Results.Count > 0
-            ? "Results:\n" + string.Join("\n", results.Results.Select((r, i) =>
-                $"{i + 1}. {r.PlayerName}  {r.Score}  {r.AccuracyBasisPoints / 100f:F2}%  {r.Misses} miss  ({r.EndReason})"))
-            : string.Empty;
+        /// <summary>Host setting: how long the server waits for others after the first result.</summary>
+        [UIValue("results-timeout")]
+        public int ResultsTimeout
+        {
+            get => _session.Room?.Settings.ResultsTimeoutSec ?? RoomSettings.DefaultResultsTimeoutSec;
+            set => ChangeSettings(s => s.ResultsTimeoutSec = (ushort)value);
+        }
+
+        /// <summary>Host setting (E4): whether leaderboard mods may upload scores of rounds.</summary>
+        [UIValue("allow-submission")]
+        public bool AllowSubmission
+        {
+            get => _session.Room?.Settings.AllowScoreSubmission ?? false;
+            set => ChangeSettings(s => s.AllowScoreSubmission = value);
+        }
 
         [UIAction("create-room")]
         private void CreateRoom() => _session.CreateRoom();
@@ -101,6 +112,27 @@ namespace XC.Multiplayer.UI
 
         [UIAction("leave")]
         private void Leave() => _session.Leave();
+
+        private void ChangeSettings(Action<RoomSettings> change)
+        {
+            RoomSettings? current = _session.Room?.Settings;
+            if (current == null || !IsHost)
+            {
+                return;
+            }
+
+            var updated = new RoomSettings
+            {
+                MaxPlayers = current.MaxPlayers,
+                ResultsTimeoutSec = current.ResultsTimeoutSec,
+                AllowScoreSubmission = current.AllowScoreSubmission,
+            };
+            change(updated);
+            if (updated.ResultsTimeoutSec != current.ResultsTimeoutSec || updated.AllowScoreSubmission != current.AllowScoreSubmission)
+            {
+                _session.UpdateSettings(updated);
+            }
+        }
 
         private void Refresh()
         {

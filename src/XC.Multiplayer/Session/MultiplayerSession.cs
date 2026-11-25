@@ -60,6 +60,12 @@ namespace XC.Multiplayer.Session
         /// <summary>Raised when results arrived (the room is back in the lobby).</summary>
         public event Action<ResultsPacket>? ResultsReceived;
 
+        /// <summary>Raised when the local player is back in the menu after a round level.</summary>
+        public event Action? LevelEnded;
+
+        /// <summary>True while a round level is running locally (between start and return to the menu).</summary>
+        public bool IsInLevel { get; private set; }
+
         public MultiplayerConfig Config { get; }
 
         public SessionStatus Status { get; private set; } = SessionStatus.Offline;
@@ -125,6 +131,9 @@ namespace XC.Multiplayer.Session
 
         public void SelectLevel(LevelSelection selection) => _connection?.Send(new SelectLevelPacket { Selection = selection });
 
+        /// <summary>Host only: asks the server to change the room settings (it clamps them).</summary>
+        public void UpdateSettings(RoomSettings settings) => _connection?.Send(new RoomSettingsPacket { Settings = settings });
+
         public void StartRound(bool force) => _connection?.Send(new StartRequestPacket { Force = force });
 
         public void SendLevelLoaded(bool success) => _connection?.Send(new LevelLoadedPacket { Success = success });
@@ -141,6 +150,16 @@ namespace XC.Multiplayer.Session
 
             Round.ResultSent = true;
             _connection?.Send(new LevelFinishedPacket { Result = result });
+        }
+
+        /// <summary>Called by the round launcher around the local level.</summary>
+        internal void SetInLevel(bool inLevel)
+        {
+            IsInLevel = inLevel;
+            if (!inLevel)
+            {
+                LevelEnded?.Invoke();
+            }
         }
 
         protected override void OnModuleEnabled() => _ = RefreshUserInfoAsync();

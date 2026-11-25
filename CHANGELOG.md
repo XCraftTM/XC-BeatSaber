@@ -6,6 +6,8 @@
 
 ### Neu
 - Live-Rangliste im Level (schwebendes Panel).
+- Ergebnis-Screen mit „Back to lobby“, Raum-Einstellungen für den Host.
+- `tools/scripts/check_name_clashes.py`: findet Typnamen, die von globalen Spiel-Typen überdeckt werden.
 - `XC.Protocol`: Binär-Serialisierung (`XcWriter`/`XcReader`, Bounds-Checks), 25 Pakete (Handshake, Zeit-Sync, Lobby, Runde), Modelle, `ClockSyncEstimator`.
 - `XC.Server` (.NET 10): REST (`/status`, `/rooms`, `/rooms/{code}`), UDP-Transport (LiteNetLib), Räume mit Host-Rechten, Kick, Host-Übergabe, Level-Auswahl, Ready, Runden-Ablauf mit synchronem Start, Live-Score-Relay, Ergebnissen, **Force Start (#1)** und **sofort zurück zur Lobby (#2)**, Rate-Limits, Docker-Image.
 - `XC.Core/Networking` + `Time`: spielunabhängiger Client (`XcConnection`) mit Handshake und Zeit-Sync.

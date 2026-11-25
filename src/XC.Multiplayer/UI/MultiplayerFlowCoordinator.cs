@@ -12,13 +12,22 @@ namespace XC.Multiplayer.UI
 
         private MultiplayerViewController _main = null!;
         private LevelPickerViewController _picker = null!;
+        private RoundResultsViewController _results = null!;
+        private XC.Multiplayer.Session.MultiplayerSession _session = null!;
+        private XC.Protocol.Packets.Gameplay.ResultsPacket? _pendingResults;
 
         private SiraUtil.Logging.SiraLog _log = null!;
 
         [Inject]
-        public void Construct(MultiplayerViewController main, LevelPickerViewController picker, SiraUtil.Logging.SiraLog log)
+        public void Construct(MultiplayerViewController main, LevelPickerViewController picker, RoundResultsViewController results,
+            XC.Multiplayer.Session.MultiplayerSession session, SiraUtil.Logging.SiraLog log)
         {
             _log = log;
+            _results = results;
+            _session = session;
+            _session.ResultsReceived += OnResults;
+            _session.LevelEnded += ShowPendingResults;
+            _results.BackRequested += CloseResults;
             _main = main;
             _picker = picker;
             _main.PickLevelRequested += () => PresentViewController(_picker);
@@ -36,11 +45,50 @@ namespace XC.Multiplayer.UI
             }
         }
 
+        private void OnResults(XC.Protocol.Packets.Gameplay.ResultsPacket results)
+        {
+            // An empty result list means the round was cancelled; nothing to show.
+            if (results.Results.Count == 0 || _session.Room == null)
+            {
+                return;
+            }
+
+            if (_session.IsInLevel || !isActivated)
+            {
+                _pendingResults = results;   // shown when the player is back in the menu
+                return;
+            }
+
+            _results.Show(results, _session.Room.Selection?.SongName ?? string.Empty, _session.Room.LocalPlayerId);
+            if (topViewController != _results)
+            {
+                PresentViewController(_results, immediately: true);
+            }
+        }
+
+        private void ShowPendingResults()
+        {
+            XC.Protocol.Packets.Gameplay.ResultsPacket? pending = _pendingResults;
+            _pendingResults = null;
+            if (pending != null)
+            {
+                OnResults(pending);
+            }
+        }
+
+        private void CloseResults()
+        {
+            if (topViewController == _results)
+            {
+                DismissViewController(_results);
+            }
+        }
+
         protected override void BackButtonWasPressed(ViewController topViewController)
         {
-            if (topViewController == _picker)
+            if (topViewController == _picker || topViewController == _results)
             {
-                DismissViewController(_picker);
+                DismissViewController(topViewController);
                 return;
             }
 

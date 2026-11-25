@@ -102,6 +102,22 @@
       "timeout": 10
     },
     {
+      "name": "host enables leaderboard upload",
+      "do": "toggle",
+      "label": "Allow leaderboard upload",
+      "value": true
+    },
+    {
+      "name": "server confirmed the setting",
+      "expect": {
+        "toggle": {
+          "label": "Allow leaderboard upload",
+          "on": true
+        }
+      },
+      "timeout": 5
+    },
+    {
       "name": "get ready",
       "do": "click",
       "text": "Ready"
@@ -193,9 +209,10 @@
       "name": "bots finish, results shown",
       "expect": {
         "texts_contain": [
-          "Results:",
+          "Results",
           "Bot1",
-          "Quit"
+          "(Quit)",
+          "Back to lobby"
         ]
       },
       "timeout": 90
@@ -203,6 +220,19 @@
     {
       "do": "screenshot",
       "file": "mp-results"
+    },
+    {
+      "name": "back to lobby",
+      "do": "click",
+      "text": "Back to lobby"
+    },
+    {
+      "name": "lobby again, ready reset",
+      "expect": {
+        "texts_contain": "you are host",
+        "buttons_contain": "Ready"
+      },
+      "timeout": 10
     },
     {
       "name": "no errors",

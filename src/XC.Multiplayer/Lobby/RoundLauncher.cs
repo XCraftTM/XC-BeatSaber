@@ -32,7 +32,11 @@ namespace XC.Multiplayer.Lobby
         private void OnRoundLoading(ActiveRound round)
         {
             _log.Info($"Loading {round.Selection.SongName} [{round.Selection.Level.Difficulty}].");
-            if (!_launcher.Start(round.Selection, outcome => OnLevelFinished(round, outcome)))
+            if (_launcher.Start(round.Selection, outcome => OnLevelFinished(round, outcome)))
+            {
+                _session.SetInLevel(true);
+            }
+            else
             {
                 _session.SendLevelLoaded(false);
             }
@@ -43,6 +47,7 @@ namespace XC.Multiplayer.Lobby
             _log.Info($"Level ended: {outcome.EndReason}, {outcome.Score} points.");
             if (_session.Round != round)
             {
+                _session.SetInLevel(false);
                 return;   // the round already ended on the server (results timeout)
             }
 
@@ -54,6 +59,7 @@ namespace XC.Multiplayer.Lobby
                 Misses = outcome.Misses,
                 MaxCombo = outcome.MaxCombo,
             });
+            _session.SetInLevel(false);
         }
     }
 }
