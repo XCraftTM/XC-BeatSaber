@@ -1,14 +1,15 @@
 # Modulsystem (XC Core)
 
-> Stand: Phase 1, Entwurf umgesetzt in `src/XC.Core/Api` und `src/XC.Core/Modules`. Im Spiel noch nicht getestet.
+> Stand: Phase 1, umgesetzt in `src/XC.Core/Api` und `src/XC.Core/Modules`. Im Spiel geladen (Homelab, Sealskin-Container, fpfc): Modul wird gefunden und installiert.
 
 ## Idee
 Jedes Modul ist ein **eigenes BSIPA-Plugin** (eigene DLL, `dependsOn: XC.Core`). Es enthält genau eine Klasse, die `IXcModule` implementiert. XC Core findet diese Klasse selbst, ein statisches Registrieren ist nicht nötig.
 
 ```
-BSIPA lädt alle Plugins  →  XC.Core.Init  →  sucht in allen aktivierten Plugins nach IXcModule
-                                        →  ruft Configure(builder) je Modul (Fehler → Modul „Fehler")
-                                        →  installiert für jeden Installer einen Wrapper bei SiraUtil
+BSIPA lädt alle Plugins  →  XC.Core.Init  →  registriert je einen SiraUtil-Hook für App, Menü, Solo-Level
+Aufbau App-Kontext       →  sucht in allen aktivierten Plugins nach IXcModule (erst hier, weil BSIPA
+                            XC.Core vor den Modulen initialisiert)
+                         →  ruft Configure(builder) je Modul (Fehler → Modul „Fehler")
 Szenenwechsel (Menü/Spiel)  →  Wrapper fragt: Modul aktiviert?  ja → Installer des Moduls läuft
                                                                 nein → nichts passiert
 ```
@@ -45,7 +46,7 @@ Einstellungs-Views pro Modul folgen, wenn das XC-Menü steht (`AddSettingsView<T
 ## Neues Modul anlegen
 1. `src/XC.<Name>/XC.<Name>.csproj` mit `<Import Project="../Client.Build.props" />`, Referenz auf `XC.Core`.
 2. `manifest.json` (Embedded Resource) mit `"id": "XC.<Name>"`, `"dependsOn": { "XC.Core": "^0.1.0", … }`.
-3. Eine BSIPA-Plugin-Klasse (nur `[Plugin]`, `[Init]`) und **eine** `IXcModule`-Klasse.
+3. Eine BSIPA-Plugin-Klasse (`[Plugin]`, `[Init]` mit `zenjector.UseLogger(logger)`, sonst erscheinen Log-Zeilen des Moduls als `???`) und **eine** `IXcModule`-Klasse.
 4. Eintrag unten in der Liste und eigene `docs/features/*.md`.
 
 ## Bekannte Module

@@ -1,5 +1,4 @@
 #nullable enable
-using System.Linq;
 using IPA;
 using IPA.Loader;
 using IPA.Utilities;
@@ -12,12 +11,16 @@ using IPALogger = IPA.Logging.Logger;
 namespace XC.Core
 {
     /// <summary>
-    /// BSIPA entry point of XC Core. Discovers XC modules and hands their
-    /// installers to SiraUtil; everything else lives in Zenject installers.
+    /// BSIPA entry point of XC Core. Registers one SiraUtil hook per location;
+    /// the hooks discover XC modules and run their installers.
     /// </summary>
     /// <remarks>
-    /// The registry is created here (before any Zenject container exists) and then
-    /// bound into the app container. This is the only place without DI (AGENTS.md §5.1).
+    /// Modules are NOT discovered here: BSIPA initializes XC Core before the modules
+    /// that depend on it, so they are not in PluginManager.EnabledPlugins yet
+    /// (seen in-game, 1.40.8). The app context is built after all plugins are
+    /// initialized, so discovery happens there.
+    /// The registry is created here (before any Zenject container exists); this is
+    /// the only place without DI (AGENTS.md §5.1).
     /// </remarks>
     [Plugin(RuntimeOptions.SingleStartInit)]
     public sealed class Plugin
@@ -29,21 +32,21 @@ namespace XC.Core
         public Plugin(IPALogger logger, Zenjector zenjector, PluginMetadata metadata)
         {
             var store = new JsonConfigStore(System.IO.Path.Combine(UnityGame.UserDataPath, ConfigFolderName));
-            var registry = new ModuleRegistry(store, logger);
-
-            // BSIPA has loaded every plugin assembly by now, so modules can be discovered.
-            registry.Discover(PluginManager.EnabledPlugins.Where(p => p.Id != metadata.Id));
+            var registry = new ModuleRegistry(store, logger, metadata.Id);
 
             zenjector.UseLogger(logger);
             zenjector.Install(Location.App, container =>
             {
+                registry.EnsureDiscovered();
                 container.BindInstance(store).AsSingle();
                 container.BindInstance(registry).AsSingle();
+                registry.RunInstallers(InstallLocation.App, container);
             });
             zenjector.Install<CoreMenuInstaller>(Location.Menu);
+            zenjector.Install(Location.Menu, container => registry.RunInstallers(InstallLocation.Menu, container));
+            zenjector.Install(Location.StandardPlayer, container => registry.RunInstallers(InstallLocation.Gameplay, container));
 
-            ModuleInstallerBridge.Register(zenjector, registry);
-            logger.Info($"XC Core {metadata.HVersion} started with {registry.Modules.Count} module(s).");
+            logger.Info($"XC Core {metadata.HVersion} initialized.");
         }
     }
 }

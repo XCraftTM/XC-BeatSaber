@@ -1,10 +1,11 @@
 <vertical xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
           xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
-          child-control-height='false' spacing='1' pad='4'>
+          child-control-height='true' child-expand-height='false' vertical-fit='PreferredSize'
+          preferred-width='100' spacing='1' pad='4'>
   <text text='Modules' font-size='6' align='Center' />
   <text text='No XC modules installed.' active='~has-no-modules' align='Center' />
   <macro.for-each hosts='modules'>
     <toggle-setting text='~label' hover-hint='~hint' value='enabled' interactable='~interactable' apply-on-change='true' />
   </macro.for-each>
-  <text text='~footer' font-size='3' align='Center' />
+  <text text='~footer' font-size='3' align='Center' word-wrapping='true' />
 </vertical>

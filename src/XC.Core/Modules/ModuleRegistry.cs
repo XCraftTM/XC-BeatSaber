@@ -23,11 +23,14 @@ namespace XC.Core.Modules
         private readonly JsonConfigStore _store;
         private readonly IPALogger _logger;
         private readonly CoreConfig _config;
+        private readonly string _ownPluginId;
+        private bool _discovered;
 
-        internal ModuleRegistry(JsonConfigStore store, IPALogger logger)
+        internal ModuleRegistry(JsonConfigStore store, IPALogger logger, string ownPluginId)
         {
             _store = store;
             _logger = logger;
+            _ownPluginId = ownPluginId;
             _config = store.Load<CoreConfig>(ConfigName);
             if (store.LastError != null)
             {
@@ -64,10 +67,19 @@ namespace XC.Core.Modules
             Changed?.Invoke();
         }
 
-        /// <summary>Finds IXcModule implementations in the given plugins and configures them.</summary>
-        internal void Discover(IEnumerable<PluginMetadata> plugins)
+        /// <summary>
+        /// Finds IXcModule implementations in all enabled plugins and configures them.
+        /// Runs once; must be called after BSIPA initialized every plugin.
+        /// </summary>
+        internal void EnsureDiscovered()
         {
-            foreach (PluginMetadata plugin in plugins)
+            if (_discovered)
+            {
+                return;
+            }
+
+            _discovered = true;
+            foreach (PluginMetadata plugin in PluginManager.EnabledPlugins.Where(p => p.Id != _ownPluginId))
             {
                 if (plugin.Assembly == null)
                 {
@@ -79,13 +91,31 @@ namespace XC.Core.Modules
                     AddModule(type, plugin);
                 }
             }
+
+            _logger.Info($"Found {_modules.Count} XC module(s).");
+        }
+
+        /// <summary>Runs every installer declared for <paramref name="location"/>.</summary>
+        internal void RunInstallers(InstallLocation location, DiContainer container)
+        {
+            EnsureDiscovered();
+            foreach (ModuleDescriptor descriptor in _modules)
+            {
+                foreach ((InstallLocation installerLocation, Type installerType) in descriptor.Installers)
+                {
+                    if (installerLocation == location)
+                    {
+                        RunInstaller(descriptor, installerType, container);
+                    }
+                }
+            }
         }
 
         /// <summary>
         /// Runs one module installer in <paramref name="container"/> if the module is enabled.
         /// Exceptions disable only this module (AGENTS.md rule 11).
         /// </summary>
-        internal void RunInstaller(ModuleDescriptor descriptor, Type installerType, DiContainer container)
+        private void RunInstaller(ModuleDescriptor descriptor, Type installerType, DiContainer container)
         {
             if (descriptor.State != ModuleState.Enabled)
             {
