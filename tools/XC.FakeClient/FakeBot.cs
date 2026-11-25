@@ -101,6 +101,19 @@ namespace XC.FakeClient
             Suggestion = new Suggestion { Level = HostSelection(levelId, songName), HasModifiers = true, Modifiers = ModifierFlags.NoFail },
         });
 
+        public void SendAvatarLook(string encoded)
+        {
+            var look = new AvatarLook();
+            foreach (string part in encoded.Split(';'))
+            {
+                string[] pieces = part.Split(':');
+                byte[] data = Enumerable.Range(0, pieces[1].Length / 2).Select(i => Convert.ToByte(pieces[1].Substring(i * 2, 2), 16)).ToArray();
+                look.Entries.Add((uint.Parse(pieces[0], System.Globalization.CultureInfo.InvariantCulture), data));
+            }
+
+            Connection.Send(new SetAvatarLookPacket { Look = look });
+        }
+
         public void Join(string roomCode, string hostKey, string[] mods)
         {
             var modList = new ClientModsPacket();

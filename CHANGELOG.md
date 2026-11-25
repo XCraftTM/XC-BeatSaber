@@ -5,6 +5,7 @@
 - `LocalClock` lief auf Linux nach ~107 Tagen Uptime über (negative Zeit): Bots schickten keine Live-Scores. Jetzt überlauffreie Umrechnung + Tests.
 
 ### Neu
+- Original-Avatare: andere Spieler erscheinen mit ihrem im Spiel eingestellten Avatar (Pakete `SetAvatarLook` 7, `PlayerAvatarLook` 35).
 - Vorschläge wie im Original: Gäste schlagen Song/Modifier vor (Pakete `Suggest` 33, `PlayerSuggestion` 34), der Host übernimmt sie in der Spielerliste.
 - Ergebnis-Screen: doppeltes „Results“ (Titelleiste + Ansicht) behoben.
 - `deploy/docker-compose.yml` für den Rootserver, Kompatibilitätstests mit 13 Fremd-Mods.

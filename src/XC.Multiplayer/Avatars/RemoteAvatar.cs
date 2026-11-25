@@ -17,7 +17,7 @@ namespace XC.Multiplayer.Avatars
         private const float SaberLengthMetres = 1.0f;
         private const float SaberThicknessMetres = 0.035f;
         private const float SmoothingPerSecond = 15f;
-        private static readonly Vector3 NameOffset = new Vector3(0f, 0.3f, 0f);
+        private static readonly Vector3 NameOffset = new Vector3(0f, 0.5f, 0f);   // above the game avatar's hair
         private static readonly Vector2 NameScreenSize = new Vector2(40f, 8f);
 
         private readonly GameObject _root;
@@ -25,6 +25,8 @@ namespace XC.Multiplayer.Avatars
         private readonly Transform _left;
         private readonly Transform _right;
         private readonly FloatingScreen _nameScreen;
+        private Game.Abstractions.IAvatarView? _gameAvatar;
+        private bool _gameAvatarRequested;
 
         public RemoteAvatar(string name, Material material, Color headColor, Color leftColor, Color rightColor)
         {
@@ -42,6 +44,21 @@ namespace XC.Multiplayer.Avatars
             text.fontSize = 4f;
         }
 
+        /// <summary>The root all parts (and the game avatar) hang under.</summary>
+        public Transform Root => _root.transform;
+
+        /// <summary>True once creating the game avatar was started (only tried once).</summary>
+        public bool GameAvatarRequested => _gameAvatarRequested;
+
+        public void MarkGameAvatarRequested() => _gameAvatarRequested = true;
+
+        /// <summary>Uses the game's own avatar for head/body/hands; the head cube is hidden.</summary>
+        public void AttachGameAvatar(Game.Abstractions.IAvatarView view)
+        {
+            _gameAvatar = view;
+            _head.GetChild(0).gameObject.SetActive(false);
+        }
+
         /// <summary>Places the avatar's play space in the local scene.</summary>
         public void SetAnchor(Vector3 position, Quaternion rotation)
         {
@@ -57,13 +74,18 @@ namespace XC.Multiplayer.Avatars
             Follow(_head, pose.Head, t);
             Follow(_left, pose.LeftHand, t);
             Follow(_right, pose.RightHand, t);
+            _gameAvatar?.SetPose(_head.localPosition, _head.localRotation, _left.localPosition, _left.localRotation, _right.localPosition, _right.localRotation);
 
             // The name tag floats above the head and turns to the local player.
             _nameScreen.transform.position = _head.position + NameOffset;
             _nameScreen.transform.rotation = Quaternion.LookRotation(_nameScreen.transform.position - viewer.position);
         }
 
-        public void Destroy() => Object.Destroy(_root);
+        public void Destroy()
+        {
+            _gameAvatar?.Destroy();
+            Object.Destroy(_root);
+        }
 
         private Transform CreatePart(string name, PrimitiveType type, Vector3 scale, Vector3 meshOffset, Material material, Color color)
         {

@@ -150,6 +150,22 @@ namespace XC.Protocol.Serialization
             return text;
         }
 
+        /// <summary>Reads a byte array written by XcWriter.WriteBytes (at most <paramref name="maxBytes"/>).</summary>
+        public byte[] ReadBytes(int maxBytes)
+        {
+            int length = ReadUShort();
+            if (length > maxBytes)
+            {
+                throw new XcProtocolException($"Byte array has {length} bytes, limit is {maxBytes}.");
+            }
+
+            Require(length);
+            var result = new byte[length];
+            Buffer.BlockCopy(_data, _position, result, 0, length);
+            _position += length;
+            return result;
+        }
+
         /// <summary>Reads a byte and checks that it is a defined value of enum <typeparamref name="TEnum"/>.</summary>
         public TEnum ReadEnum<TEnum>() where TEnum : struct, Enum
         {

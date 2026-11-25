@@ -92,6 +92,9 @@ So ruft das Spiel es selbst auf (`SinglePlayerLevelSelectionFlowCoordinator`): `
 ## H8 Posen (Phase 5)
 - Kopf: `Camera.main.transform`. Hände: `VRController` (HMLib) mit `node` (`XRNode.LeftHand/RightHand`, UnityEngine.XRModule), `position`, `rotation`; nur aktive Controller zählen (Menü und Level haben eigene). **Genutzt:** `Game/V1_40_8/PoseSource`. Darstellung mit `GameObject.CreatePrimitive` (Collider entfernt, UnityEngine.PhysicsModule) und Shader `Sprites/Default` (im Spiel vorhanden, glüht durch Bloom; `Custom/SimpleLit`/`Custom/Glowing`/`Unlit/Color` sind per `Shader.Find` nicht verfügbar). Verified 1.40.8.
 
+## H8a Original-Avatare
+- `BeatSaber.AvatarCore.AvatarSystemCollection` (im Menü-Container, wird in `MenuAvatarCapture` für Levels festgehalten): `anyAvatarCreated`, `GetMultiplayerAvatarsData(PlayerData.selectedAvatarSystemTypeId)`, `GetAvatarSystem(uint)`. `IAvatarSystem.InstantiateAvatar(AvatarDisplayContext.MultiplayerGameplay, 0, null)` → `Avatar` (`SetVisualDataProvider(new StaticAvatarVisualDataProvider(MultiplayerAvatarsData))`). Pose: `BeatSaber.BeatAvatarSDK.BeatAvatarPoseController.UpdateTransforms(headPos, lPos, rPos, headRot, lRot, rRot)` (lokal zur Avatar-Wurzel). Änderungen: `AvatarDataModel.didChangeAvatarDataEvent`. `MultiplayerAvatarsData(List<MultiplayerAvatarData(uint, byte[])>, IEnumerable<uint>)` (GameplayCore). Keine Vanilla-Sitzung nötig. **Genutzt:** `Game/V1_40_8/VanillaAvatars`. Verified 1.40.8.
+
 ## H8b Zuschauen (#3)
 - Eigene Säbel ausblenden: `SaberModelController` (Main) → `gameObject.SetActive(false)` (Modell + Trail), die `Saber`-Logik bleibt aktiv. Noten weg über den Zen-Modus (`GameplayModifiers.zenMode`). **Genutzt:** `Game/V1_40_8/SpectatorView`. Verified 1.40.8.
 

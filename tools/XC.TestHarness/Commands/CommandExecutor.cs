@@ -60,6 +60,7 @@ namespace XC.TestHarness.Commands
             "select-level" => SelectLevel(command),
             "back" => Back(),
             "click-cell-button" => ClickCellButton(command),
+            "avatar-look" => AvatarLook(),
             _ => throw new ArgumentException($"Unknown action '{command.Action}'."),
         };
 
@@ -130,6 +131,36 @@ namespace XC.TestHarness.Commands
 
             setting.EnterPressed(value);
             return new JObject { ["value"] = value };
+        }
+
+        private System.Threading.Tasks.Task<MultiplayerAvatarsData>? _avatarLookTask;
+
+        /// <summary>
+        /// The local player's real avatar data as hex ("hash:hex;…"), for bots in avatar tests.
+        /// Asynchronous in the game, so the first call starts it and later calls return it.
+        /// </summary>
+        private JObject AvatarLook()
+        {
+            if (_avatarLookTask == null)
+            {
+                if (!_host.Contexts.TryGetValue(HarnessHost.MenuContext, out Zenject.DiContainer? menu))
+                {
+                    throw new InvalidOperationException("Not in the main menu.");
+                }
+
+                var collection = menu.Resolve<BeatSaber.AvatarCore.AvatarSystemCollection>();
+                string selected = menu.Resolve<PlayerDataModel>().playerData.selectedAvatarSystemTypeId;
+                _avatarLookTask = collection.GetMultiplayerAvatarsData(selected);
+            }
+
+            if (!_avatarLookTask.IsCompleted)
+            {
+                return new JObject { ["ready"] = false };
+            }
+
+            string hex = string.Join(";", _avatarLookTask.Result.multiplayerAvatarsData
+                .Select(e => e.avatarTypeIdentifierHash + ":" + BitConverter.ToString(e.data).Replace("-", string.Empty)));
+            return new JObject { ["ready"] = true, ["look"] = hex };
         }
 
         /// <summary>

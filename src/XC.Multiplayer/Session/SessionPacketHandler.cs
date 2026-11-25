@@ -69,6 +69,9 @@ namespace XC.Multiplayer.Session
                 case RoomSettingsPacket settings:
                     room.Settings = settings.Settings;
                     break;
+                case PlayerAvatarLookPacket look:
+                    room.SetAvatarLook(look.PlayerId, look.Look);
+                    break;
                 case PlayerSuggestionPacket suggestion:
                     room.SetSuggestion(suggestion.PlayerId, suggestion.Suggestion);
                     break;

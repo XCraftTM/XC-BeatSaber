@@ -88,6 +88,7 @@ Die Spalte „Max. Payload" ist eine obere Schranke (alle Strings voll, 3-Byte-U
 | 4 | [`PingPacket`](#ping) | Client → server | ReliableUnordered |
 | 5 | [`PongPacket`](#pong) | Server → client | ReliableUnordered |
 | 6 | [`ClientModsPacket`](#clientmods) | Client → server | ReliableOrdered |
+| 7 | [`SetAvatarLookPacket`](#setavatarlook) | Client → server | ReliableOrdered |
 | 20 | [`JoinRoomPacket`](#joinroom) | Client → server | ReliableOrdered |
 | 21 | [`RoomStatePacket`](#roomstate) | Server → client | ReliableOrdered |
 | 22 | [`PlayerJoinedPacket`](#playerjoined) | Server → clients | ReliableOrdered |
@@ -103,6 +104,7 @@ Die Spalte „Max. Payload" ist eine obere Schranke (alle Strings voll, 3-Byte-U
 | 32 | [`RoomRulesPacket`](#roomrules) | Host → server (request), server → clients (confirmed) | ReliableOrdered |
 | 33 | [`SuggestPacket`](#suggest) | Client → server | ReliableOrdered |
 | 34 | [`PlayerSuggestionPacket`](#playersuggestion) | Server → clients | ReliableOrdered |
+| 35 | [`PlayerAvatarLookPacket`](#playeravatarlook) | Server → clients | ReliableOrdered |
 | 60 | [`StartRequestPacket`](#startrequest) | Host → server | ReliableOrdered |
 | 61 | [`LoadLevelPacket`](#loadlevel) | Server → clients | ReliableOrdered |
 | 62 | [`LevelLoadedPacket`](#levelloaded) | Client → server | ReliableOrdered |
@@ -378,6 +380,7 @@ Final result of the sender. The server ignores PlayerId/PlayerName in it and fil
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `Result` | `Suggestion` | `Level` (bool + LevelSelection), `HasModifiers` bool, `Modifiers` uint32, `SongSpeed` byte |
+| `AvatarLook` | uint16 Anzahl (≤ 4) + je `uint` TypeHash + Bytes (uint16 Länge, ≤ 1024) |
 | `PlayerPose` | `Head`, `LeftHand`, `RightHand`: je float[7] = Position xyz + Rotation xyzw (Meter, Unity-Achsen, im eigenen Spielbereich), 84 Bytes |
 | `PlayerResult` | Final result. |
 
@@ -406,6 +409,10 @@ IDs der aktivierten BSIPA-Plugins (≤ 200, je ≤ 48 Zeichen). Wird nach `Welco
 ### Suggest / PlayerSuggestion
 
 **Id** 33 / 34 · **Version** 1 · **Kanal** ReliableOrdered. `Suggestion` = optionales `LevelSelection` + optionale Modifier (`HasModifiers`, `ModifierFlags`, `SongSpeed`). Jeder Spieler darf in der Lobby einen Vorschlag machen (ersetzt den vorherigen, leer = löschen); der Server schickt ihn als `PlayerSuggestion` an alle (auch an den Absender). Wer beitritt, bekommt die bestehenden Vorschläge nach dem `RoomState`. Nach jeder Runde löscht der Server alle Vorschläge. Außerhalb der Lobby: `InvalidState`.
+
+### SetAvatarLook / PlayerAvatarLook
+
+**Id** 7 / 35 · **Version** 1 · **Kanal** ReliableOrdered. `AvatarLook` = bis zu 4 Einträge (`uint` Avatar-System-Hash + Bytes ≤ 1024) – die Avatar-Daten des Spiels, für XC undurchsichtig. Der Client sendet sie nach dem Verbinden und bei Änderungen; der Server merkt sie sich pro Verbindung, verteilt sie im Raum und tauscht sie beim Beitritt in beide Richtungen aus.
 
 ### JoinRound
 

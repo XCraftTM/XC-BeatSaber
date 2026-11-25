@@ -164,11 +164,26 @@ namespace XC.Protocol.Tests
                     return new SuggestPacket { Suggestion = new Suggestion { Level = Selection(max), HasModifiers = true, Modifiers = ModifierFlags.NoFail, SongSpeed = SongSpeed.Faster } };
                 case PacketId.PlayerSuggestion:
                     return new PlayerSuggestionPacket { PlayerId = 4, Suggestion = new Suggestion { Level = Selection(max) } };
+                case PacketId.SetAvatarLook:
+                    return new SetAvatarLookPacket { Look = Look(max) };
+                case PacketId.PlayerAvatarLook:
+                    return new PlayerAvatarLookPacket { PlayerId = 2, Look = Look(max) };
                 case PacketId.JoinRound:
                     return new JoinRoundPacket();
                 default:
                     throw new ArgumentOutOfRangeException(nameof(id), id, "Add a sample for this packet.");
             }
+        }
+
+        private static AvatarLook Look(bool max)
+        {
+            var look = new AvatarLook();
+            for (int i = 0; i < (max ? AvatarLook.MaxEntries : 1); i++)
+            {
+                look.Entries.Add((0xDEADBEEF + (uint)i, new byte[max ? AvatarLook.MaxEntryBytes : 200]));
+            }
+
+            return look;
         }
 
         private static PlayerPose SamplePose() => new PlayerPose

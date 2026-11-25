@@ -41,6 +41,9 @@ namespace XC.Server.Hub
         /// <summary>Enabled BSIPA plugin ids reported by the client (ClientMods, #5).</summary>
         public HashSet<string> ModIds { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>Avatar look reported by the client (opaque game data), or null.</summary>
+        public AvatarLook? AvatarLook { get; set; }
+
         /// <summary>Number of undecodable packets received.</summary>
         public int InvalidPacketCount { get; set; }
     }

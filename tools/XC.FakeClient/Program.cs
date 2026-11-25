@@ -163,6 +163,11 @@ namespace XC.FakeClient
                 bot.Connect(host, port);
                 bots.Add(bot);
                 await WaitUntilAsync(bots, () => bot.Connection.State == ConnectionState.Connected, "connect", token);
+                if (options.AvatarLook != null)
+                {
+                    bot.SendAvatarLook(options.AvatarLook);
+                }
+
                 bot.Join(roomCode, isCreator ? hostKey : string.Empty, options.Mods);
                 await WaitUntilAsync(bots, () => bot.InRoom, "join", token);
                 if (options.SuggestLevelId != null)

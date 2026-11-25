@@ -207,6 +207,15 @@ namespace XC.Server.Hub
                 case ClientModsPacket mods:
                     HandleClientMods(session, mods);
                     break;
+                case SetAvatarLookPacket look:
+                    session.AvatarLook = look.Look;
+                    if (session.RoomCode != null)
+                    {
+                        _rooms.Find(session.RoomCode)?.Broadcast(
+                            new PlayerAvatarLookPacket { PlayerId = session.SessionId, Look = look.Look }, exceptPlayerId: session.SessionId);
+                    }
+
+                    break;
                 default:
                     RouteRoomPacket(session, packet);
                     break;

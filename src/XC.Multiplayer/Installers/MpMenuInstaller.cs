@@ -21,6 +21,7 @@ namespace XC.Multiplayer.Installers
             Container.BindInterfacesTo<MapAvailabilityReporter>().AsSingle();
             Container.Bind<ILobbyMusic>().To<LobbyMusic>().AsSingle();
             Container.BindInterfacesTo<LobbyMusicController>().AsSingle();
+            Container.BindInterfacesTo<MenuAvatarCapture>().AsSingle();
             Container.BindInterfacesTo<Avatars.AvatarRenderer>().AsSingle().WithArguments(false);
 
             // Lobby UI built from the game's own multiplayer screens (Game/V1_40_8/Ui).

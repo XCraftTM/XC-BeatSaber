@@ -115,6 +115,20 @@ namespace XC.Protocol.Serialization
             Length += bytes.Length;
         }
 
+        /// <summary>Writes a byte array with a ushort length prefix (at most <paramref name="maxBytes"/>).</summary>
+        public void WriteBytes(byte[] value, int maxBytes)
+        {
+            if (value.Length > maxBytes)
+            {
+                throw new XcProtocolException($"Byte array has {value.Length} bytes, limit is {maxBytes}.");
+            }
+
+            WriteUShort((ushort)value.Length);
+            EnsureCapacity(value.Length);
+            Buffer.BlockCopy(value, 0, _buffer, Length, value.Length);
+            Length += value.Length;
+        }
+
         /// <summary>
         /// Writes a list count. Throws if it exceeds <paramref name="maxCount"/>,
         /// mirroring <see cref="XcReader.ReadCount"/>.

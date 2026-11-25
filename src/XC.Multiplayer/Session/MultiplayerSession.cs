@@ -36,15 +36,22 @@ namespace XC.Multiplayer.Session
         private readonly MainThreadQueue _mainThread = new MainThreadQueue();
         private readonly ServerApiClient _api = new ServerApiClient();
         private readonly IPlatformUserModel? _platformUser;
+        private readonly Game.Abstractions.IVanillaAvatars? _avatars;
 
         private XcConnection? _connection;
         private (string Code, string HostKey)? _pendingJoin;
         private UserInfo? _userInfo;
 
         public MultiplayerSession(IXcModuleState<MultiplayerModule> state, SiraLog log, JsonConfigStore configStore,
-            [InjectOptional] IPlatformUserModel? platformUser)
+            [InjectOptional] IPlatformUserModel? platformUser, [InjectOptional] Game.Abstractions.IVanillaAvatars? avatars)
             : base(state)
         {
+            _avatars = avatars;
+            if (avatars != null)
+            {
+                avatars.LocalLookChanged += () => _ = SendAvatarLookAsync();
+            }
+
             _log = log;
             _configStore = configStore;
             _platformUser = platformUser;
@@ -313,6 +320,7 @@ namespace XC.Multiplayer.Session
                 .Where(id => !SoftDisabledModIds.Contains(id, StringComparer.OrdinalIgnoreCase))
                 .Take(ClientModsPacket.MaxMods));
             _connection?.Send(mods);
+            _ = SendAvatarLookAsync();
 
             if (_pendingJoin is (string code, string hostKey))
             {
@@ -439,6 +447,28 @@ namespace XC.Multiplayer.Session
             LastError = message;
             Status = SessionStatus.Offline;
             NotifyChanged();
+        }
+
+        /// <summary>Sends the local avatar look so others can show the game avatar (vanilla look).</summary>
+        private async Task SendAvatarLookAsync()
+        {
+            if (_avatars == null || !_avatars.IsAvailable || _connection == null)
+            {
+                return;
+            }
+
+            try
+            {
+                AvatarLook? look = await _avatars.GetLocalLookAsync();
+                if (look != null && look.Entries.Count > 0)
+                {
+                    _connection?.Send(new SetAvatarLookPacket { Look = look });
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"Could not read the own avatar: {ex.Message}");
+            }
         }
 
         private async Task RefreshUserInfoAsync()

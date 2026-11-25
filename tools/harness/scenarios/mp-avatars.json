@@ -1,6 +1,6 @@
 {
   "name": "mp-avatars",
-  "description": "Phase 5: bots send poses; the game shows them as avatars in the lobby (half circle) and in the level (beside the track).",
+  "description": "Phase 5: bots send poses and the game's real avatar look; the game shows them as its own avatars (BeatAvatar) in the lobby and the level.",
   "steps": [
     {
       "name": "main menu",
@@ -78,12 +78,21 @@
       "text": "Close"
     },
     {
+      "name": "read the game's own avatar look",
+      "capture_avatar_look": "look",
+      "timeout": 20
+    },
+    {
       "name": "two bots join",
       "spawn_bots": {
         "room": "${code}",
         "count": 2,
         "song_sec": 60,
-        "name": "Bot"
+        "name": "Bot",
+        "args": [
+          "--avatar-look",
+          "${look}"
+        ]
       }
     },
     {
@@ -100,6 +109,11 @@
       "name": "avatars appear in the lobby",
       "expect_log": "Avatar created for Bot1 \\(menu\\)",
       "timeout": 10
+    },
+    {
+      "name": "game avatars in the lobby",
+      "expect_log": "Game avatar shown for Bot1 \\(menu\\)",
+      "timeout": 20
     },
     {
       "name": "shader in use",
@@ -167,6 +181,11 @@
       "name": "avatars beside the track",
       "expect_log": "Avatar created for Bot1 \\(level\\)",
       "timeout": 15
+    },
+    {
+      "name": "game avatars in the level",
+      "expect_log": "Game avatar shown for Bot1 \\(level\\)",
+      "timeout": 20
     },
     {
       "sleep": 4

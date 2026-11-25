@@ -30,6 +30,7 @@ tools/harness/xcharness.py  ──schreibt──►  <Spiel>/UserData/XC.TestHar
 | `set-input` | `value` | schreibt in das sichtbare Spiel-Eingabefeld (z. B. Original-Code-Eingabe) und löst die Änderung aus |
 | `select-level` | `levelId` | wählt ein Level im sichtbaren Original-Song-Browser |
 | `click-cell-button` | `text`, `field` | klickt in der sichtbaren Tabellenzeile mit `text` den Knopf im privaten Feld `field` (z. B. `_useBeatmapButton` der Original-Spielerliste) |
+| `avatar-look` | – | eigenes Avatar-Aussehen des Spiels als `hash:hex;…` (asynchron: erst `ready=false`, dann der Wert) |
 | `back` | – | drückt den Zurück-Knopf (Handler des aktiven FlowCoordinators) |
 | `start-level` | `levelId`, `characteristic` (Standard), `difficulty` (Normal), `startTimeSec`, `noFail` (true) | startet ein Solo-Level wie die Song-Auswahl (game-hooks H2); das Ergebnis landet in `state.lastLevelResult` |
 
@@ -65,7 +66,7 @@ Voraussetzungen: Sealskin „Gaming Desktop" läuft, Steam ist darin angemeldet 
 | `mp-rules.json` | #5: Bots melden IntroSkip, Host verbietet es → Bots markiert + nicht ready, Server verweigert Ready; Regel aufheben → Bots wieder ready | ✅ 25.11.2026 |
 | `mp-round.json` | Multiplayer-MVP: Raum erstellen, 2 Bots treten bei, Song wählen, alle bereit, synchroner Start (Song gehalten → freigegeben), Level verlassen, Ergebnisse, keine Fehler | ✅ 25.11.2026 |
 | `mp-jump-in.json` | #4 + #6: zwei Bots spielen schon, das Spiel tritt per Code bei, hört die Lobby-Musik an der Rundenposition und steigt mitten im Song ein (Practice-Start, Freigabe an der gemeinsamen Position) | ✅ 25.11.2026 |
-| `mp-avatars.json` | Phase 5: Bots senden Posen; Avatare erscheinen in Lobby und Level (Log + Screenshots) | ✅ 25.11.2026 |
+| `mp-avatars.json` | Phase 5: Bots senden Posen und das echte Avatar-Aussehen des Spiels; Original-Avatare erscheinen in Lobby und Level | ✅ 25.11.2026 |
 | `mp-spectate.json` | #3 Stufe A: Bots spielen, das Spiel tritt bei, schaut zu (Avatar vorne-links, keine Noten), schaltet mit *Next* auf den zweiten Spieler | ✅ 25.11.2026 |
 | `mp-introskip.json` | #5 Soft-Disable: Spiel mit installiertem IntroSkip, Host verbietet es → XC neutralisiert IntroSkip, Spieler nicht blockiert, IntroSkip im Level übersprungen | ✅ 25.11.2026 |
 | `mp-suggest.json` | Bot schlägt Song + No Fail vor, Host übernimmt beides über die Original-Spielerliste | ✅ 25.11.2026 |

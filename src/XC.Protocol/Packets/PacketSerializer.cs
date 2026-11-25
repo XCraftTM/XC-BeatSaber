@@ -91,6 +91,7 @@ namespace XC.Protocol.Packets
             Register(() => new PingPacket());
             Register(() => new PongPacket());
             Register(() => new ClientModsPacket());
+            Register(() => new SetAvatarLookPacket());
 
             Register(() => new JoinRoomPacket());
             Register(() => new RoomStatePacket());
@@ -107,6 +108,7 @@ namespace XC.Protocol.Packets
             Register(() => new RoomRulesPacket());
             Register(() => new SuggestPacket());
             Register(() => new PlayerSuggestionPacket());
+            Register(() => new PlayerAvatarLookPacket());
 
             Register(() => new StartRequestPacket());
             Register(() => new LoadLevelPacket());

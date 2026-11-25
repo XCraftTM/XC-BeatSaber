@@ -97,6 +97,17 @@ namespace XC.Server.Rooms
 
             _sink.Send(member.PlayerId, BuildState());
 
+            // Avatar looks in both directions (they are not part of RoomState).
+            foreach (RoomMember other in _members.Where(m => m != member && m.Session.AvatarLook != null))
+            {
+                _sink.Send(member.PlayerId, new PlayerAvatarLookPacket { PlayerId = other.PlayerId, Look = other.Session.AvatarLook! });
+            }
+
+            if (session.AvatarLook != null)
+            {
+                Broadcast(new PlayerAvatarLookPacket { PlayerId = member.PlayerId, Look = session.AvatarLook }, exceptPlayerId: member.PlayerId);
+            }
+
             // RoomState has no suggestions; the joiner gets the current ones separately.
             foreach (RoomMember other in _members.Where(m => m != member && !m.Suggestion.IsEmpty))
             {

@@ -35,6 +35,8 @@ namespace XC.FakeClient
 
         public string? SuggestLevelId { get; private set; }
 
+        public string? AvatarLook { get; private set; }
+
         public int TimeoutSec { get; private set; } = 60;
 
         public static string Usage =>
@@ -55,6 +57,7 @@ namespace XC.FakeClient
   --min-players <n>   Host bot starts only with at least n players (idle mode, default 1)
   --mods <a,b>        Mod ids the bots report as enabled (room rules tests)
   --suggest <id>      After joining, suggest this level (Normal, No Fail) to the host
+  --avatar-look <x>   Avatar look to send, ""hash:hex;hash:hex"" (from the harness 'avatar-look')
   --verbose           More logging";
 
         public static FakeClientOptions Parse(string[] args)
@@ -82,6 +85,7 @@ namespace XC.FakeClient
                     case "--min-players": options.MinPlayers = Math.Max(1, NextInt()); break;
                     case "--mods": options.Mods = Next().Split(','); break;
                     case "--suggest": options.SuggestLevelId = Next(); break;
+                    case "--avatar-look": options.AvatarLook = Next(); break;
                     default: throw new ArgumentException($"Unknown option {args[i]}.");
                 }
             }

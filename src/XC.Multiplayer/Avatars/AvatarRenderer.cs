@@ -36,15 +36,18 @@ namespace XC.Multiplayer.Avatars
         private static readonly string[] ShaderCandidates = { "Custom/SimpleLit", "Custom/Glowing", "Unlit/Color", "Sprites/Default", "UI/Default" };
 
         private readonly MultiplayerSession _session;
+        private readonly Game.Abstractions.IVanillaAvatars _gameAvatars;
         private readonly SiraLog _log;
         private readonly bool _inLevel;
         private readonly Dictionary<int, RemoteAvatar> _avatars = new Dictionary<int, RemoteAvatar>();
         private Material? _material;
         private bool _active;
 
-        public AvatarRenderer(IXcModuleState<MultiplayerModule> state, MultiplayerSession session, SiraLog log, bool inLevel) : base(state)
+        public AvatarRenderer(IXcModuleState<MultiplayerModule> state, MultiplayerSession session, Game.Abstractions.IVanillaAvatars gameAvatars,
+            SiraLog log, bool inLevel) : base(state)
         {
             _session = session;
+            _gameAvatars = gameAvatars;
             _log = log;
             _inLevel = inLevel;
         }
@@ -93,12 +96,43 @@ namespace XC.Multiplayer.Avatars
                 _log.Info($"Avatar created for {room.NameOf(playerId)} ({(_inLevel ? "level" : "menu")}).");
             }
 
+            if (!avatar.GameAvatarRequested && _gameAvatars.IsAvailable && room.AvatarLooks.TryGetValue(playerId, out AvatarLook? look))
+            {
+                avatar.MarkGameAvatarRequested();
+                _ = AttachGameAvatarAsync(avatar, look, room.NameOf(playerId));
+            }
+
             avatar.SetVisible(fresh);
             if (fresh)
             {
                 (Vector3 position, Quaternion rotation) = Anchor(slot);
                 avatar.SetAnchor(position, rotation);
                 avatar.Apply(sample.Pose, Time.deltaTime, viewer);
+            }
+        }
+
+        private async System.Threading.Tasks.Task AttachGameAvatarAsync(RemoteAvatar avatar, AvatarLook look, string name)
+        {
+            try
+            {
+                Game.Abstractions.IAvatarView? view = await _gameAvatars.CreateAsync(look, avatar.Root);
+                if (view == null)
+                {
+                    return;
+                }
+
+                if (!_avatars.ContainsValue(avatar))
+                {
+                    view.Destroy();   // removed while loading
+                    return;
+                }
+
+                avatar.AttachGameAvatar(view);
+                _log.Info($"Game avatar shown for {name} ({(_inLevel ? "level" : "menu")}).");
+            }
+            catch (System.Exception ex)
+            {
+                _log.Warn($"Game avatar for {name} failed, keeping the simple one: {ex.Message}");
             }
         }
 

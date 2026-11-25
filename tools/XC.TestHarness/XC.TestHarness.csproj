@@ -38,5 +38,7 @@
     <Reference Include="IPA.Loader" HintPath="$(IpaManagedDir)/IPA.Loader.dll" Private="false" />
     <Reference Include="BSML" HintPath="$(BeatSaberDir)/Plugins/BSML.dll" Private="false" />
     <Reference Include="SiraUtil" HintPath="$(BeatSaberDir)/Plugins/SiraUtil.dll" Private="false" />
+    <Reference Include="BeatSaber.AvatarCore" HintPath="$(BeatSaberManaged)/BeatSaber.AvatarCore.dll" Private="false" />
+    <Reference Include="BGNetCore" HintPath="$(BeatSaberManaged)/BGNetCore.dll" Private="false" />
   </ItemGroup>
 </Project>

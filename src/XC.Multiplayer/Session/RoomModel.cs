@@ -17,6 +17,7 @@ namespace XC.Multiplayer.Session
         private readonly Dictionary<int, ScoreSnapshot> _liveScores = new Dictionary<int, ScoreSnapshot>();
         private readonly HashSet<int> _ruleViolators = new HashSet<int>();
         private readonly Dictionary<int, Suggestion> _suggestions = new Dictionary<int, Suggestion>();
+        private readonly Dictionary<int, AvatarLook> _avatarLooks = new Dictionary<int, AvatarLook>();
         private readonly Dictionary<int, (PlayerPose Pose, float ReceivedTime)> _poses = new Dictionary<int, (PlayerPose, float)>();
 
         internal RoomModel(RoomStatePacket state, int localPlayerId)
@@ -52,6 +53,9 @@ namespace XC.Multiplayer.Session
 
         /// <summary>Mods the room rules forbid (#5).</summary>
         public IReadOnlyList<string> ForbiddenModIds { get; internal set; } = new List<string>();
+
+        /// <summary>Avatar look per player (game avatar data, for vanilla avatars).</summary>
+        public IReadOnlyDictionary<int, AvatarLook> AvatarLooks => _avatarLooks;
 
         /// <summary>Current suggestion per player (level/modifiers for the host).</summary>
         public IReadOnlyDictionary<int, Suggestion> Suggestions => _suggestions;
@@ -89,6 +93,7 @@ namespace XC.Multiplayer.Session
             _liveScores.Remove(playerId);
             _poses.Remove(playerId);
             _suggestions.Remove(playerId);
+            _avatarLooks.Remove(playerId);
         }
 
         internal void ApplyPlayerState(PlayerStateChangedPacket packet)
@@ -107,6 +112,8 @@ namespace XC.Multiplayer.Session
                 }
             }
         }
+
+        internal void SetAvatarLook(int playerId, AvatarLook look) => _avatarLooks[playerId] = look;
 
         internal void SetSuggestion(int playerId, Suggestion suggestion)
         {

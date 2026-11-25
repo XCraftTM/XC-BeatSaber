@@ -29,6 +29,9 @@ namespace XC.Protocol.Packets
         /// <summary>Client → server: enabled mods (for room rules, #5).</summary>
         ClientMods = 6,
 
+        /// <summary>Client → server: own avatar look.</summary>
+        SetAvatarLook = 7,
+
         /// <summary>Client → server: join a room by code.</summary>
         JoinRoom = 20,
 
@@ -73,6 +76,9 @@ namespace XC.Protocol.Packets
 
         /// <summary>Server → clients: a player's suggestion.</summary>
         PlayerSuggestion = 34,
+
+        /// <summary>Server → clients: a player's avatar look.</summary>
+        PlayerAvatarLook = 35,
 
         /// <summary>Host → server: start the round (optionally forced).</summary>
         StartRequest = 60,

@@ -330,6 +330,15 @@ def run_step(step, log, out_dir, variables=None, bots=None):
                                step.get("timeout", DEFAULT_TIMEOUT_SEC))
         variables[spec["var"]] = re.search(spec["regex"], line).group(1)
         return variables[spec["var"]]
+    if "capture_avatar_look" in step:
+        deadline = time.time() + step.get("timeout", DEFAULT_TIMEOUT_SEC)
+        while time.time() < deadline:
+            data = command("avatar-look")
+            if data.get("ready"):
+                variables[step["capture_avatar_look"]] = data["look"]
+                return data["look"][:40]
+            time.sleep(0.5)
+        raise StepFailed("avatar look not ready")
     if "delete_custom_level" in step:
         # Removes test downloads so the next run downloads again; only folders starting with the given BeatSaver key.
         key = step["delete_custom_level"]
