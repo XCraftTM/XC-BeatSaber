@@ -23,6 +23,12 @@ namespace XC.Multiplayer.Session
         /// <summary>Server time at which song time 0 plays; null until LevelStart arrived.</summary>
         public long? StartTimeServerMs { get; internal set; }
 
+        /// <summary>
+        /// Song position (seconds) the local level starts at: 0 normally, later when
+        /// joining mid-song (#6). The song is released at StartTime + this offset.
+        /// </summary>
+        public float JoinOffsetSec { get; internal set; }
+
         /// <summary>Last live score of the local player (used for accuracy in the result).</summary>
         public ScoreSnapshot? LastScore { get; internal set; }
 

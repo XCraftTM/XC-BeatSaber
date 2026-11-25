@@ -134,6 +134,9 @@ namespace XC.Multiplayer.Session
         /// <summary>Host only: asks the server to change the room settings (it clamps them).</summary>
         public void UpdateSettings(RoomSettings settings) => _connection?.Send(new RoomSettingsPacket { Settings = settings });
 
+        /// <summary>Joins the running round mid-song (#6).</summary>
+        public void JoinRound() => _connection?.Send(new JoinRoundPacket());
+
         public void StartRound(bool force) => _connection?.Send(new StartRequestPacket { Force = force });
 
         public void SendLevelLoaded(bool success) => _connection?.Send(new LevelLoadedPacket { Success = success });
@@ -260,11 +263,23 @@ namespace XC.Multiplayer.Session
                 return;
             }
 
-            Room.Phase = RoomPhase.Loading;
-            Room.LastResults = null;
-            Room.ClearLiveScores();
+            // Must be checked before the phase is overwritten below.
+            bool joiningRunningRound = Room.Phase == RoomPhase.Playing && Room.RoundStartTimeServerMs > 0;
             bool participating = load.ParticipantIds.Contains(Room.LocalPlayerId);
+            if (!joiningRunningRound)
+            {
+                Room.Phase = RoomPhase.Loading;
+                Room.LastResults = null;
+                Room.ClearLiveScores();
+            }
             Round = participating ? new ActiveRound(load.Selection, load.ParticipantIds.ToList(), load.AllowScoreSubmission) : null;
+            if (Round != null && joiningRunningRound)
+            {
+                // Start a bit ahead of the current position so loading does not make us late.
+                float nowSec = (ServerTimeMs - Room.RoundStartTimeServerMs) / 1000f;
+                Round.JoinOffsetSec = System.Math.Max(0f, nowSec + Config.JumpInLoadBufferSec);
+                _log.Info($"Joining the running round at {Round.JoinOffsetSec:F1} s.");
+            }
             NotifyChanged();
             if (Round != null)
             {
@@ -277,6 +292,7 @@ namespace XC.Multiplayer.Session
             if (Room != null)
             {
                 Room.Phase = RoomPhase.Playing;
+                Room.RoundStartTimeServerMs = start.StartTimeServerMs;
             }
 
             if (Round != null)

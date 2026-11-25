@@ -264,7 +264,7 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 - [ ] Erster Soft-Disable-Adapter (IntroSkip)
 
 ### Phase 7 – #6 Einsteigen + #4 Lobby-Musik
-- [ ] „Einsteigen" während eines laufenden Levels (Practice ab synchroner Zeit), Score-Upload aus
+- [x] „Einsteigen" während eines laufenden Levels (Practice ab synchroner Zeit), Score-Upload aus – automatisch getestet (`mp-jump-in`)
 - [ ] Lobby-Musik synchron, Lautstärke/aus
 
 ### Phase 8 – #3 Zuschauen (Live-Replay)

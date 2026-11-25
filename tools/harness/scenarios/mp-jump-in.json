@@ -1,0 +1,131 @@
+{
+  "name": "mp-jump-in",
+  "description": "#6: two bots are already playing; the game joins the room by code, presses 'Join round' and starts at the current song position.",
+  "steps": [
+    {
+      "name": "bots host and start a round",
+      "spawn_bots": {
+        "count": 2,
+        "song_sec": 90,
+        "name": "Host",
+        "args": [
+          "--level",
+          "BeatSaber",
+          "--song-name",
+          "Beat Saber",
+          "--min-players",
+          "2"
+        ]
+      }
+    },
+    {
+      "name": "read room code",
+      "capture_bot_log": {
+        "bots": "Host",
+        "regex": "Created room ([A-Z0-9]{5})",
+        "var": "code"
+      },
+      "timeout": 30
+    },
+    {
+      "name": "bots are playing",
+      "expect_bot_log": "Song starts in",
+      "bots": "Host",
+      "timeout": 30
+    },
+    {
+      "sleep": 8
+    },
+    {
+      "do": "click",
+      "text": "XC"
+    },
+    {
+      "do": "click",
+      "text": "Multiplayer"
+    },
+    {
+      "do": "set-string",
+      "label": "Room code",
+      "value": "${code}"
+    },
+    {
+      "do": "click",
+      "text": "Join room"
+    },
+    {
+      "name": "room is playing, join offered",
+      "expect": {
+        "texts_contain": [
+          "Playing"
+        ],
+        "buttons_contain": "Join round"
+      },
+      "timeout": 20
+    },
+    {
+      "mark_log": true
+    },
+    {
+      "name": "jump in",
+      "do": "click",
+      "text": "Join round"
+    },
+    {
+      "name": "level loads",
+      "expect": {
+        "context": "gameplay"
+      },
+      "timeout": 40
+    },
+    {
+      "name": "practice start ahead of the round",
+      "expect_log": "Joining the running round at \\d+\\.\\d s",
+      "timeout": 10
+    },
+    {
+      "name": "released at the shared position",
+      "expect_log": "Releasing song start \\(\\d{1,2} ms late\\)",
+      "timeout": 30
+    },
+    {
+      "name": "scoreboard shows the bots",
+      "expect": {
+        "texts_match": [
+          "Host1\\s+\\d+",
+          "Host2\\s+\\d+"
+        ]
+      },
+      "timeout": 10
+    },
+    {
+      "do": "screenshot",
+      "file": "jumped-in"
+    },
+    {
+      "do": "pause"
+    },
+    {
+      "sleep": 1
+    },
+    {
+      "do": "click",
+      "text": "Menu"
+    },
+    {
+      "name": "results include the late joiner",
+      "expect": {
+        "texts_contain": [
+          "Results",
+          "XCraftTM",
+          "Host1"
+        ]
+      },
+      "timeout": 90
+    },
+    {
+      "name": "no errors",
+      "expect_no_errors": true
+    }
+  ]
+}

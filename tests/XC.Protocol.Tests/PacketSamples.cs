@@ -128,6 +128,8 @@ namespace XC.Protocol.Tests
                     return p;
                 }
 
+                case PacketId.JoinRound:
+                    return new JoinRoundPacket();
                 default:
                     throw new ArgumentOutOfRangeException(nameof(id), id, "Add a sample for this packet.");
             }

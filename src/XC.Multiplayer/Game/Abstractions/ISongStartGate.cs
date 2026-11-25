@@ -18,14 +18,18 @@ namespace XC.Multiplayer.Game.Abstractions
         /// <summary>Raised once when the level is ready and the song is held.</summary>
         event Action? Held;
 
-        /// <summary>Starts the song; <paramref name="lateBySec"/> &gt; 0 skips ahead to catch up.</summary>
-        void Release(float lateBySec);
-
         /// <summary>
-        /// Jumps to the synchronized position after a pause (E3).
-        /// <paramref name="secondsSinceStart"/> is real time since the server start time.
+        /// Round time (real seconds since the server start time) at which this level's
+        /// audio begins: 0 normally, later for a practice start (joining mid-song).
+        /// Valid while <see cref="IsHolding"/>.
         /// </summary>
-        void Resync(float secondsSinceStart);
+        float LevelStartRoundSec { get; }
+
+        /// <summary>Starts the song at the position matching <paramref name="roundSec"/> (real seconds since the round start).</summary>
+        void ReleaseAtRoundTime(float roundSec);
+
+        /// <summary>Jumps to the position matching <paramref name="roundSec"/>, e.g. after a pause (E3).</summary>
+        void Resync(float roundSec);
 
         /// <summary>Raised when the player resumes after a pause.</summary>
         event Action? Resumed;

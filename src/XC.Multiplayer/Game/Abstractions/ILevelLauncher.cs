@@ -12,6 +12,9 @@ namespace XC.Multiplayer.Game.Abstractions
         /// <paramref name="finished"/> runs after the player is back in the menu.
         /// Returns false if the level is not installed.
         /// </summary>
-        bool Start(LevelSelection selection, Action<LevelOutcome> finished);
+        /// <param name="selection">Level and forced modifiers.</param>
+        /// <param name="startTimeSec">Practice start position; 0 for a normal start.</param>
+        /// <param name="finished">Called after the player is back in the menu.</param>
+        bool Start(LevelSelection selection, float startTimeSec, Action<LevelOutcome> finished);
     }
 }

@@ -18,7 +18,7 @@ namespace XC.Multiplayer.UI
         {
             nameof(StatusText), nameof(ErrorText), nameof(HasError), nameof(IsOffline), nameof(InRoom), nameof(ServerText),
             nameof(RoomText), nameof(PlayersText), nameof(SelectionText), nameof(IsHost), nameof(ReadyText),
-            nameof(ResultsTimeout), nameof(AllowSubmission),
+            nameof(ResultsTimeout), nameof(AllowSubmission), nameof(CanJoinRound),
         };
 
         private MultiplayerSession _session = null!;
@@ -91,6 +91,13 @@ namespace XC.Multiplayer.UI
             get => _session.Room?.Settings.AllowScoreSubmission ?? false;
             set => ChangeSettings(s => s.AllowScoreSubmission = value);
         }
+
+        /// <summary>A round is running without us: offer to jump in (#6).</summary>
+        [UIValue("can-join-round")]
+        public bool CanJoinRound => _session.Room?.Phase == RoomPhase.Playing && _session.Round == null;
+
+        [UIAction("join-round")]
+        private void JoinRound() => _session.JoinRound();
 
         [UIAction("create-room")]
         private void CreateRoom() => _session.CreateRoom();

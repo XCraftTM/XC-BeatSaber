@@ -6,7 +6,7 @@ using XC.Multiplayer.Game.Abstractions;
 namespace XC.Multiplayer.Game.V1_40_8
 {
     /// <summary>
-    /// Holds GameSongController.StartSong until <see cref="Release"/> (see
+    /// Holds GameSongController.StartSong until <see cref="ReleaseAtRoundTime"/> (see
     /// <see cref="Patches.SongStartPatch"/>). While held the level is fully loaded but
     /// the audio time does not advance, so no notes move.
     /// </summary>
@@ -19,6 +19,8 @@ namespace XC.Multiplayer.Game.V1_40_8
         private GameSongController? _controller;
         private float _heldOffsetSec;
         private PauseController? _pause;
+        private float _levelStartSongTime;
+        private float _timeScale = 1f;
 
         public SongStartGate(SiraLog log) => _log = log;
 
@@ -28,9 +30,11 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         public bool IsHolding => _controller != null && !_releasing;
 
+        public float LevelStartRoundSec => _levelStartSongTime / _timeScale;
+
         public void Arm() => _armed = true;
 
-        public void Release(float lateBySec)
+        public void ReleaseAtRoundTime(float roundSec)
         {
             if (_controller == null || _releasing)
             {
@@ -39,20 +43,23 @@ namespace XC.Multiplayer.Game.V1_40_8
 
             _releasing = true;
             _armed = false;
+            float lateBySec = Math.Max(0f, roundSec - LevelStartRoundSec);
             _log.Info($"Releasing song start ({lateBySec * 1000f:F0} ms late).");
-            _controller.StartSong(_heldOffsetSec + Math.Max(0f, lateBySec));
+
+            // StartSong/SeekTo take real seconds after the level's own start position
+            // (AudioTimeSyncController: songTime = startSongTime + offset * timeScale).
+            _controller.StartSong(_heldOffsetSec + lateBySec);
         }
 
-        public void Resync(float secondsSinceStart)
+        public void Resync(float roundSec)
         {
             if (_controller == null)
             {
                 return;
             }
 
-            // SeekTo takes real seconds since the song start (it applies timeScale itself).
-            _controller.SeekTo(_heldOffsetSec + Math.Max(0f, secondsSinceStart));
-            _log.Info($"Resynchronized to {secondsSinceStart:F2} s after the start.");
+            _controller.SeekTo(_heldOffsetSec + Math.Max(0f, roundSec - LevelStartRoundSec));
+            _log.Info($"Resynchronized to {roundSec:F2} s after the start.");
         }
 
         /// <summary>Hooks the pause controller of this level (called once the scene exists).</summary>
@@ -80,6 +87,18 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         private void OnResumed() => Resumed?.Invoke();
 
+        /// <summary>
+        /// Reads where this level's audio starts. A practice start begins
+        /// PracticeSettings.kDelayBeforeStart (1 s) before the chosen position, so it
+        /// must be read from the controller instead of assumed.
+        /// </summary>
+        private void ReadLevelStart()
+        {
+            AudioTimeSyncController? audio = UnityEngine.Object.FindObjectOfType<AudioTimeSyncController>();
+            _levelStartSongTime = audio?.startSongTime ?? 0f;
+            _timeScale = audio != null && audio.timeScale > 0f ? audio.timeScale : 1f;
+        }
+
         /// <summary>Called by the patch; returns true if the start was held.</summary>
         internal bool TryHold(GameSongController controller, float songTimeOffset)
         {
@@ -90,6 +109,7 @@ namespace XC.Multiplayer.Game.V1_40_8
 
             _controller = controller;
             _heldOffsetSec = songTimeOffset;
+            ReadLevelStart();
             AttachPauseController();
             _log.Info("Level ready, holding the song for the synchronized start.");
             Held?.Invoke();

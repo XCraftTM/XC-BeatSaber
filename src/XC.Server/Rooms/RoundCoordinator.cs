@@ -31,6 +31,8 @@ namespace XC.Server.Rooms
         private readonly Dictionary<int, PlayerResult> _results = new Dictionary<int, PlayerResult>();
         private readonly Dictionary<int, string> _participantNames = new Dictionary<int, string>();
         private readonly HashSet<int> _departed = new HashSet<int>();
+        private readonly HashSet<int> _lateJoinersLoading = new HashSet<int>();
+        private LevelSelection? _selection;
 
         private long _loadDeadlineServerMs;
         private long? _resultsDeadlineServerMs;
@@ -55,6 +57,7 @@ namespace XC.Server.Rooms
         public void Start(LevelSelection selection, List<int> participantIds, long nowMs)
         {
             ResetRoundData();
+            _selection = selection;
             _participants.AddRange(participantIds);
             foreach (int id in participantIds)
             {
@@ -75,9 +78,47 @@ namespace XC.Server.Rooms
             _logger.LogInformation("Room {Code}: loading round with {Count} participant(s).", _room.Code, _participants.Count);
         }
 
+        /// <summary>
+        /// A room member joins the running round mid-song (#6). They load the level and
+        /// start at the current song position once they report LevelLoaded.
+        /// </summary>
+        public ErrorCode? OnJoinRound(int playerId)
+        {
+            if (Phase != RoomPhase.Playing || _selection == null || IsActiveParticipant(playerId))
+            {
+                return ErrorCode.InvalidState;
+            }
+
+            _departed.Remove(playerId);
+            _results.Remove(playerId);
+            if (!_participants.Contains(playerId))
+            {
+                _participants.Add(playerId);
+            }
+
+            _participantNames[playerId] = _room.Find(playerId)?.Session.Info.Name ?? string.Empty;
+            _lateJoinersLoading.Add(playerId);
+
+            var load = new LoadLevelPacket
+            {
+                Selection = _selection,
+                LoadDeadlineServerMs = 0,
+                AllowScoreSubmission = false,   // joining mid-song is like practice (E4)
+            };
+            load.ParticipantIds.AddRange(_participants);
+            _room.SendTo(playerId, load);
+            _logger.LogInformation("Room {Code}: player {PlayerId} joins the running round.", _room.Code, playerId);
+            return null;
+        }
+
         /// <summary>A participant reports the load result.</summary>
         public ErrorCode? OnLevelLoaded(int playerId, bool success, long nowMs)
         {
+            if (Phase == RoomPhase.Playing && _lateJoinersLoading.Remove(playerId))
+            {
+                return OnLateJoinerLoaded(playerId, success);
+            }
+
             if (Phase != RoomPhase.Loading || !IsActiveParticipant(playerId))
             {
                 return ErrorCode.InvalidState;
@@ -209,6 +250,22 @@ namespace XC.Server.Rooms
             }
         }
 
+        private ErrorCode? OnLateJoinerLoaded(int playerId, bool success)
+        {
+            if (!success)
+            {
+                DropParticipant(playerId);
+                return null;
+            }
+
+            // Same start time for everybody: the joiner skips ahead, the others just
+            // learn the new participant list (for scoreboards and results).
+            var start = new LevelStartPacket { StartTimeServerMs = StartTimeServerMs };
+            start.ParticipantIds.AddRange(_participants);
+            _room.Broadcast(start);
+            return null;
+        }
+
         private void BeginPlaying(long nowMs)
         {
             Phase = RoomPhase.Playing;
@@ -274,6 +331,8 @@ namespace XC.Server.Rooms
             _results.Clear();
             _participantNames.Clear();
             _departed.Clear();
+            _lateJoinersLoading.Clear();
+            _selection = null;
             _resultsDeadlineServerMs = null;
         }
 

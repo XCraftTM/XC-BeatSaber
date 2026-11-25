@@ -204,6 +204,11 @@ namespace XC.FakeClient
                 return;
             }
 
+            if (_startTimeServerMs == start.StartTimeServerMs)
+            {
+                return;   // same round, only the participant list changed (someone joined mid-song)
+            }
+
             _startTimeServerMs = start.StartTimeServerMs;
             _finishedRound = false;
             _nextScoreLocalMs = long.MinValue;

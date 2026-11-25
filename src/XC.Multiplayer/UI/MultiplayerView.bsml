@@ -19,6 +19,7 @@
     <horizontal spacing='2' child-expand-width='false'>
       <button text='Select song' on-click='select-song' active='~is-host' pref-width='32' />
       <button text='~ready-text' on-click='toggle-ready' pref-width='32' />
+      <button text='Join round' on-click='join-round' active='~can-join-round' pref-width='32' />
       <button text='Leave' on-click='leave' pref-width='26' />
     </horizontal>
     <horizontal spacing='2' child-expand-width='false' active='~is-host'>

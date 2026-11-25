@@ -242,6 +242,53 @@ namespace XC.Server.Tests
         }
 
         [Fact]
+        public void LateJoiner_LoadsAndGetsTheSameStartTime()
+        {
+            var f = ReadyRoom(2);
+            f.Send(1, new StartRequestPacket());
+            f.Send(1, new LevelLoadedPacket { Success = true });
+            f.Send(2, new LevelLoadedPacket { Success = true });
+            long startTime = f.Sink.LastTo<LevelStartPacket>(1).StartTimeServerMs;
+            string code = f.Sink.LastTo<RoomStatePacket>(1).RoomCode;
+            f.Connect(3);
+            f.Send(3, new JoinRoomPacket { RoomCode = code });
+            f.Clock.Advance(20_000);
+
+            f.Send(3, new JoinRoundPacket());
+
+            LoadLevelPacket load = f.Sink.LastTo<LoadLevelPacket>(3);
+            Assert.Equal("Demo", load.Selection.SongName);
+            Assert.False(load.AllowScoreSubmission);
+            Assert.Empty(f.Sink.To<LoadLevelPacket>(1).Skip(1));
+
+            f.Send(3, new LevelLoadedPacket { Success = true });
+            LevelStartPacket start = f.Sink.LastTo<LevelStartPacket>(3);
+            Assert.Equal(startTime, start.StartTimeServerMs);
+            Assert.Equal(new[] { 1, 2, 3 }, start.ParticipantIds);
+            Assert.Equal(new[] { 1, 2, 3 }, f.Sink.LastTo<LevelStartPacket>(1).ParticipantIds);
+
+            // The late joiner is part of the results like everybody else.
+            f.Send(1, new LevelFinishedPacket { Result = Cleared(10) });
+            f.Send(2, new LevelFinishedPacket { Result = Cleared(20) });
+            f.Send(3, new LevelFinishedPacket { Result = Cleared(5) });
+            Assert.Equal(3, f.Sink.LastTo<ResultsPacket>(1).Results.Count);
+        }
+
+        [Fact]
+        public void JoinRound_OutsidePlaying_IsRejected()
+        {
+            var f = ReadyRoom(2);
+            f.Send(2, new JoinRoundPacket());
+            Assert.Equal(ErrorCode.InvalidState, f.ErrorsTo(2).Last());
+
+            f.Send(1, new StartRequestPacket());
+            f.Send(1, new LevelLoadedPacket { Success = true });
+            f.Send(2, new LevelLoadedPacket { Success = true });
+            f.Send(2, new JoinRoundPacket());   // already playing
+            Assert.Equal(ErrorCode.InvalidState, f.ErrorsTo(2).Last());
+        }
+
+        [Fact]
         public void MaxRoundDuration_EndsStuckRound()
         {
             var f = ReadyRoom(1);

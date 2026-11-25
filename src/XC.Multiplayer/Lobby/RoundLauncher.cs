@@ -32,7 +32,7 @@ namespace XC.Multiplayer.Lobby
         private void OnRoundLoading(ActiveRound round)
         {
             _log.Info($"Loading {round.Selection.SongName} [{round.Selection.Level.Difficulty}].");
-            if (_launcher.Start(round.Selection, outcome => OnLevelFinished(round, outcome)))
+            if (_launcher.Start(round.Selection, round.JoinOffsetSec, outcome => OnLevelFinished(round, outcome)))
             {
                 _session.SetInLevel(true);
             }

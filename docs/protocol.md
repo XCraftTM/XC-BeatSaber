@@ -74,7 +74,7 @@ Teilnehmer ── LevelFinished(result) ──► Server
 - Identität in `LevelFinished` (PlayerId/Name) wird vom Server **überschrieben**.
 - Sortierung der Ergebnisse: `Cleared` vor Failed/Quit, dann Score absteigend, dann `DidNotFinish`.
 - Sicherheitsnetz: Runde endet spätestens nach `MaxRoundDurationMin` (30 min).
-- Wer während einer Runde beitritt, sieht im `RoomState` Phase und `RoundStartTimeServerMs` (Grundlage für #6 Einsteigen), ist aber kein Teilnehmer.
+- Wer während einer Runde beitritt, sieht im `RoomState` Phase und `RoundStartTimeServerMs`, ist aber kein Teilnehmer, bis er `JoinRound` schickt (#6).
 
 ## 3. Pakete
 
@@ -107,6 +107,7 @@ Die Spalte „Max. Payload" ist eine obere Schranke (alle Strings voll, 3-Byte-U
 | 65 | [`PlayerScorePacket`](#playerscore) | Server → clients | Sequenced |
 | 66 | [`LevelFinishedPacket`](#levelfinished) | Client → server | ReliableOrdered |
 | 67 | [`ResultsPacket`](#results) | Server → clients | ReliableOrdered |
+| 68 | [`JoinRoundPacket`](#joinround) | Client → server | ReliableOrdered |
 
 ### Hello
 
@@ -381,6 +382,14 @@ Round results. When this arrives, the room is already back in the Lobby phase (#
 | Feld | Typ | Bedeutung |
 |---|---|---|
 | `Results` | uint16 Anzahl + `PlayerResult`[] (≤ MaxPlayersPerRoom) | One entry per participant, best score first. |
+
+### JoinRound
+
+**Id** 68 · **Version** 1 · **Richtung** Client → server · **Kanal** ReliableOrdered · **Klasse** `JoinRoundPacket`
+
+Einsteigen in die laufende Runde (#6). Nur in Phase `Playing` und nur für Raum-Mitglieder, die nicht schon mitspielen (sonst `InvalidState`). Der Server schickt dem Einsteiger `LoadLevel` (`AllowScoreSubmission = false`, wie Practice). Nach dessen `LevelLoaded` schickt er **allen** `LevelStart` mit **unveränderter** Startzeit und neuer Teilnehmerliste. Der Einsteiger erscheint in den Ergebnissen wie alle anderen.
+
+_Keine Felder._
 
 ## 4. Modelle (`XC.Protocol.Models`)
 

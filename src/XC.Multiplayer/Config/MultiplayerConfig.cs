@@ -12,5 +12,11 @@ namespace XC.Multiplayer.Config
 
         /// <summary>Live score update rate sent to the server.</summary>
         public int ScoreSendRateHz { get; set; } = 4;
+
+        /// <summary>
+        /// When joining mid-song (#6) the level starts this many seconds ahead of the
+        /// current position, so loading never makes the player late.
+        /// </summary>
+        public float JumpInLoadBufferSec { get; set; } = 6f;
     }
 }

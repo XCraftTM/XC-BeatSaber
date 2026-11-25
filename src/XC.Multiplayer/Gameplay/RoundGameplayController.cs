@@ -45,10 +45,14 @@ namespace XC.Multiplayer.Gameplay
             }
 
             long nowServerMs = _session.ServerTimeMs;
-            if (!_released && _gate.IsHolding && nowServerMs >= startServerMs)
+
+            // Normally the song is released at the round start; a player who joined
+            // mid-song is released when the round reaches the level's start position.
+            if (!_released && _gate.IsHolding
+                && nowServerMs >= startServerMs + (long)(_gate.LevelStartRoundSec * MillisecondsPerSecond))
             {
                 _released = true;
-                _gate.Release((nowServerMs - startServerMs) / MillisecondsPerSecond);
+                _gate.ReleaseAtRoundTime((nowServerMs - startServerMs) / MillisecondsPerSecond);
             }
 
             if (_released && nowServerMs >= _nextScoreSendServerMs)
@@ -89,7 +93,7 @@ namespace XC.Multiplayer.Gameplay
             if (_gate.IsHolding && !_released)
             {
                 _released = true;
-                _gate.Release(0f);
+                _gate.ReleaseAtRoundTime(_gate.LevelStartRoundSec);
             }
 
             _round = null;

@@ -6,6 +6,7 @@
 
 ### Neu
 - Live-Rangliste im Level (schwebendes Panel).
+- Einsteigen in laufende Runden (#6): Paket `JoinRound` (68), Practice-Start mit exakter Freigabe.
 - Ergebnis-Screen mit „Back to lobby“, Raum-Einstellungen für den Host.
 - `tools/scripts/check_name_clashes.py`: findet Typnamen, die von globalen Spiel-Typen überdeckt werden.
 - `XC.Protocol`: Binär-Serialisierung (`XcWriter`/`XcReader`, Bounds-Checks), 25 Pakete (Handshake, Zeit-Sync, Lobby, Runde), Modelle, `ClockSyncEstimator`.

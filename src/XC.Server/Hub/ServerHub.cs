@@ -232,6 +232,7 @@ namespace XC.Server.Hub
                 LevelLoadedPacket p => room.Round.OnLevelLoaded(id, p.Success, nowMs),
                 ScoreUpdatePacket p => room.Round.OnScore(id, p.Score),
                 LevelFinishedPacket p => room.Round.OnLevelFinished(id, p.Result, nowMs),
+                JoinRoundPacket _ => room.Round.OnJoinRound(id),
                 _ => ErrorCode.InvalidPacket,
             };
 

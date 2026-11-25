@@ -264,6 +264,9 @@ namespace XC.Server.Rooms
         /// <summary>Finds a member by player id.</summary>
         public RoomMember? Find(int playerId) => _members.FirstOrDefault(m => m.PlayerId == playerId);
 
+        /// <summary>Sends a packet to one member.</summary>
+        public void SendTo(int playerId, IXcPacket packet) => _sink.Send(playerId, packet);
+
         /// <summary>Sends a packet to every member except <paramref name="exceptPlayerId"/>.</summary>
         public void Broadcast(IXcPacket packet, int exceptPlayerId = 0)
         {

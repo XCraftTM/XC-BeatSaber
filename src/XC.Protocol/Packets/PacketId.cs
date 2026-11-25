@@ -84,6 +84,9 @@ namespace XC.Protocol.Packets
         LevelFinished = 66,
 
         /// <summary>Server → clients: round results; the room is back in the lobby.</summary>
-        Results = 67
+        Results = 67,
+
+        /// <summary>Client → server: join the running round mid-song (#6).</summary>
+        JoinRound = 68
     }
 }

@@ -24,6 +24,7 @@ namespace XC.Multiplayer.Session
             HostPlayerId = state.HostPlayerId;
             Settings = state.Settings;
             Selection = state.Selection;
+            RoundStartTimeServerMs = state.RoundStartTimeServerMs;
             foreach (RoomPlayer player in state.Players)
             {
                 _players[player.Info.PlayerId] = player;
@@ -43,6 +44,9 @@ namespace XC.Multiplayer.Session
         public RoomSettings Settings { get; internal set; }
 
         public LevelSelection? Selection { get; internal set; }
+
+        /// <summary>Start time of the running round (also known to non-participants), 0 if none.</summary>
+        public long RoundStartTimeServerMs { get; internal set; }
 
         /// <summary>Players in join order (ids ascend with join time on the server).</summary>
         public IEnumerable<RoomPlayer> Players => _players.Values.OrderBy(p => p.Info.PlayerId);

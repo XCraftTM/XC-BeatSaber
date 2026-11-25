@@ -34,7 +34,7 @@ namespace XC.Multiplayer.Game.V1_40_8
             _log = log;
         }
 
-        public bool Start(LevelSelection selection, Action<LevelOutcome> finished)
+        public bool Start(LevelSelection selection, float startTimeSec, Action<LevelOutcome> finished)
         {
             BeatmapLevel? level = _catalog.Find(selection.Level.LevelId);
             BeatmapCharacteristicSO? characteristic = _characteristics.GetBeatmapCharacteristicBySerializedName(selection.Level.Characteristic);
@@ -55,7 +55,8 @@ namespace XC.Multiplayer.Game.V1_40_8
                 level.GetColorScheme(characteristic, difficulty),
                 ModifierMapper.ToGame(selection.Modifiers, selection.SongSpeed),
                 playerData.playerSpecificSettings,
-                null,
+                // Joining mid-song uses the practice start; speed comes from the room modifiers.
+                startTimeSec > 0f ? new PracticeSettings(startTimeSec, 1f) : null,
                 _environments,
                 BackButtonText,
                 false,
