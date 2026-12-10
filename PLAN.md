@@ -295,7 +295,7 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 
 ### Phase 10 – Stabilisierung, Sicherheit & Architektur-Hygiene (Audit 10.12.2026)
 - [x] Paket 1: Server-Korrektheit & Sicherheit (`RoundCoordinator` Quit/Failed-Timeout & Late-Joiner, `Room.RequestStart` Vote-Reihenfolge, `PUT /maps/{hash}` Auth/Limit/Kestrel-50-MB, `LevelRef.CustomLevelHash`-Validierung & Zip-Bomb-Schutz, `_reconnectHosts`-Leak & Host-Reclaim-Absicherung, `UdpTransport`-Loop)
-- [ ] Paket 2: Client-Stabilität & Lifecycle-Leaks (`SpectatorControlsViewController`, `MultiplayerSession`-Disconnect/`RunServerTask`, `RoundGameplayController`-Gate-Freeze, `XC.Core` Live-Toggle/Isolation/`XcConnection.PingMs`, Vanilla-UI-Aufräumen, `Game/V1_40_8`-Adapter-Fixes)
+- [x] Paket 2: Client-Stabilität & Lifecycle-Leaks (`SpectatorControlsViewController`, `MultiplayerSession`-Disconnect/`RunServerTask`, `RoundGameplayController`-Gate-Freeze, `XC.Core` Live-Toggle/Isolation/`XcConnection.PingMs`, Vanilla-UI-Aufräumen, `Game/V1_40_8`-Adapter-Fixes)
 - [ ] Paket 3: VR-Performance & Feinschliff (Zero-Alloc Float-Serialisierung, weniger Per-Frame-Allokationen, `Material`-Cleanup, `PerPlayerDifficulty` auf Bahnen, TMP-Rich-Text-Escaping)
 - [ ] Paket 4: Layout & Architektur (Regel-2-Kapselung für Multi-Version, `XC.LiteNetLib`-Referenz bereinigen, `.gitignore`/`.dockerignore`/Docker-Hardening, Skript-Härtung)
 - [ ] Paket 5: Doku-Konsolidierung (`docs/protocol.md`, `docs/game-hooks.md`, `AGENTS.md`, `docs/architecture.md`, `docs/version-matrix.md`, `CHANGELOG.md`)

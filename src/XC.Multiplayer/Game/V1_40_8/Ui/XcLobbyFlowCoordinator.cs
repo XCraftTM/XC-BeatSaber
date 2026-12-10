@@ -107,9 +107,19 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             if (removedFromHierarchy)
             {
                 Subscribe(false);
+                _controls.SetVisible(false);
+                _songCard.Show(null, false);
+                _difficulties.Hide();
+                _browser?.SetXcActive(false);
+                RestoreQuickPlayView();
                 SetVanillaOnlyButtonsVisible(true);
                 _guard.XcLobbyActive = false;
             }
+        }
+
+        private void OnDestroy()
+        {
+            _browser?.Dispose();
         }
 
         protected override void TopViewControllerWillChange(ViewController oldViewController, ViewController newViewController, ViewController.AnimationType animationType)
@@ -446,13 +456,26 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         /// </summary>
         private void PrepareQuickPlayView()
         {
-            FieldAccessor<JoinQuickPlayViewController, BeatmapDifficultyDropdown>.Get(_quickPlay, "_beatmapDifficultyDropdown").includeAllDifficulties = true;
-            QuickPlaySongPacksDropdown packs = FieldAccessor<JoinQuickPlayViewController, QuickPlaySongPacksDropdown>.Get(_quickPlay, "_songPacksDropdown");
-            packs.gameObject.SetActive(false);   // the row "MusicPacksDropdown" (label + dropdown)
-            FieldAccessor<JoinQuickPlayViewController, Toggle>.Get(_quickPlay, "_levelSelectionToggle").transform.parent.gameObject.SetActive(false);
+            SetQuickPlayXcOverrides(active: true);
         }
 
-                /// <summary>
+        private void RestoreQuickPlayView()
+        {
+            if (_quickPlay != null)
+            {
+                SetQuickPlayXcOverrides(active: false);
+            }
+        }
+
+        private void SetQuickPlayXcOverrides(bool active)
+        {
+            FieldAccessor<JoinQuickPlayViewController, BeatmapDifficultyDropdown>.Get(_quickPlay, "_beatmapDifficultyDropdown").includeAllDifficulties = active;
+            QuickPlaySongPacksDropdown packs = FieldAccessor<JoinQuickPlayViewController, QuickPlaySongPacksDropdown>.Get(_quickPlay, "_songPacksDropdown");
+            packs.gameObject.SetActive(!active);   // the row "MusicPacksDropdown" (label + dropdown)
+            FieldAccessor<JoinQuickPlayViewController, Toggle>.Get(_quickPlay, "_levelSelectionToggle").transform.parent.gameObject.SetActive(!active);
+        }
+
+        /// <summary>
         /// The dropdown maps the mask "All" to its first matching entry (Easy, since All
         /// contains Easy); "All" is entry 0 once includeAllDifficulties is on.
         /// </summary>
@@ -465,11 +488,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
         }
 
-                private void OnQuickPlayFinished(bool join)
+        private void OnQuickPlayFinished(bool join)
         {
             BeatmapDifficultyMask mask = _quickPlay.multiplayerModeSettings.quickPlayBeatmapDifficulty;
             DismissViewController(_quickPlay, ViewController.AnimationDirection.Vertical, () =>
             {
+                RestoreQuickPlayView();
                 if (join)
                 {
                     _session.Config.QuickPlayDifficulties = (byte)mask;
@@ -486,6 +510,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 return;
             }
 
+            _browser.SetXcActive(false);
             DismissViewController(_browser.View, ViewController.AnimationDirection.Vertical, () =>
             {
                 if (code == null)
@@ -540,6 +565,11 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 yield return null;
             }
 
+            if (isInTransition || topViewController != _lobbySetup || childFlowCoordinator != null || _session.Room == null)
+            {
+                yield break;
+            }
+
             BeatmapLevel? level = _catalog.Find(levelId);
             _log.Info($"Song from BetterSongSearch: {levelId} ({(level == null ? "not loaded" : level.songName)}).");
             OpenLevelSelection(level);
@@ -572,8 +602,11 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
 
             // The suggestion carries the display texts, even if the host lacks the map (it downloads).
+            string characteristic = key.beatmapCharacteristic != null ? key.beatmapCharacteristic.serializedName : string.Empty;
             LevelSelection? suggested = room.Suggestions.Values.Select(s => s.Level)
-                .FirstOrDefault(l => l != null && l.Level.LevelId == key.levelId && (int)l.Level.Difficulty == (int)key.difficulty);
+                .FirstOrDefault(l => l != null && l.Level.LevelId == key.levelId
+                    && (int)l.Level.Difficulty == (int)key.difficulty
+                    && (characteristic.Length == 0 || string.Equals(l.Level.Characteristic, characteristic, StringComparison.Ordinal)));
             if (suggested != null)
             {
                 _session.SelectLevel(new LevelSelection

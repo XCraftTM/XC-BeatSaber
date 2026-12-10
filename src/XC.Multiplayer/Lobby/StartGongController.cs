@@ -19,9 +19,17 @@ namespace XC.Multiplayer.Lobby
             _sounds = sounds;
         }
 
-        protected override void OnModuleEnabled() => _session.Changed += OnChanged;
+        protected override void OnModuleEnabled()
+        {
+            _lastStage = _session.Room?.StartStage ?? StartStage.None;
+            _session.Changed += OnChanged;
+        }
 
-        protected override void OnModuleDisabled() => _session.Changed -= OnChanged;
+        protected override void OnModuleDisabled()
+        {
+            _session.Changed -= OnChanged;
+            _lastStage = StartStage.None;
+        }
 
         private void OnChanged()
         {

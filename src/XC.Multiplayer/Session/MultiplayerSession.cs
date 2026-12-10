@@ -41,17 +41,13 @@ namespace XC.Multiplayer.Session
         private XcConnection? _connection;
         private (string Code, string HostKey)? _pendingJoin;
         private UserInfo? _userInfo;
+        private int _connectAttemptId;
 
         public MultiplayerSession(IXcModuleState<MultiplayerModule> state, SiraLog log, JsonConfigStore configStore,
             [InjectOptional] IPlatformUserModel? platformUser, [InjectOptional] Game.Abstractions.IVanillaAvatars? avatars)
             : base(state)
         {
             _avatars = avatars;
-            if (avatars != null)
-            {
-                avatars.LocalLookChanged += () => _ = SendAvatarLookAsync();
-            }
-
             _log = log;
             _configStore = configStore;
             _platformUser = platformUser;
@@ -101,22 +97,22 @@ namespace XC.Multiplayer.Session
 
         public void Tick()
         {
-            _mainThread.Drain();
+            _mainThread.Drain(ex => _log.Warn($"Main-thread action failed: {ex.Message}"));
             _connection?.Poll();
         }
 
         /// <summary>Creates a room on the server and joins it as host.</summary>
-        public void CreateRoom() => RunServerTask("create room", async () =>
+        public void CreateRoom() => RunServerTask("create room", async attempt =>
         {
             (string code, string hostKey, int udpPort) = await _api.CreateRoomAsync(Config.ServerUrl).ConfigureAwait(false);
-            _mainThread.Post(() => ConnectAndJoin(udpPort, code, hostKey));
+            _mainThread.Post(() => ConnectAndJoinIfCurrent(attempt, udpPort, code, hostKey));
         });
 
         /// <summary>Quick Play: joins (or lets the server create) an open Quick Play room for these difficulties.</summary>
-        public void QuickPlay(DifficultyMask difficulties) => RunServerTask("start Quick Play", async () =>
+        public void QuickPlay(DifficultyMask difficulties) => RunServerTask("start Quick Play", async attempt =>
         {
             (string code, int udpPort) = await _api.QuickPlayAsync(Config.ServerUrl, difficulties).ConfigureAwait(false);
-            _mainThread.Post(() => ConnectAndJoin(udpPort, code, string.Empty));
+            _mainThread.Post(() => ConnectAndJoinIfCurrent(attempt, udpPort, code, string.Empty));
         });
 
         /// <summary>Public rooms for the browser (HTTP, no connection needed).</summary>
@@ -126,7 +122,7 @@ namespace XC.Multiplayer.Session
         public void RerollCode() => _connection?.Send(new RerollCodePacket());
 
         /// <summary>Joins an existing room by code.</summary>
-        public void JoinRoom(string code) => RunServerTask("join room", async () =>
+        public void JoinRoom(string code) => RunServerTask("join room", async attempt =>
         {
             (int protocol, int udpPort) = await _api.GetStatusAsync(Config.ServerUrl).ConfigureAwait(false);
             if (protocol != ProtocolInfo.ProtocolVersion)
@@ -134,30 +130,40 @@ namespace XC.Multiplayer.Session
                 throw new InvalidOperationException($"Server speaks protocol {protocol}, this XC version {ProtocolInfo.ProtocolVersion}. Please update.");
             }
 
-            _mainThread.Post(() => ConnectAndJoin(udpPort, code.Trim().ToUpperInvariant(), string.Empty));
+            _mainThread.Post(() => ConnectAndJoinIfCurrent(attempt, udpPort, code.Trim().ToUpperInvariant(), string.Empty));
         });
 
         /// <summary>Leaves the room and disconnects.</summary>
         public void Leave()
         {
+            _connectAttemptId++;
             _pendingJoin = null;
-            XcConnection? connection = _connection;
-            if (connection != null)
-            {
-                // Disconnect() raises Disconnected synchronously; a deliberate leave is no
-                // error, so the handlers go first (they also reset _connection).
-                _connection = null;
-                connection.Connected -= OnConnected;
-                connection.Disconnected -= OnDisconnected;
-                connection.PacketReceived -= OnPacket;
-                connection.Send(new LeaveRoomPacket());
-                connection.Disconnect();
-                connection.Dispose();
-            }
-
+            CloseConnection(sendLeave: true);
             Room = null;
             Round = null;
             SetStatus(SessionStatus.Offline);
+        }
+
+        private void CloseConnection(bool sendLeave)
+        {
+            XcConnection? connection = _connection;
+            if (connection == null)
+            {
+                return;
+            }
+
+            // Disconnect() raises Disconnected synchronously; detach handlers first.
+            _connection = null;
+            connection.Connected -= OnConnected;
+            connection.Disconnected -= OnDisconnected;
+            connection.PacketReceived -= OnPacket;
+            if (sendLeave)
+            {
+                connection.Send(new LeaveRoomPacket());
+                connection.Disconnect();
+            }
+
+            connection.Dispose();
         }
 
         public void SetReady(bool ready) => SendPlayerState(ready, Room?.LocalPlayer?.MapAvailability ?? MapAvailability.Unknown);
@@ -349,40 +355,87 @@ namespace XC.Multiplayer.Session
             }
         }
 
-        protected override void OnModuleEnabled() => _ = RefreshUserInfoAsync();
+        protected override void OnModuleEnabled()
+        {
+            if (_avatars != null)
+            {
+                _avatars.LocalLookChanged += OnLocalAvatarLookChanged;
+            }
 
-        protected override void OnModuleDisabled() => Leave();
+            _ = RefreshUserInfoAsync();
+        }
+
+        protected override void OnModuleDisabled()
+        {
+            if (_avatars != null)
+            {
+                _avatars.LocalLookChanged -= OnLocalAvatarLookChanged;
+            }
+
+            Leave();
+        }
+
+        private void OnLocalAvatarLookChanged() => _ = SendAvatarLookAsync();
 
         private void SendPlayerState(bool ready, MapAvailability availability) =>
             _connection?.Send(new SetPlayerStatePacket { IsReady = ready, MapAvailability = availability });
 
-        private void RunServerTask(string what, Func<Task> work)
+        private void RunServerTask(string what, Func<int, Task> work)
         {
+            int attempt = ++_connectAttemptId;
             LastError = null;
             SetStatus(SessionStatus.Connecting);
             Task.Run(async () =>
             {
                 try
                 {
-                    await work().ConfigureAwait(false);
+                    await work(attempt).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
-                    _mainThread.Post(() => Fail($"Could not {what}: {ex.Message}"));
+                    _mainThread.Post(() =>
+                    {
+                        if (attempt == _connectAttemptId)
+                        {
+                            Fail($"Could not {what}: {ex.Message}");
+                        }
+                    });
                 }
             });
         }
 
-        private void ConnectAndJoin(int udpPort, string code, string hostKey)
+        private void ConnectAndJoinIfCurrent(int attempt, int udpPort, string code, string hostKey)
         {
-            Leave();
+            if (attempt != _connectAttemptId || !State.IsEnabled)
+            {
+                return;
+            }
+
+            if (!Uri.TryCreate(Config.ServerUrl, UriKind.Absolute, out Uri? serverUri) || string.IsNullOrWhiteSpace(serverUri.Host))
+            {
+                Fail($"Invalid server URL: '{Config.ServerUrl}'.");
+                return;
+            }
+
+            CloseConnection(sendLeave: true);
+            Room = null;
+            Round = null;
             SetStatus(SessionStatus.Connecting);
             _pendingJoin = (code, hostKey);
             _connection = new XcConnection(new SiraNetworkLog(_log));
             _connection.Connected += OnConnected;
             _connection.Disconnected += OnDisconnected;
             _connection.PacketReceived += OnPacket;
-            _connection.Connect(new Uri(Config.ServerUrl).Host, udpPort, BuildHello());
+            try
+            {
+                _connection.Connect(serverUri.Host, udpPort, BuildHello());
+            }
+            catch (Exception ex)
+            {
+                CloseConnection(sendLeave: false);
+                _pendingJoin = null;
+                Fail($"Could not connect: {ex.Message}");
+            }
         }
 
         private HelloPacket BuildHello()
@@ -424,7 +477,9 @@ namespace XC.Multiplayer.Session
 
         private void OnDisconnected(ErrorPacket? reason)
         {
-            _connection = null;
+            _connectAttemptId++;
+            _pendingJoin = null;
+            CloseConnection(sendLeave: false);
             Room = null;
             Round = null;
             Fail(reason == null ? "Disconnected from the server." : $"Disconnected: {reason.Message}");
@@ -466,17 +521,18 @@ namespace XC.Multiplayer.Session
                 Room.Phase = RoomPhase.Loading;
                 Room.LastResults = null;
                 Room.ClearLiveScores();
+                Round = participating ? new ActiveRound(load.Selection, load.ParticipantIds.ToList(), load.AllowScoreSubmission) : null;
             }
-            Round = participating ? new ActiveRound(load.Selection, load.ParticipantIds.ToList(), load.AllowScoreSubmission) : null;
-            if (Round != null && joiningRunningRound)
+            else if (participating)
             {
+                Round = new ActiveRound(load.Selection, load.ParticipantIds.ToList(), load.AllowScoreSubmission);
                 // Start a bit ahead of the current position so loading does not make us late.
                 float nowSec = (ServerTimeMs - Room.RoundStartTimeServerMs) / 1000f;
                 Round.JoinOffsetSec = System.Math.Max(0f, nowSec + Config.JumpInLoadBufferSec);
                 _log.Info($"Joining the running round at {Round.JoinOffsetSec:F1} s.");
             }
             NotifyChanged();
-            if (Round != null)
+            if (participating && Round != null)
             {
                 RoundLoading?.Invoke(Round);
             }
@@ -520,8 +576,12 @@ namespace XC.Multiplayer.Session
             LastError = $"{error.Code}: {error.Message}";
             if (error.Code == ErrorCode.Kicked || error.Code == ErrorCode.RoomNotFound)
             {
+                _connectAttemptId++;
+                _pendingJoin = null;
+                CloseConnection(sendLeave: false);
                 Room = null;
-                Status = _connection != null ? SessionStatus.Connecting : SessionStatus.Offline;
+                Round = null;
+                Status = SessionStatus.Offline;
             }
 
             NotifyChanged();
@@ -556,7 +616,7 @@ namespace XC.Multiplayer.Session
                 AvatarLook? look = await _avatars.GetLocalLookAsync();
                 if (look != null && look.Entries.Count > 0)
                 {
-                    _connection?.Send(new SetAvatarLookPacket { Look = look });
+                    _mainThread.Post(() => _connection?.Send(new SetAvatarLookPacket { Look = look }));
                 }
             }
             catch (Exception ex)

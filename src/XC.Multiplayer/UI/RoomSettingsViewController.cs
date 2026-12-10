@@ -65,8 +65,15 @@ namespace XC.Multiplayer.UI
         [UIValue("layout")]
         public string Layout
         {
-            get => LayoutNames[_session.Room?.Settings.Layout ?? PlayerLayout.Lanes];
-            set => _session.ChangeSettings(s => s.Layout = LayoutNames.First(pair => pair.Value == value).Key);
+            get => LayoutNames.TryGetValue(_session.Room?.Settings.Layout ?? PlayerLayout.Lanes, out string? label) ? label : LayoutNames[PlayerLayout.Lanes];
+            set
+            {
+                KeyValuePair<PlayerLayout, string> match = LayoutNames.FirstOrDefault(pair => pair.Value == value);
+                if (match.Value != null)
+                {
+                    _session.ChangeSettings(s => s.Layout = match.Key);
+                }
+            }
         }
 
         [UIValue("pick-mode-options")]
@@ -75,8 +82,15 @@ namespace XC.Multiplayer.UI
         [UIValue("pick-mode")]
         public string PickMode
         {
-            get => PickModeNames[_session.Room?.Settings.SongSelection ?? SongPickMode.HostPicks];
-            set => _session.ChangeSettings(s => s.SongSelection = PickModeNames.First(pair => pair.Value == value).Key);
+            get => PickModeNames.TryGetValue(_session.Room?.Settings.SongSelection ?? SongPickMode.HostPicks, out string? label) ? label : PickModeNames[SongPickMode.HostPicks];
+            set
+            {
+                KeyValuePair<SongPickMode, string> match = PickModeNames.FirstOrDefault(pair => pair.Value == value);
+                if (match.Value != null)
+                {
+                    _session.ChangeSettings(s => s.SongSelection = match.Key);
+                }
+            }
         }
 
         [UIValue("per-player-difficulty")]
@@ -129,7 +143,7 @@ namespace XC.Multiplayer.UI
             {
                 if (_session.Room?.IsHost == true)
                 {
-                    _session.UpdateRules(value.Split(',').Select(id => id.Trim()).Where(id => id.Length > 0));
+                    _session.UpdateRules((value ?? string.Empty).Split(',').Select(id => id.Trim()).Where(id => id.Length > 0));
                 }
             }
         }
@@ -149,7 +163,11 @@ namespace XC.Multiplayer.UI
 
             if (_controls != null)
             {
-                CanvasGroup group = _controls.GetComponent<CanvasGroup>() ?? _controls.AddComponent<CanvasGroup>();
+                if (!_controls.TryGetComponent(out CanvasGroup group))
+                {
+                    group = _controls.AddComponent<CanvasGroup>();
+                }
+
                 bool host = _session.Room?.IsHost == true;
                 group.interactable = host;
                 group.alpha = host ? 1f : ReadOnlyAlpha;

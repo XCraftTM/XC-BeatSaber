@@ -22,8 +22,19 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         public T Get<T>() where T : Object
         {
-            T? found = _container.TryResolve<T>() ?? Resources.FindObjectsOfTypeAll<T>().FirstOrDefault();
-            return found ?? throw new System.InvalidOperationException($"{typeof(T).Name} not found in the menu (game update?)");
+            T? found = _container.TryResolve<T>();
+            if (found == null)
+            {
+                found = Resources.FindObjectsOfTypeAll<T>()
+                    .FirstOrDefault(o => !(o is Component c) || c.gameObject.scene.IsValid());
+            }
+
+            if (found == null)
+            {
+                throw new System.InvalidOperationException($"{typeof(T).Name} not found in the menu (game update?)");
+            }
+
+            return found;
         }
     }
 }

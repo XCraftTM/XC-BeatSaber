@@ -18,7 +18,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
     /// The vanilla view in 1.40.8 has no logic of its own left (only serialized fields), so
     /// XC drives its list, loading indicator and "Create Server" button. Verified: 1.40.8.
     /// </remarks>
-    internal sealed class ServerBrowserPresenter
+    internal sealed class ServerBrowserPresenter : IDisposable
     {
         private const float RefreshIntervalSec = 5f;
 
@@ -27,10 +27,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private readonly GameServersListTableView _list;
         private readonly LoadingControl _loading;
         private readonly Button _createButton;
+        private readonly List<GameObject> _hiddenVanillaObjects = new List<GameObject>();
         private readonly AutoRefresher _refresher;
         private readonly Dictionary<string, XcBrowserEntry> _entries = new Dictionary<string, XcBrowserEntry>();
         private string _shownSignature = string.Empty;
         private bool _loadingNow;
+        private bool _disposed;
 
         private ServerBrowserPresenter(GameServerBrowserViewController view, MultiplayerSession session, SiraLog log)
         {
@@ -42,16 +44,17 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _createButton = FieldAccessor<GameServerBrowserViewController, Button>.Get(view, "_createServerButton");
 
             // Filtering is a vanilla feature (song packs); XC lists every public room.
-            FieldAccessor<GameServerBrowserViewController, Button>.Get(view, "_filterServersButton").gameObject.SetActive(false);
-            FieldAccessor<GameServerBrowserViewController, GameServersFilterText>.Get(view, "_filterText").gameObject.SetActive(false);
-            FieldAccessor<GameServerBrowserViewController, LoadingControl>.Get(view, "_smallLoadingControl").gameObject.SetActive(false);
-            HidePlaceholderTexts(view.transform);
+            RememberHidden(FieldAccessor<GameServerBrowserViewController, Button>.Get(view, "_filterServersButton")?.gameObject);
+            RememberHidden(FieldAccessor<GameServerBrowserViewController, GameServersFilterText>.Get(view, "_filterText")?.gameObject);
+            RememberHidden(FieldAccessor<GameServerBrowserViewController, LoadingControl>.Get(view, "_smallLoadingControl")?.gameObject);
+            CollectPlaceholderTexts(view.transform);
 
             _list.joinButtonPressedEvent += OnJoinPressed;
-            _createButton.onClick.AddListener(() => Finished?.Invoke(null));
+            _createButton.onClick.AddListener(OnCreatePressed);
             _loading.didPressRefreshButtonEvent += Reload;
             _refresher = view.gameObject.AddComponent<AutoRefresher>();
             _refresher.Init(RefreshIntervalSec, Reload);
+            _refresher.enabled = false;
         }
 
         /// <summary>The vanilla view controller.</summary>
@@ -74,18 +77,73 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
         }
 
+        /// <summary>Applies or restores XC's tweaks to the shared vanilla browser view.</summary>
+        public void SetXcActive(bool active)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            foreach (GameObject go in _hiddenVanillaObjects)
+            {
+                if (go != null)
+                {
+                    go.SetActive(!active);
+                }
+            }
+
+            if (_refresher != null)
+            {
+                _refresher.enabled = active;
+            }
+        }
+
         /// <summary>Clears the list and loads it (call before presenting).</summary>
         public void Prepare()
         {
+            SetXcActive(true);
             _entries.Clear();
             _shownSignature = string.Empty;
             _list.SetData(Array.Empty<INetworkPlayer>(), true);
             Reload();
         }
 
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            SetXcActive(false);
+            _disposed = true;
+            if (_list != null)
+            {
+                _list.joinButtonPressedEvent -= OnJoinPressed;
+            }
+
+            if (_createButton != null)
+            {
+                _createButton.onClick.RemoveListener(OnCreatePressed);
+            }
+
+            if (_loading != null)
+            {
+                _loading.didPressRefreshButtonEvent -= Reload;
+            }
+
+            if (_refresher != null)
+            {
+                UnityEngine.Object.Destroy(_refresher);
+            }
+        }
+
+        private void OnCreatePressed() => Finished?.Invoke(null);
+
         private async void Reload()
         {
-            if (_loadingNow)
+            if (_disposed || _loadingNow || View == null)
             {
                 return;
             }
@@ -99,6 +157,11 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             try
             {
                 List<PublicRoom> rooms = await _session.GetPublicRoomsAsync();
+                if (_disposed || View == null || !View.isActivated)
+                {
+                    return;
+                }
+
                 ShowRooms(rooms);
                 if (rooms.Count == 0)
                 {
@@ -113,7 +176,10 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
             catch (Exception ex)
             {
-                _loading.ShowText($"Could not load the rooms: {ex.Message}", true);
+                if (!_disposed && _loading != null && View != null && View.isActivated)
+                {
+                    _loading.ShowText($"Could not load the rooms: {ex.Message}", true);
+                }
             }
             finally
             {
@@ -158,12 +224,21 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
         }
 
-        /// <summary>The vanilla view has a text without localization in 1.40.8 ("!Not Defined!").</summary>
-        private static void HidePlaceholderTexts(Transform root)
+        private void RememberHidden(GameObject? go)
         {
-            foreach (TMPro.TMP_Text text in root.GetComponentsInChildren<TMPro.TMP_Text>(true).Where(t => t.text.Contains("Not Defined")))
+            if (go != null && go.activeSelf)
             {
-                text.gameObject.SetActive(false);
+                _hiddenVanillaObjects.Add(go);
+            }
+        }
+
+        /// <summary>The vanilla view has a text without localization in 1.40.8 ("!Not Defined!").</summary>
+        private void CollectPlaceholderTexts(Transform root)
+        {
+            foreach (TMPro.TMP_Text text in root.GetComponentsInChildren<TMPro.TMP_Text>(true)
+                .Where(t => !string.IsNullOrEmpty(t.text) && t.text.Contains("Not Defined")))
+            {
+                RememberHidden(text.gameObject);
             }
         }
 

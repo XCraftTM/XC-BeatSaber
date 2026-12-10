@@ -4,6 +4,7 @@ using System.Reflection;
 using HarmonyLib;
 using IPA.Loader;
 using SiraUtil.Logging;
+using XC.Core.Api;
 using XC.Multiplayer.Game.Abstractions;
 
 namespace XC.Multiplayer.Game.V1_40_8.ModAdapters
@@ -31,25 +32,34 @@ namespace XC.Multiplayer.Game.V1_40_8.ModAdapters
 
         // Static by necessity: read by the static Harmony prefix (AGENTS.md exception).
         private static volatile bool _neutralized;
+        private static IXcModuleState<MultiplayerModule>? _state;
         private static SiraLog? _staticLog;
 
         private readonly Harmony? _harmony;
 
-        public IntroSkipAdapter(SiraLog log)
+        public IntroSkipAdapter(IXcModuleState<MultiplayerModule> state, SiraLog log)
         {
-            Type? target = PluginManager.GetPluginFromId(ModId)?.Assembly?.GetType(TargetTypeName);
-            MethodInfo? method = target?.GetMethod("InstallBindings", BindingFlags.Instance | BindingFlags.Public);
-            if (method == null)
+            try
             {
-                log.Debug("IntroSkip not installed (or changed): no soft-disable.");
-                return;
-            }
+                Type? target = PluginManager.GetPluginFromId(ModId)?.Assembly?.GetType(TargetTypeName);
+                MethodInfo? method = target?.GetMethod("InstallBindings", BindingFlags.Instance | BindingFlags.Public);
+                if (method == null)
+                {
+                    log.Debug("IntroSkip not installed (or changed): no soft-disable.");
+                    return;
+                }
 
-            _staticLog = log;
-            _harmony = new Harmony(HarmonyId);
-            _harmony.Patch(method, prefix: new HarmonyMethod(typeof(IntroSkipAdapter).GetMethod(nameof(BeforeInstallBindings), BindingFlags.Static | BindingFlags.NonPublic)));
-            IsAvailable = true;
-            log.Info("IntroSkip soft-disable adapter is active.");
+                _state = state;
+                _staticLog = log;
+                _harmony = new Harmony(HarmonyId);
+                _harmony.Patch(method, prefix: new HarmonyMethod(typeof(IntroSkipAdapter).GetMethod(nameof(BeforeInstallBindings), BindingFlags.Static | BindingFlags.NonPublic)));
+                IsAvailable = true;
+                log.Info("IntroSkip soft-disable adapter is active.");
+            }
+            catch (Exception ex)
+            {
+                log.Warn($"IntroSkip soft-disable adapter disabled ({ex.Message}).");
+            }
         }
 
         public string ModId => "IntroSkip";
@@ -66,16 +76,19 @@ namespace XC.Multiplayer.Game.V1_40_8.ModAdapters
         {
             _harmony?.UnpatchSelf();
             _neutralized = false;
+            _state = null;
+            _staticLog = null;
         }
 
         private static bool BeforeInstallBindings()
         {
-            if (_neutralized)
+            bool active = _neutralized && _state?.IsEnabled == true;
+            if (active)
             {
                 _staticLog?.Info("IntroSkip skipped for this level (forbidden by the XC room).");
             }
 
-            return !_neutralized;
+            return !active;
         }
     }
 }

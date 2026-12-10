@@ -38,7 +38,9 @@ namespace XC.Core.Config
             string path = PathFor(name);
             try
             {
-                return File.Exists(path) ? JsonConvert.DeserializeObject<T>(File.ReadAllText(path), Settings) ?? new T() : new T();
+                T result = File.Exists(path) ? JsonConvert.DeserializeObject<T>(File.ReadAllText(path), Settings) ?? new T() : new T();
+                LastError = null;
+                return result;
             }
             catch (Exception ex) when (ex is IOException || ex is JsonException || ex is UnauthorizedAccessException)
             {
@@ -58,13 +60,17 @@ namespace XC.Core.Config
                 File.WriteAllText(tempPath, JsonConvert.SerializeObject(value, Settings));
                 if (File.Exists(path))
                 {
-                    File.Delete(path);
+                    File.Replace(tempPath, path, destinationBackupFileName: null);
+                }
+                else
+                {
+                    File.Move(tempPath, path);
                 }
 
-                File.Move(tempPath, path);
+                LastError = null;
                 return true;
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException || ex is JsonException || ex is UnauthorizedAccessException)
             {
                 LastError = $"{name}.json could not be saved ({ex.Message}).";
                 return false;

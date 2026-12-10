@@ -67,8 +67,30 @@ namespace XC.Core.Modules
             }
 
             _logger.Info($"Module {moduleId} {(enabled ? "enabled" : "disabled")}.");
-            descriptor.RaiseEnabledChanged();
+            Exception? toggleError = null;
+            descriptor.RaiseEnabledChanged(ex => toggleError ??= ex);
+            if (toggleError != null)
+            {
+                ReportFailure(descriptor, enabled ? "enable" : "disable", toggleError);
+                return;
+            }
+
             Changed?.Invoke();
+        }
+
+        /// <summary>Reports a failure for the module owning <paramref name="type"/> (e.g. when opening its UI fails).</summary>
+        internal void ReportFailureForType(Type type, string where, Exception exception)
+        {
+            ModuleDescriptor? descriptor = _modules.FirstOrDefault(m => m.Module.GetType().Assembly == type.Assembly);
+            if (descriptor != null)
+            {
+                ReportFailure(descriptor, where, exception);
+            }
+            else
+            {
+                _logger.Error($"UI error in {where}: {exception.Message}");
+                _logger.Error(exception);
+            }
         }
 
         /// <summary>
@@ -177,6 +199,12 @@ namespace XC.Core.Modules
                 return;
             }
 
+            if (_modules.Any(m => string.Equals(m.Module.Id, module.Id, StringComparison.OrdinalIgnoreCase)))
+            {
+                _logger.Warn($"Duplicate XC module id '{module.Id}' in {plugin.Id}; ignoring.");
+                return;
+            }
+
             var descriptor = new ModuleDescriptor(module, plugin.HVersion.ToString());
             _modules.Add(descriptor);
             if (module.Id != plugin.Id)
@@ -206,9 +234,9 @@ namespace XC.Core.Modules
                 return;
             }
 
-            descriptor.State = ModuleState.Failed;
-            descriptor.RaiseEnabledChanged();
             descriptor.FailureReason = reason;
+            descriptor.State = ModuleState.Failed;
+            descriptor.RaiseEnabledChanged(ex => _logger.Error(ex));
             _logger.Error($"Module {descriptor.Module.Id} disabled: {reason}");
             Changed?.Invoke();
         }

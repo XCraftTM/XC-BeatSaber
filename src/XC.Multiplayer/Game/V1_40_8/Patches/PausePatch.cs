@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using IPA.Utilities;
 using SiraUtil.Affinity;
 using SiraUtil.Logging;
@@ -25,7 +26,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Patches
     ///            PauseMenuManager._restartButton, SaberManager.disableSabers)
     /// On update: Pause() must still be the single entry point (pause button, focus loss, start paused).
     /// </remarks>
-    internal sealed class PausePatch : IAffinity, ILevelPause
+    internal sealed class PausePatch : IAffinity, ILevelPause, IDisposable
     {
         private readonly IXcModuleState<MultiplayerModule> _state;
         private readonly SaberManager _sabers;
@@ -70,6 +71,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Patches
             menu.ShowMenu();
             if (_controller != __instance)
             {
+                DetachController();
                 _controller = __instance;
                 __instance.didResumeEvent += OnResumed;
                 __instance.didReturnToMenuEvent += OnResumed;
@@ -79,6 +81,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Patches
             return false;
         }
 
+        public void Dispose() => DetachController();
+
         /// <summary>PauseMenuManager.Start (first ShowMenu) shows the restart button again per its init data.</summary>
         [AffinityPostfix]
         [AffinityPatch(typeof(PauseMenuManager), "Start")]
@@ -86,13 +90,27 @@ namespace XC.Multiplayer.Game.V1_40_8.Patches
         {
             if (Active)
             {
-                FieldAccessor<PauseMenuManager, Button>.Get(__instance, "_restartButton")?.gameObject.SetActive(false);
+                Button? restart = FieldAccessor<PauseMenuManager, Button>.Get(__instance, "_restartButton");
+                if (restart != null)
+                {
+                    restart.gameObject.SetActive(false);
+                }
             }
         }
 
         [AffinityPrefix]
         [AffinityPatch(typeof(PauseMenuManager), "RestartButtonPressed")]
         private bool BeforeRestart() => !Active;
+
+        private void DetachController()
+        {
+            if (_controller != null)
+            {
+                _controller.didResumeEvent -= OnResumed;
+                _controller.didReturnToMenuEvent -= OnResumed;
+                _controller = null;
+            }
+        }
 
         private void OnResumed()
         {

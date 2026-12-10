@@ -24,6 +24,11 @@ namespace XC.Core.UI
         /// <summary>Presents <paramref name="page"/> from <paramref name="opener"/>.</summary>
         public void Open(XcPageFlowCoordinator page, FlowCoordinator opener)
         {
+            if (opener.isInTransition)
+            {
+                return;
+            }
+
             _openers[page] = opener;
             page.CloseRequested -= Close;
             page.CloseRequested += Close;
@@ -32,9 +37,10 @@ namespace XC.Core.UI
 
         private void Close(XcPageFlowCoordinator page)
         {
-            if (_openers.TryGetValue(page, out FlowCoordinator? opener))
+            if (_openers.TryGetValue(page, out FlowCoordinator? opener) && !opener.isInTransition)
             {
                 _openers.Remove(page);
+                page.CloseRequested -= Close;
                 opener.DismissFlowCoordinator(page);
             }
         }

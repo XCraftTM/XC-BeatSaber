@@ -2,6 +2,7 @@
 using CountersPlus.Counters.Custom;
 using TMPro;
 using UnityEngine;
+using XC.Core.Api;
 using XC.Multiplayer.Gameplay;
 using XC.Multiplayer.Session;
 using Zenject;
@@ -29,6 +30,9 @@ namespace XC.Multiplayer.Game.V1_40_8.ModAdapters
         private const float FontSize = 2.6f;
 
         [Inject]
+        private readonly IXcModuleState<MultiplayerModule> _state = null!;
+
+        [Inject]
         private readonly MultiplayerSession _session = null!;
 
         [Inject]
@@ -42,9 +46,9 @@ namespace XC.Multiplayer.Game.V1_40_8.ModAdapters
 
         public override void CounterInit()
         {
-            if (_session.Round == null)
+            if (!_state.IsEnabled || _session.Round == null)
             {
-                return;   // normal solo level: nothing to show
+                return;   // normal solo level or module disabled: nothing to show
             }
 
             _displays.CounterActive = true;
@@ -63,7 +67,7 @@ namespace XC.Multiplayer.Game.V1_40_8.ModAdapters
 
         public void Tick()
         {
-            if (_text == null || Time.unscaledTime < _nextRefresh)
+            if (_text == null || !_state.IsEnabled || Time.unscaledTime < _nextRefresh)
             {
                 return;
             }

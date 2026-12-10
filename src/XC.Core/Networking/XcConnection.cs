@@ -36,6 +36,8 @@ namespace XC.Core.Networking
         private HelloPacket? _pendingHello;
         private int _pingsSent;
         private long _nextPingLocalMs;
+        private bool _inPoll;
+        private bool _disposed;
 
         /// <summary>Creates an unconnected client.</summary>
         public XcConnection(IXcNetworkLog log)
@@ -77,11 +79,16 @@ namespace XC.Core.Networking
         public long ServerTimeMs => Clock.ToServerTimeMs(LocalClock.NowMs);
 
         /// <summary>Round-trip time reported by LiteNetLib in milliseconds (0 if not connected).</summary>
-        public int PingMs => _peer?.Ping ?? 0;
+        public int PingMs => _peer?.RoundTripTime ?? 0;
 
         /// <summary>Starts connecting; <paramref name="hello"/> is sent once the UDP link is up.</summary>
         public void Connect(string host, int port, HelloPacket hello)
         {
+            if (_disposed)
+            {
+                throw new ObjectDisposedException(nameof(XcConnection));
+            }
+
             if (State != ConnectionState.Disconnected)
             {
                 throw new InvalidOperationException("Already connected or connecting.");
@@ -96,25 +103,54 @@ namespace XC.Core.Networking
             _pendingHello = hello;
             State = ConnectionState.Connecting;
             _log.Info($"Connecting to {host}:{port}.");
-            _peer = _manager.Connect(host, port, ProtocolInfo.ConnectionKey);
+            try
+            {
+                _peer = _manager.Connect(host, port, ProtocolInfo.ConnectionKey);
+                if (_peer == null)
+                {
+                    State = ConnectionState.Disconnected;
+                    _pendingHello = null;
+                    throw new InvalidOperationException($"Could not connect to {host}:{port}.");
+                }
+            }
+            catch
+            {
+                State = ConnectionState.Disconnected;
+                _pendingHello = null;
+                throw;
+            }
         }
 
         /// <summary>Sends a packet on its channel. Ignored when not connected.</summary>
         public void Send(IXcPacket packet)
         {
-            if (_peer == null || State == ConnectionState.Disconnected || State == ConnectionState.Connecting)
+            if (_peer == null || State != ConnectionState.Connected)
             {
                 _log.Warn($"Dropped {packet.Id}: not connected.");
                 return;
             }
 
-            _peer.Send(_serializer.Encode(packet), ToDeliveryMethod(packet.Channel));
+            SendRaw(packet);
         }
 
         /// <summary>Processes network events and sends clock sync pings. Call every frame.</summary>
         public void Poll()
         {
-            _manager.PollEvents();
+            if (_disposed)
+            {
+                return;
+            }
+
+            _inPoll = true;
+            try
+            {
+                _manager.PollEvents();
+            }
+            finally
+            {
+                _inPoll = false;
+            }
+
             if (State == ConnectionState.Connected && LocalClock.NowMs >= _nextPingLocalMs)
             {
                 SendPing();
@@ -125,32 +161,60 @@ namespace XC.Core.Networking
         public void Disconnect()
         {
             _peer?.Disconnect();
-            _manager.PollEvents();
+            if (!_inPoll)
+            {
+                _manager.PollEvents();
+            }
         }
 
         /// <inheritdoc />
         public void Dispose()
         {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
             _manager.Stop();
+            _peer = null;
+            _pendingHello = null;
             State = ConnectionState.Disconnected;
         }
 
+        private void SendRaw(IXcPacket packet) =>
+            _peer?.Send(_serializer.Encode(packet), ToDeliveryMethod(packet.Channel));
+
         private void OnPeerConnected(NetPeer peer)
         {
+            if (State != ConnectionState.Connecting || (_peer != null && peer != _peer))
+            {
+                return;
+            }
+
+            _peer = peer;
             State = ConnectionState.Handshaking;
             if (_pendingHello != null)
             {
-                Send(_pendingHello);
+                SendRaw(_pendingHello);
             }
         }
 
         private void OnPeerDisconnected(NetPeer peer, DisconnectInfo info)
         {
+            if (_peer != null && peer != _peer)
+            {
+                return;
+            }
+
             ErrorPacket? reason = TryReadDisconnectReason(info);
             State = ConnectionState.Disconnected;
             _peer = null;
+            _pendingHello = null;
+            PlayerId = 0;
+            ServerVersion = string.Empty;
             _log.Info($"Disconnected ({info.Reason}{(reason != null ? ": " + reason.Code + " - " + reason.Message : string.Empty)}).");
-            Disconnected?.Invoke(reason);
+            InvokeSafe(() => Disconnected?.Invoke(reason), nameof(Disconnected));
         }
 
         private void OnReceive(NetPacketReader reader)
@@ -168,7 +232,21 @@ namespace XC.Core.Networking
 
             if (packet is WelcomePacket welcome)
             {
-                HandleWelcome(welcome);
+                if (State == ConnectionState.Handshaking)
+                {
+                    HandleWelcome(welcome);
+                }
+                else
+                {
+                    _log.Warn("Ignored unexpected Welcome packet.");
+                }
+
+                return;
+            }
+
+            if (State != ConnectionState.Connected)
+            {
+                _log.Warn($"Dropped {packet.Id} before handshake finished.");
                 return;
             }
 
@@ -177,18 +255,31 @@ namespace XC.Core.Networking
                 Clock.AddSample(pong.ClientTimeMs, pong.ServerTimeMs, LocalClock.NowMs);
             }
 
-            PacketReceived?.Invoke(packet);
+            InvokeSafe(() => PacketReceived?.Invoke(packet), nameof(PacketReceived));
         }
 
         private void HandleWelcome(WelcomePacket welcome)
         {
             PlayerId = welcome.PlayerId;
             ServerVersion = welcome.ServerVersion;
+            _pendingHello = null;
             State = ConnectionState.Connected;
             _pingsSent = 0;
             _nextPingLocalMs = LocalClock.NowMs;
             _log.Info($"Connected as player {PlayerId} (server {ServerVersion}).");
-            Connected?.Invoke();
+            InvokeSafe(() => Connected?.Invoke(), nameof(Connected));
+        }
+
+        private void InvokeSafe(Action action, string eventName)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"Handler for {eventName} threw: {ex.Message}");
+            }
         }
 
         private void SendPing()

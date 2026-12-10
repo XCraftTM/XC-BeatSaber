@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using IPA.Utilities;
+using SiraUtil.Logging;
 using UnityEngine;
 using XC.Multiplayer.Game.Abstractions;
 using XC.Protocol.Models;
@@ -34,17 +35,19 @@ namespace XC.Multiplayer.Game.V1_40_8
         private readonly AudioTimeSyncController _audio;
         private readonly ColorManager _colors;
         private readonly BeatmapObjectManager _objects;
-        private readonly Dictionary<LaneNoteKind, GameObject> _templates = new Dictionary<LaneNoteKind, GameObject>();
+        private readonly SiraLog _log;
+        private readonly Dictionary<LaneNoteKind, TemplateEntry> _templates = new Dictionary<LaneNoteKind, TemplateEntry>();
         private List<LaneNote>? _notes;
         private List<LaneWall>? _walls;
         private GameObject? _templateRoot;
 
-        public LaneNoteSource(IReadonlyBeatmapData beatmap, AudioTimeSyncController audio, ColorManager colors, BeatmapObjectManager objects)
+        public LaneNoteSource(IReadonlyBeatmapData beatmap, AudioTimeSyncController audio, ColorManager colors, BeatmapObjectManager objects, SiraLog log)
         {
             _beatmap = beatmap;
             _audio = audio;
             _colors = colors;
             _objects = objects;
+            _log = log;
         }
 
         public IReadOnlyList<LaneNote> Notes => _notes ??= _beatmap.GetBeatmapDataItems<NoteData>(0)
@@ -81,14 +84,21 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         public ILaneNoteVisual? CreateVisual(LaneNoteKind kind, Transform parent)
         {
-            if (!_templates.TryGetValue(kind, out GameObject? template))
+            if (!_templates.TryGetValue(kind, out TemplateEntry? template) || template.Root == null)
             {
                 return null;
             }
 
-            GameObject copy = UnityEngine.Object.Instantiate(template, parent, false);
+            GameObject copy = UnityEngine.Object.Instantiate(template.Root, parent, false);
+            // Unity does not copy MaterialPropertyBlocks on Instantiate, so re-apply them here.
+            MeshRenderer[] renderers = copy.GetComponentsInChildren<MeshRenderer>(true);
+            for (int i = 0; i < renderers.Length && i < template.Blocks.Count; i++)
+            {
+                renderers[i].SetPropertyBlock(template.Blocks[i]);
+            }
+
             copy.SetActive(true);
-            return new Visual(copy);
+            return new Visual(copy, renderers);
         }
 
         private void OnNoteStartedJump(NoteController note)
@@ -97,7 +107,7 @@ namespace XC.Multiplayer.Game.V1_40_8
             LaneNoteKind? kind = data.gameplayType switch
             {
                 NoteData.GameplayType.Bomb => LaneNoteKind.Bomb,
-                NoteData.GameplayType.Normal => data.cutDirection == NoteCutDirection.Any ? LaneNoteKind.Dot : LaneNoteKind.Arrow,
+                NoteData.GameplayType.Normal => data.cutDirection == NoteCutDirection.Any || data.cutDirection == NoteCutDirection.None ? LaneNoteKind.Dot : LaneNoteKind.Arrow,
                 _ => null,
             };
             if (kind == null || _templates.ContainsKey(kind.Value))
@@ -117,9 +127,10 @@ namespace XC.Multiplayer.Game.V1_40_8
                     _templates[LaneNoteKind.Arrow] = Copy(note, LaneNoteKind.Arrow);
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // The lanes fall back to simple cubes for this kind.
+                _log.Warn($"Could not copy note model ({kind}): {ex.Message}");
             }
 
             if (_templates.Count == 3)
@@ -129,12 +140,17 @@ namespace XC.Multiplayer.Game.V1_40_8
         }
 
         /// <summary>Mesh-only copy of the note model, relative to its note transform (unrotated, unscaled).</summary>
-        private GameObject Copy(NoteController note, LaneNoteKind kind)
+        private TemplateEntry Copy(NoteController note, LaneNoteKind kind)
         {
-            _templateRoot ??= new GameObject("XC.LaneNoteTemplates");
-            _templateRoot.SetActive(false);
+            if (_templateRoot == null)
+            {
+                _templateRoot = new GameObject("XC.LaneNoteTemplates");
+                _templateRoot.SetActive(false);
+            }
+
             var root = new GameObject("XC.LaneNote." + kind);
             root.transform.SetParent(_templateRoot.transform, false);
+            var blocks = new List<MaterialPropertyBlock>();
 
             Transform reference = note.noteTransform;
             Matrix4x4 toReference = Matrix4x4.TRS(reference.position, reference.rotation, Vector3.one).inverse;
@@ -176,9 +192,23 @@ namespace XC.Multiplayer.Game.V1_40_8
                 }
 
                 copy.SetPropertyBlock(block);
+                blocks.Add(block);
             }
 
-            return root;
+            return new TemplateEntry(root, blocks);
+        }
+
+        private sealed class TemplateEntry
+        {
+            public TemplateEntry(GameObject root, List<MaterialPropertyBlock> blocks)
+            {
+                Root = root;
+                Blocks = blocks;
+            }
+
+            public GameObject Root { get; }
+
+            public List<MaterialPropertyBlock> Blocks { get; }
         }
 
         private sealed class Visual : ILaneNoteVisual
@@ -186,10 +216,10 @@ namespace XC.Multiplayer.Game.V1_40_8
             private readonly MeshRenderer[] _renderers;
             private readonly MaterialPropertyBlock _block = new MaterialPropertyBlock();
 
-            public Visual(GameObject root)
+            public Visual(GameObject root, MeshRenderer[] allRenderers)
             {
                 Transform = root.transform;
-                _renderers = root.GetComponentsInChildren<MeshRenderer>(true).Where(r => !r.name.StartsWith(GlyphPrefix, StringComparison.Ordinal)).ToArray();
+                _renderers = allRenderers.Where(r => !r.name.StartsWith(GlyphPrefix, StringComparison.Ordinal)).ToArray();
             }
 
             public Transform Transform { get; }

@@ -13,11 +13,37 @@ namespace XC.Multiplayer.UI
         private MultiplayerSession _session = null!;
 
         [Inject]
-        public void Construct(MultiplayerSession session)
+        public void Construct(MultiplayerSession session) => _session = session;
+
+        protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
         {
-            _session = session;
-            _session.Changed += () => NotifyPropertyChanged(nameof(TargetText));
+            base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
+            _session.Changed -= OnSessionChanged;
+            _session.Changed += OnSessionChanged;
+            NotifyPropertyChanged(nameof(TargetText));
         }
+
+        protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
+        {
+            if (_session != null)
+            {
+                _session.Changed -= OnSessionChanged;
+            }
+
+            base.DidDeactivate(removedFromHierarchy, screenSystemDisabling);
+        }
+
+        protected override void OnDestroy()
+        {
+            if (_session != null)
+            {
+                _session.Changed -= OnSessionChanged;
+            }
+
+            base.OnDestroy();
+        }
+
+        private void OnSessionChanged() => NotifyPropertyChanged(nameof(TargetText));
 
         [UIValue("target-text")]
         public string TargetText => _session.Round?.IsSpectating == true && _session.Room != null

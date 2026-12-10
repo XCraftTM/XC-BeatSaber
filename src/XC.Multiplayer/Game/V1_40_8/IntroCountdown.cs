@@ -35,6 +35,7 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         public void Show(float seconds)
         {
+            Dispose();
             try
             {
                 // BSML floating screen: rendered with the game's UI materials (a plain

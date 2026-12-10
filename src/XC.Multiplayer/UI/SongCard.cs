@@ -124,6 +124,12 @@ namespace XC.Multiplayer.UI
             }
 
             _shownKey = key;
+            if (_cover != null)
+            {
+                _cover.sprite = null;
+                _cover.enabled = false;
+            }
+
             Fill(selection);
             _ = LoadCoverAsync(selection.Level.LevelId, key);
         }
@@ -154,7 +160,8 @@ namespace XC.Multiplayer.UI
                 return;
             }
 
-            TimeSpan length = TimeSpan.FromSeconds(d.DurationSec);
+            double safeDuration = double.IsNaN(d.DurationSec) || double.IsInfinity(d.DurationSec) || d.DurationSec < 0 ? 0 : d.DurationSec;
+            TimeSpan length = TimeSpan.FromSeconds(safeDuration);
             Length = string.Format(c, "{0}:{1:00}", (int)length.TotalMinutes, length.Seconds);
             Bpm = d.Bpm.ToString("0", c);
             Nps = d.Nps.ToString("0.00", c);
@@ -167,11 +174,18 @@ namespace XC.Multiplayer.UI
 
         private async System.Threading.Tasks.Task LoadCoverAsync(string levelId, string key)
         {
-            Sprite? cover = await _levels.GetCoverAsync(levelId);
-            if (_shownKey == key && _cover != null)
+            try
             {
-                _cover.sprite = cover;
-                _cover.enabled = cover != null;
+                Sprite? cover = await _levels.GetCoverAsync(levelId);
+                if (_shownKey == key && _cover != null)
+                {
+                    _cover.sprite = cover;
+                    _cover.enabled = cover != null;
+                }
+            }
+            catch (Exception)
+            {
+                // Missing or unreadable cover should never break the lobby card.
             }
         }
 

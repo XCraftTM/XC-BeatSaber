@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using BeatSaber.AvatarCore;
 using BeatSaber.BeatAvatarSDK;
@@ -9,7 +10,6 @@ using SiraUtil.Logging;
 using UnityEngine;
 using XC.Multiplayer.Game.Abstractions;
 using XC.Protocol.Models;
-using Zenject;
 
 namespace XC.Multiplayer.Game.V1_40_8
 {
@@ -23,11 +23,13 @@ namespace XC.Multiplayer.Game.V1_40_8
     /// AvatarDataModel.didChangeAvatarDataEvent). The collection lives in the menu container and
     /// is captured by <see cref="MenuAvatarCapture"/>, so levels can use it too.
     /// </remarks>
-    internal sealed class VanillaAvatars : IVanillaAvatars
+    internal sealed class VanillaAvatars : IVanillaAvatars, IDisposable
     {
         private readonly SiraLog _log;
+        private readonly SemaphoreSlim _randomGate = new SemaphoreSlim(1, 1);
         private AvatarSystemCollection? _collection;
         private PlayerDataModel? _playerData;
+        private AvatarDataModel? _avatarData;
 
         public VanillaAvatars(SiraLog log) => _log = log;
 
@@ -45,13 +47,27 @@ namespace XC.Multiplayer.Game.V1_40_8
 
             _collection = collection;
             _playerData = playerData;
-            if (avatarData != null)
+            _avatarData = avatarData;
+            if (_avatarData != null)
             {
-                avatarData.didChangeAvatarDataEvent += _ => LocalLookChanged?.Invoke();
+                _avatarData.didChangeAvatarDataEvent += OnAvatarDataChanged;
             }
 
             _log.Info("Game avatar system available.");
         }
+
+        public void Dispose()
+        {
+            if (_avatarData != null)
+            {
+                _avatarData.didChangeAvatarDataEvent -= OnAvatarDataChanged;
+                _avatarData = null;
+            }
+
+            _randomGate.Dispose();
+        }
+
+        private void OnAvatarDataChanged(AvatarData _) => LocalLookChanged?.Invoke();
 
         public async Task<AvatarLook?> GetLocalLookAsync()
         {
@@ -83,9 +99,15 @@ namespace XC.Multiplayer.Game.V1_40_8
             }
 
             await _collection.anyAvatarCreated;
-            IAvatarSystem system = _collection.GetAvatarSystem(_playerData.playerData.selectedAvatarSystemTypeId);
+            IAvatarSystem? system = _collection.GetAvatarSystem(_playerData.playerData.selectedAvatarSystemTypeId);
+            if (system == null)
+            {
+                return null;
+            }
 
-            // The game's randomizer uses UnityEngine.Random: seed it for a stable look, then restore.
+            // The game's randomizer uses global UnityEngine.Random: serialize calls so concurrent
+            // joins do not overwrite each other's seed across the await.
+            await _randomGate.WaitAsync();
             UnityEngine.Random.State saved = UnityEngine.Random.state;
             MultiplayerAvatarData entry;
             try
@@ -96,6 +118,7 @@ namespace XC.Multiplayer.Game.V1_40_8
             finally
             {
                 UnityEngine.Random.state = saved;
+                _randomGate.Release();
             }
 
             var look = new AvatarLook();
@@ -109,17 +132,26 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         public async Task<IAvatarView?> CreateAsync(AvatarLook look, Transform parent)
         {
-            if (_collection == null || look.Entries.Count == 0)
+            if (_collection == null || look.Entries.Count == 0 || parent == null)
             {
                 return null;
             }
 
             var entries = look.Entries.Select(e => new MultiplayerAvatarData(e.TypeHash, e.Data)).ToList();
             var data = new MultiplayerAvatarsData(entries, entries.Select(e => e.avatarTypeIdentifierHash));
-            IAvatarSystem system = _collection.GetAvatarSystem(entries[0].avatarTypeIdentifierHash);
+            IAvatarSystem? system = _collection.GetAvatarSystem(entries[0].avatarTypeIdentifierHash);
+            if (system == null)
+            {
+                return null;
+            }
 
             // container null: the avatar adapter injects from its own container (AvatarPartsModel).
-            Avatar avatar = await system.InstantiateAvatar(AvatarDisplayContext.MultiplayerGameplay, 0, null);
+            Avatar? avatar = await system.InstantiateAvatar(AvatarDisplayContext.MultiplayerGameplay, 0, null);
+            if (avatar == null)
+            {
+                return null;
+            }
+
             if (parent == null)
             {
                 UnityEngine.Object.Destroy(avatar.gameObject);
@@ -144,8 +176,13 @@ namespace XC.Multiplayer.Game.V1_40_8
                 _pose = pose;
             }
 
-            public void SetPose(Vector3 headPosition, Quaternion headRotation, Vector3 leftPosition, Quaternion leftRotation, Vector3 rightPosition, Quaternion rightRotation) =>
-                _pose?.UpdateTransforms(headPosition, leftPosition, rightPosition, headRotation, leftRotation, rightRotation);
+            public void SetPose(Vector3 headPosition, Quaternion headRotation, Vector3 leftPosition, Quaternion leftRotation, Vector3 rightPosition, Quaternion rightRotation)
+            {
+                if (_pose != null)
+                {
+                    _pose.UpdateTransforms(headPosition, leftPosition, rightPosition, headRotation, leftRotation, rightRotation);
+                }
+            }
 
             public void Destroy()
             {

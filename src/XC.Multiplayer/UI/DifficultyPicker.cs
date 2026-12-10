@@ -83,6 +83,15 @@ namespace XC.Multiplayer.UI
             _root.transform.localPosition = new Vector3(0f, (top + bottom) / 2f, 0f);
         }
 
+        /// <summary>Hides the picker (e.g. when leaving the XC lobby).</summary>
+        public void Hide()
+        {
+            if (_root != null)
+            {
+                _root.SetActive(false);
+            }
+        }
+
         /// <summary>Shows the difficulties of the room's selection (hidden without a selection or level).</summary>
         public void Refresh()
         {

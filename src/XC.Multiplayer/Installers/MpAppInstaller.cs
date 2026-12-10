@@ -12,13 +12,13 @@ namespace XC.Multiplayer.Installers
             Container.BindInterfacesAndSelfTo<MultiplayerSession>().AsSingle();
             Container.Bind<Gameplay.LiveRankingDisplays>().AsSingle();
             Container.BindInterfacesAndSelfTo<UI.MultiplayerStatus>().AsSingle();
-            // App context so levels (pause menu: switch difficulty) can read level data too.
+            // App context so levels and lobby views can share level data.
             Container.BindInterfacesAndSelfTo<Game.V1_40_8.LevelCatalog>().AsSingle();
             Container.Bind<Game.Abstractions.ILevelInfoSource>().To<Game.V1_40_8.LevelInfoSource>().AsSingle();
             Container.Bind<Game.Abstractions.IPoseSource>().To<Game.V1_40_8.PoseSource>().AsSingle();
             Container.BindInterfacesAndSelfTo<Game.V1_40_8.VanillaAvatars>().AsSingle();
             Container.BindInterfacesTo<Avatars.PoseSender>().AsSingle();
-            Container.Bind<Game.Abstractions.ISoftDisableAdapter>().To<Game.V1_40_8.ModAdapters.IntroSkipAdapter>().AsSingle();
+            Container.BindInterfacesTo<Game.V1_40_8.ModAdapters.IntroSkipAdapter>().AsSingle();
             Container.BindInterfacesTo<Lobby.SoftDisableController>().AsSingle();
         }
     }

@@ -34,7 +34,6 @@ namespace XC.Multiplayer.Lobby
 
         private void OnRoundLoading(ActiveRound round)
         {
-
             // Each player's own difficulty/modifiers where the room allows them; spectators see
             // the target's. A difficulty the local copy does not have falls back to the room's.
             RoomModel? room = _session.Room;
@@ -47,19 +46,23 @@ namespace XC.Multiplayer.Lobby
 
             // Spectators play the notes locally without sabers (the watched player's cuts are
             // replayed, #3 stage B) and cannot fail.
-            selection = round.IsSpectating ? WithoutNotes(selection) : selection;
+            selection = round.IsSpectating ? WithNoFail(selection) : selection;
             _log.Info($"Loading {selection.SongName} [{selection.Level.Difficulty}] ({selection.Modifiers}){(round.IsSpectating ? " to spectate" : string.Empty)}.");
             if (_launcher.Start(selection, round.JoinOffsetSec, outcome => OnLevelFinished(round, outcome)))
             {
                 _session.SetInLevel(true);
             }
-            else if (!round.IsSpectating)
+            else if (round.IsSpectating)
+            {
+                _session.EndSpectating();
+            }
+            else
             {
                 _session.SendLevelLoaded(false);
             }
         }
 
-        private static LevelSelection WithoutNotes(LevelSelection selection) => new LevelSelection
+        private static LevelSelection WithNoFail(LevelSelection selection) => new LevelSelection
         {
             Level = selection.Level,
             SongName = selection.SongName,

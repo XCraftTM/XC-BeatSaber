@@ -5,6 +5,7 @@ using HarmonyLib;
 using SiraUtil.Logging;
 using TMPro;
 using UnityEngine;
+using XC.Core.Api;
 using XC.Multiplayer.Game.Abstractions;
 using XC.Multiplayer.Game.V1_40_8.Ui;
 
@@ -37,6 +38,7 @@ namespace XC.Multiplayer.Game.V1_40_8.ModAdapters
         private const string SelectText = "Select";
 
         // Static by necessity: read by the static Harmony methods (AGENTS.md exception).
+        private static IXcModuleState<MultiplayerModule>? _state;
         private static VanillaUiGuard? _guard;
         private static SiraLog? _staticLog;
         private static BetterSongSearchAdapter? _current;
@@ -49,7 +51,7 @@ namespace XC.Multiplayer.Game.V1_40_8.ModAdapters
         private readonly MethodInfo? _show;
         private readonly Harmony? _harmony;
 
-        public BetterSongSearchAdapter(SiraLog log, VanillaUiGuard guard)
+        public BetterSongSearchAdapter(IXcModuleState<MultiplayerModule> state, SiraLog log, VanillaUiGuard guard)
         {
             _log = log;
             Type? manager = Type.GetType($"BetterSongSearch.UI.Manager, {Assembly}", false);
@@ -65,6 +67,7 @@ namespace XC.Multiplayer.Game.V1_40_8.ModAdapters
                 return;
             }
 
+            _state = state;
             _guard = guard;
             _staticLog = log;
             _current = this;
@@ -94,38 +97,50 @@ namespace XC.Multiplayer.Game.V1_40_8.ModAdapters
             if (_current == this)
             {
                 _current = null;
+                _state = null;
+                _guard = null;
+                _staticLog = null;
             }
         }
 
         private Harmony? TryPatchSelect()
         {
             const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-            Type? view = Type.GetType($"BetterSongSearch.UI.SelectedSongView, {Assembly}", false);
-            Type? flow = Type.GetType($"BetterSongSearch.UI.BSSFlowCoordinator, {Assembly}", false);
-            Type? song = Type.GetType($"BetterSongSearch.Util.SongSearchSong, {Assembly}", false)
-                ?? view?.GetMethod("PlaySong", Any)?.GetParameters()[0].ParameterType;
-            MethodInfo? play = view?.GetMethod("PlaySong", Any);
-            MethodInfo? setDownloaded = view?.GetMethod("SetIsDownloaded", Any);
-            _close = flow?.GetMethod("Close", Any);
-            _levelIdOf = song?.GetMethod("GetCustomLevelIdString", Any);
-            _downloadHistory = flow?.GetField("downloadHistoryView", Any);
-            _hasUnloaded = _downloadHistory?.FieldType.GetProperty("hasUnloadedDownloads", Any);
-            if (play == null || setDownloaded == null || _close == null || _levelIdOf == null)
+            try
             {
-                _log.Warn("BetterSongSearch: Play/Close not found (BSS update?); its Play button keeps the BSS behaviour.");
+                Type? view = Type.GetType($"BetterSongSearch.UI.SelectedSongView, {Assembly}", false);
+                Type? flow = Type.GetType($"BetterSongSearch.UI.BSSFlowCoordinator, {Assembly}", false);
+                MethodInfo? play = view?.GetMethod("PlaySong", Any);
+                ParameterInfo[]? playParams = play?.GetParameters();
+                Type? song = Type.GetType($"BetterSongSearch.Util.SongSearchSong, {Assembly}", false)
+                    ?? (playParams != null && playParams.Length > 0 ? playParams[0].ParameterType : null);
+                MethodInfo? setDownloaded = view?.GetMethod("SetIsDownloaded", Any);
+                _close = flow?.GetMethod("Close", Any);
+                _levelIdOf = song?.GetMethod("GetCustomLevelIdString", Any);
+                _downloadHistory = flow?.GetField("downloadHistoryView", Any);
+                _hasUnloaded = _downloadHistory?.FieldType.GetProperty("hasUnloadedDownloads", Any);
+                if (play == null || setDownloaded == null || _close == null || _levelIdOf == null)
+                {
+                    _log.Warn("BetterSongSearch: Play/Close not found (BSS update?); its Play button keeps the BSS behaviour.");
+                    return null;
+                }
+
+                var harmony = new Harmony(HarmonyId);
+                harmony.Patch(play, prefix: new HarmonyMethod(typeof(BetterSongSearchAdapter).GetMethod(nameof(BeforePlaySong), BindingFlags.Static | BindingFlags.NonPublic)));
+                harmony.Patch(setDownloaded, postfix: new HarmonyMethod(typeof(BetterSongSearchAdapter).GetMethod(nameof(AfterSetIsDownloaded), BindingFlags.Static | BindingFlags.NonPublic)));
+                _log.Info("BetterSongSearch adapter active (Select in the XC lobby).");
+                return harmony;
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"BetterSongSearch patch failed (BSS update?); using plain BSS behaviour: {ex.Message}");
                 return null;
             }
-
-            var harmony = new Harmony(HarmonyId);
-            harmony.Patch(play, prefix: new HarmonyMethod(typeof(BetterSongSearchAdapter).GetMethod(nameof(BeforePlaySong), BindingFlags.Static | BindingFlags.NonPublic)));
-            harmony.Patch(setDownloaded, postfix: new HarmonyMethod(typeof(BetterSongSearchAdapter).GetMethod(nameof(AfterSetIsDownloaded), BindingFlags.Static | BindingFlags.NonPublic)));
-            _log.Info("BetterSongSearch adapter active (Select in the XC lobby).");
-            return harmony;
         }
 
-        private static bool InXcLobby => _guard?.XcLobbyActive == true && _current != null;
+        private static bool InXcLobby => _state?.IsEnabled == true && _guard?.XcLobbyActive == true && _current != null;
 
-        private static bool BeforePlaySong(object __instance, ref object? songToPlay)
+        private static bool BeforePlaySong(object __instance, object? songToPlay)
         {
             if (!InXcLobby)
             {
@@ -167,18 +182,25 @@ namespace XC.Multiplayer.Game.V1_40_8.ModAdapters
                 return;
             }
 
-            if (Traverse.Create(__instance).Field("playButton").GetValue() is Component button)
+            try
             {
-                TMP_Text? text = button.GetComponentInChildren<TMP_Text>(true);
-                if (text != null)
+                if (Traverse.Create(__instance).Field("playButton").GetValue() is Component button && button != null)
                 {
-                    text.text = SelectText;
-                }
+                    TMP_Text? text = button.GetComponentInChildren<TMP_Text>(true);
+                    if (text != null)
+                    {
+                        text.text = SelectText;
+                    }
 
-                if (button is UnityEngine.UI.Selectable selectable)
-                {
-                    selectable.interactable = true;
+                    if (button is UnityEngine.UI.Selectable selectable)
+                    {
+                        selectable.interactable = true;
+                    }
                 }
+            }
+            catch (Exception ex)
+            {
+                _staticLog?.Warn($"BetterSongSearch button label update failed: {ex.Message}");
             }
         }
     }

@@ -31,6 +31,12 @@ namespace XC.Core.UI
 
         public void Dispose() => _menuButtons.UnregisterButton(_button);
 
-        private void OnClick() => BeatSaberUI.MainFlowCoordinator.PresentFlowCoordinator(_flowCoordinator);
+        private void OnClick()
+        {
+            if (!BeatSaberUI.MainFlowCoordinator.isInTransition)
+            {
+                BeatSaberUI.MainFlowCoordinator.PresentFlowCoordinator(_flowCoordinator);
+            }
+        }
     }
 }

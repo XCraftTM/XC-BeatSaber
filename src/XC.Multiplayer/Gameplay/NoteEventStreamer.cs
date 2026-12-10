@@ -41,13 +41,7 @@ namespace XC.Multiplayer.Gameplay
             }
 
             _nextSend = Time.unscaledTime + SendIntervalSec;
-            while (_pending.Count > 0)
-            {
-                int count = System.Math.Min(_pending.Count, NoteEventsPacket.MaxEvents);
-                _session.SendNoteEvents(_pending.GetRange(0, count));
-                _pending.RemoveRange(0, count);
-                Sent += count;
-            }
+            Flush();
         }
 
         protected override void OnModuleEnabled()
@@ -62,7 +56,24 @@ namespace XC.Multiplayer.Gameplay
         protected override void OnModuleDisabled()
         {
             _source.NoteHappened -= OnNote;
+            if (_active)
+            {
+                Flush();
+            }
+
+            _pending.Clear();
             _active = false;
+        }
+
+        private void Flush()
+        {
+            while (_pending.Count > 0)
+            {
+                int count = System.Math.Min(_pending.Count, NoteEventsPacket.MaxEvents);
+                _session.SendNoteEvents(_pending.GetRange(0, count));
+                _pending.RemoveRange(0, count);
+                Sent += count;
+            }
         }
 
         private void OnNote(NoteEvent noteEvent) => _pending.Add(noteEvent);

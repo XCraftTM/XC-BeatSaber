@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using SiraUtil.Logging;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
+using UnityEngine.ResourceManagement.AsyncOperations;
 using XC.Multiplayer.Game.Abstractions;
 
 namespace XC.Multiplayer.Game.V1_40_8
@@ -20,6 +21,8 @@ namespace XC.Multiplayer.Game.V1_40_8
         private readonly SiraLog _log;
         private AudioSource? _source;
         private AudioClip? _gong;
+        private AsyncOperationHandle<AudioClip>? _gongHandle;
+        private bool _disposed;
 
         public LobbySounds(SiraLog log) => _log = log;
 
@@ -27,17 +30,45 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         public void Dispose()
         {
+            _disposed = true;
             if (_source != null)
             {
                 UnityEngine.Object.Destroy(_source.gameObject);
+                _source = null;
             }
+
+            if (_gongHandle.HasValue)
+            {
+                Addressables.Release(_gongHandle.Value);
+                _gongHandle = null;
+            }
+
+            _gong = null;
         }
 
         private async Task PlayAsync()
         {
             try
             {
-                _gong ??= await Addressables.LoadAssetAsync<AudioClip>(GongKey).Task;
+                if (_gong == null)
+                {
+                    AsyncOperationHandle<AudioClip> handle = Addressables.LoadAssetAsync<AudioClip>(GongKey);
+                    AudioClip clip = await handle.Task;
+                    if (_disposed)
+                    {
+                        Addressables.Release(handle);
+                        return;
+                    }
+
+                    _gongHandle = handle;
+                    _gong = clip;
+                }
+
+                if (_disposed || _gong == null)
+                {
+                    return;
+                }
+
                 if (_source == null)
                 {
                     _source = new GameObject("XcLobbySounds").AddComponent<AudioSource>();

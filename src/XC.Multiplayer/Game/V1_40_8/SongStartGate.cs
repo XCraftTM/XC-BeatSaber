@@ -114,7 +114,7 @@ namespace XC.Multiplayer.Game.V1_40_8
         {
             AudioTimeSyncController? audio = UnityEngine.Object.FindObjectOfType<AudioTimeSyncController>();
             _audio = audio;
-            _levelStartSongTime = audio?.startSongTime ?? 0f;
+            _levelStartSongTime = audio != null ? audio.startSongTime : 0f;
             _timeScale = audio != null && audio.timeScale > 0f ? audio.timeScale : 1f;
         }
 

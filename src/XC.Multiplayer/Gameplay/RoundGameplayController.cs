@@ -29,6 +29,7 @@ namespace XC.Multiplayer.Gameplay
         private ActiveRound? _round;
         private bool _countdownShown;
         private bool _released;
+        private bool _loadedReported;
         private long _nextScoreSendServerMs;
         private long _nextDriftCheckServerMs;
         private int _driftChecks;
@@ -50,7 +51,20 @@ namespace XC.Multiplayer.Gameplay
 
         public void Tick()
         {
-            if (_round == null || _round != _session.Round || _round.StartTimeServerMs is not long startServerMs)
+            if (_round == null)
+            {
+                return;
+            }
+
+            if (_round != _session.Round)
+            {
+                // Disconnected or round cancelled while waiting at the start gate: never freeze the level.
+                ReleaseGateIfHolding();
+                _round = null;
+                return;
+            }
+
+            if (_round.StartTimeServerMs is not long startServerMs)
             {
                 return;
             }
@@ -148,28 +162,32 @@ namespace XC.Multiplayer.Gameplay
         {
             _gate.Held -= OnSongHeld;
             _gate.Resumed -= OnResumed;
+            ReleaseGateIfHolding();
+            _round = null;
+        }
 
-            // Never leave the player in a frozen level when the module is switched off.
+        private void ReleaseGateIfHolding()
+        {
+            // Never leave the player in a frozen level when the module is switched off or the round ends.
             if (_gate.IsHolding && !_released)
             {
                 _released = true;
                 _gate.ReleaseAtRoundTime(_gate.LevelStartRoundSec);
             }
-
-            _round = null;
         }
 
         private void OnSongHeld()
         {
-            // After a restart from the pause menu the round is already running: no second
-            // LevelLoaded, the Tick releases the song straight at the synchronized position.
             if (_round?.IsSpectating == true)
             {
                 return;   // the server does not know spectators
             }
 
-            if (_round?.StartTimeServerMs == null)
+            // First hold in this level always reports LevelLoaded; only a subsequent hold
+            // (restart from pause) skips a second LevelLoaded and blocks score submission.
+            if (!_loadedReported)
             {
+                _loadedReported = true;
                 _session.SendLevelLoaded(true);
             }
             else

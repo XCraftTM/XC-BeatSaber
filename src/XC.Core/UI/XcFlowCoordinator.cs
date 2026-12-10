@@ -25,18 +25,43 @@ namespace XC.Core.UI
 
         private void OpenPage(System.Type flowCoordinatorType)
         {
-            // Module pages are bound by the module's menu installer (see IXcModuleBuilder.AddMenuPage).
-            var page = (XcPageFlowCoordinator)_moduleList.MenuContainer.Resolve(flowCoordinatorType);
-            _navigator.Open(page, this);
+            if (isInTransition)
+            {
+                return;
+            }
+
+            try
+            {
+                // Module pages are bound by the module's menu installer (see IXcModuleBuilder.AddMenuPage).
+                var page = (XcPageFlowCoordinator)_moduleList.MenuContainer.Resolve(flowCoordinatorType);
+                _navigator.Open(page, this);
+            }
+            catch (System.Exception ex)
+            {
+                _moduleList.Registry.ReportFailureForType(flowCoordinatorType, "open page", ex);
+            }
         }
 
         /// <summary>Shows a module's settings view inside the XC menu; back returns to the list.</summary>
         private void OpenSettings(string title, System.Type viewControllerType)
         {
-            if (_moduleList.MenuContainer.TryResolve(viewControllerType) is ViewController settings && !isInTransition)
+            if (isInTransition)
             {
-                _settingsView = settings;
-                PresentViewController(settings, () => SetTitle(title));
+                return;
+            }
+
+            try
+            {
+                if (_moduleList.MenuContainer.TryResolve(viewControllerType) is ViewController settings)
+                {
+                    _settingsView = settings;
+                    PresentViewController(settings, () => SetTitle(title));
+                }
+            }
+            catch (System.Exception ex)
+            {
+                _settingsView = null;
+                _moduleList.Registry.ReportFailureForType(viewControllerType, "open settings", ex);
             }
         }
 
@@ -54,14 +79,35 @@ namespace XC.Core.UI
 
         protected override void BackButtonWasPressed(ViewController topViewController)
         {
-            if (_settingsView != null && topViewController == _settingsView)
+            if (isInTransition)
             {
-                DismissViewController(_settingsView, ViewController.AnimationDirection.Horizontal, () => SetTitle(XcTheme.Colored(Title, XcTheme.AquaHex)));
-                _settingsView = null;
                 return;
             }
 
-            BeatSaberUI.MainFlowCoordinator.DismissFlowCoordinator(this);
+            if (_settingsView != null && topViewController == _settingsView)
+            {
+                ViewController closing = _settingsView;
+                DismissViewController(closing, ViewController.AnimationDirection.Horizontal, () =>
+                {
+                    _settingsView = null;
+                    SetTitle(XcTheme.Colored(Title, XcTheme.AquaHex));
+                });
+                return;
+            }
+
+            if (!BeatSaberUI.MainFlowCoordinator.isInTransition)
+            {
+                BeatSaberUI.MainFlowCoordinator.DismissFlowCoordinator(this);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (_moduleList != null)
+            {
+                _moduleList.PageRequested -= OpenPage;
+                _moduleList.SettingsRequested -= OpenSettings;
+            }
         }
     }
 }

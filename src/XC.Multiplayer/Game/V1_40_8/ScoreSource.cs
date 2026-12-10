@@ -31,11 +31,11 @@ namespace XC.Multiplayer.Game.V1_40_8
             Resolve();
             return new ScoreSnapshot
             {
-                Score = Math.Max(0, _score?.modifiedScore ?? 0),
-                AccuracyBasisPoints = (ushort)Mathf.Clamp(Mathf.RoundToInt((_relative?.relativeScore ?? 0f) * BasisPointsPerUnit), 0, BasisPointsPerUnit),
+                Score = Math.Max(0, _score != null ? _score.modifiedScore : 0),
+                AccuracyBasisPoints = (ushort)Mathf.Clamp(Mathf.RoundToInt((_relative != null ? _relative.relativeScore : 0f) * BasisPointsPerUnit), 0, BasisPointsPerUnit),
                 Combo = _currentCombo,
                 Misses = _comboBreaks,
-                EnergyPercent = (byte)Mathf.Clamp(Mathf.RoundToInt((_energy?.energy ?? 1f) * PercentPerUnit), 0, PercentPerUnit),
+                EnergyPercent = (byte)Mathf.Clamp(Mathf.RoundToInt((_energy != null ? _energy.energy : 1f) * PercentPerUnit), 0, PercentPerUnit),
             };
         }
 
@@ -50,9 +50,21 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         private void Resolve()
         {
-            _score ??= UnityEngine.Object.FindObjectOfType<ScoreController>();
-            _relative ??= UnityEngine.Object.FindObjectOfType<RelativeScoreAndImmediateRankCounter>();
-            _energy ??= UnityEngine.Object.FindObjectOfType<GameEnergyCounter>();
+            if (_score == null)
+            {
+                _score = UnityEngine.Object.FindObjectOfType<ScoreController>();
+            }
+
+            if (_relative == null)
+            {
+                _relative = UnityEngine.Object.FindObjectOfType<RelativeScoreAndImmediateRankCounter>();
+            }
+
+            if (_energy == null)
+            {
+                _energy = UnityEngine.Object.FindObjectOfType<GameEnergyCounter>();
+            }
+
             if (_combo == null)
             {
                 _combo = UnityEngine.Object.FindObjectOfType<ComboController>();

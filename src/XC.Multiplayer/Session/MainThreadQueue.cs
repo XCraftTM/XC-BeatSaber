@@ -15,11 +15,18 @@ namespace XC.Multiplayer.Session
         public void Post(Action action) => _actions.Enqueue(action);
 
         /// <summary>Runs everything queued so far; call from a Tick.</summary>
-        public void Drain()
+        public void Drain(Action<Exception>? onError = null)
         {
             while (_actions.TryDequeue(out Action? action))
             {
-                action();
+                try
+                {
+                    action();
+                }
+                catch (Exception ex)
+                {
+                    onError?.Invoke(ex);
+                }
             }
         }
     }

@@ -234,7 +234,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private static string Signature(RoomModel room)
         {
             var s = new StringBuilder();
-            s.Append(room.HostPlayerId).Append('|').Append(room.Phase).Append('|').Append(room.StartStage).Append('|')
+            s.Append(room.HostPlayerId).Append('|').Append(room.Kind).Append('|').Append(room.Phase).Append('|').Append(room.StartStage).Append('|')
                 .Append(room.PickerPlayerId).Append(room.Settings.PerPlayerDifficulty).Append(room.Settings.PerPlayerModifiers).Append('|');
             foreach (KeyValuePair<int, PlayerOptions> pair in room.Options)
             {
@@ -242,13 +242,14 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
             foreach (KeyValuePair<int, Suggestion> pair in room.Suggestions)
             {
-                s.Append('s').Append(pair.Key).Append(pair.Value.Level?.Level.LevelId).Append(pair.Value.Level?.Level.Difficulty)
+                s.Append('s').Append(pair.Key).Append(pair.Value.Level?.Level.LevelId).Append(pair.Value.Level?.Level.Characteristic).Append(pair.Value.Level?.Level.Difficulty)
                     .Append(pair.Value.HasModifiers).Append((uint)pair.Value.Modifiers).Append(pair.Value.SongSpeed);
             }
 
             if (room.Selection != null)
             {
-                s.Append(room.Selection.Level.LevelId).Append(room.Selection.Level.Difficulty).Append((uint)room.Selection.Modifiers).Append(room.Selection.SongSpeed);
+                s.Append(room.Selection.Level.LevelId).Append(room.Selection.Level.Characteristic).Append(room.Selection.Level.Difficulty)
+                    .Append((uint)room.Selection.Modifiers).Append(room.Selection.SongSpeed);
             }
 
             foreach (RoomPlayer p in room.Players)

@@ -1,4 +1,6 @@
 #nullable enable
+using System;
+using System.ComponentModel;
 using BeatSaberMarkupLanguage.Attributes;
 using XC.Core.Modules;
 
@@ -7,30 +9,31 @@ namespace XC.Core.UI
     /// <summary>
     /// BSML host for one row of the module list (used by the for-each macro).
     /// </summary>
-    internal sealed class ModuleListItem : System.ComponentModel.INotifyPropertyChanged
+    internal sealed class ModuleListItem : INotifyPropertyChanged, IDisposable
     {
         private readonly ModuleDescriptor _descriptor;
         private readonly ModuleRegistry _registry;
-        private readonly System.Action<System.Type> _openPage;
-        private readonly System.Action<string, System.Type> _openSettings;
+        private readonly Action<Type> _openPage;
+        private readonly Action<string, Type> _openSettings;
         private readonly Api.IXcModuleStatus? _status;
+        private bool _disposed;
 
-        public ModuleListItem(ModuleDescriptor descriptor, ModuleRegistry registry, System.Action<System.Type> openPage,
-            System.Action<string, System.Type> openSettings, Api.IXcModuleStatus? status)
+        public ModuleListItem(ModuleDescriptor descriptor, ModuleRegistry registry, Action<Type> openPage,
+            Action<string, Type> openSettings, Api.IXcModuleStatus? status)
         {
             _descriptor = descriptor;
             _registry = registry;
             _openPage = openPage;
             _openSettings = openSettings;
             _status = status;
+            _registry.Changed += OnRegistryChanged;
             if (_status != null)
             {
-                // Lives as long as the list (rebuilt when the XC menu opens); a stale handler only notifies.
-                _status.StatusChanged += () => PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Status)));
+                _status.StatusChanged += OnStatusChanged;
             }
         }
 
-        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+        public event PropertyChangedEventHandler? PropertyChanged;
 
         /// <summary>Live status line of the module (e.g. connection), empty for none.</summary>
         [UIValue("status")]
@@ -46,7 +49,7 @@ namespace XC.Core.UI
         [UIAction("open-settings")]
         public void OpenSettings()
         {
-            if (_descriptor.SettingsViews.Count > 0)
+            if (_descriptor.State == ModuleState.Enabled && _descriptor.SettingsViews.Count > 0)
             {
                 _openSettings($"{_descriptor.Module.DisplayName} · {_descriptor.SettingsViews[0].Title}", _descriptor.SettingsViews[0].ViewControllerType);
             }
@@ -77,7 +80,7 @@ namespace XC.Core.UI
         [UIAction("open")]
         public void Open()
         {
-            if (_descriptor.MenuPages.Count > 0)
+            if (_descriptor.State == ModuleState.Enabled && _descriptor.MenuPages.Count > 0)
             {
                 _openPage(_descriptor.MenuPages[0].FlowCoordinatorType);
             }
@@ -92,5 +95,37 @@ namespace XC.Core.UI
             get => _descriptor.State == ModuleState.Enabled;
             set => _registry.SetEnabled(_descriptor.Module.Id, value);
         }
+
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            _registry.Changed -= OnRegistryChanged;
+            if (_status != null)
+            {
+                _status.StatusChanged -= OnStatusChanged;
+            }
+        }
+
+        private void OnStatusChanged() => Notify(nameof(Status));
+
+        private void OnRegistryChanged()
+        {
+            Notify(nameof(Status));
+            Notify(nameof(HasSettings));
+            Notify(nameof(HasPage));
+            Notify(nameof(HasNoPage));
+            Notify(nameof(Label));
+            Notify(nameof(Hint));
+            Notify(nameof(Description));
+            Notify(nameof(Interactable));
+            Notify(nameof(Enabled));
+        }
+
+        private void Notify(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 }

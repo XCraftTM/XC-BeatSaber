@@ -19,6 +19,7 @@ namespace XC.Multiplayer.Game.V1_40_8
         private readonly SongPreviewPlayer _previewPlayer;
         private readonly LevelCatalog _catalog;
         private bool _playing;
+        private int _playVersion;
 
         public LobbyMusic(SongPreviewPlayer previewPlayer, LevelCatalog catalog)
         {
@@ -28,6 +29,7 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         public async Task<bool> PlayAsync(LevelRef level, float positionSec, float volume)
         {
+            int version = ++_playVersion;
             BeatmapLevel? beatmapLevel = _catalog.Find(level.LevelId);
             if (beatmapLevel == null)
             {
@@ -35,24 +37,29 @@ namespace XC.Multiplayer.Game.V1_40_8
             }
 
             AudioClip? clip = await beatmapLevel.previewMediaData.GetPreviewAudioClip();
-            if (clip == null || positionSec >= clip.length)
+            if (version != _playVersion || _previewPlayer == null || clip == null || positionSec >= clip.length)
             {
                 return false;
             }
 
             // The level's own audio offset shifts where song time 0 is in the file.
-            float start = Mathf.Clamp(positionSec + beatmapLevel.songTimeOffset, 0f, clip.length - 0.1f);
-            _previewPlayer.CrossfadeTo(clip, volume, start, clip.length - start, null);
+            float maxStart = Mathf.Max(0f, clip.length - 0.1f);
+            float start = Mathf.Clamp(positionSec + beatmapLevel.songTimeOffset, 0f, maxStart);
+            _previewPlayer.CrossfadeTo(clip, volume, start, Mathf.Max(0f, clip.length - start), null);
             _playing = true;
             return true;
         }
 
         public void Stop()
         {
+            _playVersion++;
             if (_playing)
             {
                 _playing = false;
-                _previewPlayer.CrossfadeToDefault();
+                if (_previewPlayer != null)
+                {
+                    _previewPlayer.CrossfadeToDefault();
+                }
             }
         }
     }

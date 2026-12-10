@@ -42,13 +42,20 @@ namespace XC.Multiplayer.Game.V1_40_8
                 return null;
             }
 
+            GameObject? holderObject = null;
             try
             {
-                var holder = new GameObject(left ? "XcSaberL" : "XcSaberR").transform;
+                holderObject = new GameObject(left ? "XcSaberL" : "XcSaberR");
+                Transform holder = holderObject.transform;
                 holder.SetParent(hand, false);
                 holder.localPosition = _saberInHand.position;
                 holder.localRotation = _saberInHand.rotation;
-                SaberModelController model = _container.InstantiatePrefab(_prefab).GetComponent<SaberModelController>();
+                SaberModelController? model = _container.InstantiatePrefab(_prefab).GetComponent<SaberModelController>();
+                if (model == null)
+                {
+                    throw new InvalidOperationException("Saber prefab has no SaberModelController.");
+                }
+
                 model.transform.SetParent(holder, false);
                 model.transform.localPosition = Vector3.zero;
                 model.transform.localRotation = Quaternion.identity;
@@ -57,6 +64,11 @@ namespace XC.Multiplayer.Game.V1_40_8
             }
             catch (Exception ex)
             {
+                if (holderObject != null)
+                {
+                    UnityEngine.Object.Destroy(holderObject);
+                }
+
                 _log.Warn($"Saber model failed, using the simple saber: {ex.Message}");
                 _prefab = null;
                 return null;
@@ -82,8 +94,13 @@ namespace XC.Multiplayer.Game.V1_40_8
             if (saber != null)
             {
                 Transform t = saber.transform;
-                _bottomLocal = t.InverseTransformPoint(FieldAccessor<Saber, Transform>.Get(saber, "_saberBladeBottomTransform").position);
-                _topLocal = t.InverseTransformPoint(FieldAccessor<Saber, Transform>.Get(saber, "_saberBladeTopTransform").position);
+                Transform? bottom = FieldAccessor<Saber, Transform>.Get(saber, "_saberBladeBottomTransform");
+                Transform? top = FieldAccessor<Saber, Transform>.Get(saber, "_saberBladeTopTransform");
+                if (bottom != null && top != null)
+                {
+                    _bottomLocal = t.InverseTransformPoint(bottom.position);
+                    _topLocal = t.InverseTransformPoint(top.position);
+                }
 
                 // Where the saber sits in the tracked hand (VRController), e.g. controller offsets.
                 VRController? controller = t.GetComponentInParent<VRController>();

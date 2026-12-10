@@ -1,5 +1,6 @@
 #nullable enable
 using SiraUtil.Affinity;
+using XC.Core.Api;
 using XC.Multiplayer.Game.V1_40_8.Ui;
 
 namespace XC.Multiplayer.Game.V1_40_8.Patches
@@ -10,7 +11,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Patches
     /// would throw) is skipped; XC fills the inner table itself.
     /// </summary>
     /// <remarks>
-    /// Target   : ServerPlayerListViewController.DidActivate(bool, bool, bool) and DidDeactivate(bool, bool)  (docs/game-hooks.md#h1-menü--ui-bsml--hmui)
+    /// Target   : ServerPlayerListViewController.DidActivate(bool, bool, bool) and DidDeactivate(bool, bool)  (docs/game-hooks.md#h1b)
     /// Kind     : Prefix
     /// Purpose  : Vanilla-looking player list in the XC lobby.
     /// Verified : 1.40.8
@@ -19,16 +20,21 @@ namespace XC.Multiplayer.Game.V1_40_8.Patches
     /// </remarks>
     internal sealed class ServerPlayerListPatch : IAffinity
     {
+        private readonly IXcModuleState<MultiplayerModule> _state;
         private readonly VanillaUiGuard _guard;
 
-        public ServerPlayerListPatch(VanillaUiGuard guard) => _guard = guard;
+        public ServerPlayerListPatch(IXcModuleState<MultiplayerModule> state, VanillaUiGuard guard)
+        {
+            _state = state;
+            _guard = guard;
+        }
 
         [AffinityPrefix]
         [AffinityPatch(typeof(ServerPlayerListViewController), "DidActivate")]
-        private bool BeforeDidActivate() => !_guard.XcLobbyActive;
+        private bool BeforeDidActivate() => !(_state.IsEnabled && _guard.XcLobbyActive);
 
         [AffinityPrefix]
         [AffinityPatch(typeof(ServerPlayerListViewController), "DidDeactivate")]
-        private bool BeforeDidDeactivate() => !_guard.XcLobbyActive;
+        private bool BeforeDidDeactivate() => !(_state.IsEnabled && _guard.XcLobbyActive);
     }
 }

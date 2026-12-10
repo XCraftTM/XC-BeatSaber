@@ -43,7 +43,27 @@ namespace XC.Core.Modules
         /// <summary>Type of the module's status provider (<see cref="Api.IXcModuleStatus"/>), or null.</summary>
         internal Type? StatusProviderType { get; set; }
 
-        internal void RaiseEnabledChanged() => EnabledChanged?.Invoke(State == ModuleState.Enabled);
+        internal void RaiseEnabledChanged(Action<Exception>? onError = null)
+        {
+            Action<bool>? handlers = EnabledChanged;
+            if (handlers == null)
+            {
+                return;
+            }
+
+            bool isEnabled = State == ModuleState.Enabled;
+            foreach (Delegate handler in handlers.GetInvocationList())
+            {
+                try
+                {
+                    ((Action<bool>)handler)(isEnabled);
+                }
+                catch (Exception ex)
+                {
+                    onError?.Invoke(ex);
+                }
+            }
+        }
 
         internal void AddInstaller(InstallLocation location, Type installerType) =>
             _installers.Add((location, installerType));
