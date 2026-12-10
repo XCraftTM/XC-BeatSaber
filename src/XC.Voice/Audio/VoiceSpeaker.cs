@@ -253,6 +253,8 @@ namespace XC.Voice.Audio
                 Destroy(_silentClip);
                 _silentClip = null;
             }
+
+            _codec.Dispose();
         }
     }
 }

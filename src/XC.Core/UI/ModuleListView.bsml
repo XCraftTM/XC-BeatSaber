@@ -12,7 +12,7 @@
       </vertical>
       <button text='~page-title' on-click='open' active='~has-page' pref-width='28' hover-hint='Open the module page' />
       <horizontal active='~has-no-page' pref-width='28' />
-      <icon-button icon='#SettingsIcon' on-click='open-settings' active='~has-settings' pref-width='9' pref-height='9' hover-hint='Module settings' />
+      <icon-button icon='#SettingsIcon' on-click='open-settings' active='~has-settings' pref-width='9' pref-height='9' hover-hint='~settings-hint' />
       <toggle-setting text='' hover-hint='~hint' value='enabled' interactable='~interactable' apply-on-change='true' pref-width='18' />
     </horizontal>
   </macro.for-each>

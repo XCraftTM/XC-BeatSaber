@@ -62,6 +62,7 @@ python3 tools/harness/xcharness.py run tools/harness/scenarios/module-toggle.jso
 python3 tools/harness/xcharness.py cmd state
 python3 tools/harness/xcharness.py cmd click text=XC
 python3 tools/harness/xcharness.py restart
+python3 tools/harness/xcharness.py stop
 ```
 Voraussetzungen: Sealskin „Gaming Desktop" läuft, Steam ist darin angemeldet (der Runner startet Steam selbst, ein neuer QR-Login braucht aber einen Menschen). Spiel-Plugins werden per `dotnet build` direkt in den Spielordner des Containers gebaut (siehe AGENTS.md 4.2b).
 
@@ -86,3 +87,4 @@ Voraussetzungen: Sealskin „Gaming Desktop" läuft, Steam ist darin angemeldet 
 | `mp-spectate-replay.json` | Zuschauen Stufe B: Bots senden echte Notenereignisse der Map 43a1f, das Spiel schaut zu und spielt die Treffer nach | ✅ 25.11.2026 |
 | `mp-pause.json` | Pause in der Runde: Original-Pausenmenü ohne Restart, der Song läuft weiter; *Continue* schließt es, *Menu* verlässt das Level | ✅ 25.11.2026 |
 | `module-toggle.json` | XC-Menü, Live-An/Aus von XC.Sample, Solo-Level mit Modul aktiv, Verlassen per Pausenmenü, keine Fehler | ✅ 25.11.2026 |
+| `voice-chat.json` | Phase 12: `XC.Voice`-Einstellungen, Lobby-Code Auto-Connect über ENet (`xc_enet.dll`), Live-Opus-Dekodierung eines `VoiceBot`-Streams mit HUD-Anzeige, Mute-Sync, Live-Modul-Toggle Aus/An | ✅ 10.12.2026 |

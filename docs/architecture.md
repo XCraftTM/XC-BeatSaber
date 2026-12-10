@@ -6,13 +6,13 @@
 
 | Projekt | Ziel | Abhängigkeiten | Status |
 |---|---|---|---|
-| `third_party/enet/` | C (Header-only, MIT) | – | ✅ `enet.h` für Quest-C++-Parität mit `ENet-CSharp 2.4.8` |
+| `third_party/enet/` | C + C# (MIT) | – | ✅ `enet.h` für Quest-C++-Parität + `ENet.cs` (`xc_enet`) gegen Konflikt mit Beat Sabers eigenem `enet.dll` |
 | `src/XC.Protocol` | netstandard2.0 | – | ✅ 55 Pakete (inkl. Voice 90–96), 28 Modelle, 254 Tests |
 | `src/XC.Server` | net10.0 | Protocol, `ENet-CSharp` | ✅ fertig (inkl. `VoiceChannelRegistry` SFU), 115 Tests, Docker-Image |
 | `src/XC.Core` | net472 (BSIPA-Plugin) | Protocol, `ENet-CSharp`, Spiel, BSIPA, SiraUtil, BSML | 🟢 läuft im Spiel (1.40.8, fpfc), inkl. `IXcRoomContext` |
 | `src/XC.Sample` | net472 (BSIPA-Plugin) | XC.Core | 🟡 baut, Beispielmodul |
 | `src/XC.Multiplayer` | net472 (BSIPA-Plugin) | XC.Core, XC.Protocol, Spiel | 🟢 läuft im Spiel (1.40.8, fpfc), 18 Szenarien grün |
-| `src/XC.Voice` | net472 (BSIPA-Plugin) | XC.Core, XC.Protocol, `Concentus 1.1.7`, Spiel | 🟡 baut (`LobbyCode` / `MultiplayerOnly` / `AutoSwitch`, Opus, VAD, HUD); VR-Test offen |
+| `src/XC.Voice` | net472 (BSIPA-Plugin) | XC.Core, XC.Protocol, `Concentus 2.2.3`, Spiel | 🟢 läuft im Spiel (1.40.8, fpfc, `voice-chat` grün); VR-Audio-Test offen |
 | `tools/XC.FakeClient` | net10.0 | Protocol, `ENet-CSharp`, `Concentus`, **verlinkte Dateien aus XC.Core & XC.Voice** | ✅ `idle`, `smoke`, `--note-map`, `--share-map`, `--voice-code` / `--voice-tone` |
 | `tools/XC.TestHarness` | net472 (BSIPA-Plugin) | Spiel, BSIPA, SiraUtil | ✅ nur für automatische Spieltests (nie im Release-Zip) |
 | `tests/*` | net10.0, xUnit | – | ✅ 369 Tests |

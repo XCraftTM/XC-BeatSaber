@@ -20,16 +20,17 @@
 
   <Target Name="XcCopyToPlugins" AfterTargets="Build" Condition="'$(CopyToPlugins)' == 'true' And Exists('$(BeatSaberDir)/Plugins')">
     <ItemGroup Condition="'$(MSBuildProjectName)' == 'XC.Core'">
-      <!-- Only XC.Core ships the shared libraries (XC.Protocol, ENet-CSharp, native enet.dll) to Libs/. -->
-      <XcLibraries Include="@(ReferenceCopyLocalPaths)" Condition="($([System.String]::Copy('%(Filename)').StartsWith('XC.')) Or '%(Filename)' == 'ENet-CSharp') And '%(Extension)' == '.dll'" />
-      <XcNativeLibraries Include="$(TargetDir)enet.dll" Condition="Exists('$(TargetDir)enet.dll')" />
+      <!-- Only XC.Core ships the shared libraries (XC.Protocol to Libs/, native xc_enet.dll to Libs/Native/). -->
+      <XcLibraries Include="@(ReferenceCopyLocalPaths)" Condition="$([System.String]::Copy('%(Filename)').StartsWith('XC.')) And '%(Extension)' == '.dll'" />
+      <XcNativeLibraries Include="$(TargetDir)xc_enet.dll" Condition="Exists('$(TargetDir)xc_enet.dll')" />
     </ItemGroup>
     <ItemGroup Condition="'$(MSBuildProjectName)' == 'XC.Voice'">
-      <!-- XC.Voice ships Concentus (pure-managed Opus) to Libs/. -->
-      <XcLibraries Include="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)' == 'Concentus' And '%(Extension)' == '.dll'" />
+      <!-- XC.Voice ships Concentus 2.2.3 (pure-managed Opus) and its net472 System.* shims to Libs/. -->
+      <XcLibraries Include="@(ReferenceCopyLocalPaths)" Condition="('%(Filename)' == 'Concentus' Or '%(Filename)' == 'System.Memory' Or '%(Filename)' == 'System.Buffers' Or '%(Filename)' == 'System.Numerics.Vectors' Or '%(Filename)' == 'System.Runtime.CompilerServices.Unsafe') And '%(Extension)' == '.dll'" />
     </ItemGroup>
     <Copy SourceFiles="$(TargetPath);$(TargetDir)$(TargetName).pdb" DestinationFolder="$(BeatSaberDir)/Plugins" />
-    <Copy SourceFiles="@(XcLibraries);@(XcNativeLibraries)" DestinationFolder="$(BeatSaberDir)/Libs" Condition="'@(XcLibraries)' != '' Or '@(XcNativeLibraries)' != ''" />
-    <Message Importance="high" Text="Copied $(TargetFileName) to Plugins/ and @(XcLibraries->'%(Filename)%(Extension)');@(XcNativeLibraries->'%(Filename)%(Extension)') to Libs/" />
+    <Copy SourceFiles="@(XcLibraries)" DestinationFolder="$(BeatSaberDir)/Libs" Condition="'@(XcLibraries)' != ''" />
+    <Copy SourceFiles="@(XcNativeLibraries)" DestinationFolder="$(BeatSaberDir)/Libs/Native" Condition="'@(XcNativeLibraries)' != ''" />
+    <Message Importance="high" Text="Copied $(TargetFileName) to Plugins/, @(XcLibraries->'%(Filename)%(Extension)') to Libs/, and @(XcNativeLibraries->'%(Filename)%(Extension)') to Libs/Native/" />
   </Target>
 </Project>

@@ -35,7 +35,7 @@ namespace XC.FakeClient
 
             Console.WriteLine($"VoiceBot '{name}' connecting to {host}:{port} (channel '{options.VoiceCode}', tone={options.VoiceTone}, {options.VoiceFreqHz} Hz)...");
 
-            var codec = new OpusCodec();
+            using var codec = new OpusCodec();
             var pcm = new float[VoiceAudioFormat.FrameSamples];
             var decodePcm = new float[VoiceAudioFormat.FrameSamples];
             bool joined = false;

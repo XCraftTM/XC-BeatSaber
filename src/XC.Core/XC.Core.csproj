@@ -8,6 +8,9 @@
   <PropertyGroup>
     <AssemblyName>XC.Core</AssemblyName>
     <RootNamespace>XC.Core</RootNamespace>
+    <!-- Use a distinct native DLL name (xc_enet.dll) so Unity does not hijack [DllImport("enet")]
+         with Beat Saber's own incompatible Beat Saber_Data/Plugins/x86_64/enet.dll. -->
+    <DefineConstants>$(DefineConstants);XC_NATIVE_ENET_NAME</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -16,7 +19,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="ENet-CSharp" Version="2.4.8" />
+    <!-- Fetch ENet-CSharp's prebuilt Windows x64 enet.dll via NuGet, rename it to xc_enet.dll,
+         and compile the matching MIT-licensed ENet.cs wrapper directly into XC.Core. -->
+    <PackageReference Include="ENet-CSharp" Version="2.4.8" ExcludeAssets="compile;runtime;build" GeneratePathProperty="true" />
+    <Compile Include="../../third_party/enet/ENet.cs" Link="ThirdParty/ENet.cs" />
+    <None Include="$(PkgENet-CSharp)/runtimes/win/native/enet.dll" Link="xc_enet.dll" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../XC.Protocol/XC.Protocol.csproj" />
   </ItemGroup>
 

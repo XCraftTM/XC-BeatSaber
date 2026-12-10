@@ -50,6 +50,6 @@ Nicht getestet: Camera2, Custom Avatars, Saber-Mods (sollten über das Saber-Pre
 | Teil | Version |
 |---|---|
 | .NET SDK | 10.0 (getestet mit 10.0.404) |
-| ENet-CSharp | 2.4.8 (MIT, PC + Server; `third_party/enet/enet.h` für Quest C++) |
-| Concentus | 1.1.7 (BSD-3-Clause, pure-managed Opus für `XC.Voice` & `XC.FakeClient`; zero external dependencies) |
+| ENet-CSharp | 2.4.8 (MIT, PC als `xc_enet.dll` + eingebettetes `third_party/enet/ENet.cs`, Server via NuGet, `third_party/enet/enet.h` für Quest C++) |
+| Concentus | 2.2.3 (BSD-3-Clause, pure-managed Opus `net452`/`net8.0` für `XC.Voice` & `XC.FakeClient`, inkl. `System.Memory`/`Buffers`/`Numerics.Vectors`/`Unsafe`-Shims unter Mono) |
 | xUnit | 2.9.3, Runner 3.1.5, Test SDK 18.12.0 |

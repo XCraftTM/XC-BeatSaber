@@ -1,6 +1,6 @@
 # Feature: XC Voice Chat (`XC.Voice`)
 
-> **Status:** ✅ Implementiert (Protokoll, Server-Relay, PC-Modul `src/XC.Voice/` mit Concentus Opus, FakeClient-Voice-Bot; Quest C++ folgt in Phase 14)  
+> **Status:** 🟢 Implementiert & im Spiel getestet (1.40.8 fpfc: `voice-chat`-Szenario 31/31 grün; Protokoll, Server-SFU, PC-Modul `src/XC.Voice/` mit `Concentus 2.2.3`, FakeClient-Voice-Bot; VR-Mikrofon-Test & Quest C++ in Phase 14 offen)  
 > **Zielplattformen:** PC (`1.40.8` aktiv, `1.44.1` geplant) und Quest (`1.40.8`, `1.45.3` geplant), Crossplay über `XC.Server`
 
 ---
@@ -64,7 +64,7 @@ JSON-Config unter `UserData/XC/XC.Voice.json`:
 - **Codec:** **Opus** (RFC 6716, BSD-3-Clause):
   - 48 kHz, Mono, 20-ms-Frames (960 Samples/Frame → 50 Pakete/s nur während Sprache erkannt wird).
   - Bitrate: 24 kbps (VBR, `OPUS_APPLICATION_VOIP`), In-Band-FEC aktiviert für Paketverlust-Toleranz; Packet Loss Concealment (PLC) bei einzelnen Paketverlusten.
-  - Bibliotheken: **`Concentus 1.1.7`** (pure managed C#, null externe Abhängigkeiten, eine einzelne `Libs/Concentus.dll` auf PC; bitkompatibel mit nativem `libopus.so` auf Quest ARM64).
+  - Bibliotheken: **`Concentus 2.2.3`** (pure managed C#, `net452`-Build + `System.Memory`/`Buffers`/`Numerics.Vectors`/`Runtime.CompilerServices.Unsafe`-Shims in `Libs/` auf PC; bitkompatibel mit nativem `libopus.so` auf Quest ARM64).
 - **Aufnahme (Capture):**
   - PC: `UnityEngine.Microphone` (später optional WASAPI für noch niedrigere Latenz), Ringbuffer, einfacher RMS-VAD + 250 ms Hold-Time (damit Wortenden nicht abgeschnitten werden).
   - Quest: Android `RECORD_AUDIO`-Berechtigung + Oboe (`AAudio`/`OpenSL ES`) oder Unity `Microphone`.

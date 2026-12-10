@@ -89,7 +89,7 @@ namespace XC.Core.Networking
                 throw new InvalidOperationException("Already connected or connecting.");
             }
 
-            EnetRuntime.EnsureInitialized();
+            EnetRuntime.EnsureInitialized(_log);
             Address address = default;
             if (!address.SetHost(host))
             {

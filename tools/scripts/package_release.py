@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the player-facing XC zip (Release): Plugins/XC.Core.dll, Plugins/XC.Multiplayer.dll,
-Plugins/XC.Voice.dll, Libs/XC.Protocol.dll, Libs/ENet-CSharp.dll, Libs/enet.dll,
-Libs/Concentus.dll and an install note. Never includes the test harness or the sample module.
+Plugins/XC.Voice.dll, Libs/XC.Protocol.dll, Libs/Native/xc_enet.dll, Libs/Concentus.dll
+(plus net472 System.* shims) and an install note. Never includes the test harness or the sample module.
 
 Usage: python3 tools/scripts/package_release.py [--out /home/CodeProjects/dist]
 Needs BeatSaberDir (see AGENTS.md 4.1) for compiling against the game.
@@ -15,7 +15,17 @@ import zipfile
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 PLUGINS = ["XC.Core", "XC.Multiplayer", "XC.Voice"]
-LIBS = [("XC.Core", "XC.Protocol"), ("XC.Core", "ENet-CSharp"), ("XC.Core", "enet"), ("XC.Voice", "Concentus")]
+LIBS = [
+    ("XC.Core", "XC.Protocol"),
+    ("XC.Voice", "Concentus"),
+    ("XC.Voice", "System.Memory"),
+    ("XC.Voice", "System.Buffers"),
+    ("XC.Voice", "System.Numerics.Vectors"),
+    ("XC.Voice", "System.Runtime.CompilerServices.Unsafe"),
+]
+NATIVE_LIBS = [
+    ("XC.Core", "xc_enet"),
+]
 
 INSTALL_NOTE = """XC fuer Beat Saber 1.40.8 - Installation
 =========================================
@@ -65,6 +75,8 @@ def main():
             z.write(output(project, project), f"Plugins/{project}.dll")
         for project, lib in LIBS:
             z.write(output(project, lib), f"Libs/{lib}.dll")
+        for project, lib in NATIVE_LIBS:
+            z.write(output(project, lib), f"Libs/Native/{lib}.dll")
         z.writestr("XC-INSTALL.txt", INSTALL_NOTE.format(version=version))
     print(zip_path)
     with zipfile.ZipFile(zip_path) as z:

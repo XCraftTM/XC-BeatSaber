@@ -46,6 +46,10 @@ namespace XC.Core.UI
         [UIValue("has-settings")]
         public bool HasSettings => _descriptor.SettingsViews.Count > 0 && _descriptor.State == ModuleState.Enabled;
 
+        /// <summary>Hover tooltip for the module settings button.</summary>
+        [UIValue("settings-hint")]
+        public string SettingsHint => $"Module settings: {_descriptor.Module.DisplayName}";
+
         [UIAction("open-settings")]
         public void OpenSettings()
         {

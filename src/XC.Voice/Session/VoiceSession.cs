@@ -38,11 +38,12 @@ namespace XC.Voice.Session
         private readonly IXcRoomContext? _roomContext;
         private readonly IPlatformUserModel? _platformUser;
         private readonly VoiceMainThreadQueue _mainThread = new VoiceMainThreadQueue();
-        private readonly OpusCodec _encoder = new OpusCodec();
         private readonly MicrophoneCapture _mic = new MicrophoneCapture();
         private readonly VoiceSpeakerBank _speakers = new VoiceSpeakerBank();
         private readonly Dictionary<int, VoicePeerState> _peers = new Dictionary<int, VoicePeerState>();
         private readonly List<VoicePeerState> _peerSnapshot = new List<VoicePeerState>();
+
+        private OpusCodec? _encoder;
 
         private XcConnection? _connection;
         private string? _connectedServerUrl;
@@ -180,6 +181,7 @@ namespace XC.Voice.Session
 
         protected override void OnModuleEnabled()
         {
+            _encoder ??= new OpusCodec();
             IsMuted = Config.StartMuted;
             Status = VoiceConnectionStatus.Idle;
             LastError = null;
@@ -212,6 +214,8 @@ namespace XC.Voice.Session
             _speakers.Clear();
             ClearPeers();
             CloseConnection(sendLeave: true);
+            _encoder?.Dispose();
+            _encoder = null;
             Status = VoiceConnectionStatus.Disabled;
             LastError = null;
             NotifyChanged();
@@ -580,7 +584,7 @@ namespace XC.Voice.Session
 
         private void OnCapturedVoiceFrame(float[] pcmFrame)
         {
-            if (_connection == null || _connection.State != ConnectionState.Connected || _joinedChannelHex == null)
+            if (_connection == null || _connection.State != ConnectionState.Connected || _joinedChannelHex == null || _encoder == null)
             {
                 return;
             }

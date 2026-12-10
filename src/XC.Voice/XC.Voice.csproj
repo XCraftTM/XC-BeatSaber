@@ -13,8 +13,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Pure managed RFC-6716 Opus codec (zero external dependencies, bit-compatible with libopus on Quest). -->
-    <PackageReference Include="Concentus" Version="1.1.7" />
+    <!-- Pure managed RFC-6716 Opus codec (net452/netstandard2.0, bit-compatible with libopus on Quest). -->
+    <PackageReference Include="Concentus" Version="2.2.3" />
     <!-- Shipped by XC.Core (Plugins/ and Libs/), so not copied again. -->
     <ProjectReference Include="../XC.Core/XC.Core.csproj" Private="false" />
     <ProjectReference Include="../XC.Protocol/XC.Protocol.csproj" Private="false" />

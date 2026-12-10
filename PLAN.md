@@ -209,7 +209,7 @@ XC-BeatSaber/
 | `XC.Core` (PC 1.40.8) | 🟢 läuft im Spiel (1.40.8, fpfc): Modulsystem (Auto-Discovery, Live-An/Aus, Fehler-Isolation), `IXcRoomContext`, XC-Menü mit Modul-Liste, Statuszeile und Einstellungsseiten pro Modul, JSON-Config, ENet-Netzwerk-Client |
 | `XC.Sample` | 🟡 baut, Beispielmodul |
 | `XC.Multiplayer` (PC 1.40.8) | 🟢 Läuft im Spiel (fpfc, Homelab) mit **UI aus den Original-Multiplayer-Bildschirmen**: Lobby im MP+-Stil, Server-Browser, Quick Play, Beitritt per Code, Song-Browser/BetterSongSearch, BeatSaver-Download mit Fortschritt, Map-Weitergabe, synchroner Start mit Countdown, Original-Pausemenü (Song läuft weiter), Live-Rangliste (auch als Counters+-Zähler), Ergebnisse, Einsteigen, echte Spiel-Avatare + echte Säbel mit Bahnen/Noten, Zuschauen mit Live-Replay, Song-Modi, Schwierigkeit/Modifier pro Spieler. **18 automatische Szenarien grün**, auch mit Fremd-Mods (BSP, BSS, Chroma, Noodle, ME, Counters+, BeatLeader, ScoreSaber). **In VR noch nicht getestet** |
-| `XC.Voice` (PC 1.40.8) | 🟡 **Implementiert & baut (0 Warnungen)** – `LobbyCode` (Auto-Connect bei Spielstart), `MultiplayerOnly`, `AutoSwitch`, Concentus-Opus, Mikrofon-Capture + VAD, Jitter-Buffer + PLC, BSML-Einstellungen, HUD-Indikator. **In-Game-Audio-Test (PC/VR) noch offen** |
+| `XC.Voice` (PC 1.40.8) | 🟢 **Läuft im Spiel (1.40.8, fpfc, `voice-chat` 31/31 grün)** – `LobbyCode` (Auto-Connect), `MultiplayerOnly`, `AutoSwitch`, `Concentus 2.2.3` Opus, Mikrofon-Capture + VAD, Jitter-Buffer + PLC, BSML-Einstellungen, HUD-Indikator. **VR-Mikrofon-Test noch offen** |
 | Quest (`1.40.8`, `1.45.3`) & PC `1.44.1` | 📋 Architektur in [`docs/quest-architecture.md`](./docs/quest-architecture.md) |
 | Deployment Rootserver | ⏳ wartet auf Stabilisierung (Phase 10) + Freigabe (Subdomain, UDP-Freigabe) |
 
@@ -301,15 +301,15 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 - [x] Paket 5: Doku-Konsolidierung (`docs/protocol.md`, `docs/game-hooks.md`, `AGENTS.md`, `docs/architecture.md`, `docs/version-matrix.md`, `CHANGELOG.md`)
 
 ### Phase 11 – Einheitlicher Crossplay-Transport (Option A: ENet)
-- [x] `ENet-CSharp 2.4.8` (Linux x64 + Windows x64) + `third_party/enet/enet.h` (MIT, für Quest C++) eingebunden; `LiteNetLib` entfernt
-- [x] `XC.Server.Transport` und `XC.Core.Networking` auf ENet umgestellt (inkl. 4. Kanal `Voice` und `EnetRuntime` für BSIPA `Libs/enet.dll`)
-- [x] Alle Unit- & E2E-Tests (`XC.NoGame.slnf`, 329 Tests) und `XC.sln` auf ENet grün *(Harness-Szenarien im Container noch ausstehend)*
+- [x] `ENet-CSharp 2.4.8` (Server/Tools) + `third_party/enet/ENet.cs` (`xc_enet.dll` in `Libs/Native/` gegen Kollision mit Beat Sabers eigenem `enet.dll`) + `third_party/enet/enet.h` (MIT, für Quest C++); `LiteNetLib` entfernt
+- [x] `XC.Server.Transport` und `XC.Core.Networking` auf ENet umgestellt (inkl. 4. Kanal `Voice` und `EnetRuntime` für BSIPA `Libs/Native/xc_enet.dll`)
+- [x] Alle Unit- & E2E-Tests (`XC.NoGame.slnf`, 369 Tests), `XC.sln` und In-Game-Vollszenario `mp-round` (57/57 Schritte) auf ENet grün
 
 ### Phase 12 – XC Voice Chat (`XC.Voice`, [`docs/features/voice-chat.md`](./docs/features/voice-chat.md))
 - [x] `IXcRoomContext` in `XC.Core.Api` + Anbindung in `XC.Multiplayer`
 - [x] Voice-Pakete (IDs 90–96, `RoomState` v5 `VoiceToken`) in `XC.Protocol` + Voice-SFU-Relay in `XC.Server` + Unit-/E2E-Tests & `XC.FakeClient` Opus-Testbot (`--voice-code`, `--voice-tone`)
-- [x] PC-Modul `src/XC.Voice/` (`Concentus 1.1.7` Opus, Mikrofon-Wahl + Resampling + VAD, Jitter-Buffer + PLC, Mute-Toggle, BSML-Einstellungen, HUD-Indikator, `LobbyCode`-Auto-Connect, `MultiplayerOnly` & `AutoSwitch`)
-- [ ] In-Game-Audio-Test (PC/VR) mit `XC.FakeClient --voice-code … --voice-tone` oder zweitem Spieler
+- [x] PC-Modul `src/XC.Voice/` (`Concentus 2.2.3` Opus, Mikrofon-Wahl + Resampling + VAD, Jitter-Buffer + PLC, Mute-Toggle, BSML-Einstellungen, HUD-Indikator, `LobbyCode`-Auto-Connect, `MultiplayerOnly` & `AutoSwitch`)
+- [x] In-Game-Harness-Szenario `voice-chat.json` (31/31 Schritte grün: Live-ENet-Connect, Live-Opus-Dekodierung, HUD-Sprecheranzeige, Mute-Sync, Live-Toggle Aus/An) *(VR-Mikrofon-Praxistest durch Erik noch offen)*
 
 ### Phase 13 – PC-Port Beat Saber 1.44.1
 - [ ] Multi-Version-Build (`-p:GameVersion=1.40.8|1.44.1`) + `Game/V1_44_1/`-Adapter

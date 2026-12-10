@@ -106,7 +106,7 @@ namespace XC.Voice.UI
 
                 if (_session.IsPeerSpeaking(peer.PeerId))
                 {
-                    sb.Append("\n<color=#7CFC8A>▸</color> ");
+                    sb.Append("\n<color=#7CFC8A>></color> ");
                     sb.Append(VoiceTextSanitizer.EscapeRichText(peer.DisplayName));
                 }
             }

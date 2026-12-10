@@ -31,6 +31,7 @@ REPO_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DEV_SERVER_CONTAINER = "xc-server-dev"
 
 STARTUP_TIMEOUT_SEC = 180
+MIN_AVAILABLE_RAM_MB = 3500
 
 
 class StepFailed(Exception):
@@ -38,6 +39,21 @@ class StepFailed(Exception):
 
 
 # ---------------------------------------------------------------- container / game
+
+def check_available_memory():
+    """Refuses to start Beat Saber if the host has too little free RAM."""
+    if not os.path.exists("/proc/meminfo"):
+        return
+    with open("/proc/meminfo") as f:
+        for line in f:
+            if line.startswith("MemAvailable:"):
+                avail_mb = int(line.split()[1]) // 1024
+                if avail_mb < MIN_AVAILABLE_RAM_MB:
+                    raise StepFailed(
+                        f"Only {avail_mb} MiB RAM available (need at least {MIN_AVAILABLE_RAM_MB} MiB); "
+                        "refusing to start Beat Saber to protect the host."
+                    )
+                return
 
 def container():
     out = subprocess.run(["docker", "ps", "--filter", f"ancestor={CONTAINER_IMAGE}", "--format", "{{.Names}}"],
@@ -48,10 +64,25 @@ def container():
 
 
 def dexec(args, user="abc", detach=False):
-    cmd = ["docker", "exec", "-u", user, "-e", "DISPLAY=:1", "-e", "HOME=/config"]
+    c = container()
+    # Newer Sealskin images run Wayland + Xwayland on :0 with XDG_RUNTIME_DIR=/config/.XDG;
+    # older X11 images run on DISPLAY=:1. Detect automatically so both work.
+    has_xdg = subprocess.run(["docker", "exec", "-u", user, c, "test", "-d", "/config/.XDG"],
+                             capture_output=True).returncode == 0
+    cmd = ["docker", "exec", "-u", user, "-e", "HOME=/config"]
+    if has_xdg:
+        cmd += [
+            "-e", "DISPLAY=:0",
+            "-e", "XDG_RUNTIME_DIR=/config/.XDG",
+            "-e", "WAYLAND_DISPLAY=wayland-0",
+            "-e", "PULSE_SERVER=unix:/config/.XDG/pulse/native",
+            "-e", "DBUS_SESSION_BUS_ADDRESS=unix:path=/config/.XDG/bus",
+        ]
+    else:
+        cmd += ["-e", "DISPLAY=:1"]
     if detach:
         cmd.append("-d")
-    return subprocess.run(cmd + [container()] + args, capture_output=True, text=True)
+    return subprocess.run(cmd + [c] + args, capture_output=True, text=True)
 
 
 def steam_logged_on():
@@ -81,12 +112,23 @@ def game_running():
     return dexec(["pgrep", "-f", "Beat Saber.exe"]).returncode == 0
 
 
+def stop_game():
+    if not game_running():
+        return
+    print("Stopping Beat Saber ...")
+    dexec(["pkill", "-f", "Beat Saber.exe"])
+    for _ in range(10):
+        time.sleep(0.5)
+        if not game_running():
+            return
+    dexec(["pkill", "-9", "-f", "Beat Saber.exe"])
+    time.sleep(2)
+
+
 def restart_game():
     ensure_steam()
-    if game_running():
-        print("Stopping Beat Saber ...")
-        dexec(["pkill", "-f", "Beat Saber.exe"])
-        time.sleep(5)
+    stop_game()
+    check_available_memory()
     clear_dir(os.path.join(HARNESS_DIR, "commands"))
     print("Starting Beat Saber ...")
     dexec(["sh", "-c", f"{RUN_SCRIPT} > /config/Games/beatsaber-run.log 2>&1"], detach=True)
@@ -208,7 +250,7 @@ class LogWatcher:
         if current:
             entries.append(current)
         return ["\n  ".join(e[:4]) for e in entries
-                if any(re.search(r"\| XC |XC\.(Core|Multiplayer|Sample|Protocol)", l) for l in e)]
+                if any(re.search(r"\| XC |XC\.(Core|Multiplayer|Voice|Sample|Protocol)", l) for l in e)]
 
 
 # ---------------------------------------------------------------- expectations
@@ -288,7 +330,7 @@ class Bots:
 
     def spawn(self, room, count, song_sec, name, extra=None):
         log_path = os.path.join(self.out_dir, f"bots-{name}.log")
-        cmd = ["dotnet", "run", "--no-build", "--project", os.path.join(REPO_DIR, "tools", "XC.FakeClient"), "--",
+        cmd = ["dotnet", "run", "--no-build", "--project", os.path.join(REPO_DIR, "tools", "XC.FakeClient", "XC.FakeClient.csproj"), "--",
                "--http", dev_server_url(), "--bots", str(count), "--song-sec", str(song_sec), "--name", name]
         if room:
             cmd += ["--room", room]
@@ -555,11 +597,14 @@ def main():
     cmd.add_argument("action")
     cmd.add_argument("args", nargs="*", help="key=value (JSON values allowed)")
     sub.add_parser("restart")
+    sub.add_parser("stop")
     a = parser.parse_args()
 
     try:
         if a.mode == "restart":
             restart_game()
+        elif a.mode == "stop":
+            stop_game()
         elif a.mode == "cmd":
             args = {}
             for kv in a.args:

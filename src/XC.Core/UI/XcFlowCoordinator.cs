@@ -87,11 +87,8 @@ namespace XC.Core.UI
             if (_settingsView != null && topViewController == _settingsView)
             {
                 ViewController closing = _settingsView;
-                DismissViewController(closing, ViewController.AnimationDirection.Horizontal, () =>
-                {
-                    _settingsView = null;
-                    SetTitle(XcTheme.Colored(Title, XcTheme.AquaHex));
-                });
+                SetTitle(XcTheme.Colored(Title, XcTheme.AquaHex));
+                DismissViewController(closing, ViewController.AnimationDirection.Horizontal, () => _settingsView = null);
                 return;
             }
 

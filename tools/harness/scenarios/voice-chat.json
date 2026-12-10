@@ -1,0 +1,196 @@
+{
+  "name": "voice-chat",
+  "description": "Phase 12: XC.Voice settings UI, live lobby-code auto-connect over ENet, receiving and decoding live Opus audio from FakeClient VoiceBot (HUD speaking indicator), live mute sync, and clean live module toggle off/on.",
+  "steps": [
+    {
+      "name": "main menu is active",
+      "expect": {
+        "context": "menu",
+        "buttons_contain": "XC"
+      }
+    },
+    {
+      "name": "open XC menu",
+      "do": "click",
+      "text": "XC"
+    },
+    {
+      "name": "Voice Chat listed and enabled",
+      "expect": {
+        "toggle": {
+          "label": "Voice Chat",
+          "on": true
+        }
+      },
+      "timeout": 5
+    },
+    {
+      "name": "spawn FakeClient VoiceBot streaming Opus tone",
+      "spawn_bots": {
+        "count": 1,
+        "name": "VoiceTest",
+        "args": [
+          "--voice-code",
+          "harness-voice",
+          "--voice-tone"
+        ]
+      }
+    },
+    {
+      "name": "VoiceBot joined voice channel",
+      "expect_bot_log": "Joined voice channel",
+      "bots": "VoiceTest",
+      "timeout": 20
+    },
+    {
+      "name": "open Voice Chat settings",
+      "do": "click",
+      "text": "hint:Module settings: Voice Chat"
+    },
+    {
+      "name": "Voice Chat settings view visible",
+      "expect": {
+        "texts_contain": [
+          "Voice Chat settings",
+          "Lobby code"
+        ]
+      },
+      "timeout": 5
+    },
+    {
+      "mark_log": true
+    },
+    {
+      "name": "set dev server URL",
+      "do": "set-string",
+      "label": "Server",
+      "value": "http://xc-server-dev:5180"
+    },
+    {
+      "name": "set shared voice lobby code",
+      "do": "set-string",
+      "label": "Lobby code",
+      "value": "harness-voice"
+    },
+    {
+      "name": "game connects to voice channel with bot",
+      "expect_log": "Voice chat connected \\(Lobby, 2 user\\(s\\)\\)",
+      "timeout": 15
+    },
+    {
+      "name": "VoiceBot sees game peer join",
+      "expect_bot_log": "Peer joined: #\\d+ 'XCraftTM'",
+      "bots": "VoiceTest",
+      "timeout": 10
+    },
+    {
+      "name": "settings panel shows connected status and bot peer",
+      "expect": {
+        "texts_contain": [
+          "Connected · Lobby · 2 user(s)",
+          "VoiceTestVoice"
+        ]
+      },
+      "timeout": 10
+    },
+    {
+      "name": "HUD shows VoiceTestVoice speaking (Opus decoded live)",
+      "expect": {
+        "texts_contain": [
+          "Voice · ON",
+          "VoiceTestVoice"
+        ]
+      },
+      "timeout": 10
+    },
+    {
+      "do": "screenshot",
+      "file": "voice-settings-connected"
+    },
+    {
+      "name": "mute microphone in settings",
+      "do": "toggle",
+      "label": "Mute microphone",
+      "value": true
+    },
+    {
+      "name": "VoiceBot receives mute broadcast",
+      "expect_bot_log": "Peer #\\d+ muted=True",
+      "bots": "VoiceTest",
+      "timeout": 10
+    },
+    {
+      "name": "HUD updates to MUTED",
+      "expect": {
+        "texts_contain": "Voice · MUTED"
+      },
+      "timeout": 5
+    },
+    {
+      "name": "unmute microphone",
+      "do": "toggle",
+      "label": "Mute microphone",
+      "value": false
+    },
+    {
+      "name": "back to XC module list",
+      "do": "back"
+    },
+    {
+      "name": "module list shows Voice Chat connected status",
+      "expect": {
+        "texts_contain": "Connected · Lobby · 2 user(s)"
+      },
+      "timeout": 5
+    },
+    {
+      "do": "screenshot",
+      "file": "xc-menu-voice-connected"
+    },
+    {
+      "name": "switch Voice Chat off live",
+      "do": "toggle",
+      "label": "Voice Chat",
+      "value": false
+    },
+    {
+      "name": "VoiceBot sees game peer leave immediately",
+      "expect_bot_log": "Peer left:",
+      "bots": "VoiceTest",
+      "timeout": 10
+    },
+    {
+      "name": "switch Voice Chat back on live (auto-reconnects)",
+      "do": "toggle",
+      "label": "Voice Chat",
+      "value": true
+    },
+    {
+      "name": "game auto-reconnects to lobby code",
+      "expect": {
+        "texts_contain": "Connected · Lobby · 2 user(s)"
+      },
+      "timeout": 15
+    },
+    {
+      "name": "clear lobby code so future runs start idle",
+      "do": "click",
+      "text": "hint:Module settings: Voice Chat"
+    },
+    {
+      "do": "set-string",
+      "label": "Lobby code",
+      "value": ""
+    },
+    {
+      "do": "back"
+    },
+    {
+      "do": "back"
+    },
+    {
+      "name": "no XC errors in log",
+      "expect_no_errors": true
+    }
+  ]
+}
