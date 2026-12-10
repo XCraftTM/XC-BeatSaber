@@ -10,6 +10,14 @@ services:
     image: xc-server:latest
     container_name: xc-server
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
     ports:
       - "127.0.0.1:5180:5180/tcp"
       - "7650:7650/udp"

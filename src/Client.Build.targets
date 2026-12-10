@@ -19,12 +19,12 @@
   </Target>
 
   <Target Name="XcCopyToPlugins" AfterTargets="Build" Condition="'$(CopyToPlugins)' == 'true' And Exists('$(BeatSaberDir)/Plugins')">
-    <ItemGroup>
-      <!-- Our own libraries (XC.Protocol, XC.LiteNetLib) go to Libs/, where BSIPA resolves dependencies. -->
+    <ItemGroup Condition="'$(MSBuildProjectName)' == 'XC.Core'">
+      <!-- Only XC.Core ships the shared libraries (XC.Protocol, XC.LiteNetLib) to Libs/. -->
       <XcLibraries Include="@(ReferenceCopyLocalPaths)" Condition="$([System.String]::Copy('%(Filename)').StartsWith('XC.')) And '%(Extension)' == '.dll'" />
     </ItemGroup>
     <Copy SourceFiles="$(TargetPath);$(TargetDir)$(TargetName).pdb" DestinationFolder="$(BeatSaberDir)/Plugins" />
-    <Copy SourceFiles="@(XcLibraries)" DestinationFolder="$(BeatSaberDir)/Libs" />
+    <Copy SourceFiles="@(XcLibraries)" DestinationFolder="$(BeatSaberDir)/Libs" Condition="'@(XcLibraries)' != ''" />
     <Message Importance="high" Text="Copied $(TargetFileName) to Plugins/ and @(XcLibraries->'%(Filename)%(Extension)') to Libs/" />
   </Target>
 </Project>

@@ -177,6 +177,8 @@ class LogWatcher:
     def new_text(self):
         if not os.path.exists(LOG_FILE):
             return ""
+        if os.path.getsize(LOG_FILE) < self.offset:
+            self.offset = 0
         with open(LOG_FILE, encoding="utf-8", errors="replace") as f:
             f.seek(self.offset)
             return f.read()
@@ -442,7 +444,7 @@ def run_step(step, log, out_dir, variables=None, bots=None):
                                step.get("timeout", DEFAULT_TIMEOUT_SEC))
     timeout = step.get("timeout", DEFAULT_TIMEOUT_SEC)
     if "do" in step:
-        args = {k: v for k, v in step.items() if k not in ("do", "timeout", "name")}
+        args = {k: v for k, v in step.items() if k not in ("do", "timeout", "name", "optional")}
         data = command(step["do"], timeout=timeout, **args)
         if step["do"] == "screenshot":
             copy_screenshot(data["path"], out_dir)
@@ -508,31 +510,32 @@ def run_scenario(path, restart, out_root):
     log = LogWatcher()
     variables, bots = {}, Bots(out_dir)
     results, failed = [], False
-    for index, step in enumerate(scenario["steps"], 1):
-        label = step.get("name") or json.dumps(step, ensure_ascii=False)
-        started = time.time()
-        try:
-            run_step(step, log, out_dir, variables, bots)
-            status = "PASS"
-        except StepFailed as ex:
-            if step.get("optional"):
-                status = f"SKIP: {ex}"   # e.g. "Download" when the song is already there
-            else:
-                status, failed = f"FAIL: {ex}", True
-        duration = time.time() - started
-        mark = "OK " if status == "PASS" else "-- " if status.startswith("SKIP") else "ERR"
-        print(f"  {index:2d}. [{mark}] {label} ({duration:.1f}s)"
-              + ("" if status == "PASS" else f"\n      {status}"))
-        results.append({"step": index, "label": label, "status": status, "seconds": round(duration, 2)})
-        if failed:
+    try:
+        for index, step in enumerate(scenario["steps"], 1):
+            label = step.get("name") or json.dumps(step, ensure_ascii=False)
+            started = time.time()
             try:
-                command("screenshot", file="failure")
-                copy_screenshot("failure.png", out_dir)
-            except StepFailed:
-                pass
-            break
-
-    bots.stop()
+                run_step(step, log, out_dir, variables, bots)
+                status = "PASS"
+            except StepFailed as ex:
+                if step.get("optional"):
+                    status = f"SKIP: {ex}"   # e.g. "Download" when the song is already there
+                else:
+                    status, failed = f"FAIL: {ex}", True
+            duration = time.time() - started
+            mark = "OK " if status == "PASS" else "-- " if status.startswith("SKIP") else "ERR"
+            print(f"  {index:2d}. [{mark}] {label} ({duration:.1f}s)"
+                  + ("" if status == "PASS" else f"\n      {status}"))
+            results.append({"step": index, "label": label, "status": status, "seconds": round(duration, 2)})
+            if failed:
+                try:
+                    command("screenshot", file="failure")
+                    copy_screenshot("failure.png", out_dir)
+                except StepFailed:
+                    pass
+                break
+    finally:
+        bots.stop()
     with open(os.path.join(out_dir, "report.json"), "w") as f:
         json.dump({"scenario": name, "passed": not failed, "variables": variables, "steps": results}, f, indent=2)
     with open(os.path.join(out_dir, "game.log"), "w") as f:

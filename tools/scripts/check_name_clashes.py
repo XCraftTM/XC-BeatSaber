@@ -14,7 +14,10 @@ import sys
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 GAME_ASSEMBLIES = ("Main", "DataModels", "GameplayCore", "BeatmapCore", "HMUI", "HMLib", "BGNetCore")
-TYPE_DECL = re.compile(r"^\s*(?:public|internal)?\s*(?:sealed |abstract |static |partial )*(?:class|interface|enum|struct) (\w+)", re.M)
+TYPE_DECL = re.compile(
+    r"^\s*(?:public|internal)?\s*(?:sealed |abstract |static |partial |readonly )*(?:class|interface|enum|struct|record) (\w+)",
+    re.M,
+)
 
 
 def global_game_types(decompiled):
@@ -25,7 +28,8 @@ def global_game_types(decompiled):
             for file in files:
                 if not file.endswith(".cs"):
                     continue
-                text = open(os.path.join(dirpath, file), encoding="utf-8", errors="replace").read()
+                with open(os.path.join(dirpath, file), encoding="utf-8", errors="replace") as f:
+                    text = f.read()
                 if re.search(r"^namespace ", text, re.M):
                     continue  # namespaced types cannot shadow ours
                 names.update(TYPE_DECL.findall(text))
@@ -41,13 +45,14 @@ def our_types():
     found = {}
     # XC.Protocol too: its models are used inside the game client.
     for project in ("src/XC.Protocol", "src/XC.Core", "src/XC.Multiplayer", "src/XC.Sample", "tools/XC.TestHarness"):
-        for dirpath, _, files in os.walk(os.path.join(REPO, project)):
-            if "/obj" in dirpath or "/bin" in dirpath:
-                continue
+        for dirpath, dirnames, files in os.walk(os.path.join(REPO, project)):
+            dirnames[:] = [d for d in dirnames if d not in ("obj", "bin")]
             for file in files:
                 if file.endswith(".cs"):
                     path = os.path.join(dirpath, file)
-                    for name in TYPE_DECL.findall(open(path, encoding="utf-8").read()):
+                    with open(path, encoding="utf-8") as f:
+                        text = f.read()
+                    for name in TYPE_DECL.findall(text):
                         found[name] = os.path.relpath(path, REPO)
     return found
 
@@ -57,9 +62,10 @@ def main():
     if not os.path.isdir(decompiled):
         print(f"Decompiled game not found at {decompiled}; skipping check.")
         return 0
-    clashes = sorted((set(our_types()) & global_game_types(decompiled)) - NESTED_ONLY)
+    mine = our_types()
+    clashes = sorted((set(mine) & global_game_types(decompiled)) - NESTED_ONLY)
     for name in clashes:
-        print(f"CLASH: {name} ({our_types()[name]}) shadows/is shadowed by the game's global type")
+        print(f"CLASH: {name} ({mine[name]}) shadows/is shadowed by the game's global type")
     print("No name clashes." if not clashes else f"{len(clashes)} clash(es).")
     return 1 if clashes else 0
 

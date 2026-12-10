@@ -34,19 +34,20 @@ namespace XC.Multiplayer.Session
         private readonly SiraLog _log;
         private readonly JsonConfigStore _configStore;
         private readonly MainThreadQueue _mainThread = new MainThreadQueue();
-        private readonly ServerApiClient _api = new ServerApiClient();
-        private readonly IPlatformUserModel? _platformUser;
+        private readonly ServerApiClient _api;
+        private readonly Game.Abstractions.IPlatformUserSource? _platformUser;
         private readonly Game.Abstractions.IVanillaAvatars? _avatars;
 
         private XcConnection? _connection;
         private (string Code, string HostKey)? _pendingJoin;
-        private UserInfo? _userInfo;
+        private Game.Abstractions.PlatformUserIdentity? _userInfo;
         private int _connectAttemptId;
 
-        public MultiplayerSession(IXcModuleState<MultiplayerModule> state, SiraLog log, JsonConfigStore configStore,
-            [InjectOptional] IPlatformUserModel? platformUser, [InjectOptional] Game.Abstractions.IVanillaAvatars? avatars)
+        public MultiplayerSession(IXcModuleState<MultiplayerModule> state, SiraLog log, JsonConfigStore configStore, ServerApiClient api,
+            [InjectOptional] Game.Abstractions.IPlatformUserSource? platformUser, [InjectOptional] Game.Abstractions.IVanillaAvatars? avatars)
             : base(state)
         {
+            _api = api;
             _avatars = avatars;
             _log = log;
             _configStore = configStore;
@@ -440,18 +441,14 @@ namespace XC.Multiplayer.Session
 
         private HelloPacket BuildHello()
         {
+            string name = string.IsNullOrEmpty(_userInfo?.UserName) ? FallbackPlayerName : _userInfo!.UserName;
             var hello = new HelloPacket
             {
                 ProtocolVersion = ProtocolInfo.ProtocolVersion,
                 ModVersion = typeof(MultiplayerSession).Assembly.GetName().Version?.ToString(3) ?? "0.0.0",
-                UserId = _userInfo?.platformUserId ?? string.Empty,
-                UserName = Truncate(_userInfo?.userName ?? FallbackPlayerName, ProtocolInfo.MaxPlayerNameLength),
-                Platform = _userInfo?.platform switch
-                {
-                    UserInfo.Platform.Steam => Platform.Steam,
-                    UserInfo.Platform.Oculus => Platform.Oculus,
-                    _ => Platform.Unknown,
-                },
+                UserId = _userInfo?.UserId ?? string.Empty,
+                UserName = Truncate(name, ProtocolInfo.MaxPlayerNameLength),
+                Platform = _userInfo?.Platform ?? Platform.Unknown,
             };
             hello.Capabilities.Add("XC.Multiplayer");
             return hello;
@@ -634,7 +631,7 @@ namespace XC.Multiplayer.Session
 
             try
             {
-                _userInfo = await _platformUser.GetUserInfo(CancellationToken.None);
+                _userInfo = await _platformUser.GetUserAsync(CancellationToken.None);
             }
             catch (Exception ex)
             {

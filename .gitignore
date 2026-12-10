@@ -10,3 +10,6 @@ Logs/
 *.secret.json
 TestResults/
 publish/
+__pycache__/
+*.pyc
+.DS_Store

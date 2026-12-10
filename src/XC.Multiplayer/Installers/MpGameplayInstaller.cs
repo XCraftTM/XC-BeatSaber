@@ -15,7 +15,7 @@ namespace XC.Multiplayer.Installers
             Container.BindInterfacesAndSelfTo<SongStartGate>().AsSingle();
             Container.BindInterfacesTo<SongStartPatch>().AsSingle();
             Container.BindInterfacesTo<ScoreSource>().AsSingle();
-            Container.Bind<ScoreSubmissionBlocker>().AsSingle();
+            Container.Bind<IScoreSubmissionBlocker>().To<ScoreSubmissionBlocker>().AsSingle();
             Container.BindInterfacesTo<IntroCountdown>().AsSingle();
             Container.BindInterfacesTo<PausePatch>().AsSingle();
             Container.BindInterfacesTo<MultiplayerPauseMenu>().AsSingle();

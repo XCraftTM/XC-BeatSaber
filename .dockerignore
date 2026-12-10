@@ -1,6 +1,11 @@
 **/bin/
 **/obj/
+**/*.csproj.user
+**/*.user
 .git/
+.env
+*.secret.json
+publish/
 tests/
 tools/
 docs/

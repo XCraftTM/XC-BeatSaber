@@ -9,6 +9,8 @@ namespace XC.Multiplayer.Installers
     {
         public override void InstallBindings()
         {
+            Container.BindInterfacesAndSelfTo<ServerApiClient>().AsSingle();
+            Container.Bind<Game.Abstractions.IPlatformUserSource>().To<Game.V1_40_8.PlatformUserSource>().AsSingle();
             Container.BindInterfacesAndSelfTo<MultiplayerSession>().AsSingle();
             Container.Bind<Gameplay.LiveRankingDisplays>().AsSingle();
             Container.BindInterfacesAndSelfTo<UI.MultiplayerStatus>().AsSingle();

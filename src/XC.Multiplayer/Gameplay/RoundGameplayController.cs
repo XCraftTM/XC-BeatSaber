@@ -19,7 +19,7 @@ namespace XC.Multiplayer.Gameplay
         private readonly MultiplayerSession _session;
         private readonly ISongStartGate _gate;
         private readonly IScoreSource _scores;
-        private readonly Game.V1_40_8.ScoreSubmissionBlocker _submissionBlocker;
+        private readonly IScoreSubmissionBlocker _submissionBlocker;
         private readonly IStartCountdown _countdown;
         private readonly SiraLog _log;
 
@@ -38,7 +38,7 @@ namespace XC.Multiplayer.Gameplay
         private const int DriftLogEvery = 5;
 
         public RoundGameplayController(IXcModuleState<MultiplayerModule> state, MultiplayerSession session, ISongStartGate gate,
-            IScoreSource scores, Game.V1_40_8.ScoreSubmissionBlocker submissionBlocker, IStartCountdown countdown, SiraLog log)
+            IScoreSource scores, IScoreSubmissionBlocker submissionBlocker, IStartCountdown countdown, SiraLog log)
             : base(state)
         {
             _session = session;
