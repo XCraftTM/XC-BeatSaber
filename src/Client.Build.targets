@@ -20,11 +20,12 @@
 
   <Target Name="XcCopyToPlugins" AfterTargets="Build" Condition="'$(CopyToPlugins)' == 'true' And Exists('$(BeatSaberDir)/Plugins')">
     <ItemGroup Condition="'$(MSBuildProjectName)' == 'XC.Core'">
-      <!-- Only XC.Core ships the shared libraries (XC.Protocol, XC.LiteNetLib) to Libs/. -->
-      <XcLibraries Include="@(ReferenceCopyLocalPaths)" Condition="$([System.String]::Copy('%(Filename)').StartsWith('XC.')) And '%(Extension)' == '.dll'" />
+      <!-- Only XC.Core ships the shared libraries (XC.Protocol, ENet-CSharp, native enet.dll) to Libs/. -->
+      <XcLibraries Include="@(ReferenceCopyLocalPaths)" Condition="($([System.String]::Copy('%(Filename)').StartsWith('XC.')) Or '%(Filename)' == 'ENet-CSharp') And '%(Extension)' == '.dll'" />
+      <XcNativeLibraries Include="$(TargetDir)enet.dll" Condition="Exists('$(TargetDir)enet.dll')" />
     </ItemGroup>
     <Copy SourceFiles="$(TargetPath);$(TargetDir)$(TargetName).pdb" DestinationFolder="$(BeatSaberDir)/Plugins" />
-    <Copy SourceFiles="@(XcLibraries)" DestinationFolder="$(BeatSaberDir)/Libs" Condition="'@(XcLibraries)' != ''" />
-    <Message Importance="high" Text="Copied $(TargetFileName) to Plugins/ and @(XcLibraries->'%(Filename)%(Extension)') to Libs/" />
+    <Copy SourceFiles="@(XcLibraries);@(XcNativeLibraries)" DestinationFolder="$(BeatSaberDir)/Libs" Condition="'@(XcLibraries)' != '' Or '@(XcNativeLibraries)' != ''" />
+    <Message Importance="high" Text="Copied $(TargetFileName) to Plugins/ and @(XcLibraries->'%(Filename)%(Extension)');@(XcNativeLibraries->'%(Filename)%(Extension)') to Libs/" />
   </Target>
 </Project>

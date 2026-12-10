@@ -16,8 +16,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="ENet-CSharp" Version="2.4.8" />
     <ProjectReference Include="../XC.Protocol/XC.Protocol.csproj" />
-    <ProjectReference Include="../../third_party/LiteNetLib/XC.LiteNetLib.csproj" SetTargetFramework="TargetFramework=net472" />
   </ItemGroup>
 
   <ItemGroup>

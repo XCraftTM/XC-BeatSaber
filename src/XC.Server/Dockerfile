@@ -3,7 +3,6 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /repo
 COPY Directory.Build.props ./
-COPY third_party/LiteNetLib/ third_party/LiteNetLib/
 COPY src/XC.Protocol/ src/XC.Protocol/
 COPY src/XC.Server/ src/XC.Server/
 RUN dotnet publish src/XC.Server/XC.Server.csproj -c Release -o /app --no-self-contained

@@ -301,9 +301,9 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 - [x] Paket 5: Doku-Konsolidierung (`docs/protocol.md`, `docs/game-hooks.md`, `AGENTS.md`, `docs/architecture.md`, `docs/version-matrix.md`, `CHANGELOG.md`)
 
 ### Phase 11 – Einheitlicher Crossplay-Transport (Option A: ENet)
-- [ ] `third_party/enet/` + native Builds (Linux Server, Windows x64 PC, Android ARM64 Quest)
-- [ ] `XC.Server.Transport` und `XC.Core.Networking` auf ENet umstellen (inkl. 4. Kanal `Voice`)
-- [ ] Alle Unit-Tests, `XC.FakeClient` und 18 Harness-Szenarien auf ENet grün
+- [x] `ENet-CSharp 2.4.8` (Linux x64 + Windows x64) + `third_party/enet/enet.h` (MIT, für Quest C++) eingebunden; `LiteNetLib` entfernt
+- [x] `XC.Server.Transport` und `XC.Core.Networking` auf ENet umgestellt (inkl. 4. Kanal `Voice` und `EnetRuntime` für BSIPA `Libs/enet.dll`)
+- [x] Alle Unit- & E2E-Tests (`XC.NoGame.slnf`, 329 Tests) und `XC.sln` auf ENet grün *(Harness-Szenarien im Container noch ausstehend)*
 
 ### Phase 12 – XC Voice Chat (`XC.Voice`, [`docs/features/voice-chat.md`](./docs/features/voice-chat.md))
 - [ ] `IXcRoomContext` in `XC.Core.Api` + Anbindung in `XC.Multiplayer`

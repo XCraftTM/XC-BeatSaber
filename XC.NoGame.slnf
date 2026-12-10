@@ -2,7 +2,6 @@
   "solution": {
     "path": "XC.sln",
     "projects": [
-      "third_party/LiteNetLib/XC.LiteNetLib.csproj",
       "src/XC.Protocol/XC.Protocol.csproj",
       "src/XC.Server/XC.Server.csproj",
       "tests/XC.Protocol.Tests/XC.Protocol.Tests.csproj",

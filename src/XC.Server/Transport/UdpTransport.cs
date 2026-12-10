@@ -1,14 +1,19 @@
 #nullable enable
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
-using LiteNetLib;
+using ENet;
+using EnetHost = ENet.Host;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using XC.Protocol;
+using XC.Protocol.Models;
 using XC.Protocol.Packets;
 using XC.Protocol.Packets.Connection;
 using XC.Protocol.Serialization;
@@ -18,35 +23,47 @@ using XC.Server.Hub;
 namespace XC.Server.Transport
 {
     /// <summary>
-    /// LiteNetLib UDP endpoint. Turns network events into <see cref="ServerHub"/>
-    /// calls and implements <see cref="IPacketSink"/> for outgoing packets.
+    /// ENet UDP endpoint shared across PC (C#) and Quest (C++) clients. Turns network
+    /// events into <see cref="ServerHub"/> calls and implements <see cref="IPacketSink"/>.
     /// </summary>
     /// <remarks>
-    /// All LiteNetLib calls (poll, send, disconnect) happen on the background poll
-    /// loop: the hub only sends from OnPacket/Tick, which this loop invokes.
-    /// The hub is resolved lazily because hub and transport depend on each other.
+    /// ENet is not thread-safe, so every ENet call (Service, Send, Disconnect, Flush) runs
+    /// exclusively on the background loop thread. Callers from any thread (including HTTP
+    /// endpoints like PUT /maps) enqueue outgoing work onto <see cref="_outgoing"/>.
     /// </remarks>
     public sealed class UdpTransport : BackgroundService, IPacketSink
     {
         private const int PollIntervalMs = 5;
-        private const int DisconnectTimeoutMs = 10_000;
+        private const uint DisconnectTimeoutLimit = 32;
+        private const uint DisconnectTimeoutMinMs = 3_000;
+        private const uint DisconnectTimeoutMaxMs = 10_000;
+
+        // ENet lowers Peer.PacketsThrottle (0..1) on packet loss/congestion; below this we
+        // drop fire-and-forget updates (poses, scores, voice) so reliable traffic stays healthy.
+        private const float CongestedThrottleThreshold = 0.5f;
+
+        private static readonly object LibraryGate = new object();
+        private static bool _libraryInitialized;
 
         private readonly XcServerOptions _options;
         private readonly IServiceProvider _services;
         private readonly ILogger<UdpTransport> _logger;
-        // More waiting reliable packets than this means the connection cannot keep up.
-        private const int CongestedReliableQueue = 32;
-
-        private long _droppedForCongestion;
-        private readonly ConcurrentDictionary<int, NetPeer> _peersBySession = new ConcurrentDictionary<int, NetPeer>();
-
-        // Separate serializers: decode on the poll loop, encode under the hub lock.
         private readonly PacketSerializer _decoder = new PacketSerializer();
         private readonly PacketSerializer _encoder = new PacketSerializer();
         private readonly object _encodeGate = new object();
+        private readonly byte[] _receiveBuffer = new byte[ProtocolInfo.MaxPacketSizeBytes];
         private readonly TaskCompletionSource<int> _started = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        private NetManager? _manager;
+        // Owned exclusively by the ENet loop thread.
+        private readonly Dictionary<int, Peer> _peersBySession = new Dictionary<int, Peer>();
+        private readonly Dictionary<uint, int> _sessionByPeerId = new Dictionary<uint, int>();
+
+        // Thread-safe bridge between arbitrary callers and the ENet loop thread.
+        private readonly ConcurrentQueue<OutgoingCommand> _outgoing = new ConcurrentQueue<OutgoingCommand>();
+        private readonly ConcurrentDictionary<int, int> _roundTripsMs = new ConcurrentDictionary<int, int>();
+
+        private long _droppedForCongestion;
+        private EnetHost? _host;
         private ServerHub? _hub;
         private int _nextSessionId;
 
@@ -61,66 +78,55 @@ namespace XC.Server.Transport
         /// <summary>Completes with the actual UDP port once listening (useful with port 0 in tests).</summary>
         public Task<int> Started => _started.Task;
 
-        /// <inheritdoc />
-        public void Send(int sessionId, IXcPacket packet)
-        {
-            if (!_peersBySession.TryGetValue(sessionId, out NetPeer? peer))
-            {
-                return;
-            }
-
-            // Congestion control (idea from BeatUpRcelyte): while important (reliable) data
-            // queues up for a peer, its fire-and-forget updates (poses, live scores) are dropped;
-            // newer ones follow a moment later anyway.
-            if (packet.Channel == DeliveryChannel.Sequenced && peer.GetPacketsCountInReliableQueue(0, true) > CongestedReliableQueue)
-            {
-                Interlocked.Increment(ref _droppedForCongestion);
-                return;
-            }
-
-            peer.Send(Encode(packet), ToDeliveryMethod(packet.Channel));
-        }
-
-        /// <summary>Sequenced packets dropped because the peer's reliable queue was congested (diagnostics).</summary>
+        /// <summary>Sequenced/Voice packets dropped because the peer was congested (diagnostics).</summary>
         public long DroppedForCongestion => Interlocked.Read(ref _droppedForCongestion);
 
         /// <inheritdoc />
+        public void Send(int sessionId, IXcPacket packet)
+        {
+            byte[] encoded = Encode(packet);
+            _outgoing.Enqueue(OutgoingCommand.SendPacket(sessionId, packet.Channel, encoded));
+        }
+
+        /// <inheritdoc />
         public int? GetRoundTripMs(int sessionId) =>
-            _peersBySession.TryGetValue(sessionId, out NetPeer? peer) ? peer.RoundTripTime : (int?)null;
+            _roundTripsMs.TryGetValue(sessionId, out int rtt) ? rtt : (int?)null;
 
         /// <inheritdoc />
         public void Disconnect(int sessionId, ErrorPacket reason)
         {
-            if (_peersBySession.TryRemove(sessionId, out NetPeer? peer))
-            {
-                // The reason travels inside the disconnect packet, so it arrives even
-                // though queued reliable packets are discarded on disconnect.
-                peer.Disconnect(Encode(reason));
-            }
+            reason.IsFatal = true;
+            byte[] encoded = Encode(reason);
+            _outgoing.Enqueue(OutgoingCommand.DisconnectPeer(sessionId, (uint)reason.Code, encoded));
         }
 
         /// <inheritdoc />
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             _hub = _services.GetRequiredService<ServerHub>();
-            var listener = new EventBasedNetListener();
-            _manager = new NetManager(listener)
-            {
-                AutoRecycle = true,
-                DisconnectTimeout = DisconnectTimeoutMs,
-                ChannelsCount = 1,
-            };
-            RegisterEvents(listener);
+            EnsureLibraryInitialized();
 
-            if (!_manager.Start(_options.UdpPort))
+            int port = _options.UdpPort == 0 ? AllocateEphemeralUdpPort() : _options.UdpPort;
+            Address address = default;
+            address.Port = checked((ushort)port);
+            int peerLimit = Math.Max(_options.MaxConnections + 16, 32);
+
+            _host = new EnetHost();
+            try
             {
-                var error = new InvalidOperationException($"Could not bind UDP port {_options.UdpPort}.");
+                _host.Create(address, peerLimit, ProtocolInfo.ChannelCount);
+            }
+            catch (Exception ex)
+            {
+                var error = new InvalidOperationException($"Could not bind UDP port {port}: {ex.Message}", ex);
                 _started.TrySetException(error);
+                _host.Dispose();
+                _host = null;
                 throw error;
             }
 
-            _logger.LogInformation("UDP listening on port {Port}.", _manager.LocalPort);
-            _started.TrySetResult(_manager.LocalPort);
+            _logger.LogInformation("ENet UDP listening on port {Port}.", port);
+            _started.TrySetResult(port);
 
             try
             {
@@ -128,7 +134,20 @@ namespace XC.Server.Transport
             }
             finally
             {
-                _manager.Stop();
+                foreach (Peer peer in _peersBySession.Values)
+                {
+                    if (peer.IsSet)
+                    {
+                        peer.DisconnectNow(0);
+                    }
+                }
+
+                _peersBySession.Clear();
+                _sessionByPeerId.Clear();
+                _roundTripsMs.Clear();
+                _host.Flush();
+                _host.Dispose();
+                _host = null;
             }
         }
 
@@ -140,11 +159,16 @@ namespace XC.Server.Transport
             {
                 try
                 {
-                    _manager!.PollEvents();
+                    DrainOutgoing();
+                    ServiceIncoming();
+                    DrainOutgoing();
+
                     long nowMs = Environment.TickCount64;
                     if (nowMs >= nextTickMs)
                     {
+                        UpdateRoundTrips();
                         _hub!.Tick();
+                        DrainOutgoing();
                         nextTickMs = nowMs + tickIntervalMs;
                     }
                 }
@@ -165,58 +189,164 @@ namespace XC.Server.Transport
             }
         }
 
-        private void RegisterEvents(EventBasedNetListener listener)
+        private void ServiceIncoming()
         {
-            listener.ConnectionRequestEvent += request =>
+            if (_host == null)
             {
-                if (_manager!.ConnectedPeersCount >= _options.MaxConnections)
+                return;
+            }
+
+            bool polled = false;
+            while (true)
+            {
+                int result = polled ? _host.CheckEvents(out Event ev) : _host.Service(0, out ev);
+                polled = true;
+                if (result <= 0)
                 {
-                    request.Reject();
-                    return;
+                    break;
                 }
 
-                request.AcceptIfKey(ProtocolInfo.ConnectionKey);
-            };
-
-            listener.PeerConnectedEvent += peer =>
-            {
-                int sessionId = Interlocked.Increment(ref _nextSessionId);
-                peer.Tag = sessionId;
-                _peersBySession[sessionId] = peer;
-                _hub!.OnConnected(sessionId);
-            };
-
-            listener.PeerDisconnectedEvent += (peer, info) =>
-            {
-                if (peer.Tag is int sessionId)
+                switch (ev.Type)
                 {
-                    _peersBySession.TryRemove(sessionId, out _);
-                    _hub!.OnDisconnected(sessionId);
+                    case EventType.Connect:
+                        OnConnect(ev.Peer, ev.Data);
+                        break;
+                    case EventType.Receive:
+                        OnReceive(ev.Peer, ev.Packet);
+                        break;
+                    case EventType.Disconnect:
+                    case EventType.Timeout:
+                        OnDisconnect(ev.Peer);
+                        break;
                 }
-            };
-
-            listener.NetworkReceiveEvent += (peer, reader, channel, method) => OnReceive(peer, reader);
+            }
         }
 
-        private void OnReceive(NetPeer peer, NetPacketReader reader)
+        private void DrainOutgoing()
         {
-            if (!(peer.Tag is int sessionId))
+            if (_host == null || _outgoing.IsEmpty)
             {
+                return;
+            }
+
+            bool sentAny = false;
+            while (_outgoing.TryDequeue(out OutgoingCommand cmd))
+            {
+                if (!_peersBySession.TryGetValue(cmd.SessionId, out Peer peer) || !peer.IsSet)
+                {
+                    continue;
+                }
+
+                if (cmd.IsDisconnect)
+                {
+                    Packet reasonPacket = default;
+                    reasonPacket.Create(cmd.Payload, PacketFlags.Reliable);
+                    peer.Send((byte)DeliveryChannel.ReliableOrdered, ref reasonPacket);
+                    peer.DisconnectLater(cmd.DisconnectCode);
+                    _peersBySession.Remove(cmd.SessionId);
+                    _sessionByPeerId.Remove(peer.ID);
+                    _roundTripsMs.TryRemove(cmd.SessionId, out _);
+                    sentAny = true;
+                    continue;
+                }
+
+                bool droppable = cmd.Channel == DeliveryChannel.Sequenced || cmd.Channel == DeliveryChannel.Voice;
+                if (droppable && peer.PacketsThrottle < CongestedThrottleThreshold)
+                {
+                    Interlocked.Increment(ref _droppedForCongestion);
+                    continue;
+                }
+
+                Packet enetPacket = default;
+                enetPacket.Create(cmd.Payload, ToPacketFlags(cmd.Channel));
+                peer.Send((byte)cmd.Channel, ref enetPacket);
+                sentAny = true;
+            }
+
+            if (sentAny)
+            {
+                _host.Flush();
+            }
+        }
+
+        private void OnConnect(Peer peer, uint connectData)
+        {
+            if (connectData != ProtocolInfo.EnetConnectionMagic)
+            {
+                peer.DisconnectNow((uint)ErrorCode.IncompatibleProtocol);
+                return;
+            }
+
+            if (_peersBySession.Count >= _options.MaxConnections)
+            {
+                peer.DisconnectNow((uint)ErrorCode.ServerFull);
+                return;
+            }
+
+            peer.Timeout(DisconnectTimeoutLimit, DisconnectTimeoutMinMs, DisconnectTimeoutMaxMs);
+            int sessionId = Interlocked.Increment(ref _nextSessionId);
+            _peersBySession[sessionId] = peer;
+            _sessionByPeerId[peer.ID] = sessionId;
+            _roundTripsMs[sessionId] = (int)peer.RoundTripTime;
+            _hub!.OnConnected(sessionId);
+        }
+
+        private void OnDisconnect(Peer peer)
+        {
+            if (!_sessionByPeerId.TryGetValue(peer.ID, out int sessionId))
+            {
+                return;
+            }
+
+            _sessionByPeerId.Remove(peer.ID);
+            _peersBySession.Remove(sessionId);
+            _roundTripsMs.TryRemove(sessionId, out _);
+            _hub!.OnDisconnected(sessionId);
+        }
+
+        private void OnReceive(Peer peer, Packet enetPacket)
+        {
+            if (!_sessionByPeerId.TryGetValue(peer.ID, out int sessionId))
+            {
+                enetPacket.Dispose();
                 return;
             }
 
             IXcPacket packet;
             try
             {
-                packet = _decoder.Decode(reader.RawData, reader.UserDataOffset, reader.UserDataSize);
+                int length = enetPacket.Length;
+                if (length <= 0 || length > _receiveBuffer.Length)
+                {
+                    _hub!.OnInvalidPacket(sessionId, $"Invalid packet size {length}.");
+                    return;
+                }
+
+                enetPacket.CopyTo(_receiveBuffer);
+                packet = _decoder.Decode(_receiveBuffer, 0, length);
             }
             catch (XcProtocolException ex)
             {
                 _hub!.OnInvalidPacket(sessionId, ex.Message);
                 return;
             }
+            finally
+            {
+                enetPacket.Dispose();
+            }
 
             _hub!.OnPacket(sessionId, packet);
+        }
+
+        private void UpdateRoundTrips()
+        {
+            foreach (KeyValuePair<int, Peer> pair in _peersBySession)
+            {
+                if (pair.Value.IsSet)
+                {
+                    _roundTripsMs[pair.Key] = (int)pair.Value.RoundTripTime;
+                }
+            }
         }
 
         private byte[] Encode(IXcPacket packet)
@@ -227,12 +357,70 @@ namespace XC.Server.Transport
             }
         }
 
-        private static DeliveryMethod ToDeliveryMethod(DeliveryChannel channel) => channel switch
+        private static void EnsureLibraryInitialized()
         {
-            DeliveryChannel.ReliableOrdered => DeliveryMethod.ReliableOrdered,
-            DeliveryChannel.ReliableUnordered => DeliveryMethod.ReliableUnordered,
-            DeliveryChannel.Sequenced => DeliveryMethod.Sequenced,
+            if (_libraryInitialized)
+            {
+                return;
+            }
+
+            lock (LibraryGate)
+            {
+                if (_libraryInitialized)
+                {
+                    return;
+                }
+
+                if (!Library.Initialize())
+                {
+                    throw new InvalidOperationException("Failed to initialize native ENet library.");
+                }
+
+                _libraryInitialized = true;
+            }
+        }
+
+        private static int AllocateEphemeralUdpPort()
+        {
+            using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+            return ((IPEndPoint)udp.Client.LocalEndPoint!).Port;
+        }
+
+        private static PacketFlags ToPacketFlags(DeliveryChannel channel) => channel switch
+        {
+            DeliveryChannel.ReliableOrdered => PacketFlags.Reliable,
+            DeliveryChannel.ReliableUnordered => PacketFlags.Reliable,
+            DeliveryChannel.Sequenced => PacketFlags.None,
+            DeliveryChannel.Voice => PacketFlags.None,
             _ => throw new ArgumentOutOfRangeException(nameof(channel), channel, null),
         };
+
+        private readonly struct OutgoingCommand
+        {
+            private OutgoingCommand(int sessionId, DeliveryChannel channel, byte[] payload, bool isDisconnect, uint disconnectCode)
+            {
+                SessionId = sessionId;
+                Channel = channel;
+                Payload = payload;
+                IsDisconnect = isDisconnect;
+                DisconnectCode = disconnectCode;
+            }
+
+            public int SessionId { get; }
+
+            public DeliveryChannel Channel { get; }
+
+            public byte[] Payload { get; }
+
+            public bool IsDisconnect { get; }
+
+            public uint DisconnectCode { get; }
+
+            public static OutgoingCommand SendPacket(int sessionId, DeliveryChannel channel, byte[] payload) =>
+                new OutgoingCommand(sessionId, channel, payload, isDisconnect: false, disconnectCode: 0);
+
+            public static OutgoingCommand DisconnectPeer(int sessionId, uint code, byte[] reasonPayload) =>
+                new OutgoingCommand(sessionId, DeliveryChannel.ReliableOrdered, reasonPayload, isDisconnect: true, disconnectCode: code);
+        }
     }
 }

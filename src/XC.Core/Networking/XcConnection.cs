@@ -1,8 +1,9 @@
 #nullable enable
 using System;
-using LiteNetLib;
+using ENet;
 using XC.Core.Time;
 using XC.Protocol;
+using XC.Protocol.Models;
 using XC.Protocol.Packets;
 using XC.Protocol.Packets.Connection;
 using XC.Protocol.Serialization;
@@ -11,47 +12,41 @@ using XC.Protocol.Time;
 namespace XC.Core.Networking
 {
     /// <summary>
-    /// Client side of the XC UDP protocol: connect, handshake, clock sync, send/receive.
+    /// Client side of the XC UDP protocol over ENet: connect, handshake, clock sync, send/receive.
     /// </summary>
     /// <remarks>
     /// Game-independent on purpose (no Unity/game types): the same file is compiled
     /// into XC.FakeClient and XC.Server.Tests, so the bots and tests exercise the
     /// exact code the game uses. Not thread-safe: call every method, including
     /// <see cref="Poll"/>, from one thread (Unity main thread in the game).
-    /// This is the only place allowed to use XC.LiteNetLib (AGENTS.md §3).
+    /// This is the only client place allowed to use ENet (AGENTS.md §3).
     /// </remarks>
     public sealed class XcConnection : IDisposable
     {
         private const int InitialPingCount = 8;
         private const int InitialPingIntervalMs = 100;
         private const int SteadyPingIntervalMs = 2000;
-        private const int DisconnectTimeoutMs = 10_000;
+        private const uint DisconnectTimeoutLimit = 32;
+        private const uint DisconnectTimeoutMinMs = 3_000;
+        private const uint DisconnectTimeoutMaxMs = 10_000;
 
         private readonly IXcNetworkLog _log;
         private readonly PacketSerializer _serializer = new PacketSerializer();
-        private readonly EventBasedNetListener _listener = new EventBasedNetListener();
-        private readonly NetManager _manager;
+        private readonly byte[] _receiveBuffer = new byte[ProtocolInfo.MaxPacketSizeBytes];
 
-        private NetPeer? _peer;
+        private Host? _host;
+        private Peer _peer;
+        private bool _hasPeer;
         private HelloPacket? _pendingHello;
+        private ErrorPacket? _pendingFatalError;
         private int _pingsSent;
         private long _nextPingLocalMs;
-        private bool _inPoll;
         private bool _disposed;
 
         /// <summary>Creates an unconnected client.</summary>
         public XcConnection(IXcNetworkLog log)
         {
             _log = log;
-            _manager = new NetManager(_listener)
-            {
-                AutoRecycle = true,
-                DisconnectTimeout = DisconnectTimeoutMs,
-                ChannelsCount = 1,
-            };
-            _listener.PeerConnectedEvent += OnPeerConnected;
-            _listener.PeerDisconnectedEvent += OnPeerDisconnected;
-            _listener.NetworkReceiveEvent += (peer, reader, channel, method) => OnReceive(reader);
         }
 
         /// <summary>Raised after the server accepted the handshake.</summary>
@@ -78,8 +73,8 @@ namespace XC.Core.Networking
         /// <summary>Current server time estimate in milliseconds.</summary>
         public long ServerTimeMs => Clock.ToServerTimeMs(LocalClock.NowMs);
 
-        /// <summary>Round-trip time reported by LiteNetLib in milliseconds (0 if not connected).</summary>
-        public int PingMs => _peer?.RoundTripTime ?? 0;
+        /// <summary>Round-trip time reported by ENet in milliseconds (0 if not connected).</summary>
+        public int PingMs => _hasPeer && _peer.IsSet ? (int)_peer.RoundTripTime : 0;
 
         /// <summary>Starts connecting; <paramref name="hello"/> is sent once the UDP link is up.</summary>
         public void Connect(string host, int port, HelloPacket hello)
@@ -94,29 +89,40 @@ namespace XC.Core.Networking
                 throw new InvalidOperationException("Already connected or connecting.");
             }
 
-            if (!_manager.IsRunning && !_manager.Start())
+            EnetRuntime.EnsureInitialized();
+            Address address = default;
+            if (!address.SetHost(host))
             {
-                throw new InvalidOperationException("Could not open a local UDP socket.");
+                throw new InvalidOperationException($"Could not resolve host '{host}'.");
             }
 
-            Clock.Reset();
-            _pendingHello = hello;
-            State = ConnectionState.Connecting;
-            _log.Info($"Connecting to {host}:{port}.");
+            address.Port = checked((ushort)port);
+            Host clientHost = new Host();
             try
             {
-                _peer = _manager.Connect(host, port, ProtocolInfo.ConnectionKey);
-                if (_peer == null)
+                clientHost.Create();
+                Peer peer = clientHost.Connect(address, ProtocolInfo.ChannelCount, ProtocolInfo.EnetConnectionMagic);
+                if (!peer.IsSet)
                 {
-                    State = ConnectionState.Disconnected;
-                    _pendingHello = null;
                     throw new InvalidOperationException($"Could not connect to {host}:{port}.");
                 }
+
+                peer.Timeout(DisconnectTimeoutLimit, DisconnectTimeoutMinMs, DisconnectTimeoutMaxMs);
+                _host = clientHost;
+                _peer = peer;
+                _hasPeer = true;
+                _pendingHello = hello;
+                _pendingFatalError = null;
+                Clock.Reset();
+                State = ConnectionState.Connecting;
+                _log.Info($"Connecting to {host}:{port}.");
             }
             catch
             {
+                clientHost.Dispose();
                 State = ConnectionState.Disconnected;
                 _pendingHello = null;
+                _hasPeer = false;
                 throw;
             }
         }
@@ -124,7 +130,7 @@ namespace XC.Core.Networking
         /// <summary>Sends a packet on its channel. Ignored when not connected.</summary>
         public void Send(IXcPacket packet)
         {
-            if (_peer == null || State != ConnectionState.Connected)
+            if (!_hasPeer || State != ConnectionState.Connected)
             {
                 _log.Warn($"Dropped {packet.Id}: not connected.");
                 return;
@@ -136,19 +142,22 @@ namespace XC.Core.Networking
         /// <summary>Processes network events and sends clock sync pings. Call every frame.</summary>
         public void Poll()
         {
-            if (_disposed)
+            if (_disposed || _host == null)
             {
                 return;
             }
 
-            _inPoll = true;
-            try
+            bool polled = false;
+            while (_host != null)
             {
-                _manager.PollEvents();
-            }
-            finally
-            {
-                _inPoll = false;
+                int result = polled ? _host.CheckEvents(out Event ev) : _host.Service(0, out ev);
+                polled = true;
+                if (result <= 0)
+                {
+                    break;
+                }
+
+                HandleEvent(ev);
             }
 
             if (State == ConnectionState.Connected && LocalClock.NowMs >= _nextPingLocalMs)
@@ -157,14 +166,16 @@ namespace XC.Core.Networking
             }
         }
 
-        /// <summary>Closes the connection.</summary>
+        /// <summary>Closes the connection gracefully.</summary>
         public void Disconnect()
         {
-            _peer?.Disconnect();
-            if (!_inPoll)
+            if (!_hasPeer || _host == null)
             {
-                _manager.PollEvents();
+                return;
             }
+
+            _peer.Disconnect(0);
+            _host.Flush();
         }
 
         /// <inheritdoc />
@@ -176,23 +187,61 @@ namespace XC.Core.Networking
             }
 
             _disposed = true;
-            _manager.Stop();
-            _peer = null;
+            if (_hasPeer && _peer.IsSet)
+            {
+                _peer.Reset();
+            }
+
+            _hasPeer = false;
+            _host?.Dispose();
+            _host = null;
             _pendingHello = null;
+            _pendingFatalError = null;
             State = ConnectionState.Disconnected;
         }
 
-        private void SendRaw(IXcPacket packet) =>
-            _peer?.Send(_serializer.Encode(packet), ToDeliveryMethod(packet.Channel));
-
-        private void OnPeerConnected(NetPeer peer)
+        private void HandleEvent(Event ev)
         {
-            if (State != ConnectionState.Connecting || (_peer != null && peer != _peer))
+            switch (ev.Type)
+            {
+                case EventType.Connect:
+                    OnPeerConnected(ev.Peer);
+                    break;
+                case EventType.Receive:
+                    OnReceive(ev.Packet);
+                    break;
+                case EventType.Disconnect:
+                    OnPeerDisconnected(ev.Data, timedOut: false);
+                    break;
+                case EventType.Timeout:
+                    OnPeerDisconnected(ev.Data, timedOut: true);
+                    break;
+            }
+        }
+
+        private void SendRaw(IXcPacket packet)
+        {
+            if (!_hasPeer || !_peer.IsSet || _host == null)
+            {
+                return;
+            }
+
+            byte[] encoded = _serializer.Encode(packet);
+            Packet enetPacket = default;
+            enetPacket.Create(encoded, ToPacketFlags(packet.Channel));
+            _peer.Send((byte)packet.Channel, ref enetPacket);
+            _host.Flush();
+        }
+
+        private void OnPeerConnected(Peer peer)
+        {
+            if (State != ConnectionState.Connecting)
             {
                 return;
             }
 
             _peer = peer;
+            _hasPeer = true;
             State = ConnectionState.Handshaking;
             if (_pendingHello != null)
             {
@@ -200,33 +249,48 @@ namespace XC.Core.Networking
             }
         }
 
-        private void OnPeerDisconnected(NetPeer peer, DisconnectInfo info)
+        private void OnPeerDisconnected(uint data, bool timedOut)
         {
-            if (_peer != null && peer != _peer)
-            {
-                return;
-            }
-
-            ErrorPacket? reason = TryReadDisconnectReason(info);
-            State = ConnectionState.Disconnected;
-            _peer = null;
+            ErrorPacket? reason = _pendingFatalError ?? BuildReasonFromCode(data);
+            _pendingFatalError = null;
             _pendingHello = null;
+            _hasPeer = false;
+            State = ConnectionState.Disconnected;
             PlayerId = 0;
             ServerVersion = string.Empty;
-            _log.Info($"Disconnected ({info.Reason}{(reason != null ? ": " + reason.Code + " - " + reason.Message : string.Empty)}).");
+            string kind = timedOut ? "Timeout" : "Disconnected";
+            _log.Info($"{kind}{(reason != null ? ": " + reason.Code + " - " + reason.Message : string.Empty)}.");
             InvokeSafe(() => Disconnected?.Invoke(reason), nameof(Disconnected));
         }
 
-        private void OnReceive(NetPacketReader reader)
+        private void OnReceive(Packet enetPacket)
         {
             IXcPacket packet;
             try
             {
-                packet = _serializer.Decode(reader.RawData, reader.UserDataOffset, reader.UserDataSize);
+                int length = enetPacket.Length;
+                if (length <= 0 || length > _receiveBuffer.Length)
+                {
+                    _log.Warn($"Dropped packet of invalid size ({length} bytes).");
+                    return;
+                }
+
+                enetPacket.CopyTo(_receiveBuffer);
+                packet = _serializer.Decode(_receiveBuffer, 0, length);
             }
             catch (XcProtocolException ex)
             {
                 _log.Warn($"Dropped invalid packet from server: {ex.Message}");
+                return;
+            }
+            finally
+            {
+                enetPacket.Dispose();
+            }
+
+            if (packet is ErrorPacket error && error.IsFatal)
+            {
+                _pendingFatalError = error;
                 return;
             }
 
@@ -270,6 +334,16 @@ namespace XC.Core.Networking
             InvokeSafe(() => Connected?.Invoke(), nameof(Connected));
         }
 
+        private void SendPing()
+        {
+            Send(new PingPacket { ClientTimeMs = LocalClock.NowMs });
+            _pingsSent++;
+
+            // A quick burst gives a usable estimate within ~1 s, then we keep it fresh slowly.
+            int intervalMs = _pingsSent < InitialPingCount ? InitialPingIntervalMs : SteadyPingIntervalMs;
+            _nextPingLocalMs = LocalClock.NowMs + intervalMs;
+        }
+
         private void InvokeSafe(Action action, string eventName)
         {
             try
@@ -282,39 +356,23 @@ namespace XC.Core.Networking
             }
         }
 
-        private void SendPing()
+        private static ErrorPacket? BuildReasonFromCode(uint data)
         {
-            Send(new PingPacket { ClientTimeMs = LocalClock.NowMs });
-            _pingsSent++;
-
-            // A quick burst gives a usable estimate within ~1 s, then we keep it fresh slowly.
-            int intervalMs = _pingsSent < InitialPingCount ? InitialPingIntervalMs : SteadyPingIntervalMs;
-            _nextPingLocalMs = LocalClock.NowMs + intervalMs;
-        }
-
-        private ErrorPacket? TryReadDisconnectReason(DisconnectInfo info)
-        {
-            if (info.AdditionalData == null || info.AdditionalData.AvailableBytes == 0)
+            if (data == 0)
             {
                 return null;
             }
 
-            try
-            {
-                NetPacketReader data = info.AdditionalData;
-                return _serializer.Decode(data.RawData, data.Position, data.AvailableBytes) as ErrorPacket;
-            }
-            catch (XcProtocolException)
-            {
-                return null;
-            }
+            ErrorCode code = (ErrorCode)data;
+            return new ErrorPacket { Code = code, Message = code.ToString(), IsFatal = true };
         }
 
-        private static DeliveryMethod ToDeliveryMethod(DeliveryChannel channel) => channel switch
+        private static PacketFlags ToPacketFlags(DeliveryChannel channel) => channel switch
         {
-            DeliveryChannel.ReliableOrdered => DeliveryMethod.ReliableOrdered,
-            DeliveryChannel.ReliableUnordered => DeliveryMethod.ReliableUnordered,
-            DeliveryChannel.Sequenced => DeliveryMethod.Sequenced,
+            DeliveryChannel.ReliableOrdered => PacketFlags.Reliable,
+            DeliveryChannel.ReliableUnordered => PacketFlags.Reliable,
+            DeliveryChannel.Sequenced => PacketFlags.None,
+            DeliveryChannel.Voice => PacketFlags.None,
             _ => throw new ArgumentOutOfRangeException(nameof(channel), channel, null),
         };
     }

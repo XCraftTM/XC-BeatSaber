@@ -15,7 +15,8 @@ import zipfile
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 PLUGINS = ["XC.Core", "XC.Multiplayer"]
-LIBS = ["XC.Protocol", "XC.LiteNetLib"]
+LIBS = ["XC.Protocol", "ENet-CSharp"]
+NATIVE_LIBS = ["enet"]
 
 INSTALL_NOTE = """XC fuer Beat Saber 1.40.8 - Installation
 =========================================
@@ -63,6 +64,8 @@ def main():
             z.write(output(project, project), f"Plugins/{project}.dll")
         for lib in LIBS:
             z.write(output("XC.Core", lib), f"Libs/{lib}.dll")
+        for native in NATIVE_LIBS:
+            z.write(output("XC.Core", native), f"Libs/{native}.dll")
         z.writestr("XC-INSTALL.txt", INSTALL_NOTE.format(version=version))
     print(zip_path)
     with zipfile.ZipFile(zip_path) as z:

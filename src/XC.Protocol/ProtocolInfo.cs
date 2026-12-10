@@ -14,13 +14,22 @@ namespace XC.Protocol
         /// <summary>Version of the frame layout and handshake. Must match exactly.</summary>
         public const ushort ProtocolVersion = 1;
 
-        /// <summary>LiteNetLib connection key; filters out unrelated UDP traffic early.</summary>
+        /// <summary>Legacy connection key string (kept for documentation and reference).</summary>
         public const string ConnectionKey = "XC-Protocol";
+
+        /// <summary>
+        /// 32-bit ENet connect data magic ("XCP1"); filters out unrelated UDP traffic
+        /// before a session is allocated. Shared across PC (C#), Quest (C++) and Server.
+        /// </summary>
+        public const uint EnetConnectionMagic = 0x58435031u;
+
+        /// <summary>Number of ENet channels (maps 1:1 to <see cref="Packets.DeliveryChannel"/>).</summary>
+        public const int ChannelCount = 4;
 
         /// <summary>
         /// Upper bound for one encoded packet (frame header included). Large enough for
         /// a worst-case ClientMods list (200 mod ids at their limit, 3-byte UTF-8).
-        /// LiteNetLib fragments reliable packets above the MTU automatically.
+        /// ENet fragments reliable packets above the MTU automatically.
         /// </summary>
         public const int MaxPacketSizeBytes = 32768;
 

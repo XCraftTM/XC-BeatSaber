@@ -16,6 +16,7 @@
 - `LocalClock` lief auf Linux nach ~107 Tagen Uptime über (negative Zeit): Bots schickten keine Live-Scores. Jetzt überlauffreie Umrechnung + Tests.
 
 ### Neu
+- **Einheitlicher Crossplay-Transport (ENet, Phase 11):** `XC.Server.Transport` und `XC.Core.Networking` von LiteNetLib auf **ENet** (`ENet-CSharp` 2.4.8 + `third_party/enet/enet.h` für Quest C++) umgestellt, inkl. 4. Kanal `DeliveryChannel.Voice`, `EnetConnectionMagic`, Thread-sicherer Outgoing-Queue im Server und automatischem Laden von `Libs/enet.dll` unter Windows/BSIPA.
 - Lobby-Steuerung in der Mitte unter *Start* (statt Leiste am Boden + Einstellungs-Modal): Code standardmäßig verdeckt, Symbol-Knöpfe (Code zeigen, neuer Code, öffentlich/privat) mit Tooltips, Host-Einstellungen direkt einstellbar, Status in der Titelleiste.
 - Host sieht in der Spielerliste seine eigene Auswahl.
 - Server-Browser (Original-Bildschirm, öffentliche Räume, `GET /rooms`) und Quick Play (Original-Auswahl, serverseitige Räume ohne Host, Countdown, `POST /quickplay`). Pakete `RerollCode` 36, `RoomCodeChanged` 37, `RoomCountdown` 38; `RoomState` v3, `RoomSettings` v2.

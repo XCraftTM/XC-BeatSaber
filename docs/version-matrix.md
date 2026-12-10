@@ -50,5 +50,5 @@ Nicht getestet: Camera2, Custom Avatars, Saber-Mods (sollten über das Saber-Pre
 | Teil | Version |
 |---|---|
 | .NET SDK | 10.0 (getestet mit 10.0.404) |
-| LiteNetLib | 1.2.0 (Quellcode, als `XC.LiteNetLib`) |
+| ENet-CSharp | 2.4.8 (MIT, PC + Server; `third_party/enet/enet.h` für Quest C++) |
 | xUnit | 2.9.3, Runner 3.1.5, Test SDK 18.12.0 |

@@ -8,9 +8,9 @@
 | | |
 |---|---|
 | REST | HTTP(S), JSON. Läuft hinter dem Reverse-Proxy (Standard-Port intern `5180`) |
-| Echtzeit | UDP über LiteNetLib (als `XC.LiteNetLib` gebaut), Standard-Port `7650` |
-| Verbindungsschlüssel | `ProtocolInfo.ConnectionKey = "XC-Protocol"` (filtert fremden UDP-Verkehr) |
-| Max. Paketgröße | 32768 Bytes inkl. Header (LiteNetLib fragmentiert zuverlässige Pakete automatisch; nötig für `ClientMods`) |
+| Echtzeit | UDP über **ENet** (`ENet-CSharp` 2.4.8 auf PC/Server + `third_party/enet/enet.h` für Quest C++), Standard-Port `7650` |
+| Verbindungsschlüssel | `ProtocolInfo.EnetConnectionMagic = 0x58435031` (`"XCP1"`, 32-Bit ENet-Connect-Data, filtert fremden UDP-Verkehr) |
+| Max. Paketgröße | 32768 Bytes inkl. Header (ENet fragmentiert zuverlässige Pakete automatisch; nötig für `ClientMods`) |
 | Zeit | Serverzeit = Unix-Zeit in **ms** beim Serverstart + monotone Stoppuhr (`long`) |
 
 ### Frame-Format
@@ -23,11 +23,12 @@ ushort PacketId · byte PacketVersion · Payload…
 - Ungültige Frames (zu kurz, unbekannte Id, Version 0, Limit verletzt) werden verworfen. Nach 20 ungültigen Frames trennt der Server die Verbindung.
 
 ### Kanäle (`DeliveryChannel`)
-| Kanal | LiteNetLib | Verwendung |
+| Kanal | ENet-Kanal & Flags | Verwendung |
 |---|---|---|
-| `ReliableOrdered` | ReliableOrdered | Lobby, Start, Ergebnisse, Noten-Ereignisse |
-| `ReliableUnordered` | ReliableUnordered | Ping/Pong |
-| `Sequenced` | Sequenced (unzuverlässig, nur neueste) | Live-Scores, Posen, Download-Fortschritt |
+| `ReliableOrdered` | Kanal 0 (`Reliable`) | Lobby, Start, Ergebnisse, Noten-Ereignisse, Voice-Control |
+| `ReliableUnordered` | Kanal 1 (`Reliable`) | Ping/Pong (eigenständiger Kanal, blockiert Lobby nicht) |
+| `Sequenced` | Kanal 2 (`None` = unreliable sequenced) | Live-Scores, Posen, Download-Fortschritt |
+| `Voice` | Kanal 3 (`None` = unreliable sequenced) | Voice-Chat-Opus-Frames |
 
 ## 2. Abläufe
 
@@ -41,7 +42,7 @@ Client                          Server
   │◄──────────────────── Pong ×8│  → ClockSyncEstimator
 ```
 - Kein `Hello` innerhalb von 5 s → Trennung mit `HandshakeRequired`.
-- Falsche Protokollversion → Trennung mit `IncompatibleProtocol`. Der Grund (`ErrorPacket`) wird **im Disconnect-Paket** mitgeschickt (LiteNetLib-AdditionalData), damit er sicher ankommt.
+- Falsche Protokollversion → Trennung mit `IncompatibleProtocol`. Der Server sendet das `ErrorPacket` (`IsFatal = true`) zuverlässig vor `DisconnectLater((uint)code)` und übergibt den `ErrorCode` zusätzlich als ENet-Disconnect-Data.
 - **Zeit-Sync:** `offset = serverTime − (send + rtt/2)`. Fenster von 16 Messungen, davon die schnellere Hälfte, Median. Gilt nach 5 Messungen als synchron.
 
 ### Raum & Lobby

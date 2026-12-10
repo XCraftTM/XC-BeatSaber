@@ -13,7 +13,7 @@
 | **Was** | **XC Core**: modulares Mod-Framework für Beat Saber (eigenes Menü, Module live an/aus). **XC Multiplayer**: eigenes MP-Modul + Server. **XC Voice** (geplant): spielweiter & MP-Voice-Chat |
 | **Zielversionen** | PC **1.40.8** (aktiv) & **1.44.1** (geplant) · Meta Quest **1.40.8** & **1.45.3** (C++/Scotland2, geplant – siehe `docs/quest-architecture.md`) |
 | **Client** | C#, **net472**, BSIPA 4.3.6 · SiraUtil 3.2.1 · BSML 1.12.5 · SongCore 3.15.3 |
-| **Server** | C#, **.NET 10**, ASP.NET Core Minimal API + LiteNetLib (UDP), Docker |
+| **Server** | C#, **.NET 10**, ASP.NET Core Minimal API + ENet (UDP), Docker |
 | **Gemeinsam** | `XC.Protocol` (netstandard2.0) – Pakete für Client **und** Server |
 | **Nicht verwendet** | Vanilla-Multiplayer, MultiplayerCore, BeatTogether, ChatPlexSDK (nur als Inspiration gelesen) |
 
@@ -59,7 +59,7 @@ src/
   XC.Sample/                    ← Beispielmodul
   XC.Server/                    ← .NET 10 + Dockerfile
 quest/                          ← (geplant, Phase 14) C++20-Clients für Meta Quest
-third_party/LiteNetLib/         ← MIT, gebaut als Assembly "XC.LiteNetLib" (Ablösung durch ENet in Phase 11)
+third_party/enet/               ← MIT, `enet.h` (Parität mit `ENet-CSharp 2.4.8` für Quest C++)
 tests/  XC.Protocol.Tests/ · XC.Server.Tests/
 tools/  XC.FakeClient/ · XC.TestHarness/ · harness/ · scripts/
 ```
@@ -68,7 +68,7 @@ tools/  XC.FakeClient/ · XC.TestHarness/ · harness/ · scripts/
 ```
 XC.Multiplayer ──► XC.Core.Api ──► XC.Protocol
 XC.Server ───────────────────────► XC.Protocol
-XC.Core.Networking ──► XC.LiteNetLib     (nur hier!)
+XC.Core.Networking ──► ENet-CSharp       (nur hier!)
 Features ──► Game/Abstractions ◄── Game/V1_40_8
 ```
 

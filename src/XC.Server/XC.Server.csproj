@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-  <!-- XC server: REST API (rooms, status) + LiteNetLib UDP for real-time traffic. -->
+  <!-- XC server: REST API (rooms, status) + ENet UDP for real-time traffic (PC + Quest). -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>XC.Server</AssemblyName>
@@ -7,8 +7,8 @@
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="ENet-CSharp" Version="2.4.8" />
     <ProjectReference Include="../XC.Protocol/XC.Protocol.csproj" />
-    <ProjectReference Include="../../third_party/LiteNetLib/XC.LiteNetLib.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="XC.Server.Tests" />

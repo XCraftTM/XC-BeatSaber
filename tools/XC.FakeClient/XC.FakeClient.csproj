@@ -12,8 +12,8 @@
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="ENet-CSharp" Version="2.4.8" />
     <ProjectReference Include="../../src/XC.Protocol/XC.Protocol.csproj" />
-    <ProjectReference Include="../../third_party/LiteNetLib/XC.LiteNetLib.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../src/XC.Core/Networking/**/*.cs" Link="Linked/XC.Core/Networking/%(RecursiveDir)%(Filename)%(Extension)" />
