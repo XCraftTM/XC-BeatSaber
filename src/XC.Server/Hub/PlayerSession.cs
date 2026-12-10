@@ -9,11 +9,12 @@ namespace XC.Server.Hub
     /// <summary>One UDP connection and what the server knows about it.</summary>
     internal sealed class PlayerSession
     {
-        public PlayerSession(int sessionId, long connectedAtMs, TokenBucket rateLimiter)
+        public PlayerSession(int sessionId, long connectedAtMs, TokenBucket rateLimiter, TokenBucket voiceRateLimiter)
         {
             SessionId = sessionId;
             ConnectedAtMs = connectedAtMs;
             RateLimiter = rateLimiter;
+            VoiceRateLimiter = voiceRateLimiter;
             Info = new PlayerInfo { PlayerId = sessionId };
         }
 
@@ -32,8 +33,20 @@ namespace XC.Server.Hub
         /// <summary>Code of the room the player is in, or null.</summary>
         public string? RoomCode { get; set; }
 
-        /// <summary>Packet rate limiter of this connection.</summary>
+        /// <summary>Lowercase hex key of the voice channel the peer is in, or null.</summary>
+        public string? VoiceChannelHex { get; set; }
+
+        /// <summary>
+        /// True when the client advertised XC.Voice without XC.Multiplayer, so it does not
+        /// displace the same user's multiplayer session (and vice versa).
+        /// </summary>
+        public bool IsVoiceOnly { get; set; }
+
+        /// <summary>Packet rate limiter of this connection (lobby/gameplay packets).</summary>
         public TokenBucket RateLimiter { get; }
+
+        /// <summary>Dedicated rate limiter for high-frequency voice audio frames.</summary>
+        public TokenBucket VoiceRateLimiter { get; }
 
         /// <summary>Server time when the last RateLimited error was sent (to avoid spamming it), or null.</summary>
         public long? LastRateLimitNoticeMs { get; set; }

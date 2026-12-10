@@ -136,6 +136,13 @@ Die Spalte „Max. Payload" ist eine obere Schranke (alle Strings voll, 3-Byte-U
 | 68 | [`JoinRoundPacket`](#joinround) | Client → server | ReliableOrdered |
 | 69 | [`PoseUpdatePacket`](#poseupdate) | Client → server | Sequenced |
 | 70 | [`PlayerPosePacket`](#playerpose) | Server → clients | Sequenced |
+| 90 | [`JoinVoiceChannelPacket`](#voice-chat) | Client → server | ReliableOrdered |
+| 91 | [`LeaveVoiceChannelPacket`](#voice-chat) | Client → server | ReliableOrdered |
+| 92 | [`VoiceChannelStatePacket`](#voice-chat) | Server → client | ReliableOrdered |
+| 93 | [`VoicePeerJoinedPacket`](#voice-chat) | Server → clients | ReliableOrdered |
+| 94 | [`VoicePeerLeftPacket`](#voice-chat) | Server → clients | ReliableOrdered |
+| 95 | [`VoiceMuteStatePacket`](#voice-chat) | Client ↔ server | ReliableOrdered |
+| 96 | [`VoiceAudioPacket`](#voice-chat) | Client ↔ server | Voice |
 
 ### Hello
 
@@ -210,7 +217,7 @@ Join a room by its code. Rooms are created via REST (POST /rooms).
 
 ### RoomState
 
-**Id** 21 · **Version** 4 (v4: Settings-Extras 2 und `PickerPlayerId` angehängt; v2: `ForbiddenModIds`, `RuleViolatorIds` angehängt; v3: Settings-Extras, `Kind`, `Difficulties`, `CountdownEndServerMs` angehängt; ältere Frames werden weiterhin gelesen) · **Richtung** Server → client · **Kanal** ReliableOrdered · **Klasse** `RoomStatePacket`
+**Id** 21 · **Version** 5 (v5: `VoiceToken` angehängt; v4: Settings-Extras 2 und `PickerPlayerId` angehängt; v2: `ForbiddenModIds`, `RuleViolatorIds` angehängt; v3: Settings-Extras, `Kind`, `Difficulties`, `CountdownEndServerMs` angehängt; ältere Frames werden weiterhin gelesen) · **Richtung** Server → client · **Kanal** ReliableOrdered · **Klasse** `RoomStatePacket`
 
 Full snapshot of a room. Sent to a player right after joining.
 
@@ -229,6 +236,8 @@ Full snapshot of a room. Sent to a player right after joining.
 | v3 `Difficulties` | `DifficultyMask` (byte) | Quick-Play-Filter (Easy = 1 … Expert+ = 16, 31 = alle). |
 | v3 `StartStage` | `StartStage` (byte) | Start-Fortschritt (siehe RoomCountdown). |
 | v3 `CountdownEndServerMs` | int64 | Ende der aktuellen Start-Stufe, sonst 0. |
+| v4 `PickerPlayerId` | int32 | Spieler-ID, die aktuell das Level wählen darf. |
+| v5 `VoiceToken` | string (≤ 48 Zeichen) | Serverseitiger Zufalls-Token für den privaten Voice-Channel des Raums (ändert sich beim Code-Reroll nicht). |
 
 ### PlayerJoined
 
@@ -477,7 +486,7 @@ Der Server öffnet die Archive nie; er hält sie höchstens `SharedMapLifetimeMi
 
 ### PlayerPings
 
-**Id** 39 · **Version** 1 · **Kanal** ReliableOrdered. Alle 2 s pro Raum: uint16 Anzahl (≤ MaxPlayersPerRoom) + je int32 `PlayerId` und uint16 Round-Trip-Zeit in ms (vom Server gemessen, LiteNetLib `RoundTripTime`, auf 65535 begrenzt). Anzeige in der Spielerliste.
+**Id** 39 · **Version** 1 · **Kanal** ReliableOrdered. Alle 2 s pro Raum: uint16 Anzahl (≤ MaxPlayersPerRoom) + je int32 `PlayerId` und uint16 Round-Trip-Zeit in ms (vom Server gemessen, ENet `Peer.RoundTripTime`, auf 65535 begrenzt). Anzeige in der Spielerliste.
 
 ### JoinRound
 
@@ -492,6 +501,20 @@ _Keine Felder._
 **Id** 69 / 70 · **Version** 1 · **Kanal** Sequenced · Klassen `PoseUpdatePacket` (Client → Server: `Pose`), `PlayerPosePacket` (Server → alle anderen: `PlayerId` + `Pose`).
 
 Kopf und Hände (Avatare, Phase 5), Standard 30 Hz (`PoseSendRateHz`). Der Server leitet in jeder Phase weiter, prüft aber `PlayerPose.IsValid()` (Positionen ≤ 50 m, Rotationen annähernd Einheits-Quaternionen) und verwirft Ungültiges ohne Fehlermeldung.
+
+### Voice-Chat
+
+**Ids** 90–96 · **Version** 1 · Unabhängig von Multiplayer-Räumen nutzbar (Standalone Lobby-Code, Multiplayer-Only oder Auto-Switch via `IXcRoomContext`).
+
+- **`JoinVoiceChannel` (90, C → S, ReliableOrdered):** `ChannelKey` (32 Bytes SHA-256 via `VoiceChannelKey.FromLobbyCode` mit Domäne `"xc-voice-v1:"` oder `FromRoomToken` mit Domäne `"xc-voice-room-v1:"`), `DisplayName` (≤ 32 Zeichen), `IsMuted` (bool). Bei vollem Channel antwortet der Server mit `ErrorCode.RoomFull`.
+- **`LeaveVoiceChannel` (91, C → S, ReliableOrdered):** Keine Felder; verlässt den aktuellen Voice-Channel (Verbindung bleibt offen).
+- **`VoiceChannelState` (92, S → C, ReliableOrdered):** `Peers` (`uint16` Anzahl ≤ 32 + `VoicePeer[]`) – Snapshot direkt nach Beitritt.
+- **`VoicePeerJoined` (93, S → C, ReliableOrdered):** `Peer` (`VoicePeer`) – an bestehende Mitglieder.
+- **`VoicePeerLeft` (94, S → C, ReliableOrdered):** `PeerId` (`int32`).
+- **`VoiceMuteState` (95, C ↔ S, ReliableOrdered):** `PeerId` (`int32`, vom Server überschrieben), `IsMuted` (bool).
+- **`VoiceAudio` (96, C ↔ S, Kanal `Voice` = ENet Kanal 3 unreliable sequenced):** `SenderId` (`int32`, vom Server überschrieben), `Sequence` (`uint16`), `OpusFrame` (`uint16` Länge + Bytes, max. 512 Bytes, 48 kHz Mono 20 ms Opus). Eigener Rate-Limiter auf dem Server (`VoicePacketsPerSecond = 65`, `VoicePacketBurst = 130`), sodass 50-Hz-Audio niemals Lobby-/Gameplay-Pakete drosselt.
+
+*Koexistenz:* Meldet ein Client im `HelloPacket` die Capability `"XC.Voice"` ohne `"XC.Multiplayer"`, behandelt der Server die Verbindung als reine Voice-Session (`IsVoiceOnly`), die sich mit der Multiplayer-Session derselben `UserId` nicht gegenseitig verdrängt.
 
 ## 4. Modelle (`XC.Protocol.Models`)
 
@@ -509,6 +532,8 @@ Kopf und Hände (Avatare, Phase 5), Standard 30 Hz (`PoseSendRateHz`). Der Serve
 | `RoomSettings` | Basis: `MaxPlayers` byte (2–10, nie unter aktueller Spielerzahl) · `ResultsTimeoutSec` uint16 (0–120, Standard 10) · `AllowScoreSubmission` bool (E4). Extras (v2): `IsPublic` bool · `Layout` `PlayerLayout` byte (`Lanes` = 0, `Gallery` = 1). Extras 2 (v3 / `RoomState` v4): `CountdownSec` byte (0–30, Standard = Server-Option `StartCountdownSec`) · `SkipResults` bool · `SongSelection` byte · `PerPlayerDifficulty` bool · `PerPlayerModifiers` bool |
 | `ScoreSnapshot` | `Score` int32 · `AccuracyBasisPoints` uint16 (10000 = 100 %) · `Combo` int32 · `Misses` int32 · `SongTimeMs` int32 · `EnergyPercent` byte (0–100) |
 | `PlayerResult` | `PlayerId` int32 · `PlayerName` string ≤ 32 · `EndReason` byte · `Score` int32 · `AccuracyBasisPoints` uint16 · `Misses` int32 · `MaxCombo` int32 |
+| `VoicePeer` | `PeerId` int32 · `DisplayName` string ≤ 32 · `IsMuted` bool |
+| `VoiceChannelKey` | Hilfsklasse (kein Wire-Modell): SHA-256-Ableitung (32 Bytes) aus Lobby-Code (`"xc-voice-v1:"`) oder Raum-Voice-Token (`"xc-voice-room-v1:"`) |
 
 **Enums:** `Platform` (Unknown, Steam, Oculus) · `RoomKind` (Custom, QuickPlay) · `RoomPhase` (Lobby, Loading, Playing) · `StartStage` (None, WaitingForMaps, Countdown) · `PlayerLayout` (Lanes, Gallery) · `SongPickMode` (HostPicks, Vote, RoundRobin, RandomPlayer) · `MapAvailability` (Unknown, Downloading, Ready, Unavailable) · `Difficulty` (Easy…ExpertPlus) · `DifficultyMask` (Flags: Easy…ExpertPlus, All) · `SongSpeed` (Normal, Faster, Slower, SuperFast) · `LevelEndReason` (Cleared, Failed, Quit, DidNotFinish) · `NoteResult` (GoodCut, BadCut, Miss, BombHit) · `PlayerLeftReason` (Left, Kicked, Disconnected) · `ModifierFlags` (NoFail, InstaFail, BatteryEnergy, NoBombs, NoWalls, NoArrows, GhostNotes, DisappearingArrows, SmallNotes, ProMode, StrictAngles, ZenMode).
 

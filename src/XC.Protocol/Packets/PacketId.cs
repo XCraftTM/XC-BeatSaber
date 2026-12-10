@@ -6,7 +6,7 @@ namespace XC.Protocol.Packets
     /// </summary>
     /// <remarks>
     /// NEVER reuse or renumber a value, even after a packet was removed.
-    /// Ranges: 1-19 connection, 20-59 lobby, 60-99 gameplay.
+    /// Ranges: 1-19 connection, 20-59 lobby, 60-89 gameplay, 90-99 voice.
     /// Each packet is documented in docs/protocol.md.
     /// </remarks>
     public enum PacketId : ushort
@@ -153,6 +153,27 @@ namespace XC.Protocol.Packets
         PoseUpdate = 69,
 
         /// <summary>Server → clients: another player's pose.</summary>
-        PlayerPose = 70
+        PlayerPose = 70,
+
+        /// <summary>Client → server: join a voice channel by 32-byte key.</summary>
+        JoinVoiceChannel = 90,
+
+        /// <summary>Client → server: leave the current voice channel.</summary>
+        LeaveVoiceChannel = 91,
+
+        /// <summary>Server → client: full member snapshot of the joined voice channel.</summary>
+        VoiceChannelState = 92,
+
+        /// <summary>Server → clients: another peer joined the voice channel.</summary>
+        VoicePeerJoined = 93,
+
+        /// <summary>Server → clients: a peer left the voice channel.</summary>
+        VoicePeerLeft = 94,
+
+        /// <summary>Client ↔ server: microphone mute state changed.</summary>
+        VoiceMuteState = 95,
+
+        /// <summary>Client ↔ server: encoded Opus voice audio frame.</summary>
+        VoiceAudio = 96
     }
 }

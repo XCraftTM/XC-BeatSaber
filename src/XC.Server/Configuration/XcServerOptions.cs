@@ -13,7 +13,7 @@ namespace XC.Server.Configuration
         /// <summary>Configuration section name.</summary>
         public const string SectionName = "XcServer";
 
-        /// <summary>UDP port LiteNetLib listens on. 0 = any free port (tests).</summary>
+        /// <summary>UDP port ENet listens on. 0 = any free port (tests).</summary>
         public int UdpPort { get; set; } = ProtocolInfo.DefaultUdpPort;
 
         /// <summary>
@@ -96,6 +96,15 @@ namespace XC.Server.Configuration
 
         /// <summary>Map sharing: how long the server waits for the asked player to upload, seconds.</summary>
         public int MapShareUploadTimeoutSec { get; set; } = 60;
+
+        /// <summary>Maximum simultaneous peers in a single voice channel.</summary>
+        public int MaxVoicePeersPerChannel { get; set; } = 16;
+
+        /// <summary>Sustained voice audio packets per second allowed per connection (50 Hz nominal).</summary>
+        public int VoicePacketsPerSecond { get; set; } = 65;
+
+        /// <summary>Short burst of voice audio packets allowed per connection.</summary>
+        public int VoicePacketBurst { get; set; } = 130;
 
         /// <summary>
         /// Quick Play: songs the server picks from when the players are ready but nobody

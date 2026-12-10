@@ -45,6 +45,9 @@ namespace XC.Multiplayer.Session
                     // 30 Hz per player: stored only, no Changed event (the UI does not need it).
                     room?.SetPose(pose.PlayerId, pose.Pose, UnityEngine.Time.unscaledTime);
                     return;
+                case RoomCodeChangedPacket code:
+                    session.HandleRoomCodeChanged(code.RoomCode);
+                    return;
             }
 
             if (room == null)
@@ -99,9 +102,6 @@ namespace XC.Multiplayer.Session
                         room.SetRoundTrip(playerId, roundTripMs);
                     }
 
-                    break;
-                case RoomCodeChangedPacket code:
-                    room.Code = code.RoomCode;
                     break;
                 case RoomCountdownPacket countdown:
                     room.StartStage = countdown.Stage;

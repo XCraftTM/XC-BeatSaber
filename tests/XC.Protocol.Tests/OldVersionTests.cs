@@ -91,5 +91,47 @@ namespace XC.Protocol.Tests
             Assert.False(packet.Settings.PerPlayerDifficulty);
             Assert.False(packet.Settings.PerPlayerModifiers);
         }
+
+        [Fact]
+        public void RoomStateV4_DefaultsEmptyVoiceToken()
+        {
+            var writer = new XcWriter();
+            writer.WriteUShort((ushort)PacketId.RoomState);
+            writer.WriteByte(4);
+            writer.WriteString("ABCDE", ProtocolInfo.RoomCodeLength);
+            writer.WriteByte((byte)RoomPhase.Lobby);
+            writer.WriteInt(1);
+            var settings = new RoomSettings();
+            settings.Write(writer);
+            writer.WriteBool(false);
+            writer.WriteUShort(0);
+            writer.WriteLong(0);
+            writer.WriteUShort(0);
+            writer.WriteUShort(0);
+            settings.WriteExtras(writer);
+            writer.WriteByte((byte)RoomKind.Custom);
+            writer.WriteByte((byte)DifficultyMask.All);
+            writer.WriteByte((byte)StartStage.None);
+            writer.WriteLong(0);
+            settings.WriteExtras2(writer);
+            writer.WriteInt(1);
+
+            var state = Assert.IsType<RoomStatePacket>(_serializer.Decode(writer.ToArray()));
+            Assert.Equal("ABCDE", state.RoomCode);
+            Assert.Equal(string.Empty, state.VoiceToken);
+        }
+
+        [Fact]
+        public void VoiceChannelKey_NormalizesLobbyCode_AndSeparatesDomains()
+        {
+            byte[] a = VoiceChannelKey.FromLobbyCode("  MyLobby-42 ");
+            byte[] b = VoiceChannelKey.FromLobbyCode("mylobby-42");
+            byte[] room = VoiceChannelKey.FromRoomToken("mylobby-42");
+
+            Assert.Equal(VoiceChannelKey.KeyLengthBytes, a.Length);
+            Assert.Equal(a, b);
+            Assert.NotEqual(a, room);
+            Assert.Throws<System.ArgumentException>(() => VoiceChannelKey.FromLobbyCode("ab"));
+        }
     }
 }

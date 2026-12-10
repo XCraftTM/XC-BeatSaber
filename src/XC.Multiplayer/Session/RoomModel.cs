@@ -30,6 +30,7 @@ namespace XC.Multiplayer.Session
         {
             LocalPlayerId = localPlayerId;
             Code = state.RoomCode;
+            VoiceToken = state.VoiceToken;
             Kind = state.Kind;
             Difficulties = state.Difficulties;
             StartStage = state.StartStage;
@@ -51,6 +52,9 @@ namespace XC.Multiplayer.Session
         }
 
         public string Code { get; internal set; }
+
+        /// <summary>Server-issued random token for the room's private voice channel (empty on older servers).</summary>
+        public string VoiceToken { get; }
 
         /// <summary>Custom room (host) or Quick Play (server-run).</summary>
         public RoomKind Kind { get; }

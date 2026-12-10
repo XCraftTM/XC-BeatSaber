@@ -7,20 +7,25 @@ namespace XC.Protocol.Packets.Lobby
 {
     /// <summary>Server → client: Full snapshot of a room. Sent to a player right after joining.</summary>
     /// <remarks>
-    /// Id: RoomState · Version: 4 · Channel: ReliableOrdered · Docs: docs/protocol.md#roomstate
+    /// Id: RoomState · Version: 5 · Channel: ReliableOrdered · Docs: docs/protocol.md#roomstate
     /// v2: appended ForbiddenModIds and RuleViolatorIds (#5).
+    /// v5: appended VoiceToken for multiplayer-only voice chat (docs/features/voice-chat.md).
     /// </remarks>
     public sealed class RoomStatePacket : IXcPacket
     {
+        /// <summary>Maximum length of <see cref="VoiceToken"/> in characters.</summary>
+        public const int MaxVoiceTokenLength = 48;
+
         /// <summary>Upper bound of the encoded payload in bytes (checked by tests).</summary>
         public const int MaxPayloadSizeBytes = 2 + ProtocolInfo.RoomCodeLength * 3 + 1 + 4 + RoomSettings.SizeBytes + 1 + LevelSelection.MaxSizeBytes + 2 + ProtocolInfo.MaxPlayersPerRoom * RoomPlayer.MaxSizeBytes + 8 /* v3: */ + RoomSettings.ExtrasSizeBytes + 1 + 1 + 1 + 8 /* v4: */ + RoomSettings.Extras2SizeBytes + 4
-            + 2 + ProtocolInfo.MaxForbiddenMods * (2 + ProtocolInfo.MaxModIdLength * 3) + 2 + ProtocolInfo.MaxPlayersPerRoom * 4;
+            + 2 + ProtocolInfo.MaxForbiddenMods * (2 + ProtocolInfo.MaxModIdLength * 3) + 2 + ProtocolInfo.MaxPlayersPerRoom * 4
+            /* v5: */ + 2 + MaxVoiceTokenLength * 3;
 
         /// <inheritdoc />
         public PacketId Id => PacketId.RoomState;
 
         /// <inheritdoc />
-        public byte Version => 4;
+        public byte Version => 5;
 
         /// <inheritdoc />
         public DeliveryChannel Channel => DeliveryChannel.ReliableOrdered;
@@ -67,6 +72,9 @@ namespace XC.Protocol.Packets.Lobby
         /// <summary>v4: player who may choose the level (host, or the picker of RoundRobin/RandomPlayer).</summary>
         public int PickerPlayerId { get; set; }
 
+        /// <summary>v5: server-issued token for this room's private voice channel (empty if none).</summary>
+        public string VoiceToken { get; set; } = string.Empty;
+
         /// <inheritdoc />
         public void Write(XcWriter writer)
         {
@@ -101,6 +109,7 @@ namespace XC.Protocol.Packets.Lobby
             writer.WriteLong(CountdownEndServerMs);
             Settings.WriteExtras2(writer);
             writer.WriteInt(PickerPlayerId);
+            writer.WriteString(VoiceToken, MaxVoiceTokenLength);
         }
 
         /// <inheritdoc />
@@ -154,6 +163,13 @@ namespace XC.Protocol.Packets.Lobby
 
             Settings.ReadExtras2(reader);
             PickerPlayerId = reader.ReadInt();
+            VoiceToken = string.Empty;
+            if (version < 5)
+            {
+                return;   // v4 senders know no voice token
+            }
+
+            VoiceToken = reader.ReadString(MaxVoiceTokenLength);
         }
     }
 }

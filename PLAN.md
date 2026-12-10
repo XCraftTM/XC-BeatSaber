@@ -203,13 +203,13 @@ XC-BeatSaber/
 ### 6.1 Aktueller Stand (10.12.2026)
 | Bereich | Stand |
 |---|---|
-| `XC.Protocol` | ✅ 48 Pakete, 27 Modelle, Serialisierung, Zeit-Sync-Schätzer, 221 Tests |
-| `XC.Server` | ✅ REST + UDP, Lobby (Host, Kick, Übergabe, Map, Ready, Song-Modi), Quick Play + Song-Pool, Runde (Laden, synchroner Start, Live-Scores, Note-Events, Ergebnisse), Force Start, sofort zurück, Map-Sharing, Rate-Limits, 97 Tests, Docker-Image |
-| `XC.FakeClient` | ✅ `idle` + `smoke` + `--note-map`; Smoke-Test gegen Docker-Container: 4 Bots, Start-Versatz ≤ 5 ms, Uhr-Streuung ≤ 7 ms |
-| `XC.Core` (PC 1.40.8) | 🟢 läuft im Spiel (1.40.8, fpfc): Modulsystem (Auto-Discovery, Live-An/Aus, Fehler-Isolation), XC-Menü mit Modul-Liste, Statuszeile und Einstellungsseiten pro Modul, JSON-Config, Netzwerk-Client; automatisch getestet (`module-toggle`) |
+| `XC.Protocol` | ✅ 55 Pakete (inkl. Voice 90–96), 28 Modelle, Serialisierung, Zeit-Sync-Schätzer, 254 Tests |
+| `XC.Server` | ✅ REST + ENet-UDP, Lobby (Host, Kick, Übergabe, Map, Ready, Song-Modi), Quick Play + Song-Pool, Runde (Laden, synchroner Start, Live-Scores, Note-Events, Ergebnisse), Force Start, sofort zurück, Map-Sharing, Voice-Chat-SFU (`VoiceChannelRegistry`), Rate-Limits, 115 Tests, Docker-Image |
+| `XC.FakeClient` | ✅ `idle` + `smoke` + `--note-map` + `--voice-code`/`--voice-tone` (Opus-Testbot) |
+| `XC.Core` (PC 1.40.8) | 🟢 läuft im Spiel (1.40.8, fpfc): Modulsystem (Auto-Discovery, Live-An/Aus, Fehler-Isolation), `IXcRoomContext`, XC-Menü mit Modul-Liste, Statuszeile und Einstellungsseiten pro Modul, JSON-Config, ENet-Netzwerk-Client |
 | `XC.Sample` | 🟡 baut, Beispielmodul |
 | `XC.Multiplayer` (PC 1.40.8) | 🟢 Läuft im Spiel (fpfc, Homelab) mit **UI aus den Original-Multiplayer-Bildschirmen**: Lobby im MP+-Stil, Server-Browser, Quick Play, Beitritt per Code, Song-Browser/BetterSongSearch, BeatSaver-Download mit Fortschritt, Map-Weitergabe, synchroner Start mit Countdown, Original-Pausemenü (Song läuft weiter), Live-Rangliste (auch als Counters+-Zähler), Ergebnisse, Einsteigen, echte Spiel-Avatare + echte Säbel mit Bahnen/Noten, Zuschauen mit Live-Replay, Song-Modi, Schwierigkeit/Modifier pro Spieler. **18 automatische Szenarien grün**, auch mit Fremd-Mods (BSP, BSS, Chroma, Noodle, ME, Counters+, BeatLeader, ScoreSaber). **In VR noch nicht getestet** |
-| `XC.Voice` | 📋 Spezifiziert in [`docs/features/voice-chat.md`](./docs/features/voice-chat.md) |
+| `XC.Voice` (PC 1.40.8) | 🟡 **Implementiert & baut (0 Warnungen)** – `LobbyCode` (Auto-Connect bei Spielstart), `MultiplayerOnly`, `AutoSwitch`, Concentus-Opus, Mikrofon-Capture + VAD, Jitter-Buffer + PLC, BSML-Einstellungen, HUD-Indikator. **In-Game-Audio-Test (PC/VR) noch offen** |
 | Quest (`1.40.8`, `1.45.3`) & PC `1.44.1` | 📋 Architektur in [`docs/quest-architecture.md`](./docs/quest-architecture.md) |
 | Deployment Rootserver | ⏳ wartet auf Stabilisierung (Phase 10) + Freigabe (Subdomain, UDP-Freigabe) |
 
@@ -306,9 +306,10 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 - [x] Alle Unit- & E2E-Tests (`XC.NoGame.slnf`, 329 Tests) und `XC.sln` auf ENet grün *(Harness-Szenarien im Container noch ausstehend)*
 
 ### Phase 12 – XC Voice Chat (`XC.Voice`, [`docs/features/voice-chat.md`](./docs/features/voice-chat.md))
-- [ ] `IXcRoomContext` in `XC.Core.Api` + Anbindung in `XC.Multiplayer`
-- [ ] Voice-Pakete in `XC.Protocol` + Voice-Relay in `XC.Server` + Tests & FakeClient-Audio-Bot
-- [ ] PC-Modul `src/XC.Voice/` (Opus, Mikrofon-Wahl, VAD, Mute-Toggle, Lobby-Code-Auto-Connect & Multiplayer-Only)
+- [x] `IXcRoomContext` in `XC.Core.Api` + Anbindung in `XC.Multiplayer`
+- [x] Voice-Pakete (IDs 90–96, `RoomState` v5 `VoiceToken`) in `XC.Protocol` + Voice-SFU-Relay in `XC.Server` + Unit-/E2E-Tests & `XC.FakeClient` Opus-Testbot (`--voice-code`, `--voice-tone`)
+- [x] PC-Modul `src/XC.Voice/` (`Concentus 1.1.7` Opus, Mikrofon-Wahl + Resampling + VAD, Jitter-Buffer + PLC, Mute-Toggle, BSML-Einstellungen, HUD-Indikator, `LobbyCode`-Auto-Connect, `MultiplayerOnly` & `AutoSwitch`)
+- [ ] In-Game-Audio-Test (PC/VR) mit `XC.FakeClient --voice-code … --voice-tone` oder zweitem Spieler
 
 ### Phase 13 – PC-Port Beat Saber 1.44.1
 - [ ] Multi-Version-Build (`-p:GameVersion=1.40.8|1.44.1`) + `Game/V1_44_1/`-Adapter

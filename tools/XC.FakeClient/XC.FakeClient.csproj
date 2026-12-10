@@ -12,11 +12,14 @@
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Concentus" Version="1.1.7" />
     <PackageReference Include="ENet-CSharp" Version="2.4.8" />
     <ProjectReference Include="../../src/XC.Protocol/XC.Protocol.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../src/XC.Core/Networking/**/*.cs" Link="Linked/XC.Core/Networking/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../src/XC.Core/Time/LocalClock.cs" Link="Linked/XC.Core/Time/LocalClock.cs" />
+    <Compile Include="../../src/XC.Voice/Audio/VoiceAudioFormat.cs" Link="Linked/XC.Voice/Audio/VoiceAudioFormat.cs" />
+    <Compile Include="../../src/XC.Voice/Audio/OpusCodec.cs" Link="Linked/XC.Voice/Audio/OpusCodec.cs" />
   </ItemGroup>
 </Project>

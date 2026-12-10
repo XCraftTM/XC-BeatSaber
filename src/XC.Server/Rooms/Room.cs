@@ -39,6 +39,7 @@ namespace XC.Server.Rooms
             RoomKind kind = RoomKind.Custom, DifficultyMask difficulties = DifficultyMask.All)
         {
             Code = code;
+            VoiceToken = GenerateVoiceToken();
             Kind = kind;
             Difficulties = difficulties == DifficultyMask.None ? DifficultyMask.All : difficulties;
             HostKey = hostKey;
@@ -59,6 +60,9 @@ namespace XC.Server.Rooms
 
         /// <summary>Room code (upper case). Changes on reroll (<see cref="RoomRegistry.Reroll"/>).</summary>
         public string Code { get; private set; }
+
+        /// <summary>Random token identifying this room's private voice channel (never changes on code reroll).</summary>
+        public string VoiceToken { get; }
 
         /// <summary>Custom room (host) or Quick Play (run by the server).</summary>
         public RoomKind Kind { get; }
@@ -668,11 +672,19 @@ namespace XC.Server.Rooms
                 StartStage = Start.Stage,
                 CountdownEndServerMs = Start.EndServerMs,
                 PickerPlayerId = PickerPlayerId,
+                VoiceToken = VoiceToken,
             };
             state.Players.AddRange(_members.Select(m => m.ToRoomPlayer()));
             state.ForbiddenModIds.AddRange(_forbiddenModIds);
             state.RuleViolatorIds.AddRange(_members.Where(Violates).Select(m => m.PlayerId));
             return state;
+        }
+
+        private static string GenerateVoiceToken()
+        {
+            byte[] bytes = new byte[24];
+            RandomNumberGenerator.Fill(bytes);
+            return Convert.ToBase64String(bytes).Replace('+', '-').Replace('/', '_').TrimEnd('=');
         }
 
         private static bool IsSameLevel(LevelSelection a, LevelSelection b) =>

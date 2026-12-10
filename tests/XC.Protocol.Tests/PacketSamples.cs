@@ -7,6 +7,7 @@ using XC.Protocol.Packets;
 using XC.Protocol.Packets.Connection;
 using XC.Protocol.Packets.Gameplay;
 using XC.Protocol.Packets.Lobby;
+using XC.Protocol.Packets.Voice;
 
 namespace XC.Protocol.Tests
 {
@@ -69,6 +70,7 @@ namespace XC.Protocol.Tests
                         StartStage = StartStage.WaitingForMaps,
                         CountdownEndServerMs = 5_000,
                         PickerPlayerId = 3,
+                        VoiceToken = S(RoomStatePacket.MaxVoiceTokenLength, "voice-tok"),
                     };
                     for (int i = 0; i < N(ProtocolInfo.MaxPlayersPerRoom, 3); i++)
                     {
@@ -230,6 +232,34 @@ namespace XC.Protocol.Tests
 
                 case PacketId.RoomCountdown:
                     return new RoomCountdownPacket { Stage = StartStage.Countdown, EndServerMs = 123_456 };
+                case PacketId.JoinVoiceChannel:
+                    return new JoinVoiceChannelPacket
+                    {
+                        ChannelKey = VoiceChannelKey.FromLobbyCode("xc-test-lobby"),
+                        DisplayName = S(ProtocolInfo.MaxPlayerNameLength, "Erik"),
+                        IsMuted = max,
+                    };
+                case PacketId.LeaveVoiceChannel:
+                    return new LeaveVoiceChannelPacket();
+                case PacketId.VoiceChannelState:
+                {
+                    var p = new VoiceChannelStatePacket();
+                    for (int i = 0; i < N(VoiceChannelStatePacket.MaxPeersPerChannel, 2); i++)
+                    {
+                        p.Peers.Add(new VoicePeer { PeerId = i + 1, DisplayName = S(ProtocolInfo.MaxPlayerNameLength, "Peer" + i), IsMuted = i % 2 == 1 });
+                    }
+
+                    return p;
+                }
+
+                case PacketId.VoicePeerJoined:
+                    return new VoicePeerJoinedPacket { Peer = new VoicePeer { PeerId = 5, DisplayName = S(ProtocolInfo.MaxPlayerNameLength, "Alex"), IsMuted = max } };
+                case PacketId.VoicePeerLeft:
+                    return new VoicePeerLeftPacket { PeerId = 5 };
+                case PacketId.VoiceMuteState:
+                    return new VoiceMuteStatePacket { PeerId = 5, IsMuted = true };
+                case PacketId.VoiceAudio:
+                    return new VoiceAudioPacket { SenderId = 5, Sequence = 42, OpusFrame = new byte[max ? VoiceAudioPacket.MaxOpusFrameBytes : 64] };
                 default:
                     throw new ArgumentOutOfRangeException(nameof(id), id, "Add a sample for this packet.");
             }

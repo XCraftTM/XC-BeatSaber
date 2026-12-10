@@ -40,6 +40,11 @@ namespace XC.FakeClient
 
             try
             {
+                if (options.VoiceCode != null)
+                {
+                    return await VoiceBot.RunAsync(options, cancel.Token);
+                }
+
                 return options.Scenario switch
                 {
                     "idle" => await RunIdleAsync(options, cancel.Token),

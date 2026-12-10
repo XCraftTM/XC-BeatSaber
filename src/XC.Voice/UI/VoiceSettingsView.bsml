@@ -1,0 +1,40 @@
+<vertical xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
+          xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
+          child-control-height='true' child-expand-height='false' spacing='1' pad='3' pref-width='95'>
+  <text text='Voice Chat settings' font-size='5' align='Center' />
+  <text text='~status-line' font-size='3.5' align='Center' rich-text='true' />
+  <text text='~peers-line' font-size='3.2' align='Center' color='#CCCCCC' rich-text='true' />
+
+  <toggle-setting text='Mute microphone' value='is-muted' apply-on-change='true' bind-value='true'
+                  hover-hint='Mute or unmute your microphone right away' />
+
+  <list-setting text='Voice mode' value='voice-mode' options='voice-mode-options' apply-on-change='true' bind-value='true'
+                hover-hint='Lobby code = always connect on startup; Multiplayer only = connect inside XC rooms; Auto switch = switch to MP room and back' />
+
+  <string-setting text='Lobby code' value='channel-code' apply-on-change='true' bind-value='true'
+                  hover-hint='Shared code (4-32 chars) for your persistent voice channel; hashed locally before sending' />
+
+  <string-setting text='Server' value='server-url' apply-on-change='true' bind-value='true'
+                  hover-hint='XC server REST URL (same server as XC Multiplayer)' />
+
+  <list-setting text='Microphone' value='input-device' options='input-device-options' apply-on-change='true' bind-value='true'
+                hover-hint='Audio input device used for voice capture' />
+
+  <slider-setting text='Master volume' value='master-volume' min='0' max='200' increment='5' integer-only='true'
+                  formatter='format-percent' apply-on-change='true' bind-value='true'
+                  hover-hint='Overall playback volume of other voice peers' />
+
+  <slider-setting text='Mic gain' value='mic-gain' min='20' max='300' increment='10' integer-only='true'
+                  formatter='format-percent' apply-on-change='true' bind-value='true'
+                  hover-hint='Microphone boost applied before voice activity detection' />
+
+  <slider-setting text='Noise gate' value='vad-threshold' min='0' max='100' increment='2' integer-only='true'
+                  formatter='format-vad' apply-on-change='true' bind-value='true'
+                  hover-hint='Voice activation threshold (0 = always transmit, 20 = default noise gate)' />
+
+  <toggle-setting text='Start muted' value='start-muted' apply-on-change='true' bind-value='true'
+                  hover-hint='Start Beat Saber with your microphone muted' />
+
+  <toggle-setting text='HUD indicator' value='show-hud' apply-on-change='true' bind-value='true'
+                  hover-hint='Show a subtle speaker and mute indicator in menu and gameplay' />
+</vertical>

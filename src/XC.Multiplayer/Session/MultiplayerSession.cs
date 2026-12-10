@@ -35,6 +35,7 @@ namespace XC.Multiplayer.Session
         private readonly JsonConfigStore _configStore;
         private readonly MainThreadQueue _mainThread = new MainThreadQueue();
         private readonly ServerApiClient _api;
+        private readonly IXcRoomContext? _roomContext;
         private readonly Game.Abstractions.IPlatformUserSource? _platformUser;
         private readonly Game.Abstractions.IVanillaAvatars? _avatars;
 
@@ -44,10 +45,12 @@ namespace XC.Multiplayer.Session
         private int _connectAttemptId;
 
         public MultiplayerSession(IXcModuleState<MultiplayerModule> state, SiraLog log, JsonConfigStore configStore, ServerApiClient api,
+            [InjectOptional] IXcRoomContext? roomContext,
             [InjectOptional] Game.Abstractions.IPlatformUserSource? platformUser, [InjectOptional] Game.Abstractions.IVanillaAvatars? avatars)
             : base(state)
         {
             _api = api;
+            _roomContext = roomContext;
             _avatars = avatars;
             _log = log;
             _configStore = configStore;
@@ -142,6 +145,7 @@ namespace XC.Multiplayer.Session
             CloseConnection(sendLeave: true);
             Room = null;
             Round = null;
+            _roomContext?.SetRoom(null);
             SetStatus(SessionStatus.Offline);
         }
 
@@ -421,6 +425,7 @@ namespace XC.Multiplayer.Session
             CloseConnection(sendLeave: true);
             Room = null;
             Round = null;
+            _roomContext?.SetRoom(null);
             SetStatus(SessionStatus.Connecting);
             _pendingJoin = (code, hostKey);
             _connection = new XcConnection(new SiraNetworkLog(_log));
@@ -479,6 +484,7 @@ namespace XC.Multiplayer.Session
             CloseConnection(sendLeave: false);
             Room = null;
             Round = null;
+            _roomContext?.SetRoom(null);
             Fail(reason == null ? "Disconnected from the server." : $"Disconnected: {reason.Message}");
         }
 
@@ -498,8 +504,21 @@ namespace XC.Multiplayer.Session
         {
             _pendingJoin = null;
             Room = new RoomModel(state, _connection?.PlayerId ?? 0);
+            _roomContext?.SetRoom(state.RoomCode, string.IsNullOrEmpty(state.VoiceToken) ? null : state.VoiceToken, Config.ServerUrl);
             _log.Info($"Joined room {state.RoomCode} with {state.Players.Count} player(s).");
             SetStatus(SessionStatus.InRoom);
+        }
+
+        internal void HandleRoomCodeChanged(string roomCode)
+        {
+            if (Room == null)
+            {
+                return;
+            }
+
+            Room.Code = roomCode;
+            _roomContext?.SetRoom(roomCode, string.IsNullOrEmpty(Room.VoiceToken) ? null : Room.VoiceToken, Config.ServerUrl);
+            NotifyChanged();
         }
 
         internal void HandleLoadLevel(LoadLevelPacket load)
@@ -578,6 +597,7 @@ namespace XC.Multiplayer.Session
                 CloseConnection(sendLeave: false);
                 Room = null;
                 Round = null;
+                _roomContext?.SetRoom(null);
                 Status = SessionStatus.Offline;
             }
 

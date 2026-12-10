@@ -57,6 +57,15 @@ namespace XC.FakeClient
         /// <summary>The creating bot makes its room public (server browser).</summary>
         public bool PublicRoom { get; private set; }
 
+        /// <summary>Standalone voice mode: join this voice lobby code instead of a game room.</summary>
+        public string? VoiceCode { get; private set; }
+
+        /// <summary>In standalone voice mode, stream a pulsed Opus sine tone.</summary>
+        public bool VoiceTone { get; private set; }
+
+        /// <summary>Sine frequency in Hz for --voice-tone (default 440 Hz).</summary>
+        public int VoiceFreqHz { get; private set; } = 440;
+
         public static string Usage =>
 @"XC.FakeClient - bot players for testing XC.Server
 
@@ -82,6 +91,9 @@ namespace XC.FakeClient
   --note-map <zip>    Send note events for the notes of this map (live replay tests)
   --note-difficulty <d> Difficulty for --note-map (default Normal)
   --own-difficulty <d> Every bot reports its own difficulty (Easy/Normal/Hard/Expert/ExpertPlus)
+  --voice-code <code> Standalone voice bot: join this voice lobby code (4-32 chars)
+  --voice-tone        With --voice-code: stream a pulsed Opus test tone (440 Hz)
+  --voice-freq <hz>   Sine frequency for --voice-tone (default 440)
   --verbose           More logging";
 
         public static FakeClientOptions Parse(string[] args)
@@ -116,6 +128,9 @@ namespace XC.FakeClient
                     case "--note-map": options.NoteMapZip = Next(); break;
                     case "--note-difficulty": options.NoteDifficulty = Next(); break;
                     case "--own-difficulty": options.OwnDifficulty = Next(); break;
+                    case "--voice-code": options.VoiceCode = Next(); break;
+                    case "--voice-tone": options.VoiceTone = true; break;
+                    case "--voice-freq": options.VoiceFreqHz = Math.Max(100, Math.Min(4000, NextInt())); break;
                     default: throw new ArgumentException($"Unknown option {args[i]}.");
                 }
             }

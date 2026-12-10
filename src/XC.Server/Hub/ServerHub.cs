@@ -10,10 +10,12 @@ using XC.Protocol.Packets;
 using XC.Protocol.Packets.Connection;
 using XC.Protocol.Packets.Gameplay;
 using XC.Protocol.Packets.Lobby;
+using XC.Protocol.Packets.Voice;
 using XC.Server.Configuration;
 using XC.Server.Rooms;
 using XC.Server.Security;
 using XC.Server.Time;
+using XC.Server.Voice;
 
 namespace XC.Server.Hub
 {
@@ -39,6 +41,7 @@ namespace XC.Server.Hub
         private readonly IPacketSink _sink;
         private readonly ILogger<ServerHub> _logger;
         private readonly RoomRegistry _rooms;
+        private readonly VoiceChannelRegistry _voice;
         private readonly Sharing.MapShareStore _maps;
 
         // Host rights of replaced sessions, by user id (see ReplaceOlderSessionsOf).
@@ -53,6 +56,7 @@ namespace XC.Server.Hub
             _sink = sink;
             _logger = loggerFactory.CreateLogger<ServerHub>();
             _rooms = new RoomRegistry(_options, sink, loggerFactory);
+            _voice = new VoiceChannelRegistry(_options, sink, loggerFactory);
             const long Mb = 1024L * 1024;
             _maps = new Sharing.MapShareStore(_options.MaxSharedMapMb * Mb, _options.SharedMapCacheMb * Mb,
                 _options.SharedMapLifetimeMin * 60_000L, _options.MapShareUploadTimeoutSec * 1000L);
@@ -69,7 +73,8 @@ namespace XC.Server.Hub
             {
                 long nowMs = _clock.NowMs;
                 var limiter = new TokenBucket(_options.PacketBurst, _options.PacketsPerSecond, nowMs);
-                _sessions[sessionId] = new PlayerSession(sessionId, nowMs, limiter);
+                var voiceLimiter = new TokenBucket(_options.VoicePacketBurst, _options.VoicePacketsPerSecond, nowMs);
+                _sessions[sessionId] = new PlayerSession(sessionId, nowMs, limiter, voiceLimiter);
                 _logger.LogDebug("Session {SessionId} connected.", sessionId);
             }
         }
@@ -86,6 +91,7 @@ namespace XC.Server.Hub
 
                 CancelPendingUploadsOf(sessionId);
                 LeaveCurrentRoom(session, PlayerLeftReason.Disconnected);
+                _voice.Leave(session);
                 _sessions.Remove(sessionId);
                 _logger.LogInformation("Session {SessionId} disconnected.", sessionId);
             }
@@ -115,7 +121,14 @@ namespace XC.Server.Hub
         {
             lock (_gate)
             {
-                if (!_sessions.TryGetValue(sessionId, out PlayerSession? session) || !PassesRateLimit(session))
+                if (!_sessions.TryGetValue(sessionId, out PlayerSession? session))
+                {
+                    return;
+                }
+
+                // VoiceAudio uses its own dedicated rate limiter (50 Hz nominal) so it never
+                // starves or trips the lobby/gameplay rate limiter on shared connections.
+                if (!(packet is VoiceAudioPacket) && !PassesRateLimit(session))
                 {
                     return;
                 }
@@ -342,6 +355,23 @@ namespace XC.Server.Hub
                     }
 
                     break;
+                case JoinVoiceChannelPacket joinVoice:
+                    ErrorCode? voiceErr = _voice.Join(session, joinVoice.ChannelKey, joinVoice.DisplayName, joinVoice.IsMuted);
+                    if (voiceErr != null)
+                    {
+                        SendError(session, voiceErr.Value, "Cannot join voice channel.");
+                    }
+
+                    break;
+                case LeaveVoiceChannelPacket _:
+                    _voice.Leave(session);
+                    break;
+                case VoiceMuteStatePacket mute:
+                    _voice.SetMute(session, mute.IsMuted);
+                    break;
+                case VoiceAudioPacket audio:
+                    _voice.RelayAudio(session, audio, _clock.NowMs);
+                    break;
                 default:
                     RouteRoomPacket(session, packet);
                     break;
@@ -408,6 +438,8 @@ namespace XC.Server.Hub
             }
 
             session.IsHandshakeDone = true;
+            session.IsVoiceOnly = hello.Capabilities.Contains("XC.Voice", StringComparer.OrdinalIgnoreCase)
+                && !hello.Capabilities.Contains("XC.Multiplayer", StringComparer.OrdinalIgnoreCase);
             session.Info.UserId = hello.UserId.Trim();
             ReplaceOlderSessionsOf(session);
             session.Info.Name = SanitizeName(hello.UserName);
@@ -437,7 +469,7 @@ namespace XC.Server.Hub
                 return;
             }
 
-            foreach (PlayerSession old in _sessions.Values.Where(s => s != session && s.IsHandshakeDone && s.Info.UserId == userId).ToList())
+            foreach (PlayerSession old in _sessions.Values.Where(s => s != session && s.IsHandshakeDone && s.IsVoiceOnly == session.IsVoiceOnly && s.Info.UserId == userId).ToList())
             {
                 Room? room = old.RoomCode == null ? null : _rooms.Find(old.RoomCode);
                 if (room != null && room.HostPlayerId == old.SessionId)
@@ -548,6 +580,7 @@ namespace XC.Server.Hub
         {
             _logger.LogWarning("Session {SessionId}: disconnecting ({Code}: {Message}).", session.SessionId, code, message);
             LeaveCurrentRoom(session, PlayerLeftReason.Disconnected);
+            _voice.Leave(session);
             _sessions.Remove(session.SessionId);
             _sink.Disconnect(session.SessionId, new ErrorPacket { Code = code, Message = message, IsFatal = true });
         }

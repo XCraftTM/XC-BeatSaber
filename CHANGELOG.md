@@ -16,6 +16,12 @@
 - `LocalClock` lief auf Linux nach ~107 Tagen Uptime über (negative Zeit): Bots schickten keine Live-Scores. Jetzt überlauffreie Umrechnung + Tests.
 
 ### Neu
+- **Voice Chat (`XC.Voice`, Phase 12):** Eigenständiges XC-Modul für spielweiten und Multiplayer-Voice-Chat (Opus über ENet Kanal 3):
+  - Drei Modi: `LobbyCode` (automatische Verbindung bei Spielstart über clientseitig gehashten Code – aktiv im Menü, Solo und Multiplayer), `MultiplayerOnly` (nur in XC-Multiplayer-Räumen über serverseitiges `VoiceToken` und `IXcRoomContext`) und `AutoSwitch` (automatischer Wechsel in den MP-Raum und zurück).
+  - Protokoll: Pakete `JoinVoiceChannel` (90), `LeaveVoiceChannel` (91), `VoiceChannelState` (92), `VoicePeerJoined` (93), `VoicePeerLeft` (94), `VoiceMuteState` (95), `VoiceAudio` (96), `VoicePeer`, `VoiceChannelKey` und `RoomState` v5 (`VoiceToken`).
+  - Server: Reiner SFU-Relay (`VoiceChannelRegistry`/`VoiceChannel`) mit eigenem 65-Hz-Voice-Rate-Limiter, Spoofing-Schutz (`SenderId`/`PeerId` serverseitig überschrieben), Kapazitätslimit (`MaxVoicePeersPerChannel`) und Koexistenz von `XC.Voice`- und `XC.Multiplayer`-Sessions derselben `UserId`.
+  - PC-Client (`src/XC.Voice/`): `Concentus 1.1.7` (pure-managed RFC-6716 Opus, 48 kHz Mono 20 ms, 24 kbps VoIP + In-Band-FEC + PLC), Mikrofon-Capture mit Resampling & RMS-VAD (260 ms Hold), Jitter-Buffer-Wiedergabe, BSML-Einstellungen, Statuszeile und optionaler HUD-Indikator.
+  - `XC.FakeClient`: Voice-Testbot `--voice-code <code> [--voice-tone] [--voice-freq <hz>]` für Solo-Tests ohne zweites Headset.
 - **Einheitlicher Crossplay-Transport (ENet, Phase 11):** `XC.Server.Transport` und `XC.Core.Networking` von LiteNetLib auf **ENet** (`ENet-CSharp` 2.4.8 + `third_party/enet/enet.h` für Quest C++) umgestellt, inkl. 4. Kanal `DeliveryChannel.Voice`, `EnetConnectionMagic`, Thread-sicherer Outgoing-Queue im Server und automatischem Laden von `Libs/enet.dll` unter Windows/BSIPA.
 - Lobby-Steuerung in der Mitte unter *Start* (statt Leiste am Boden + Einstellungs-Modal): Code standardmäßig verdeckt, Symbol-Knöpfe (Code zeigen, neuer Code, öffentlich/privat) mit Tooltips, Host-Einstellungen direkt einstellbar, Status in der Titelleiste.
 - Host sieht in der Spielerliste seine eigene Auswahl.

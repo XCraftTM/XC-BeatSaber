@@ -7,15 +7,16 @@
 | Projekt | Ziel | Abhängigkeiten | Status |
 |---|---|---|---|
 | `third_party/enet/` | C (Header-only, MIT) | – | ✅ `enet.h` für Quest-C++-Parität mit `ENet-CSharp 2.4.8` |
-| `src/XC.Protocol` | netstandard2.0 | – | ✅ 48 Pakete, 27 Modelle, 224 Tests |
-| `src/XC.Server` | net10.0 | Protocol, `ENet-CSharp` | ✅ fertig, 105 Tests, Docker-Image |
-| `src/XC.Core` | net472 (BSIPA-Plugin) | Protocol, `ENet-CSharp`, Spiel, BSIPA, SiraUtil, BSML | 🟢 läuft im Spiel (1.40.8, fpfc), automatisch getestet |
+| `src/XC.Protocol` | netstandard2.0 | – | ✅ 55 Pakete (inkl. Voice 90–96), 28 Modelle, 254 Tests |
+| `src/XC.Server` | net10.0 | Protocol, `ENet-CSharp` | ✅ fertig (inkl. `VoiceChannelRegistry` SFU), 115 Tests, Docker-Image |
+| `src/XC.Core` | net472 (BSIPA-Plugin) | Protocol, `ENet-CSharp`, Spiel, BSIPA, SiraUtil, BSML | 🟢 läuft im Spiel (1.40.8, fpfc), inkl. `IXcRoomContext` |
 | `src/XC.Sample` | net472 (BSIPA-Plugin) | XC.Core | 🟡 baut, Beispielmodul |
 | `src/XC.Multiplayer` | net472 (BSIPA-Plugin) | XC.Core, XC.Protocol, Spiel | 🟢 läuft im Spiel (1.40.8, fpfc), 18 Szenarien grün |
-| `tools/XC.FakeClient` | net10.0 | Protocol, `ENet-CSharp`, **verlinkte Dateien aus XC.Core** | ✅ `idle`, `smoke`, `--note-map`, `--share-map` |
+| `src/XC.Voice` | net472 (BSIPA-Plugin) | XC.Core, XC.Protocol, `Concentus 1.1.7`, Spiel | 🟡 baut (`LobbyCode` / `MultiplayerOnly` / `AutoSwitch`, Opus, VAD, HUD); VR-Test offen |
+| `tools/XC.FakeClient` | net10.0 | Protocol, `ENet-CSharp`, `Concentus`, **verlinkte Dateien aus XC.Core & XC.Voice** | ✅ `idle`, `smoke`, `--note-map`, `--share-map`, `--voice-code` / `--voice-tone` |
 | `tools/XC.TestHarness` | net472 (BSIPA-Plugin) | Spiel, BSIPA, SiraUtil | ✅ nur für automatische Spieltests (nie im Release-Zip) |
-| `tests/*` | net10.0, xUnit | – | ✅ 329 Tests |
-| `src/XC.Voice` / `quest/*` | net472 / C++20 (ARM64) | – | 📋 spezifiziert (`docs/features/voice-chat.md`, `docs/quest-architecture.md`) |
+| `tests/*` | net10.0, xUnit | – | ✅ 369 Tests |
+| `quest/*` | C++20 (ARM64) | `third_party/enet/enet.h`, `libopus` | 📋 spezifiziert (`docs/quest-architecture.md`, Phase 14) |
 
 ### Verlinkte Client-Dateien
 `src/XC.Core/Networking/**` und `src/XC.Core/Time/LocalClock.cs` enthalten **keine** Spiel- oder Unity-Typen. Sie werden per `<Compile Include … Link=…>` zusätzlich in `XC.FakeClient` und `XC.Server.Tests` kompiliert.
@@ -29,8 +30,9 @@ UdpTransport (BackgroundService, ENet)              HttpEndpoints (Minimal API, 
    └──────────────────────────┬───────────────────────────┘
                          ServerHub   ← ein Lock für alles (einfach + sicher bei kleinem Verkehr)
                      Sessions · Handshake · Rate-Limit · Routing · MapShareStore
+                              ├── VoiceChannelRegistry ── VoiceChannel (Opus SFU-Relay, unabhängig von Räumen)
                               │
-                        RoomRegistry ── Room (Mitglieder, Host, Lobby, Song-Modi)
+                        RoomRegistry ── Room (Mitglieder, Host, Lobby, Song-Modi, VoiceToken)
                                            ├─ QuickPlayCoordinator (Song-Pool, Auto-Start)
                                            ├─ StartSequence (WaitingForMaps → Countdown)
                                            └─ RoundCoordinator (Loading → Playing → Results)

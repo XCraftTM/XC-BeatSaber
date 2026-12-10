@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using XC.Protocol.Packets.Connection;
 using XC.Protocol.Packets.Gameplay;
 using XC.Protocol.Packets.Lobby;
+using XC.Protocol.Packets.Voice;
 using XC.Protocol.Serialization;
 
 namespace XC.Protocol.Packets
@@ -135,6 +136,14 @@ namespace XC.Protocol.Packets
             Register(() => new PlayerPosePacket());
             Register(() => new NoteEventsPacket());
             Register(() => new PlayerNoteEventsPacket());
+
+            Register(() => new JoinVoiceChannelPacket());
+            Register(() => new LeaveVoiceChannelPacket());
+            Register(() => new VoiceChannelStatePacket());
+            Register(() => new VoicePeerJoinedPacket());
+            Register(() => new VoicePeerLeftPacket());
+            Register(() => new VoiceMuteStatePacket());
+            Register(() => new VoiceAudioPacket());
         }
 
         private void Register(Func<IXcPacket> factory)

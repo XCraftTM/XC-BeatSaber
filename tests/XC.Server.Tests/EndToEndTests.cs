@@ -14,6 +14,7 @@ using XC.Protocol.Models;
 using XC.Protocol.Packets;
 using XC.Protocol.Packets.Connection;
 using XC.Protocol.Packets.Lobby;
+using XC.Protocol.Packets.Voice;
 using XC.Server.Transport;
 using Xunit;
 
@@ -186,6 +187,35 @@ namespace XC.Server.Tests
             HttpResponseMessage downloaded = await _http!.GetAsync($"/maps/{hash}");
             Assert.Equal(System.Net.HttpStatusCode.OK, downloaded.StatusCode);
             Assert.Equal(payload, await downloaded.Content.ReadAsByteArrayAsync());
+        }
+
+        [Fact]
+        public async Task StandaloneVoiceChannel_RelaysOpusFramesOverVoiceChannel()
+        {
+            using var alice = new TestClient("Alice");
+            using var bob = new TestClient("Bob");
+            await alice.ConnectAsync(_udpPort);
+            await bob.ConnectAsync(_udpPort);
+
+            byte[] channelKey = VoiceChannelKey.FromLobbyCode("e2e-voice-lobby");
+            alice.Connection.Send(new JoinVoiceChannelPacket { ChannelKey = channelKey, DisplayName = "Alice" });
+            await alice.WaitForAsync<VoiceChannelStatePacket>();
+
+            bob.Connection.Send(new JoinVoiceChannelPacket { ChannelKey = channelKey, DisplayName = "Bob" });
+            VoiceChannelStatePacket bobState = await bob.WaitForAsync<VoiceChannelStatePacket>();
+            Assert.Equal(2, bobState.Peers.Count);
+            await alice.WaitForAsync<VoicePeerJoinedPacket>();
+
+            byte[] fakeOpus = new byte[] { 0xF8, 0x01, 0x02, 0x03, 0x04, 0x05 };
+            for (ushort seq = 1; seq <= 5; seq++)
+            {
+                alice.Connection.Send(new VoiceAudioPacket { Sequence = seq, OpusFrame = fakeOpus });
+                await Task.Delay(15);
+            }
+
+            VoiceAudioPacket received = await bob.WaitForAsync<VoiceAudioPacket>();
+            Assert.Equal(alice.Connection.PlayerId, received.SenderId);
+            Assert.Equal(fakeOpus, received.OpusFrame);
         }
 
         private async Task<JsonElement> CreateRoomAsync()

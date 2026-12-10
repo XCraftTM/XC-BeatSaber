@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the player-facing XC zip (Release): Plugins/XC.Core.dll, Plugins/XC.Multiplayer.dll,
-Libs/XC.Protocol.dll, Libs/XC.LiteNetLib.dll and an install note. Never includes the test
-harness or the sample module.
+Plugins/XC.Voice.dll, Libs/XC.Protocol.dll, Libs/ENet-CSharp.dll, Libs/enet.dll,
+Libs/Concentus.dll and an install note. Never includes the test harness or the sample module.
 
 Usage: python3 tools/scripts/package_release.py [--out /home/CodeProjects/dist]
 Needs BeatSaberDir (see AGENTS.md 4.1) for compiling against the game.
@@ -14,9 +14,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-PLUGINS = ["XC.Core", "XC.Multiplayer"]
-LIBS = ["XC.Protocol", "ENet-CSharp"]
-NATIVE_LIBS = ["enet"]
+PLUGINS = ["XC.Core", "XC.Multiplayer", "XC.Voice"]
+LIBS = [("XC.Core", "XC.Protocol"), ("XC.Core", "ENet-CSharp"), ("XC.Core", "enet"), ("XC.Voice", "Concentus")]
 
 INSTALL_NOTE = """XC fuer Beat Saber 1.40.8 - Installation
 =========================================
@@ -26,7 +25,9 @@ Voraussetzungen (BeatMods / BSManager): BSIPA 4.3.6, SiraUtil 3.2.1, BSML 1.12.5
    (Plugins/ und Libs/ landen neben "Beat Saber.exe").
 2. Spiel starten: im Hauptmenue -> Mods -> XC -> Multiplayer (Zahnrad) -> Server-URL setzen
    (alternativ in UserData/XC/XC.Multiplayer.json "ServerUrl", z. B. "https://xc.example.org").
-3. Zum Spielen im Hauptmenue einfach auf "Online" klicken (oder Mods -> XC -> Multiplayer).
+3. Optional fuer Voice Chat: Mods -> XC -> Voice Chat (Zahnrad) -> Lobby-Code & Server setzen
+   (oder Modus "Multiplayer only" / "Auto switch" waehlen).
+4. Zum Spielen im Hauptmenue einfach auf "Online" klicken (oder Mods -> XC -> Multiplayer).
 
 Version: {version}
 """
@@ -62,10 +63,8 @@ def main():
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
         for project in PLUGINS:
             z.write(output(project, project), f"Plugins/{project}.dll")
-        for lib in LIBS:
-            z.write(output("XC.Core", lib), f"Libs/{lib}.dll")
-        for native in NATIVE_LIBS:
-            z.write(output("XC.Core", native), f"Libs/{native}.dll")
+        for project, lib in LIBS:
+            z.write(output(project, lib), f"Libs/{lib}.dll")
         z.writestr("XC-INSTALL.txt", INSTALL_NOTE.format(version=version))
     print(zip_path)
     with zipfile.ZipFile(zip_path) as z:

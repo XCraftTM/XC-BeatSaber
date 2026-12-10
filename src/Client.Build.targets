@@ -24,6 +24,10 @@
       <XcLibraries Include="@(ReferenceCopyLocalPaths)" Condition="($([System.String]::Copy('%(Filename)').StartsWith('XC.')) Or '%(Filename)' == 'ENet-CSharp') And '%(Extension)' == '.dll'" />
       <XcNativeLibraries Include="$(TargetDir)enet.dll" Condition="Exists('$(TargetDir)enet.dll')" />
     </ItemGroup>
+    <ItemGroup Condition="'$(MSBuildProjectName)' == 'XC.Voice'">
+      <!-- XC.Voice ships Concentus (pure-managed Opus) to Libs/. -->
+      <XcLibraries Include="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)' == 'Concentus' And '%(Extension)' == '.dll'" />
+    </ItemGroup>
     <Copy SourceFiles="$(TargetPath);$(TargetDir)$(TargetName).pdb" DestinationFolder="$(BeatSaberDir)/Plugins" />
     <Copy SourceFiles="@(XcLibraries);@(XcNativeLibraries)" DestinationFolder="$(BeatSaberDir)/Libs" Condition="'@(XcLibraries)' != '' Or '@(XcNativeLibraries)' != ''" />
     <Message Importance="high" Text="Copied $(TargetFileName) to Plugins/ and @(XcLibraries->'%(Filename)%(Extension)');@(XcNativeLibraries->'%(Filename)%(Extension)') to Libs/" />
