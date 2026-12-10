@@ -18,12 +18,13 @@ namespace XC.Protocol.Serialization
 
         private readonly byte[] _data;
         private readonly int _end;
+        private readonly byte[] _floatScratch = new byte[4];
         private int _position;
 
         /// <summary>Creates a reader over <paramref name="count"/> bytes starting at <paramref name="offset"/>.</summary>
         public XcReader(byte[] data, int offset, int count)
         {
-            if (offset < 0 || count < 0 || offset + count > data.Length)
+            if (offset < 0 || count < 0 || offset > data.Length || count > data.Length - offset)
             {
                 throw new ArgumentOutOfRangeException(nameof(count));
             }
@@ -102,15 +103,21 @@ namespace XC.Protocol.Serialization
         public float ReadFloat()
         {
             Require(4);
-            var bytes = new byte[4];
-            Buffer.BlockCopy(_data, _position, bytes, 0, 4);
-            _position += 4;
-            if (!BitConverter.IsLittleEndian)
+            float value;
+            if (BitConverter.IsLittleEndian)
             {
-                Array.Reverse(bytes);
+                value = BitConverter.ToSingle(_data, _position);
+            }
+            else
+            {
+                _floatScratch[0] = _data[_position + 3];
+                _floatScratch[1] = _data[_position + 2];
+                _floatScratch[2] = _data[_position + 1];
+                _floatScratch[3] = _data[_position];
+                value = BitConverter.ToSingle(_floatScratch, 0);
             }
 
-            float value = BitConverter.ToSingle(bytes, 0);
+            _position += 4;
             if (float.IsNaN(value) || float.IsInfinity(value))
             {
                 throw new XcProtocolException("Float is not finite.");
@@ -193,7 +200,7 @@ namespace XC.Protocol.Serialization
 
         private void Require(int bytes)
         {
-            if (_position + bytes > _end)
+            if (bytes < 0 || bytes > _end - _position)
             {
                 throw new XcProtocolException("Unexpected end of packet.");
             }

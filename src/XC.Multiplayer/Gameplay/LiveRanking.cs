@@ -2,6 +2,7 @@
 using System.Linq;
 using System.Text;
 using XC.Multiplayer.Session;
+using XC.Multiplayer.UI;
 using XC.Protocol.Models;
 
 namespace XC.Multiplayer.Gameplay
@@ -29,7 +30,8 @@ namespace XC.Multiplayer.Gameplay
             foreach ((int rank, int id, ScoreSnapshot? score) in rows)
             {
                 bool highlight = id == room.LocalPlayerId || (round.IsSpectating && id == round.SpectateTargetId);
-                string name = highlight ? $"<color=#00E5FF>{room.NameOf(id)}</color>" : room.NameOf(id);
+                string safeName = TextSanitizer.EscapeRichText(room.NameOf(id));
+                string name = highlight ? $"<color=#00E5FF>{safeName}</color>" : safeName;
                 string values = score == null ? "–" : $"{score.Score}  {score.AccuracyBasisPoints / 100f:F1}%  {score.Combo}x";
                 text.AppendLine($"{rank}. {name}  {values}");
             }

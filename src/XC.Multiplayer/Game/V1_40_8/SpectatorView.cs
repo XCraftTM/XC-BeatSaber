@@ -20,6 +20,7 @@ namespace XC.Multiplayer.Game.V1_40_8
     internal sealed class SpectatorView : XcModuleBehaviour<MultiplayerModule>, ITickable
     {
         private const float HideIntervalSec = 0.5f;
+        private const float HideWindowSec = 5f;
         private static readonly Vector2 PanelSize = new Vector2(90f, 12f);
         private static readonly Vector3 PanelPosition = new Vector3(0f, 0.9f, 1.6f);
         private static readonly Quaternion PanelRotation = Quaternion.Euler(35f, 0f, 0f);
@@ -29,6 +30,7 @@ namespace XC.Multiplayer.Game.V1_40_8
         private FloatingScreen? _panel;
         private bool _spectating;
         private float _nextHideTime;
+        private float _stopScanningAt;
 
         public SpectatorView(IXcModuleState<MultiplayerModule> state, MultiplayerSession session, SpectatorControlsViewController controls) : base(state)
         {
@@ -38,20 +40,27 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         public void Tick()
         {
-            // Saber models can be (re)created after the scene starts, so hide repeatedly.
-            if (!_spectating || Time.unscaledTime < _nextHideTime)
+            // Saber models can be created shortly after scene start, so scan only during the initial window.
+            if (!_spectating || Time.unscaledTime >= _stopScanningAt || Time.unscaledTime < _nextHideTime)
             {
                 return;
             }
 
             _nextHideTime = Time.unscaledTime + HideIntervalSec;
             // Only the own sabers (under a Saber); the other players' saber models stay.
+            int hiddenOwnSabers = 0;
             foreach (SaberModelController model in Object.FindObjectsOfType<SaberModelController>())
             {
                 if (model.GetComponentInParent<Saber>(true) != null)
                 {
                     model.gameObject.SetActive(false);
+                    hiddenOwnSabers++;
                 }
+            }
+
+            if (hiddenOwnSabers >= 2)
+            {
+                _stopScanningAt = 0f;
             }
         }
 
@@ -63,6 +72,8 @@ namespace XC.Multiplayer.Game.V1_40_8
                 return;
             }
 
+            _stopScanningAt = Time.unscaledTime + HideWindowSec;
+            _nextHideTime = 0f;
             _panel = FloatingScreen.CreateFloatingScreen(PanelSize, false, PanelPosition, PanelRotation);
             _panel.name = "XC.Multiplayer.SpectatorControls";
             _panel.SetRootViewController(_controls, ViewController.AnimationType.None);

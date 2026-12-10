@@ -27,7 +27,7 @@ namespace XC.Multiplayer.Avatars
         private static readonly Color RightHitColor = new Color(0.2f, 0.5f, 1f, 0.6f);
 
         private readonly GameObject _root;
-        private readonly Renderer[] _edges;
+        private readonly Material _edgeMaterial;
         private float _flashUntil;
         private Color _flashColor = MissColor;
         private int _lastMisses = -1;
@@ -36,11 +36,9 @@ namespace XC.Multiplayer.Avatars
         {
             _root = new GameObject("XC.Lane");
             _root.transform.SetParent(parent, false);
-            _edges = new[]
-            {
-                Part("EdgeLeft", new Vector3(EdgeWidthMetres, 0.02f, LengthMetres), new Vector3(-WidthMetres / 2f, FloorHeightMetres, StartMetres + LengthMetres / 2f), material, EdgeColor),
-                Part("EdgeRight", new Vector3(EdgeWidthMetres, 0.02f, LengthMetres), new Vector3(WidthMetres / 2f, FloorHeightMetres, StartMetres + LengthMetres / 2f), material, EdgeColor),
-            };
+            _edgeMaterial = new Material(material) { color = EdgeColor };
+            Part("EdgeLeft", new Vector3(EdgeWidthMetres, 0.02f, LengthMetres), new Vector3(-WidthMetres / 2f, FloorHeightMetres, StartMetres + LengthMetres / 2f));
+            Part("EdgeRight", new Vector3(EdgeWidthMetres, 0.02f, LengthMetres), new Vector3(WidthMetres / 2f, FloorHeightMetres, StartMetres + LengthMetres / 2f));
         }
 
         /// <summary>The lane's root (parallel to the local track, starting at the player).</summary>
@@ -60,12 +58,7 @@ namespace XC.Multiplayer.Avatars
             }
 
             float flash = Mathf.Clamp01((_flashUntil - Time.unscaledTime) / FlashSec);
-            Color color = Color.Lerp(EdgeColor, _flashColor, flash);
-            foreach (Renderer edge in _edges)
-            {
-                edge.material.color = color;
-            }
-
+            _edgeMaterial.color = Color.Lerp(EdgeColor, _flashColor, flash);
             return newMiss;
         }
 
@@ -92,9 +85,20 @@ namespace XC.Multiplayer.Avatars
         /// </summary>
         public void AlignWithLocalTrack() => _root.transform.rotation = Quaternion.identity;
 
-        public void Destroy() => Object.Destroy(_root);
+        public void Destroy()
+        {
+            if (_edgeMaterial != null)
+            {
+                Object.Destroy(_edgeMaterial);
+            }
 
-        private Renderer Part(string name, Vector3 size, Vector3 localPosition, Material material, Color color)
+            if (_root != null)
+            {
+                Object.Destroy(_root);
+            }
+        }
+
+        private void Part(string name, Vector3 size, Vector3 localPosition)
         {
             GameObject part = GameObject.CreatePrimitive(PrimitiveType.Cube);
             part.name = name;
@@ -102,9 +106,7 @@ namespace XC.Multiplayer.Avatars
             part.transform.SetParent(_root.transform, false);
             part.transform.localScale = size;
             part.transform.localPosition = localPosition;
-            Renderer renderer = part.GetComponent<Renderer>();
-            renderer.material = new Material(material) { color = color };
-            return renderer;
+            part.GetComponent<Renderer>().sharedMaterial = _edgeMaterial;
         }
     }
 }

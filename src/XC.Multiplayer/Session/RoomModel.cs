@@ -14,6 +14,7 @@ namespace XC.Multiplayer.Session
     internal sealed class RoomModel
     {
         private readonly Dictionary<int, RoomPlayer> _players = new Dictionary<int, RoomPlayer>();
+        private readonly List<RoomPlayer> _sortedPlayers = new List<RoomPlayer>();
         private readonly Dictionary<int, ScoreSnapshot> _liveScores = new Dictionary<int, ScoreSnapshot>();
         private readonly HashSet<int> _ruleViolators = new HashSet<int>();
         private readonly Dictionary<int, Suggestion> _suggestions = new Dictionary<int, Suggestion>();
@@ -45,6 +46,8 @@ namespace XC.Multiplayer.Session
             {
                 _players[player.Info.PlayerId] = player;
             }
+
+            RebuildSortedPlayers();
         }
 
         public string Code { get; internal set; }
@@ -137,8 +140,11 @@ namespace XC.Multiplayer.Session
         /// <summary>Start time of the running round (also known to non-participants), 0 if none.</summary>
         public long RoundStartTimeServerMs { get; internal set; }
 
-        /// <summary>Players in join order (ids ascend with join time on the server).</summary>
-        public IEnumerable<RoomPlayer> Players => _players.Values.OrderBy(p => p.Info.PlayerId);
+        /// <summary>Players in join order (ids ascend with join time on the server), cached to avoid per-frame allocations.</summary>
+        public IReadOnlyList<RoomPlayer> Players => _sortedPlayers;
+
+        /// <summary>Number of players currently in the room.</summary>
+        public int PlayerCount => _players.Count;
 
         public RoomPlayer? LocalPlayer => _players.TryGetValue(LocalPlayerId, out RoomPlayer? p) ? p : null;
 
@@ -153,12 +159,17 @@ namespace XC.Multiplayer.Session
 
         public string NameOf(int playerId) => _players.TryGetValue(playerId, out RoomPlayer? p) ? p.Info.Name : $"#{playerId}";
 
-        internal void AddOrUpdate(RoomPlayer player) => _players[player.Info.PlayerId] = player;
+        internal void AddOrUpdate(RoomPlayer player)
+        {
+            _players[player.Info.PlayerId] = player;
+            RebuildSortedPlayers();
+        }
 
         internal void Remove(int playerId)
         {
             _players.Remove(playerId);
             _liveScores.Remove(playerId);
+            _ruleViolators.Remove(playerId);
             _poses.Remove(playerId);
             _poseHistory.Remove(playerId);
             _suggestions.Remove(playerId);
@@ -166,6 +177,7 @@ namespace XC.Multiplayer.Session
             _roundTripsMs.Remove(playerId);
             _options.Remove(playerId);
             _downloadPercent.Remove(playerId);
+            RebuildSortedPlayers();
         }
 
         internal void ApplyPlayerState(PlayerStateChangedPacket packet)
@@ -174,6 +186,11 @@ namespace XC.Multiplayer.Session
             {
                 player.IsReady = packet.IsReady;
                 player.MapAvailability = packet.MapAvailability;
+                if (packet.MapAvailability != MapAvailability.Downloading)
+                {
+                    _downloadPercent.Remove(packet.PlayerId);
+                }
+
                 if (packet.ViolatesRules)
                 {
                     _ruleViolators.Add(packet.PlayerId);
@@ -183,6 +200,13 @@ namespace XC.Multiplayer.Session
                     _ruleViolators.Remove(packet.PlayerId);
                 }
             }
+        }
+
+        private void RebuildSortedPlayers()
+        {
+            _sortedPlayers.Clear();
+            _sortedPlayers.AddRange(_players.Values);
+            _sortedPlayers.Sort((a, b) => a.Info.PlayerId.CompareTo(b.Info.PlayerId));
         }
 
         internal void SetAvatarLook(int playerId, AvatarLook look) => _avatarLooks[playerId] = look;

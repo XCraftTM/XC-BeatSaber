@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace XC.Protocol.Serialization
@@ -14,6 +15,7 @@ namespace XC.Protocol.Serialization
     public sealed class XcWriter
     {
         private const int DefaultCapacityBytes = 256;
+        private const int MinCapacityBytes = 16;
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
 
         private byte[] _buffer;
@@ -21,7 +23,7 @@ namespace XC.Protocol.Serialization
         /// <summary>Creates an empty writer.</summary>
         public XcWriter(int initialCapacityBytes = DefaultCapacityBytes)
         {
-            _buffer = new byte[Math.Max(16, initialCapacityBytes)];
+            _buffer = new byte[Math.Max(MinCapacityBytes, initialCapacityBytes)];
         }
 
         /// <summary>Number of bytes written so far.</summary>
@@ -80,19 +82,11 @@ namespace XC.Protocol.Serialization
             }
         }
 
-        /// <summary>Writes a 32-bit float (IEEE 754).</summary>
+        /// <summary>Writes a 32-bit float (IEEE 754) without allocating.</summary>
         public void WriteFloat(float value)
         {
-            // BitConverter keeps this netstandard2.0-compatible (no BitConverter.SingleToInt32Bits).
-            byte[] bytes = BitConverter.GetBytes(value);
-            if (!BitConverter.IsLittleEndian)
-            {
-                Array.Reverse(bytes);
-            }
-
-            EnsureCapacity(4);
-            Buffer.BlockCopy(bytes, 0, _buffer, Length, 4);
-            Length += 4;
+            var bits = new FloatBits { Float = value };
+            WriteUInt(bits.UInt);
         }
 
         /// <summary>
@@ -108,17 +102,22 @@ namespace XC.Protocol.Serialization
                 throw new XcProtocolException($"String longer than {maxChars} characters.");
             }
 
-            byte[] bytes = Utf8.GetBytes(text);
-            WriteUShort(checked((ushort)bytes.Length));
-            EnsureCapacity(bytes.Length);
-            Buffer.BlockCopy(bytes, 0, _buffer, Length, bytes.Length);
-            Length += bytes.Length;
+            int byteCount = Utf8.GetByteCount(text);
+            if (byteCount > ushort.MaxValue)
+            {
+                throw new XcProtocolException($"Encoded string exceeds {ushort.MaxValue} bytes.");
+            }
+
+            WriteUShort((ushort)byteCount);
+            EnsureCapacity(byteCount);
+            Utf8.GetBytes(text, 0, text.Length, _buffer, Length);
+            Length += byteCount;
         }
 
         /// <summary>Writes a byte array with a ushort length prefix (at most <paramref name="maxBytes"/>).</summary>
         public void WriteBytes(byte[] value, int maxBytes)
         {
-            if (value.Length > maxBytes)
+            if (value.Length > maxBytes || value.Length > ushort.MaxValue)
             {
                 throw new XcProtocolException($"Byte array has {value.Length} bytes, limit is {maxBytes}.");
             }
@@ -135,7 +134,7 @@ namespace XC.Protocol.Serialization
         /// </summary>
         public void WriteCount(int count, int maxCount)
         {
-            if (count < 0 || count > maxCount)
+            if (count < 0 || count > maxCount || count > ushort.MaxValue)
             {
                 throw new XcProtocolException($"List has {count} entries, limit is {maxCount}.");
             }
@@ -151,8 +150,19 @@ namespace XC.Protocol.Serialization
                 return;
             }
 
-            int newSize = Math.Max(required, _buffer.Length * 2);
+            int doubled = _buffer.Length <= int.MaxValue / 2 ? _buffer.Length * 2 : int.MaxValue;
+            int newSize = Math.Max(required, doubled);
             Array.Resize(ref _buffer, newSize);
+        }
+
+        [StructLayout(LayoutKind.Explicit)]
+        private struct FloatBits
+        {
+            [FieldOffset(0)]
+            public float Float;
+
+            [FieldOffset(0)]
+            public uint UInt;
         }
     }
 }

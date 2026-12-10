@@ -45,7 +45,9 @@ namespace XC.Multiplayer.Avatars
         private readonly bool _inLevel;
         private readonly Dictionary<int, RemoteAvatar> _avatars = new Dictionary<int, RemoteAvatar>();
         private readonly Dictionary<int, PlayerLane> _lanes = new Dictionary<int, PlayerLane>();
-        private List<int> _slotOrder = new List<int>();
+        private readonly List<int> _remoteIds = new List<int>();
+        private readonly List<int> _slotOrder = new List<int>();
+        private readonly List<int> _missingIds = new List<int>();
         private Material? _material;
         private bool _active;
 
@@ -71,13 +73,25 @@ namespace XC.Multiplayer.Avatars
                 return;
             }
 
-            List<int> remoteIds = room.Players.Select(p => p.Info.PlayerId).Where(id => id != room.LocalPlayerId).ToList();
-            RemoveMissing(remoteIds);
-            int? target = _inLevel && _session.Round?.IsSpectating == true ? _session.Round.SpectateTargetId : (int?)null;
-            _slotOrder = RingLayout.Sorted(room.Players.Select(p => p.Info.PlayerId));
-            int slot = 0;
-            foreach (int id in remoteIds)
+            _remoteIds.Clear();
+            _slotOrder.Clear();
+            IReadOnlyList<RoomPlayer> players = room.Players;
+            for (int i = 0; i < players.Count; i++)
             {
+                int id = players[i].Info.PlayerId;
+                _slotOrder.Add(id);
+                if (id != room.LocalPlayerId)
+                {
+                    _remoteIds.Add(id);
+                }
+            }
+
+            RemoveMissing(_remoteIds);
+            int? target = _inLevel && _session.Round?.IsSpectating == true ? _session.Round.SpectateTargetId : (int?)null;
+            int slot = 0;
+            for (int i = 0; i < _remoteIds.Count; i++)
+            {
+                int id = _remoteIds[i];
                 UpdateAvatar(room, id, id == target ? -1 : slot++, viewer.transform);
             }
         }
@@ -114,6 +128,11 @@ namespace XC.Multiplayer.Avatars
             _session.NoteEventsReceived -= OnNoteEvents;
             _active = false;
             Clear();
+            if (_material != null)
+            {
+                Object.Destroy(_material);
+                _material = null;
+            }
         }
 
         private void UpdateAvatar(RoomModel room, int playerId, int slot, Transform viewer)
@@ -188,7 +207,7 @@ namespace XC.Multiplayer.Avatars
             try
             {
                 AvatarLook? look = await lookTask;
-                if (look == null)
+                if (look == null || !_avatars.ContainsValue(avatar) || avatar.Root == null)
                 {
                     return;
                 }
@@ -272,7 +291,8 @@ namespace XC.Multiplayer.Avatars
         /// </summary>
         private void UpdateLaneNotes(RoomModel room, int playerId, PlayerLane lane, bool wanted)
         {
-            LevelSelection? own = _session.Round?.Selection;
+            int localOwner = _session.Round?.IsSpectating == true ? _session.Round.SpectateTargetId : room.LocalPlayerId;
+            LevelSelection? own = room.SelectionFor(localOwner, _session.Round?.Selection);
             LevelSelection? theirs = room.SelectionFor(playerId, room.Selection);
             bool sameMap = own != null && theirs != null && own.Level.LevelId == theirs.Level.LevelId
                 && own.Level.Characteristic == theirs.Level.Characteristic && own.Level.Difficulty == theirs.Level.Difficulty;
@@ -310,33 +330,63 @@ namespace XC.Multiplayer.Avatars
                 return _material;
             }
 
-            Shader? shader = ShaderCandidates.Select(Shader.Find).FirstOrDefault(s => s != null);
+            Shader? shader = ShaderCandidates.Select(Shader.Find).FirstOrDefault(s => s != null) ?? Shader.Find("Standard");
             _log.Info($"Avatar shader: {shader?.name ?? "none"}.");
-            _material = new Material(shader);
+            _material = shader != null ? new Material(shader) : new Material(Shader.Find("Hidden/InternalErrorShader"));
             return _material;
         }
 
         private void RemoveMissing(List<int> remoteIds)
         {
-            foreach (int id in _avatars.Keys.Where(id => !remoteIds.Contains(id)).ToList())
+            _missingIds.Clear();
+            foreach (int id in _avatars.Keys)
             {
+                if (!remoteIds.Contains(id))
+                {
+                    _missingIds.Add(id);
+                }
+            }
+
+            for (int i = 0; i < _missingIds.Count; i++)
+            {
+                int id = _missingIds[i];
+                if (_laneNotes.TryGetValue(id, out LaneNotes? notes))
+                {
+                    notes.Destroy();
+                    _laneNotes.Remove(id);
+                }
+
+                if (_lanes.TryGetValue(id, out PlayerLane? lane))
+                {
+                    lane.Destroy();
+                    _lanes.Remove(id);
+                }
+
                 _avatars[id].Destroy();
                 _avatars.Remove(id);
-                _lanes.Remove(id);   // destroyed with the avatar root
-                _laneNotes.Remove(id);
             }
         }
 
         private void Clear()
         {
+            foreach (LaneNotes notes in _laneNotes.Values)
+            {
+                notes.Destroy();
+            }
+
+            foreach (PlayerLane lane in _lanes.Values)
+            {
+                lane.Destroy();
+            }
+
             foreach (RemoteAvatar avatar in _avatars.Values)
             {
                 avatar.Destroy();
             }
 
-            _avatars.Clear();
-            _lanes.Clear();
             _laneNotes.Clear();
+            _lanes.Clear();
+            _avatars.Clear();
         }
     }
 }

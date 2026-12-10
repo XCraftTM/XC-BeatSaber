@@ -1,8 +1,10 @@
 #nullable enable
+using System.Collections.Generic;
 using BeatSaberMarkupLanguage;
 using BeatSaberMarkupLanguage.FloatingScreen;
 using TMPro;
 using UnityEngine;
+using XC.Multiplayer.UI;
 using XC.Protocol.Models;
 
 namespace XC.Multiplayer.Avatars
@@ -26,6 +28,7 @@ namespace XC.Multiplayer.Avatars
         private readonly Transform _left;
         private readonly Transform _right;
         private readonly FloatingScreen _nameScreen;
+        private readonly List<Material> _ownedMaterials = new List<Material>();
         private Game.Abstractions.IAvatarView? _gameAvatar;
         private Game.Abstractions.IRemoteSaber? _leftSaber;
         private Game.Abstractions.IRemoteSaber? _rightSaber;
@@ -46,7 +49,7 @@ namespace XC.Multiplayer.Avatars
 
             _nameScreen = FloatingScreen.CreateFloatingScreen(NameScreenSize, false, Vector3.zero, Quaternion.identity);
             _nameScreen.transform.SetParent(_root.transform, false);
-            TextMeshProUGUI text = BeatSaberUI.CreateText((RectTransform)_nameScreen.transform, name, Vector2.zero, NameScreenSize);
+            TextMeshProUGUI text = BeatSaberUI.CreateText((RectTransform)_nameScreen.transform, TextSanitizer.EscapeRichText(name), Vector2.zero, NameScreenSize);
             text.alignment = TextAlignmentOptions.Center;
             text.fontSize = 4f;
         }
@@ -85,9 +88,14 @@ namespace XC.Multiplayer.Avatars
             _sabersRequested = true;
             _leftSaber = sabers.Create(true, _left);
             _rightSaber = sabers.Create(false, _right);
-            if (_leftSaber != null && _rightSaber != null)
+            if (_leftSaber != null)
             {
-                ShowBars(false);
+                _left.GetChild(0).gameObject.SetActive(false);
+            }
+
+            if (_rightSaber != null)
+            {
+                _right.GetChild(0).gameObject.SetActive(false);
             }
         }
 
@@ -121,7 +129,11 @@ namespace XC.Multiplayer.Avatars
 
             // The name tag floats above the head and turns to the local player.
             _nameScreen.transform.position = _head.position + NameOffset;
-            _nameScreen.transform.rotation = Quaternion.LookRotation(_nameScreen.transform.position - viewer.position);
+            Vector3 lookDir = _nameScreen.transform.position - viewer.position;
+            if (lookDir.sqrMagnitude > 0.0001f)
+            {
+                _nameScreen.transform.rotation = Quaternion.LookRotation(lookDir);
+            }
         }
 
         public void Destroy()
@@ -129,7 +141,19 @@ namespace XC.Multiplayer.Avatars
             _gameAvatar?.Destroy();
             _leftSaber?.Destroy();
             _rightSaber?.Destroy();
-            Object.Destroy(_root);
+            for (int i = 0; i < _ownedMaterials.Count; i++)
+            {
+                if (_ownedMaterials[i] != null)
+                {
+                    Object.Destroy(_ownedMaterials[i]);
+                }
+            }
+
+            _ownedMaterials.Clear();
+            if (_root != null)
+            {
+                Object.Destroy(_root);
+            }
         }
 
         private Transform CreatePart(string name, PrimitiveType type, Vector3 scale, Vector3 meshOffset, Material material, Color color)
@@ -143,8 +167,9 @@ namespace XC.Multiplayer.Avatars
             mesh.transform.localScale = scale;
             mesh.transform.localPosition = meshOffset;
             var renderer = mesh.GetComponent<Renderer>();
-            renderer.material = material;
-            renderer.material.color = color;
+            var instance = new Material(material) { color = color };
+            _ownedMaterials.Add(instance);
+            renderer.sharedMaterial = instance;
             return pivot;
         }
 

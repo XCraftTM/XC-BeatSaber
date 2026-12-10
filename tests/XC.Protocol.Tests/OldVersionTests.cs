@@ -53,5 +53,43 @@ namespace XC.Protocol.Tests
             Assert.True(state.IsReady);
             Assert.False(state.ViolatesRules);
         }
+
+        [Fact]
+        public void RoomSettingsV1_DefaultsNewerFields()
+        {
+            var writer = new XcWriter();
+            writer.WriteUShort((ushort)PacketId.RoomSettings);
+            writer.WriteByte(1);
+            new RoomSettings { MaxPlayers = 6, ResultsTimeoutSec = 12, AllowScoreSubmission = true }.Write(writer);
+
+            var packet = Assert.IsType<RoomSettingsPacket>(_serializer.Decode(writer.ToArray()));
+
+            Assert.Equal(6, packet.Settings.MaxPlayers);
+            Assert.Equal(12, packet.Settings.ResultsTimeoutSec);
+            Assert.True(packet.Settings.AllowScoreSubmission);
+            Assert.False(packet.Settings.IsPublic);
+            Assert.Equal(PlayerLayout.Lanes, packet.Settings.Layout);
+            Assert.Equal(SongPickMode.HostPicks, packet.Settings.SongSelection);
+        }
+
+        [Fact]
+        public void RoomSettingsV2_ReadsLayoutAndDefaultsV3Fields()
+        {
+            var writer = new XcWriter();
+            writer.WriteUShort((ushort)PacketId.RoomSettings);
+            writer.WriteByte(2);
+            new RoomSettings { MaxPlayers = 8, IsPublic = true, Layout = PlayerLayout.Gallery }.Write(writer);
+            writer.WriteBool(true);
+            writer.WriteByte((byte)PlayerLayout.Gallery);
+
+            var packet = Assert.IsType<RoomSettingsPacket>(_serializer.Decode(writer.ToArray()));
+
+            Assert.Equal(8, packet.Settings.MaxPlayers);
+            Assert.True(packet.Settings.IsPublic);
+            Assert.Equal(PlayerLayout.Gallery, packet.Settings.Layout);
+            Assert.Equal(SongPickMode.HostPicks, packet.Settings.SongSelection);
+            Assert.False(packet.Settings.PerPlayerDifficulty);
+            Assert.False(packet.Settings.PerPlayerModifiers);
+        }
     }
 }

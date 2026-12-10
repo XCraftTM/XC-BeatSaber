@@ -138,10 +138,12 @@ namespace XC.Multiplayer.UI
         {
             LevelDetails? details = _levels.Get(selection.Level);
             _complete = details != null;
-            Title = details == null ? selection.SongName
-                : string.IsNullOrEmpty(details.SongSubName) ? details.SongName : $"{details.SongName} <size=70%>{details.SongSubName}</size>";
-            string mappers = details?.Mappers ?? selection.Mapper;
-            Byline = $"{details?.Author ?? selection.SongAuthor}" + (string.IsNullOrEmpty(mappers) ? string.Empty : $"  ·  Mapped by <u>{mappers}</u>");
+            string songName = TextSanitizer.EscapeRichText(details == null ? selection.SongName : details.SongName);
+            string subName = details != null ? TextSanitizer.EscapeRichText(details.SongSubName) : string.Empty;
+            Title = string.IsNullOrEmpty(subName) ? songName : $"{songName} <size=70%>{subName}</size>";
+            string mappers = TextSanitizer.EscapeRichText(details?.Mappers ?? selection.Mapper);
+            string author = TextSanitizer.EscapeRichText(details?.Author ?? selection.SongAuthor);
+            Byline = author + (string.IsNullOrEmpty(mappers) ? string.Empty : $"  ·  Mapped by <u>{mappers}</u>");
             string characteristic = selection.Level.Characteristic == "Standard" ? string.Empty : $"{selection.Level.Characteristic} · ";
             DifficultyText = (characteristic + DifficultyName(selection.Level.Difficulty)).ToUpperInvariant();
             SetStats(details);

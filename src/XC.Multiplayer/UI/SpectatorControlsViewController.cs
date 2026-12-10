@@ -47,7 +47,7 @@ namespace XC.Multiplayer.UI
 
         [UIValue("target-text")]
         public string TargetText => _session.Round?.IsSpectating == true && _session.Room != null
-            ? $"Spectating <color=#00E5FF>{_session.Room.NameOf(_session.Round.SpectateTargetId)}</color>"
+            ? $"Spectating <color=#00E5FF>{TextSanitizer.EscapeRichText(_session.Room.NameOf(_session.Round.SpectateTargetId))}</color>"
             : string.Empty;
 
         [UIAction("previous")]

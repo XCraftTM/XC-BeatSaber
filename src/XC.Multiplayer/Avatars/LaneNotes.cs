@@ -38,6 +38,10 @@ namespace XC.Multiplayer.Avatars
         private static readonly Color MistakeColor = new Color(1f, 0.1f, 0.1f, 0.8f);
         private static readonly Color FallbackBombColor = new Color(0.25f, 0.25f, 0.28f, 0.1f);
 
+        private const int MaxResultsKept = 512;
+        private const int TrimmedResultsCount = 256;
+        private const float BackwardSeekThresholdSec = 0.05f;
+
         private readonly Transform _root;
         private readonly Material _material;
         private readonly ILaneNoteSource _source;
@@ -46,8 +50,11 @@ namespace XC.Multiplayer.Avatars
         private readonly Dictionary<LaneNoteKind, Stack<Shown>> _pool = new Dictionary<LaneNoteKind, Stack<Shown>>();
         private readonly Stack<Transform> _wallPool = new Stack<Transform>();
         private readonly List<NoteEvent> _results = new List<NoteEvent>();
+        private readonly List<Material> _ownedMaterials = new List<Material>();
+        private Material? _wallMaterial;
         private int _first;
         private int _firstWall;
+        private float _lastTime = float.NegativeInfinity;
 
         public LaneNotes(Transform lane, Material material, ILaneNoteSource source)
         {
@@ -64,9 +71,9 @@ namespace XC.Multiplayer.Avatars
         public void Add(IReadOnlyList<NoteEvent> events)
         {
             _results.AddRange(events);
-            if (_results.Count > 512)
+            if (_results.Count > MaxResultsKept)
             {
-                _results.RemoveRange(0, _results.Count - 256);
+                _results.RemoveRange(0, _results.Count - TrimmedResultsCount);
             }
         }
 
@@ -75,8 +82,39 @@ namespace XC.Multiplayer.Avatars
         /// <summary>Places notes and walls for song time <paramref name="time"/>.</summary>
         public void Update(float time)
         {
+            if (time + BackwardSeekThresholdSec < _lastTime)
+            {
+                // Rewind cursors after a backward audio resync so skipped notes/walls reappear.
+                _first = 0;
+                _firstWall = 0;
+            }
+
+            _lastTime = time;
             UpdateNotes(_source.Notes, time);
             UpdateWalls(_source.Walls, time);
+        }
+
+        public void Destroy()
+        {
+            if (_wallMaterial != null)
+            {
+                Object.Destroy(_wallMaterial);
+                _wallMaterial = null;
+            }
+
+            for (int i = 0; i < _ownedMaterials.Count; i++)
+            {
+                if (_ownedMaterials[i] != null)
+                {
+                    Object.Destroy(_ownedMaterials[i]);
+                }
+            }
+
+            _ownedMaterials.Clear();
+            if (_root != null)
+            {
+                Object.Destroy(_root.gameObject);
+            }
         }
 
         private void UpdateNotes(IReadOnlyList<LaneNote> notes, float time)
@@ -198,8 +236,10 @@ namespace XC.Multiplayer.Avatars
             Object.Destroy(cube.GetComponent<Collider>());
             cube.transform.SetParent(_root, false);
             Renderer renderer = cube.GetComponent<Renderer>();
-            renderer.material = new Material(_material);
-            return new Shown(kind, null, renderer);
+            var cubeMaterial = new Material(_material);
+            _ownedMaterials.Add(cubeMaterial);
+            renderer.sharedMaterial = cubeMaterial;
+            return new Shown(kind, null, cubeMaterial, cube.transform);
         }
 
         private void Hide(int index)
@@ -221,6 +261,12 @@ namespace XC.Multiplayer.Avatars
                 }
                 else
                 {
+                    if (shown.CubeMaterial != null)
+                    {
+                        _ownedMaterials.Remove(shown.CubeMaterial);
+                        Object.Destroy(shown.CubeMaterial);
+                    }
+
                     Object.Destroy(shown.Transform.gameObject);
                 }
             }
@@ -235,12 +281,17 @@ namespace XC.Multiplayer.Avatars
                 return pooled;
             }
 
+            if (_wallMaterial == null)
+            {
+                Color color = _source.WallColor;
+                _wallMaterial = new Material(_material) { color = new Color(color.r, color.g, color.b, WallGlow) };
+            }
+
             GameObject box = GameObject.CreatePrimitive(PrimitiveType.Cube);
             box.name = "Wall";
             Object.Destroy(box.GetComponent<Collider>());
             box.transform.SetParent(_root, false);
-            Color color = _source.WallColor;
-            box.GetComponent<Renderer>().material = new Material(_material) { color = new Color(color.r, color.g, color.b, WallGlow) };
+            box.GetComponent<Renderer>().sharedMaterial = _wallMaterial;
             return box.transform;
         }
 
@@ -257,19 +308,19 @@ namespace XC.Multiplayer.Avatars
         /// <summary>A shown note: the game's model, or a cube as fallback.</summary>
         private sealed class Shown
         {
-            private readonly Renderer? _cube;
-
-            public Shown(LaneNoteKind kind, ILaneNoteVisual? visual, Renderer? cube)
+            public Shown(LaneNoteKind kind, ILaneNoteVisual? visual, Material? cubeMaterial, Transform? fallbackTransform = null)
             {
                 Kind = kind;
                 Visual = visual;
-                _cube = cube;
-                Transform = visual?.Transform ?? cube!.transform;
+                CubeMaterial = cubeMaterial;
+                Transform = visual?.Transform ?? fallbackTransform!;
             }
 
             public LaneNoteKind Kind { get; }
 
             public ILaneNoteVisual? Visual { get; }
+
+            public Material? CubeMaterial { get; }
 
             public Transform Transform { get; }
 
@@ -291,10 +342,10 @@ namespace XC.Multiplayer.Avatars
                         Visual.SetColor(color.Value);
                     }
                 }
-                else if (_cube != null)
+                else if (CubeMaterial != null)
                 {
                     Color c = color ?? FallbackBombColor;
-                    _cube.material.color = color == null ? c : new Color(c.r, c.g, c.b, FallbackGlow);
+                    CubeMaterial.color = color == null ? c : new Color(c.r, c.g, c.b, FallbackGlow);
                 }
             }
         }
