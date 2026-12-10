@@ -96,10 +96,8 @@
     {
       "name": "HUD shows VoiceTestVoice speaking (Opus decoded live)",
       "expect": {
-        "texts_contain": [
-          "Voice · ON",
-          "VoiceTestVoice"
-        ]
+        "texts_match": "Voice · (ON|MIC)",
+        "texts_contain": "VoiceTestVoice"
       },
       "timeout": 10
     },

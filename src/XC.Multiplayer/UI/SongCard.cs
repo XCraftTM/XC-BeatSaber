@@ -18,9 +18,9 @@ namespace XC.Multiplayer.UI
     /// </summary>
     internal sealed class SongCard : INotifyPropertyChanged
     {
-        private const float WidthUnits = 86f;
-        private const float HeightUnits = 24f;
-        private const float GapAboveTitleUnits = 11f;
+        private const float WidthUnits = 92f;
+        private const float HeightUnits = 27f;
+        private const float GapAboveTitleUnits = 12f;
 
         private static readonly string[] Bound =
         {

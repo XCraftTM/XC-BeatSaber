@@ -21,7 +21,7 @@ namespace XC.Multiplayer.Avatars
         private const float SaberThicknessMetres = 0.035f;
         private const float SmoothingPerSecond = 15f;
         private static readonly Vector3 NameOffset = new Vector3(0f, 0.5f, 0f);   // above the game avatar's hair
-        private static readonly Vector2 NameScreenSize = new Vector2(40f, 8f);
+        private static readonly Vector2 NameScreenSize = new Vector2(46f, 8f);
 
         private readonly GameObject _root;
         private readonly Transform _head;
@@ -51,7 +51,9 @@ namespace XC.Multiplayer.Avatars
             _nameScreen.transform.SetParent(_root.transform, false);
             TextMeshProUGUI text = BeatSaberUI.CreateText((RectTransform)_nameScreen.transform, TextSanitizer.EscapeRichText(name), Vector2.zero, NameScreenSize);
             text.alignment = TextAlignmentOptions.Center;
-            text.fontSize = 4f;
+            text.fontSize = 3.8f;
+            text.enableWordWrapping = false;
+            text.overflowMode = TextOverflowModes.Ellipsis;
         }
 
         /// <summary>When this avatar was created (unscaled time).</summary>

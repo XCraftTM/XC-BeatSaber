@@ -1,8 +1,11 @@
 <vertical xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
           xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
-          child-control-height='true' child-expand-height='false' vertical-fit='PreferredSize' spacing='3' pad='6'>
-  <text text='~title' font-size='6' align='Center' />
-  <loading-indicator active='~busy' preserve-aspect='true' pref-width='12' pref-height='12' />
-  <text text='~message' font-size='4' align='Center' word-wrapping='true' />
-  <button text='~button-text' on-click='button' pref-width='40' />
+          child-control-height='true' child-expand-height='false' child-align='MiddleCenter' vertical-fit='PreferredSize' pad='4'>
+  <vertical bg='round-rect-panel' bg-color='#000000AA' pad='5' spacing='2.5' pref-width='92'
+            child-control-height='true' child-expand-height='false' child-align='MiddleCenter'>
+    <text text='~title' font-size='5.5' color='#00E5FF' align='Center' word-wrapping='false' overflow-mode='Ellipsis' pref-width='82' />
+    <loading-indicator active='~busy' preserve-aspect='true' pref-width='11' pref-height='11' />
+    <text text='~message' font-size='3.8' align='Center' word-wrapping='true' overflow-mode='Ellipsis' pref-width='82' />
+    <button text='~button-text' on-click='button' pref-width='36' pref-height='8.5' />
+  </vertical>
 </vertical>

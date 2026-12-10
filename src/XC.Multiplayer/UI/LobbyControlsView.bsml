@@ -1,12 +1,14 @@
 <vertical xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
           xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
-          pad='1' spacing='0.5' child-control-height='true' child-expand-height='false' child-align='UpperCenter' pref-width='110'>
-  <text text='~status-text' font-size='3.2' align='Center' active='~has-status' />
+          pad='1' spacing='1' child-control-height='true' child-expand-height='false' child-align='UpperCenter' pref-width='104'>
+  <horizontal bg='round-rect-panel' bg-color='#00000090' pad-left='3' pad-right='3' pad-top='1' pad-bottom='1'
+              active='~has-status' child-align='MiddleCenter' pref-width='96'>
+    <text text='~status-text' font-size='3.2' align='Center' word-wrapping='true' overflow-mode='Ellipsis' pref-width='90' />
+  </horizontal>
 
   <!-- Running round: jump in (#6) or watch (#3) -->
   <horizontal spacing='2' child-expand-width='false' child-align='MiddleCenter' active='~can-join-round' pref-height='7'>
     <button text='Join' on-click='join-round' pref-width='24' pref-height='7' hover-hint='Join the running song at the current position (no leaderboard upload)' />
     <button text='Watch' on-click='spectate' pref-width='24' pref-height='7' hover-hint='Watch a player of the running song' />
   </horizontal>
-
 </vertical>

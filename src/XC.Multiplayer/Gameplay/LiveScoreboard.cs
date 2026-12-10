@@ -18,8 +18,9 @@ namespace XC.Multiplayer.Gameplay
     internal sealed class LiveScoreboard : XcModuleBehaviour<MultiplayerModule>, ITickable
     {
         private const float RefreshIntervalSec = 0.25f;
-        private const float FontSize = 4f;
-        private static readonly Vector2 ScreenSize = new Vector2(50f, 40f);
+        private const float FontSize = 3.8f;
+        private static readonly Vector2 ScreenSize = new Vector2(58f, 46f);
+        private static readonly Vector2 TextSize = new Vector2(54f, 42f);
 
         // Left of the notes, slightly turned towards the player, out of the way of the sabers.
         private static readonly Vector3 ScreenPosition = new Vector3(-2.4f, 1.6f, 3.0f);
@@ -70,9 +71,11 @@ namespace XC.Multiplayer.Gameplay
         {
             _screen = FloatingScreen.CreateFloatingScreen(ScreenSize, false, ScreenPosition, ScreenRotation);
             _screen.name = "XC.Multiplayer.LiveScoreboard";
-            _text = BeatSaberUI.CreateText((RectTransform)_screen.transform, string.Empty, Vector2.zero, ScreenSize);
+            _text = BeatSaberUI.CreateText((RectTransform)_screen.transform, string.Empty, Vector2.zero, TextSize);
             _text.fontSize = FontSize;
             _text.alignment = TextAlignmentOptions.TopLeft;
+            _text.enableWordWrapping = false;
+            _text.overflowMode = TextOverflowModes.Ellipsis;
             _text.text = BuildText();
         }
 

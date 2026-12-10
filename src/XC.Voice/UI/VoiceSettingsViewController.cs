@@ -42,6 +42,9 @@ namespace XC.Voice.UI
         [UIValue("status-line")]
         public string StatusLine => _status.StatusText;
 
+        [UIValue("has-peers")]
+        public bool HasPeers => _session.Status == VoiceConnectionStatus.Connected && _session.Peers.Count > 0;
+
         [UIValue("peers-line")]
         public string PeersLine
         {
@@ -216,6 +219,7 @@ namespace XC.Voice.UI
         private void RefreshBindings()
         {
             NotifyPropertyChanged(nameof(StatusLine));
+            NotifyPropertyChanged(nameof(HasPeers));
             NotifyPropertyChanged(nameof(PeersLine));
             NotifyPropertyChanged(nameof(IsMuted));
             NotifyPropertyChanged(nameof(VoiceModeValue));

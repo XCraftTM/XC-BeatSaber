@@ -16,6 +16,7 @@
 - `LocalClock` lief auf Linux nach ~107 Tagen Uptime über (negative Zeit): Bots schickten keine Live-Scores. Jetzt überlauffreie Umrechnung + Tests.
 
 ### Neu
+- **UI-Overhaul (`XC.Core`, `XC.Multiplayer`, `XC.Voice`):** Alle BSML-Ansichten und schwebenden HUDs vereinheitlicht und gegen Überlappungen sowie Textüberlauf gehärtet: dunkle abgerundete Karten-Frames, native `<scrollable-settings-container>` in `VoiceSettingsView` und `RoomSettingsView`, durchgängiges `overflow-mode='Ellipsis'` und feste Zeilen-/Spaltenbreiten (`ModuleListView`, `SongCard`, `LobbyControlsView`, `SpectatorControlsView`, `StatusView`), mehr Abstand zwischen `SongCard` und Lobby-Titelleiste, gekürzte Namen in `LiveRanking`/`RemoteAvatar`/`VoiceHudIndicator` (max. 5 Sprecher + `+N more`), visuell per In-Game-Screenshots verifiziert.
 - **Voice Chat (`XC.Voice`, Phase 12):** Eigenständiges XC-Modul für spielweiten und Multiplayer-Voice-Chat (Opus über ENet Kanal 3):
   - Drei Modi: `LobbyCode` (automatische Verbindung bei Spielstart über clientseitig gehashten Code – aktiv im Menü, Solo und Multiplayer), `MultiplayerOnly` (nur in XC-Multiplayer-Räumen über serverseitiges `VoiceToken` und `IXcRoomContext`) und `AutoSwitch` (automatischer Wechsel in den MP-Raum und zurück).
   - Protokoll: Pakete `JoinVoiceChannel` (90), `LeaveVoiceChannel` (91), `VoiceChannelState` (92), `VoicePeerJoined` (93), `VoicePeerLeft` (94), `VoiceMuteState` (95), `VoiceAudio` (96), `VoicePeer`, `VoiceChannelKey` und `RoomState` v5 (`VoiceToken`).

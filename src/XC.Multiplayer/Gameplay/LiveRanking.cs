@@ -13,6 +13,8 @@ namespace XC.Multiplayer.Gameplay
     /// </summary>
     internal static class LiveRanking
     {
+        private const int MaxPlayerNameChars = 16;
+
         public static string Build(MultiplayerSession session, bool withHeader)
         {
             RoomModel? room = session.Room;
@@ -30,7 +32,13 @@ namespace XC.Multiplayer.Gameplay
             foreach ((int rank, int id, ScoreSnapshot? score) in rows)
             {
                 bool highlight = id == room.LocalPlayerId || (round.IsSpectating && id == round.SpectateTargetId);
-                string safeName = TextSanitizer.EscapeRichText(room.NameOf(id));
+                string rawName = room.NameOf(id);
+                if (rawName.Length > MaxPlayerNameChars)
+                {
+                    rawName = rawName.Substring(0, MaxPlayerNameChars - 1) + "…";
+                }
+
+                string safeName = TextSanitizer.EscapeRichText(rawName);
                 string name = highlight ? $"<color=#00E5FF>{safeName}</color>" : safeName;
                 string values = score == null ? "–" : $"{score.Score}  {score.AccuracyBasisPoints / 100f:F1}%  {score.Combo}x";
                 text.AppendLine($"{rank}. {name}  {values}");
