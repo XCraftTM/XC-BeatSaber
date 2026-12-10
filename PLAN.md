@@ -298,7 +298,7 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 - [x] Paket 2: Client-Stabilität & Lifecycle-Leaks (`SpectatorControlsViewController`, `MultiplayerSession`-Disconnect/`RunServerTask`, `RoundGameplayController`-Gate-Freeze, `XC.Core` Live-Toggle/Isolation/`XcConnection.PingMs`, Vanilla-UI-Aufräumen, `Game/V1_40_8`-Adapter-Fixes)
 - [x] Paket 3: VR-Performance & Feinschliff (Zero-Alloc Float-Serialisierung, weniger Per-Frame-Allokationen, `Material`-Cleanup, `PerPlayerDifficulty` auf Bahnen, TMP-Rich-Text-Escaping)
 - [x] Paket 4: Layout & Architektur (Regel-2-Kapselung für Multi-Version, `XC.LiteNetLib`-Referenz bereinigen, `.gitignore`/`.dockerignore`/Docker-Hardening, Skript-Härtung)
-- [ ] Paket 5: Doku-Konsolidierung (`docs/protocol.md`, `docs/game-hooks.md`, `AGENTS.md`, `docs/architecture.md`, `docs/version-matrix.md`, `CHANGELOG.md`)
+- [x] Paket 5: Doku-Konsolidierung (`docs/protocol.md`, `docs/game-hooks.md`, `AGENTS.md`, `docs/architecture.md`, `docs/version-matrix.md`, `CHANGELOG.md`)
 
 ### Phase 11 – Einheitlicher Crossplay-Transport (Option A: ENet)
 - [ ] `third_party/enet/` + native Builds (Linux Server, Windows x64 PC, Android ARM64 Quest)

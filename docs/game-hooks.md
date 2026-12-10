@@ -2,7 +2,7 @@
 
 > Geprüft am 25.11.2026 gegen **Beat Saber 1.40.8_7379** (Unity 2022.3.33f1) mit SiraUtil 3.2.1, BSML 1.12.5, SongCore 3.15.3, BSIPA 4.3.6.
 > Quelle: ILSpy-Dekompilat, nur lokal unter `/home/CodeProjects/tools/decompiled/1.40.8` (nie ins Repo, Regel 9).
-> Alle hier genutzten Member sind `public`, ein Assembly-Publicizer ist bisher **nicht** nötig.
+> Für `private`/`internal`-Felder und -Methoden nutzt XC gezielt `IPA.Utilities.FieldAccessor`, Reflection oder Affinity/Harmony; ein Assembly-Publicizer ist nicht nötig.
 > Spiel-Typen ohne Namespace-Angabe liegen im globalen Namespace.
 
 Spalte **Genutzt**: wo XC den Punkt verwendet. „–" = geprüft, aber noch nicht im Code.
@@ -20,7 +20,7 @@ Spalte **Genutzt**: wo XC den Punkt verwendet. „–" = geprüft, aber noch nic
 Die Szenen-Instanzen werden aus dem Menü-Container aufgelöst (Fallback: `Resources.FindObjectsOfTypeAll`). Sie werden mit Vanilla-MP geteilt, das nie gleichzeitig aktiv ist.
 | Komponente | Genutzte API | Verified |
 |---|---|---|
-| `MultiplayerModeSelectionViewController` | `didFinishEvent(vc, MenuButton {QuickPlay, CreateServer, JoinWithCode, GameBrowser})`; private Felder `_quickPlayButton`, `_gameBrowserButton`, `_maintenanceMessageText` werden per `FieldAccessor` ausgeblendet (und beim Verlassen wieder eingeblendet) | 1.40.8 |
+| `MultiplayerModeSelectionViewController` | `didFinishEvent(vc, MenuButton {QuickPlay, CreateServer, JoinWithCode, GameBrowser})`; private Felder `_maintenanceMessageText` (und nicht genutzte Vanilla-Hinweise) werden per `FieldAccessor` beim Öffnen ausgeblendet und beim Verlassen wieder eingeblendet | 1.40.8 |
 | `ServerCodeEntryViewController` | `didFinishEvent(bool join, string code)`; Bestätigen-Knopf heißt „Ok" | 1.40.8 |
 | `LobbySetupViewController` | `Setup(BeatmapLevelSelectionMask, isPartyOwner, allowSongSelection, allowModifierSelection, isManaged, isQuickStart)`, `SetLobbyState(MultiplayerLobbyState)`, `SetLobbyPlayerData(LobbyPlayerData)`, `SetStartGameEnabled(CannotStartGameReason)`, `SetPlayersMissingLevelText(string)`; Events `selectBeatmapEvent`, `selectModifiersEvent`, `startGameOrReadyEvent`, `cancelGameOrUnreadyEvent`. ⚠️ `allowSongSelection=false` blendet auch den gewählten Song aus → für Gäste `true` | 1.40.8 |
 | `ServerPlayerListViewController` | Affinity-Prefix überspringt `DidActivate`/`DidDeactivate` (liest sonst die getrennte Vanilla-Sitzung → NRE); Tabelle `_gameServerPlayersTableView.SetData(List<IConnectedPlayer>, ILobbyPlayersDataModel, hasKick, …)`, `kickPlayerEvent(string userId)`; `_invitePlayerButton` ausgeblendet | 1.40.8 |
@@ -135,7 +135,7 @@ So ruft das Spiel es selbst auf (`SinglePlayerLevelSelectionFlowCoordinator`): `
 | IntroSkip 4.0.6 | `IntroSkip.Installers.IntroSkipGameInstaller.InstallBindings()` (internal) | Harmony-Prefix per Name (Affinity unmöglich ohne `typeof`), `XC.Multiplayer/Game/V1_40_8/ModAdapters/IntroSkipAdapter`. Fehlt der Typ, bleibt der Adapter aus und der Server blockiert wie gehabt | 1.40.8 |
 
 ## H9 Spieler-Identität
-- **Genutzt:** `MultiplayerSession` (Name und Steam-ID im Hello; `[InjectOptional]` im App-Container funktioniert).
+- **Genutzt:** `XC.Multiplayer/Game/V1_40_8/PlatformUserSource` (hinter `IPlatformUserSource`, Name und Plattform-ID im Hello; `[InjectOptional]` im App-Container funktioniert).
 - `IPlatformUserModel` (**PlatformUserModel.dll**): `Task<UserInfo> GetUserInfo(CancellationToken)`. `UserInfo`: `platform` (`Test, Steam, Oculus, PS4, PS5`), `platformUserId`, `userName`.
 
 ## H10 Pause
@@ -153,7 +153,7 @@ So ruft das Spiel es selbst auf (`SinglePlayerLevelSelectionFlowCoordinator`): `
 | `[IPA.Plugin(RuntimeOptions.SingleStartInit)]`, `[IPA.Init]`, Logger `IPA.Logging.Logger` | IPA.Loader | `XC.Core/Plugin`, `XC.Sample/Plugin` | BSIPA 4.3.6 |
 | `IPA.Loader.PluginManager.EnabledPlugins`, `PluginMetadata.Id`, `.Assembly`, `.HVersion` | IPA.Loader | `ModuleRegistry` | BSIPA 4.3.6 |
 | `IPA.Utilities.UnityGame.UserDataPath` | IPA.Loader | `Plugin` (Config-Pfad) | BSIPA 4.3.6 |
-| `SiraUtil.Zenject.Zenjector`: `Install<T>(Location, params object[])`, `Install(Location, Action<DiContainer>)`, `UseLogger(Logger?)`. `Location`: `App, Menu, StandardPlayer, …, Player, Singleplayer` | SiraUtil | `Plugin`, `ModuleInstallerBridge` | 3.2.1 |
-| `SiraUtil.Affinity`: `IAffinity`, `AffinityPatch(Type, string?, …)`, `AffinityPrefix`/`AffinityPostfix`. Patch-Klasse als `IAffinity` binden (`BindInterfacesTo<T>()`) | SiraUtil | – | 3.2.1 |
-| `SiraUtil.Logging.SiraLog`: `Info/Warn/Error/Debug(object)` | SiraUtil | `XC.Sample` | 3.2.1 |
+| `SiraUtil.Zenject.Zenjector`: `Install<T>(Location, params object[])`, `Install(Location, Action<DiContainer>)`, `UseLogger(Logger?)`. `Location`: `App, Menu, StandardPlayer, …, Player, Singleplayer` | SiraUtil | `XC.Core/Plugin`, `ModuleRegistry` | 3.2.1 |
+| `SiraUtil.Affinity`: `IAffinity`, `AffinityPatch(Type, string?, …)`, `AffinityPrefix`/`AffinityPostfix`. Patch-Klasse als `IAffinity` binden (`BindInterfacesTo<T>()`) | SiraUtil | `SongStartPatch`, `OnlineButtonPatch`, `ServerPlayerListPatch`, `PausePatch` | 3.2.1 |
+| `SiraUtil.Logging.SiraLog`: `Info/Warn/Error/Debug(object)` | SiraUtil | `XC.Multiplayer`, `XC.Sample` | 3.2.1 |
 | `Zenject.InstallerBase.InstallBindings()`, `DiContainer.Instantiate(Type)` | Zenject | `ModuleRegistry.RunInstaller` | 1.40.8 |

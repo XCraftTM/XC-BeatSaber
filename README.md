@@ -1,7 +1,7 @@
 # XC für Beat Saber
 
-Modulares Mod-Framework **XC Core** mit dem ersten Modul **XC Multiplayer** und eigenem **XC Server**.
-Zielversion: Beat Saber **1.40.8** (PC).
+Modulares Mod-Framework **XC Core** mit **XC Multiplayer**, eigenem **XC Server** und geplantem **XC Voice**.
+Zielversionen: PC **1.40.8** (aktiv) & **1.44.1** (geplant) · Meta Quest **1.40.8** & **1.45.3** (geplant).
 
 > Stand 0.1.0: Multiplayer-MVP läuft im Spiel (automatisch getestet im Homelab, fpfc): Lobby, Raum-Code, Song-Auswahl, BeatSaver-Download, synchroner Start, Live-Rangliste, Ergebnisse, Pause-Resync, Einsteigen, Lobby-Musik, Raum-Regeln. **In VR noch nicht getestet.** Details: [`PLAN.md`](./PLAN.md), [`docs/test-harness.md`](./docs/test-harness.md).
 
@@ -30,8 +30,10 @@ Inhalt: `Plugins/XC.Core.dll`, `Plugins/XC.Multiplayer.dll`, `Libs/XC.Protocol.d
 | [`docs/architecture.md`](./docs/architecture.md) | Aufbau, Datenflüsse |
 | [`docs/protocol.md`](./docs/protocol.md) | Alle Pakete, Abläufe, REST |
 | [`docs/server-operations.md`](./docs/server-operations.md) | Server betreiben (Docker, Ports, Proxy) |
-| [`docs/game-hooks.md`](./docs/game-hooks.md) | Spiel-Berührungspunkte (noch unverifiziert) |
-| [`docs/version-matrix.md`](./docs/version-matrix.md) | Spielversion ↔ Abhängigkeiten |
+| [`docs/game-hooks.md`](./docs/game-hooks.md) | Verifizierte Spiel-Berührungspunkte (1.40.8) |
+| [`docs/version-matrix.md`](./docs/version-matrix.md) | Spielversion ↔ Abhängigkeiten (PC & Quest) |
+| [`docs/features/voice-chat.md`](./docs/features/voice-chat.md) | Spezifikation für das spielweite Voice-Chat-Modul (`XC.Voice`) |
+| [`docs/quest-architecture.md`](./docs/quest-architecture.md) | Quest-Port (`1.40.8`, `1.45.3`), PC `1.44.1` & Crossplay-Transport (ENet) |
 | [`docs/windows-dev.md`](./docs/windows-dev.md) | Weiterentwickeln auf dem Windows-PC (Einrichtung, Prompt für Claude Code, VR-Testliste) |
 
 ## Lizenzen

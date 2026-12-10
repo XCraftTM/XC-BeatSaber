@@ -77,12 +77,12 @@ Voraussetzungen: Sealskin „Gaming Desktop" läuft, Steam ist darin angemeldet 
 | `mp-suggest.json` | Bot schlägt Song + No Fail vor, Host übernimmt beides über die Original-Spielerliste | ✅ 25.11.2026 |
 | `mp-join-download.json` | Phase 3: Bot ist Host mit echter BeatSaver-Map, Spiel tritt per Code bei, lädt die Map automatisch, spielt die Runde | ✅ 25.11.2026 |
 | `mp-lobby-ui.json` | Lobby-Leiste: Code verdeckt, zeigen, neuer Code, öffentlich; Bot tritt bei, Spiel verlässt den Raum und tritt über den Original-Server-Browser wieder bei | ✅ 25.11.2026 |
-| `mp-sync.json` | Sync mit anderen: Bots hosten Gloom (d7fa, Hard) und schlagen ihre Noten wirklich (Schwünge zur Notenzeit, Notenereignisse); das Spiel spielt mit, Drift wird gemessen, Bahnen mit Noten-Modellen, Seitenblick-Screenshots, Original-Pausenmenü ohne Restart bei laufendem Song | – |
+| `mp-sync.json` | Sync mit anderen: Bots hosten Gloom (d7fa, Hard) und schlagen ihre Noten wirklich (Schwünge zur Notenzeit, Notenereignisse); das Spiel spielt mit, Drift wird gemessen, Bahnen mit Noten-Modellen, Seitenblick-Screenshots, Original-Pausenmenü ohne Restart bei laufendem Song | ✅ 25.11.2026 |
 | `mp-quickplay-pool.json` | Quick Play ohne Vorschlag: Server wählt einen Song aus seinem Pool, das Spiel lädt ihn von BeatSaver, Runde startet | ✅ 25.11.2026 |
 | `mp-quickplay.json` | Quick Play: Original-Auswahl (All), Bot tritt demselben Quick-Play-Raum bei und schlägt einen Song vor, alle bereit → Server wählt, wartet auf Maps, Countdown mit Gong, READY/SET/GO, synchroner Start | ✅ 25.11.2026 |
 | `mp-online-button.json` | Knopf „Online“ im Hauptmenü öffnet XC Multiplayer (XC-Einstellungen links), Zurück führt ins Hauptmenü | ✅ 25.11.2026 |
-| `mp-room-options.json` | Raumoptionen: reihum wählen, eigene Schwierigkeit (Bots Hard, Spiel wechselt im Pausenmenü auf Expert und steigt wieder ein), 2-s-Countdown, Ergebnisse überspringen, danach ist Bot1 dran | ✅ 25.11.2026 |
-| `mp-map-share.json` | Map-Weitergabe: Bot-Host spielt eine Map, die es auf BeatSaver nicht gibt; Spiel fragt, Bot lädt hoch, Spiel lädt sie vom Server, prüft und spielt | – |
-| `mp-spectate-replay.json` | Zuschauen Stufe B: Bots senden echte Notenereignisse der Map 43a1f, das Spiel schaut zu und spielt die Treffer nach | – |
-| `mp-pause.json` | Pause in der Runde: XC-Pausenmenü, der Song läuft weiter; *Continue* schließt es, *Menu* verlässt das Level | ✅ 25.11.2026 |
+| `mp-room-options.json` | Raumoptionen: reihum wählen, eigene Schwierigkeit in der Lobby (kein Schwierigkeitswechsel im Pausenmenü), 2-s-Countdown, Ergebnisse überspringen, danach ist Bot1 dran | ✅ 25.11.2026 |
+| `mp-map-share.json` | Map-Weitergabe: Bot-Host spielt eine Map, die es auf BeatSaver nicht gibt; Spiel fragt, Bot lädt hoch, Spiel lädt sie vom Server, prüft und spielt | ✅ 25.11.2026 |
+| `mp-spectate-replay.json` | Zuschauen Stufe B: Bots senden echte Notenereignisse der Map 43a1f, das Spiel schaut zu und spielt die Treffer nach | ✅ 25.11.2026 |
+| `mp-pause.json` | Pause in der Runde: Original-Pausenmenü ohne Restart, der Song läuft weiter; *Continue* schließt es, *Menu* verlässt das Level | ✅ 25.11.2026 |
 | `module-toggle.json` | XC-Menü, Live-An/Aus von XC.Sample, Solo-Level mit Modul aktiv, Verlassen per Pausenmenü, keine Fehler | ✅ 25.11.2026 |

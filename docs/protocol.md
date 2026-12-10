@@ -25,9 +25,9 @@ ushort PacketId · byte PacketVersion · Payload…
 ### Kanäle (`DeliveryChannel`)
 | Kanal | LiteNetLib | Verwendung |
 |---|---|---|
-| `ReliableOrdered` | ReliableOrdered | Lobby, Start, Ergebnisse |
-| `ReliableUnordered` | ReliableUnordered | Ping/Pong, später Noten-Ereignisse |
-| `Sequenced` | Sequenced (unzuverlässig, nur neueste) | Live-Scores, später Posen |
+| `ReliableOrdered` | ReliableOrdered | Lobby, Start, Ergebnisse, Noten-Ereignisse |
+| `ReliableUnordered` | ReliableUnordered | Ping/Pong |
+| `Sequenced` | Sequenced (unzuverlässig, nur neueste) | Live-Scores, Posen, Download-Fortschritt |
 
 ## 2. Abläufe
 
@@ -404,10 +404,7 @@ Final result of the sender. The server ignores PlayerId/PlayerName in it and fil
 
 | Feld | Typ | Bedeutung |
 |---|---|---|
-| `Result` | `Suggestion` | `Level` (bool + LevelSelection), `HasModifiers` bool, `Modifiers` uint32, `SongSpeed` byte |
-| `AvatarLook` | uint16 Anzahl (≤ 4) + je `uint` TypeHash + Bytes (uint16 Länge, ≤ 1024) |
-| `PlayerPose` | `Head`, `LeftHand`, `RightHand`: je float[7] = Position xyz + Rotation xyzw (Meter, Unity-Achsen, im eigenen Spielbereich), 84 Bytes |
-| `PlayerResult` | Final result. |
+| `Result` | `PlayerResult` | Final result. |
 
 ### Results
 
@@ -499,15 +496,20 @@ Kopf und Hände (Avatare, Phase 5), Standard 30 Hz (`PoseSendRateHz`). Der Serve
 
 | Modell | Felder |
 |---|---|
-| `PlayerInfo` | `PlayerId` int32 · `UserId` string ≤ 64 · `Name` string ≤ 32 · `Platform` byte |
+| `PlayerInfo` | `PlayerId` int32 · `UserId` string ≤ 64 (vom Server gegenüber anderen Clients geleert) · `Name` string ≤ 32 · `Platform` byte |
 | `RoomPlayer` | `Info` PlayerInfo · `IsReady` bool · `MapAvailability` byte |
-| `LevelRef` | `LevelId` string ≤ 128 (`custom_level_<HASH>` für Custom-Maps) · `Characteristic` string ≤ 32 · `Difficulty` byte |
+| `LevelRef` | `LevelId` string ≤ 128 (`custom_level_<40-Hex-SHA1>` für Custom-Maps) · `Characteristic` string ≤ 32 · `Difficulty` byte |
 | `LevelSelection` | `Level` LevelRef · `SongName`/`SongAuthor`/`Mapper` string ≤ 96 · `Modifiers` uint32 (Flags) · `SongSpeed` byte |
-| `RoomSettings` | Extras 2 (RoomSettings v3, RoomState v4, am Ende): `CountdownSec` byte (0–30, Standard = Server-Option `StartCountdownSec`) · `SkipResults` bool · `SongSelection` byte · `PerPlayerDifficulty` bool · `PerPlayerModifiers` bool. Basis: `MaxPlayers` byte (2–10, nie unter aktueller Spielerzahl) · `ResultsTimeoutSec` uint16 (0–120, Standard 10) · `AllowScoreSubmission` bool (E4). Extras (nur in Paketen, deren Version sie kennt, am Paketende): `IsPublic` bool · `Layout` `PlayerLayout` byte (`Lanes` = 0, `Gallery` = 1) |
+| `Suggestion` | `Level` (bool + `LevelSelection`) · `HasModifiers` bool · `Modifiers` uint32 · `SongSpeed` byte |
+| `PlayerOptions` | `HasDifficulty` bool · `Difficulty` byte · `HasModifiers` bool · `Modifiers` uint32 |
+| `AvatarLook` | uint16 Anzahl (≤ 4) + je `uint32` TypeHash + Bytes (uint16 Länge, ≤ 1024) |
+| `PlayerPose` | `Head`, `LeftHand`, `RightHand`: je `float[7]` = Position xyz + Rotation xyzw (Meter, Unity-Achsen, im eigenen Spielbereich), 84 Bytes |
+| `NoteEvent` | `NoteTimeSec` float · `LineIndex` byte · `LineLayer` byte · `Color` byte · `Result` byte · `Score` int16 |
+| `RoomSettings` | Basis: `MaxPlayers` byte (2–10, nie unter aktueller Spielerzahl) · `ResultsTimeoutSec` uint16 (0–120, Standard 10) · `AllowScoreSubmission` bool (E4). Extras (v2): `IsPublic` bool · `Layout` `PlayerLayout` byte (`Lanes` = 0, `Gallery` = 1). Extras 2 (v3 / `RoomState` v4): `CountdownSec` byte (0–30, Standard = Server-Option `StartCountdownSec`) · `SkipResults` bool · `SongSelection` byte · `PerPlayerDifficulty` bool · `PerPlayerModifiers` bool |
 | `ScoreSnapshot` | `Score` int32 · `AccuracyBasisPoints` uint16 (10000 = 100 %) · `Combo` int32 · `Misses` int32 · `SongTimeMs` int32 · `EnergyPercent` byte (0–100) |
 | `PlayerResult` | `PlayerId` int32 · `PlayerName` string ≤ 32 · `EndReason` byte · `Score` int32 · `AccuracyBasisPoints` uint16 · `Misses` int32 · `MaxCombo` int32 |
 
-**Enums:** `Platform` (Unknown, Steam, Oculus) · `RoomPhase` (Lobby, Loading, Playing) · `MapAvailability` (Unknown, Downloading, Ready, Unavailable) · `Difficulty` (Easy…ExpertPlus) · `SongSpeed` (Normal, Faster, Slower, SuperFast) · `LevelEndReason` (Cleared, Failed, Quit, DidNotFinish) · `PlayerLeftReason` (Left, Kicked, Disconnected) · `ModifierFlags` (NoFail, InstaFail, BatteryEnergy, NoBombs, NoWalls, NoArrows, GhostNotes, DisappearingArrows, SmallNotes, ProMode, StrictAngles, ZenMode).
+**Enums:** `Platform` (Unknown, Steam, Oculus) · `RoomKind` (Custom, QuickPlay) · `RoomPhase` (Lobby, Loading, Playing) · `StartStage` (None, WaitingForMaps, Countdown) · `PlayerLayout` (Lanes, Gallery) · `SongPickMode` (HostPicks, Vote, RoundRobin, RandomPlayer) · `MapAvailability` (Unknown, Downloading, Ready, Unavailable) · `Difficulty` (Easy…ExpertPlus) · `DifficultyMask` (Flags: Easy…ExpertPlus, All) · `SongSpeed` (Normal, Faster, Slower, SuperFast) · `LevelEndReason` (Cleared, Failed, Quit, DidNotFinish) · `NoteResult` (GoodCut, BadCut, Miss, BombHit) · `PlayerLeftReason` (Left, Kicked, Disconnected) · `ModifierFlags` (NoFail, InstaFail, BatteryEnergy, NoBombs, NoWalls, NoArrows, GhostNotes, DisappearingArrows, SmallNotes, ProMode, StrictAngles, ZenMode).
 
 ### ErrorCode
 | Wert | Name | Bedeutung |
@@ -542,8 +544,8 @@ Kopf und Hände (Avatare, Phase 5), Standard 30 Hz (`PoseSendRateHz`). Der Serve
 | `GET` | `/status` | `200 { name, version, protocolVersion, udpPort, rooms, players }` |
 | `POST` | `/rooms` | `201 { code, hostKey, udpPort }` · `503` Server voll · `429` mehr als 10/min pro IP |
 | `GET` | `/rooms/{code}` | `200 { code, playerCount, maxPlayers, phase, songName, name, kind, difficulties }` · `404` |
-| `PUT` | `/maps/{hash}?token=…` | Map-Weitergabe: Upload des angefragten Spielers (`204`, `400` falscher Token, `413` zu groß) |
-| `GET` | `/maps/{hash}` | Map-Weitergabe: Zip herunterladen (`404`, wenn nicht vorhanden) |
+| `PUT` | `/maps/{hash}?token=…` | Map-Weitergabe: Upload des angefragten Spielers (`204`, `400` ungültiger Token/Hash, `413` zu groß, `429` Rate-Limit); Token wird vor dem Lesen des Bodys geprüft |
+| `GET` | `/maps/{hash}` | Map-Weitergabe: Zip herunterladen (`404`, wenn nicht vorhanden oder ungültiger Hash, `429` Rate-Limit) |
 | `GET` | `/rooms` | `200 [ … ]` öffentliche Räume mit Spielern (gleiche Felder) für den Server-Browser |
 | `POST` | `/quickplay?difficulties=<mask>` | `200 { code, udpPort }`: offener Quick-Play-Raum mit genau diesem Filter, sonst neu erstellt · `503` · `429` |
 

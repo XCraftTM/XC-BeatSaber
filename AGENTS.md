@@ -10,8 +10,8 @@
 
 | | |
 |---|---|
-| **Was** | **XC Core**: modulares Mod-Framework für Beat Saber (eigenes Menü, Module an/aus). **XC Multiplayer**: erstes Modul mit eigener Lobby, eigenem Protokoll, eigenem Server |
-| **Zielversion** | Beat Saber **1.40.8** (PC). Weitere Versionen über Adapter (siehe §6.3) |
+| **Was** | **XC Core**: modulares Mod-Framework für Beat Saber (eigenes Menü, Module live an/aus). **XC Multiplayer**: eigenes MP-Modul + Server. **XC Voice** (geplant): spielweiter & MP-Voice-Chat |
+| **Zielversionen** | PC **1.40.8** (aktiv) & **1.44.1** (geplant) · Meta Quest **1.40.8** & **1.45.3** (C++/Scotland2, geplant – siehe `docs/quest-architecture.md`) |
 | **Client** | C#, **net472**, BSIPA 4.3.6 · SiraUtil 3.2.1 · BSML 1.12.5 · SongCore 3.15.3 |
 | **Server** | C#, **.NET 10**, ASP.NET Core Minimal API + LiteNetLib (UDP), Docker |
 | **Gemeinsam** | `XC.Protocol` (netstandard2.0) – Pakete für Client **und** Server |
@@ -39,26 +39,29 @@
 
 ```
 AGENTS.md · CLAUDE.md · PLAN.md · README.md · CHANGELOG.md
+deploy/docker-compose.yml
 docs/
   architecture.md · module-system.md · protocol.md · game-hooks.md
   version-matrix.md · server-operations.md · updating-game-version.md
+  test-harness.md · windows-dev.md · quest-architecture.md
   features/*.md                 ← Spezifikation VOR dem Code
 src/
+  Client.Build.props · Client.Build.targets
   XC.Protocol/                  ← netstandard2.0: Pakete, Modelle, Konstanten
   XC.Core/                      ← net472, BSIPA-Plugin "XC.Core"
     Api/                        ← öffentliche API für Module (IXcModule, Dienste)
     Modules/                    ← Registry, Lebenszyklus, Fehler-Isolation
-    UI/                         ← XC-Menü, Theme (Aqua), wiederverwendbare Views
-    Config/ · Logging/ · Networking/ · Time/
-    Game/Abstractions/ · Game/V1_40_8/
+    UI/                         ← XC-Menü, Theme (Aqua), Navigation
+    Config/ · Installers/ · Networking/ · Time/
   XC.Multiplayer/               ← net472, BSIPA-Plugin "XC.Multiplayer" (Modul)
-    Lobby/ · Session/ · Gameplay/ · Results/ · Avatars/
-    Features/<Name>/            ← ein Ordner pro Feature
+    Session/ · Lobby/ · Gameplay/ · Avatars/ · UI/ · Config/ · Installers/
     Game/Abstractions/ · Game/V1_40_8/
+  XC.Sample/                    ← Beispielmodul
   XC.Server/                    ← .NET 10 + Dockerfile
-third_party/LiteNetLib/         ← MIT, gebaut als Assembly "XC.LiteNetLib"
+quest/                          ← (geplant, Phase 14) C++20-Clients für Meta Quest
+third_party/LiteNetLib/         ← MIT, gebaut als Assembly "XC.LiteNetLib" (Ablösung durch ENet in Phase 11)
 tests/  XC.Protocol.Tests/ · XC.Server.Tests/
-tools/  XC.FakeClient/          ← Bot-Client zum Testen ohne zweiten Spieler
+tools/  XC.FakeClient/ · XC.TestHarness/ · harness/ · scripts/
 ```
 
 **Erlaubte Abhängigkeiten (nur in Pfeilrichtung):**
@@ -216,17 +219,18 @@ namespace XC.Multiplayer
         public string DisplayName => "Multiplayer";
         public string Description => "Play together on XC servers.";
 
-        /// <summary>Called by XC Core; binds installers only when the module is enabled.</summary>
+        /// <summary>Called by XC Core; installers bind module behaviours (which stay idle while disabled).</summary>
         public void Configure(IXcModuleBuilder builder)
         {
-            builder.InstallInMenu<MultiplayerMenuInstaller>();
-            builder.InstallInGameplay<MultiplayerGameplayInstaller>();
-            builder.AddSettingsView<MultiplayerSettingsView>();
+            builder.InstallInApp<MpAppInstaller>();
+            builder.InstallInMenu<MpMenuInstaller>();
+            builder.InstallInGameplay<MpGameplayInstaller>();
+            builder.AddSettingsView<MultiplayerSettingsViewController>("Settings");
         }
     }
 }
 ```
-(Die genaue `IXcModule`-API wird in Phase 1 festgelegt und in `docs/module-system.md` dokumentiert. Diese Vorlage ist dann anzupassen.)
+(Siehe [`docs/module-system.md`](./docs/module-system.md) für die vollständige `IXcModuleBuilder`-API inkl. `AddMenuPage` und `SetStatusProvider`.)
 
 ### 5.6 Vorlage: Paket (in `XC.Protocol/Packets/`)
 ```csharp

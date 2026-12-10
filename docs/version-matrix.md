@@ -1,9 +1,11 @@
 # Versions-Matrix
 
-| Spielversion | Status | BSIPA | SiraUtil | BSML | SongCore | Weitere | Adapter |
-|---|---|---|---|---|---|---|---|
-| **1.40.8** | Ziel, in Arbeit | 4.3.6 | 3.2.1 | 1.12.5 | 3.15.3 | System.IO.Compression 4.6.57 (SongCore-Abhängigkeit) | `Game/V1_40_8` (noch leer) |
-| 1.44.1 | später | – | – | – | – | – | – |
+| Spielversion | Plattform | Status | Mod-Stack | Adapter |
+|---|---|---|---|---|
+| **1.40.8** | PC (Steam/Oculus) | 🟢 aktiv (fpfc getestet, VR offen) | BSIPA 4.3.6 · SiraUtil 3.2.1 · BSML 1.12.5 · SongCore 3.15.3 · System.IO.Compression 4.6.57 | `src/XC.Multiplayer/Game/V1_40_8` |
+| **1.44.1** | PC | 📋 geplant (Phase 13) | BeatMods prüfen | `src/XC.Multiplayer/Game/V1_44_1` (geplant) |
+| **1.40.8** | Meta Quest | 📋 geplant (Phase 14, zuerst – auf Headset installiert) | Scotland2 · beatsaber-hook · custom-types · lapiz · bsml · songcore | `quest/.../game/v1_40_8` (geplant) |
+| **1.45.3** | Meta Quest | 📋 geplant (Phase 14, neueste modbare Version) | Scotland2 (1.45.3) | `quest/.../game/v1_45_3` (geplant) |
 
 Geprüft am 25.11.2026 über die BeatMods-API:
 `https://beatmods.com/api/mods?gameName=BeatSaber&gameVersion=1.40.8&status=verified&platform=steampc`
@@ -31,7 +33,6 @@ Alle 18 Harness-Szenarien laufen grün mit diesen zusätzlich installierten Mods
 | SongPlayHistory (+ BS Utils 1.14.2, Ini Parser 2.5.9) | 2.2.3 | ✅ |
 | IntroSkip | 4.0.6 | ✅ + Soft-Disable-Adapter |
 | SongDetailsCache (+ protobuf-net 3.0.102) | 1.4.0 | ✅ |
-
 | ScoreSaber / BeatLeader (+ LeaderboardCore 1.7.0) | 3.3.17 / 0.9.33 | installiert, Regression läuft mit (Ranglisten-Tab in der Lobby); Login/Upload nicht getestet |
 
 Nicht getestet: Camera2, Custom Avatars, Saber-Mods (sollten über das Saber-Prefab automatisch auch für Mitspieler gelten).
