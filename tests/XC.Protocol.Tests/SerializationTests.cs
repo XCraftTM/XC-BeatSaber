@@ -110,9 +110,13 @@ namespace XC.Protocol.Tests
         [Fact]
         public void LevelRef_CustomLevelHash_IsExtracted()
         {
-            var level = new LevelRef { LevelId = "custom_level_abcdef0123" };
-            Assert.Equal("ABCDEF0123", level.CustomLevelHash);
+            const string hash = "abcdef0123456789abcdef0123456789abcdef01";
+            var level = new LevelRef { LevelId = "custom_level_" + hash };
+            Assert.Equal(hash.ToUpperInvariant(), level.CustomLevelHash);
             Assert.Null(new LevelRef { LevelId = "100Bills" }.CustomLevelHash);
+            Assert.Null(new LevelRef { LevelId = "custom_level_abcdef0123" }.CustomLevelHash);
+            Assert.Null(new LevelRef { LevelId = "custom_level_/../../UserData" }.CustomLevelHash);
+            Assert.Null(new LevelRef { LevelId = "custom_level_" + new string('G', 40) }.CustomLevelHash);
         }
 
         [Fact]

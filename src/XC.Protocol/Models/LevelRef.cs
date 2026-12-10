@@ -25,6 +25,9 @@ namespace XC.Protocol.Models
         /// <summary>Prefix SongCore uses for custom levels.</summary>
         public const string CustomLevelPrefix = "custom_level_";
 
+        /// <summary>Expected SHA-1 hex length of a SongCore custom level hash.</summary>
+        public const int CustomHashLength = 40;
+
         /// <summary>Game level id.</summary>
         public string LevelId { get; set; } = string.Empty;
 
@@ -35,13 +38,43 @@ namespace XC.Protocol.Models
         public Difficulty Difficulty { get; set; }
 
         /// <summary>
-        /// The beatmap hash for custom levels (upper case), or null for official levels.
-        /// Used to download missing maps from BeatSaver.
+        /// The beatmap hash for custom levels (40 upper-case hex chars), or null for official
+        /// or malformed level ids. Used to download missing maps from BeatSaver or map sharing.
         /// </summary>
-        public string? CustomLevelHash =>
-            LevelId.StartsWith(CustomLevelPrefix, System.StringComparison.Ordinal)
-                ? LevelId.Substring(CustomLevelPrefix.Length).ToUpperInvariant()
-                : null;
+        public string? CustomLevelHash
+        {
+            get
+            {
+                if (!LevelId.StartsWith(CustomLevelPrefix, System.StringComparison.Ordinal))
+                {
+                    return null;
+                }
+
+                string hash = LevelId.Substring(CustomLevelPrefix.Length);
+                return IsValidCustomHash(hash) ? hash.ToUpperInvariant() : null;
+            }
+        }
+
+        /// <summary>True if <paramref name="hash"/> is a valid 40-character hexadecimal SHA-1 hash.</summary>
+        public static bool IsValidCustomHash(string? hash)
+        {
+            if (hash == null || hash.Length != CustomHashLength)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < hash.Length; i++)
+            {
+                char c = hash[i];
+                bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                if (!hex)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
 
         /// <summary>Writes this model.</summary>
         public void Write(XcWriter writer)

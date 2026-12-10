@@ -148,7 +148,6 @@ namespace XC.Server.Tests
             var f = ReadyRoom(2);
             f.Send(1, new RoomSettingsPacket { Settings = new RoomSettings { ResultsTimeoutSec = 5, CountdownSec = 0 } });
             f.Send(1, new StartRequestPacket());
-            f.MakeReady(1, 2); // settings changes do not reset ready, but be explicit
             f.Send(1, new LevelLoadedPacket { Success = true });
             f.Send(2, new LevelLoadedPacket { Success = true });
             f.Send(1, new LevelFinishedPacket { Result = Cleared(100) });
@@ -319,6 +318,70 @@ namespace XC.Server.Tests
             Assert.Equal(1, relayed.PlayerId);
             Assert.Equal(110, relayed.Events.Single().Score);
             Assert.Empty(f.Sink.To<PlayerNoteEventsPacket>(1));
+        }
+
+        [Fact]
+        public void EarlyFailOrQuit_DoesNotStartResultsTimeoutForOtherPlayers()
+        {
+            var f = ReadyRoom(2);
+            f.Send(1, new RoomSettingsPacket { Settings = new RoomSettings { ResultsTimeoutSec = 5, CountdownSec = 0 } });
+            f.Send(1, new StartRequestPacket());
+            f.Send(1, new LevelLoadedPacket { Success = true });
+            f.Send(2, new LevelLoadedPacket { Success = true });
+
+            f.Send(1, new LevelFinishedPacket { Result = new PlayerResult { EndReason = LevelEndReason.Failed, Score = 10 } });
+            f.Clock.Advance(60_000);
+            f.Hub.Tick();
+            Assert.Empty(f.Sink.To<ResultsPacket>(2));
+
+            f.Send(2, new LevelFinishedPacket { Result = Cleared(500) });
+            ResultsPacket results = f.Sink.LastTo<ResultsPacket>(2);
+            Assert.Equal(2, results.Results.Count);
+            Assert.Equal(2, results.Results[0].PlayerId);
+        }
+
+        [Fact]
+        public void LateJoiner_CannotScoreBeforeLoaded_AndFailureFinishesRound()
+        {
+            var f = ReadyRoom(1);
+            f.Send(1, new StartRequestPacket());
+            f.Send(1, new LevelLoadedPacket { Success = true });
+            string code = f.Sink.LastTo<RoomStatePacket>(1).RoomCode;
+            f.Connect(2);
+            f.Send(2, new JoinRoomPacket { RoomCode = code });
+            f.Send(2, new JoinRoundPacket());
+
+            // Not loaded yet: score and finish must be rejected.
+            f.Send(2, new ScoreUpdatePacket { Score = new ScoreSnapshot { Score = 42 } });
+            Assert.Empty(f.Sink.To<PlayerScorePacket>(1));
+            f.Send(2, new LevelFinishedPacket { Result = Cleared(42) });
+            Assert.Equal(ErrorCode.InvalidState, f.ErrorsTo(2).Last());
+
+            // Original player finishes; late joiner then fails to load → round finishes at once.
+            f.Send(1, new LevelFinishedPacket { Result = Cleared(100) });
+            Assert.Empty(f.Sink.To<ResultsPacket>(1));
+            f.Send(2, new LevelLoadedPacket { Success = false });
+            Assert.Single(f.Sink.To<ResultsPacket>(1));
+            Assert.Single(f.Sink.LastTo<ResultsPacket>(1).Results);
+        }
+
+        [Fact]
+        public void LateJoiner_LoadTimeout_DropsStuckJoiner()
+        {
+            var f = ReadyRoom(1);
+            f.Send(1, new StartRequestPacket());
+            f.Send(1, new LevelLoadedPacket { Success = true });
+            string code = f.Sink.LastTo<RoomStatePacket>(1).RoomCode;
+            f.Connect(2);
+            f.Send(2, new JoinRoomPacket { RoomCode = code });
+            f.Send(2, new JoinRoundPacket());
+
+            f.Send(1, new LevelFinishedPacket { Result = Cleared(100) });
+            f.Clock.Advance(f.Options.LoadTimeoutSec * 1000L);
+            f.Hub.Tick();
+
+            Assert.Single(f.Sink.To<ResultsPacket>(1));
+            Assert.Single(f.Sink.LastTo<ResultsPacket>(1).Results);
         }
     }
 }

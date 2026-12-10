@@ -2,6 +2,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using XC.Protocol;
 using XC.Protocol.Models;
@@ -110,7 +112,7 @@ namespace XC.Server.Rooms
             session.RoomCode = Code;
             EmptySinceMs = null;
 
-            bool hasHostKey = hostKey.Length > 0 && string.Equals(hostKey, HostKey, StringComparison.Ordinal);
+            bool hasHostKey = hostKey.Length > 0 && ConstantTimeEquals(hostKey, HostKey);
             bool becomesHost = Kind == RoomKind.Custom && (HostPlayerId == 0 || hasHostKey);
 
             Broadcast(new PlayerJoinedPacket { Player = member.ToRoomPlayer() }, exceptPlayerId: member.PlayerId);
@@ -188,16 +190,20 @@ namespace XC.Server.Rooms
         public ErrorCode? SetPlayerState(int playerId, bool wantsReady, MapAvailability availability)
         {
             RoomMember member = Find(playerId) ?? throw new InvalidOperationException("Member not in room.");
+            bool lockedInCountdown = member.IsReady && Start.Stage == StartStage.Countdown;
+            if (lockedInCountdown && (!wantsReady || availability != MapAvailability.Ready))
+            {
+                // The final countdown cannot be stopped by unready or dropping availability.
+                BroadcastPlayerState(member);
+                return ErrorCode.InvalidState;
+            }
+
             member.MapAvailability = availability;
 
             ErrorCode? error = null;
             if (wantsReady && Violates(member))
             {
                 error = ErrorCode.ForbiddenMods;
-            }
-            else if (!wantsReady && member.IsReady && Start.Stage == StartStage.Countdown)
-            {
-                error = ErrorCode.InvalidState;   // the final countdown cannot be stopped by unready
             }
             else if (wantsReady && Phase != RoomPhase.Lobby)
             {
@@ -217,7 +223,7 @@ namespace XC.Server.Rooms
             }
 
             // A refused ready request still updates the availability.
-            member.IsReady = error == ErrorCode.InvalidState && !wantsReady ? member.IsReady : wantsReady && error == null;
+            member.IsReady = wantsReady && error == null;
             if (!member.IsReady && Kind == RoomKind.QuickPlay && Start.Stage == StartStage.WaitingForMaps)
             {
                 Start.RemoveCandidate(playerId);
@@ -228,7 +234,7 @@ namespace XC.Server.Rooms
         }
 
         /// <summary>Host selects a level; resets everybody's ready state and availability.</summary>
-        public ErrorCode? SelectLevel(int playerId, LevelSelection selection)
+        public ErrorCode? SelectLevel(int playerId, LevelSelection selection, long nowMs = 0)
         {
             ErrorCode? error = RequirePickerInLobby(playerId) ?? (Start.IsActive ? ErrorCode.InvalidState : (ErrorCode?)null);
             if (error != null)
@@ -236,11 +242,15 @@ namespace XC.Server.Rooms
                 return error;
             }
 
+            _lastNowMs = Math.Max(_lastNowMs, nowMs);
             ApplySelection(selection, resetReady: true);
-            _selectedAtMs = _lastNowMs;
+            _selectedAtMs = nowMs > 0 ? nowMs : _lastNowMs;
             _logger.LogInformation("Room {Code}: level {LevelId} ({Difficulty}) selected.", Code, selection.Level.LevelId, selection.Level.Difficulty);
             return null;
         }
+
+        /// <summary>Clears the current level selection (Quick Play between rounds).</summary>
+        public void ClearSelection() => Selection = null;
 
         /// <summary>A player suggests a level and/or modifiers to the host (lobby only).</summary>
         public ErrorCode? Suggest(int playerId, Suggestion suggestion, long nowMs = 0)
@@ -490,31 +500,39 @@ namespace XC.Server.Rooms
                 return ErrorCode.InvalidState;
             }
 
-            if (Settings.SongSelection == SongPickMode.Vote && VoteWinner() is LevelSelection winner && winner != Selection)
-            {
-                ApplySelection(new LevelSelection
-                {
-                    Level = winner.Level,
-                    SongName = winner.SongName,
-                    SongAuthor = winner.SongAuthor,
-                    Mapper = winner.Mapper,
-                    Modifiers = Selection?.Modifiers ?? ModifierFlags.None,
-                    SongSpeed = Selection?.SongSpeed ?? SongSpeed.Normal,
-                }, resetReady: false);
-                _logger.LogInformation("Room {Code}: vote picked {LevelId}.", Code, winner.Level.LevelId);
-            }
-
             // Force start (#1, vanilla "Start"): everybody without forbidden mods takes part;
-            // players without the map get MapWaitSec to download it.
+            // players without the map get MapWaitSec to download it. Validate before mutating
+            // the room's selection in Vote mode so a rejected start leaves the lobby untouched.
             List<RoomMember> candidates = force ? _members.Where(m => !Violates(m)).ToList() : _members.ToList();
             if (!force && candidates.Any(m => !m.IsReady))
             {
                 return ErrorCode.NotAllReady;
             }
 
-            if (candidates.Count == 0 || candidates.All(m => m.MapAvailability == MapAvailability.Unavailable))
+            if (candidates.Count == 0)
             {
                 return ErrorCode.MapNotReady;
+            }
+
+            LevelSelection? voteWinner = Settings.SongSelection == SongPickMode.Vote ? VoteWinner() : null;
+            bool switchingToVoteWinner = voteWinner != null && !IsSameLevel(voteWinner, Selection);
+            if (!switchingToVoteWinner && candidates.All(m => m.MapAvailability == MapAvailability.Unavailable))
+            {
+                return ErrorCode.MapNotReady;
+            }
+
+            if (switchingToVoteWinner && voteWinner != null)
+            {
+                ApplySelection(new LevelSelection
+                {
+                    Level = voteWinner.Level,
+                    SongName = voteWinner.SongName,
+                    SongAuthor = voteWinner.SongAuthor,
+                    Mapper = voteWinner.Mapper,
+                    Modifiers = Selection.Modifiers,
+                    SongSpeed = Selection.SongSpeed,
+                }, resetReady: false);
+                _logger.LogInformation("Room {Code}: vote picked {LevelId}.", Code, voteWinner.Level.LevelId);
             }
 
             Start.Begin(candidates.Select(m => m.PlayerId), nowMs);
@@ -656,6 +674,14 @@ namespace XC.Server.Rooms
             state.RuleViolatorIds.AddRange(_members.Where(Violates).Select(m => m.PlayerId));
             return state;
         }
+
+        private static bool IsSameLevel(LevelSelection a, LevelSelection b) =>
+            string.Equals(a.Level.LevelId, b.Level.LevelId, StringComparison.Ordinal)
+            && string.Equals(a.Level.Characteristic, b.Level.Characteristic, StringComparison.Ordinal)
+            && a.Level.Difficulty == b.Level.Difficulty;
+
+        private static bool ConstantTimeEquals(string a, string b) =>
+            CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
 
         private bool Violates(RoomMember member) => _forbiddenModIds.Any(id => member.Session.ModIds.Contains(id));
 

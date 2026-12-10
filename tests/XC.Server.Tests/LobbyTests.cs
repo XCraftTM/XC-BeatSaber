@@ -270,5 +270,35 @@ namespace XC.Server.Tests
             Assert.Equal(100, atHost.Percent);
             Assert.Empty(f.Sink.To<PlayerMapProgressPacket>(2));
         }
+
+        [Fact]
+        public void RoomState_RedactsPrivateUserIds()
+        {
+            var f = new HubFixture();
+            f.CreateRoomWithPlayers(2);
+
+            RoomStatePacket state = f.Sink.LastTo<RoomStatePacket>(2);
+            Assert.All(state.Players, p => Assert.Equal(string.Empty, p.Info.UserId));
+            Assert.Equal(string.Empty, f.Sink.LastTo<PlayerJoinedPacket>(1).Player.Info.UserId);
+        }
+
+        [Fact]
+        public void ReconnectHostGrace_ExpiresAfterTimeout()
+        {
+            var f = new HubFixture();
+            string code = f.CreateRoomWithPlayers(2);   // user1 is host
+            f.Hub.OnConnected(7);
+            f.Hub.OnPacket(7, new XC.Protocol.Packets.Connection.HelloPacket
+            {
+                ProtocolVersion = XC.Protocol.ProtocolInfo.ProtocolVersion,
+                UserId = "user1",
+                UserName = "Again",
+            });
+
+            f.Clock.Advance(61_000);
+            f.Hub.Tick();
+            f.Send(7, new JoinRoomPacket { RoomCode = code });
+            Assert.Equal(2, f.Sink.LastTo<RoomStatePacket>(7).HostPlayerId);
+        }
     }
 }

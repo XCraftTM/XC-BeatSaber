@@ -2,6 +2,11 @@
 
 ## [Unveröffentlicht] – 0.1.0
 ### Behoben
+- Server/Runden: Frühes `Failed` oder `Quit` eines Spielers löst nicht mehr den `ResultsTimeoutSec`-Abbruch für alle übrigen Spieler aus; Late-Joiner erhalten jetzt ein Load-Timeout, können vor `LevelLoaded` keine Scores/Ergebnisse schicken und lassen Runden bei Ladeabbruch nicht mehr hängen.
+- Server/Lobby: Vote-Modus mutiert die Raum-Auswahl nicht mehr bei abgelehntem Start (`NotAllReady`) und prüft Level-Gleichheit inhaltlich; Countdown-Unready-Sperre lässt sich nicht mehr über `MapAvailability` umgehen; Quick-Play-Auswahl wird nach Rundenende geleert.
+- Server/Sicherheit & Map-Sharing: `PUT /maps/{hash}` prüft Token/Hash vor dem Lesen des Bodys, hebt das Kestrel-Body-Limit gezielt auf `MaxSharedMapMb` (50 MB) an, liefert bei Überschreitung konsistent `413` und ist rate-limitiert; Uploader-Disconnect benachrichtigt wartende Spieler sofort; `ServerApiClient` nutzt 120-s-Transfer-Timeout.
+- Server/Datenschutz & Stabilität: Private `UserId`s werden nicht mehr in `RoomState`/`PlayerJoined` an andere Clients herausgegeben; `_reconnectHosts` räumt abgelaufene Einträge im `Tick()` auf (kein Room-Leak mehr); `UdpTransport`-Loop nutzt monotone Uhr (`Environment.TickCount64`) und `try/catch`-Schutz.
+- Client/Protokoll-Sicherheit: `LevelRef.CustomLevelHash` akzeptiert nur noch echte 40-stellige Hex-SHA1-Hashes (verhindert Path-Traversal); `SharedMapArchive` & `BeatSaverClient` zählen beim Entpacken echte Bytes (Zip-Bomb-Schutz) und entpacken sicher über ein temporäres Verzeichnis; `PlayerPose.IsValid()` lehnt jetzt auch `NaN`/`Infinity` ab.
 - `LocalClock` lief auf Linux nach ~107 Tagen Uptime über (negative Zeit): Bots schickten keine Live-Scores. Jetzt überlauffreie Umrechnung + Tests.
 
 ### Neu

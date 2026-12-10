@@ -141,6 +141,53 @@ namespace XC.Server.Tests
             Assert.Equal(ErrorCode.IncompatibleProtocol, reason!.Code);
         }
 
+        [Fact]
+        public async Task SharedMapEndpoints_AuthenticateTokenAndServeArchive()
+        {
+            const string hash = "0123456789ABCDEF0123456789ABCDEF01234567";
+            using (var badPut = new ByteArrayContent(new byte[] { 1, 2, 3 }))
+            {
+                HttpResponseMessage rejected = await _http!.PutAsync($"/maps/{hash}?token=invalid", badPut);
+                Assert.Equal(System.Net.HttpStatusCode.BadRequest, rejected.StatusCode);
+            }
+
+            JsonElement created = await CreateRoomAsync();
+            string code = created.GetProperty("code").GetString()!;
+            using var host = new TestClient("Host");
+            using var guest = new TestClient("Guest");
+            await host.ConnectAsync(_udpPort);
+            await guest.ConnectAsync(_udpPort);
+
+            host.Connection.Send(new JoinRoomPacket { RoomCode = code, HostKey = created.GetProperty("hostKey").GetString()! });
+            await host.WaitForAsync<RoomStatePacket>();
+            guest.Connection.Send(new JoinRoomPacket { RoomCode = code });
+            await guest.WaitForAsync<RoomStatePacket>();
+
+            LevelSelection selection = HubFixture.DemoSelection();
+            selection.Level.LevelId = "custom_level_" + hash;
+            host.Connection.Send(new SelectLevelPacket { Selection = selection });
+            await guest.WaitForAsync<SelectLevelPacket>();
+            host.Connection.Send(new SetPlayerStatePacket { IsReady = true, MapAvailability = MapAvailability.Ready });
+            await host.WaitUntilAsync(() => host.Received.OfType<PlayerStateChangedPacket>().Any(p => p.MapAvailability == MapAvailability.Ready));
+
+            guest.Connection.Send(new RequestMapSharePacket { Hash = hash });
+            UploadMapSharePacket ask = await host.WaitForAsync<UploadMapSharePacket>();
+
+            byte[] payload = new byte[] { 0x50, 0x4B, 0x03, 0x04, 0x01, 0x02 };
+            using (var content = new ByteArrayContent(payload))
+            {
+                HttpResponseMessage uploaded = await _http!.PutAsync($"/maps/{hash}?token={Uri.EscapeDataString(ask.Token)}", content);
+                Assert.Equal(System.Net.HttpStatusCode.NoContent, uploaded.StatusCode);
+            }
+
+            MapShareStatusPacket ready = await guest.WaitForAsync<MapShareStatusPacket>();
+            Assert.True(ready.Available);
+
+            HttpResponseMessage downloaded = await _http!.GetAsync($"/maps/{hash}");
+            Assert.Equal(System.Net.HttpStatusCode.OK, downloaded.StatusCode);
+            Assert.Equal(payload, await downloaded.Content.ReadAsByteArrayAsync());
+        }
+
         private async Task<JsonElement> CreateRoomAsync()
         {
             HttpResponseMessage response = await _http!.PostAsync("/rooms", null);

@@ -22,5 +22,14 @@ namespace XC.Protocol.Tests
             var pose = new PlayerPose { LeftHand = new[] { 0f, 1f, 0f, 2f, 0f, 0f, 1f } };
             Assert.False(pose.IsValid());
         }
+
+        [Fact]
+        public void NaNOrInfinityPosition_IsInvalid()
+        {
+            var nanPose = new PlayerPose { Head = new[] { float.NaN, 1f, 0f, 0f, 0f, 0f, 1f } };
+            var infPose = new PlayerPose { RightHand = new[] { float.PositiveInfinity, 1f, 0f, 0f, 0f, 0f, 1f } };
+            Assert.False(nanPose.IsValid());
+            Assert.False(infPose.IsValid());
+        }
     }
 }

@@ -134,14 +134,24 @@ namespace XC.Server.Transport
 
         private async Task RunLoopAsync(CancellationToken stoppingToken)
         {
-            DateTime nextTick = DateTime.UtcNow;
+            long tickIntervalMs = Math.Max(1, _options.TickIntervalMs);
+            long nextTickMs = Environment.TickCount64;
             while (!stoppingToken.IsCancellationRequested)
             {
-                _manager!.PollEvents();
-                if (DateTime.UtcNow >= nextTick)
+                try
                 {
-                    _hub!.Tick();
-                    nextTick = DateTime.UtcNow.AddMilliseconds(_options.TickIntervalMs);
+                    _manager!.PollEvents();
+                    long nowMs = Environment.TickCount64;
+                    if (nowMs >= nextTickMs)
+                    {
+                        _hub!.Tick();
+                        nextTickMs = nowMs + tickIntervalMs;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // Never let an unexpected error terminate the background transport loop.
+                    _logger.LogError(ex, "UDP transport loop iteration failed.");
                 }
 
                 try

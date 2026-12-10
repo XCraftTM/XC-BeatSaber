@@ -10,8 +10,10 @@ namespace XC.Multiplayer.Session
     internal sealed class ServerApiClient : IDisposable
     {
         private const int RequestTimeoutSec = 10;
+        private const int MapTransferTimeoutSec = 120;
 
         private readonly HttpClient _http = new HttpClient { Timeout = TimeSpan.FromSeconds(RequestTimeoutSec) };
+        private readonly HttpClient _transferHttp = new HttpClient { Timeout = TimeSpan.FromSeconds(MapTransferTimeoutSec) };
 
         /// <summary>GET /status → (protocol version, UDP port).</summary>
         public async Task<(int ProtocolVersion, int UdpPort)> GetStatusAsync(string baseUrl)
@@ -23,7 +25,8 @@ namespace XC.Multiplayer.Session
         /// <summary>POST /rooms → (code, host key, UDP port).</summary>
         public async Task<(string Code, string HostKey, int UdpPort)> CreateRoomAsync(string baseUrl)
         {
-            using HttpResponseMessage response = await _http.PostAsync(Combine(baseUrl, "rooms"), new StringContent(string.Empty)).ConfigureAwait(false);
+            using var empty = new StringContent(string.Empty);
+            using HttpResponseMessage response = await _http.PostAsync(Combine(baseUrl, "rooms"), empty).ConfigureAwait(false);
             string body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
@@ -38,7 +41,8 @@ namespace XC.Multiplayer.Session
         public async Task<(string Code, int UdpPort)> QuickPlayAsync(string baseUrl, XC.Protocol.Models.DifficultyMask difficulties)
         {
             string url = Combine(baseUrl, "quickplay?difficulties=" + ((int)difficulties).ToString(System.Globalization.CultureInfo.InvariantCulture));
-            using HttpResponseMessage response = await _http.PostAsync(url, new StringContent(string.Empty)).ConfigureAwait(false);
+            using var empty = new StringContent(string.Empty);
+            using HttpResponseMessage response = await _http.PostAsync(url, empty).ConfigureAwait(false);
             string body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
@@ -71,25 +75,40 @@ namespace XC.Multiplayer.Session
         }
 
         /// <summary>PUT /maps/{hash}?token=… (map sharing: the asked holder uploads).</summary>
-        public async Task UploadSharedMapAsync(string baseUrl, string hash, string token, byte[] archive)
+        public async Task UploadSharedMapAsync(string baseUrl, string hash, string token, byte[] archive, System.Threading.CancellationToken cancellationToken = default)
         {
+            if (!XC.Protocol.Models.LevelRef.IsValidCustomHash(hash))
+            {
+                throw new ArgumentException("Invalid beatmap hash.", nameof(hash));
+            }
+
             using var content = new ByteArrayContent(archive);
             content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/zip");
-            using HttpResponseMessage response = await _http.PutAsync(Combine(baseUrl, $"maps/{hash}?token={Uri.EscapeDataString(token)}"), content).ConfigureAwait(false);
+            using HttpResponseMessage response = await _transferHttp.PutAsync(Combine(baseUrl, $"maps/{hash}?token={Uri.EscapeDataString(token)}"), content, cancellationToken).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
         }
 
         /// <summary>GET /maps/{hash} with progress 0..1 (size limited).</summary>
-        public async Task<byte[]> DownloadSharedMapAsync(string baseUrl, string hash, long maxBytes, IProgress<float>? progress)
+        public async Task<byte[]> DownloadSharedMapAsync(string baseUrl, string hash, long maxBytes, IProgress<float>? progress, System.Threading.CancellationToken cancellationToken = default)
         {
-            using HttpResponseMessage response = await _http.GetAsync(Combine(baseUrl, $"maps/{hash}"), HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+            if (!XC.Protocol.Models.LevelRef.IsValidCustomHash(hash))
+            {
+                throw new ArgumentException("Invalid beatmap hash.", nameof(hash));
+            }
+
+            using HttpResponseMessage response = await _transferHttp.GetAsync(Combine(baseUrl, $"maps/{hash}"), HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             long? total = response.Content.Headers.ContentLength;
+            if (total > maxBytes)
+            {
+                throw new InvalidOperationException("Shared map is too large.");
+            }
+
             using System.IO.Stream stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-            using var buffer = new System.IO.MemoryStream();
+            using var buffer = new System.IO.MemoryStream(total is long known && known > 0 && known <= int.MaxValue ? (int)known : 64 * 1024);
             var chunk = new byte[64 * 1024];
             int read;
-            while ((read = await stream.ReadAsync(chunk, 0, chunk.Length).ConfigureAwait(false)) > 0)
+            while ((read = await stream.ReadAsync(chunk, 0, chunk.Length, cancellationToken).ConfigureAwait(false)) > 0)
             {
                 buffer.Write(chunk, 0, read);
                 if (buffer.Length > maxBytes)
@@ -106,7 +125,11 @@ namespace XC.Multiplayer.Session
             return buffer.ToArray();
         }
 
-        public void Dispose() => _http.Dispose();
+        public void Dispose()
+        {
+            _http.Dispose();
+            _transferHttp.Dispose();
+        }
 
         private static string Combine(string baseUrl, string path) => baseUrl.TrimEnd('/') + "/" + path;
     }

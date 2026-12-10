@@ -22,6 +22,8 @@ namespace XC.Multiplayer.Lobby
         private const string ApiBaseUrl = "https://api.beatsaver.com";
         private const int TimeoutSec = 60;
         private const long MaxZipBytes = 200L * 1024 * 1024;
+        private const long MaxUnpackedBytes = 500L * 1024 * 1024;
+        private const int MaxFolderNameLength = 100;
 
         private readonly HttpClient _http;
 
@@ -34,14 +36,21 @@ namespace XC.Multiplayer.Lobby
         }
 
         /// <summary>Downloads and extracts the map; returns the folder it was put in.</summary>
-        public async Task<string> DownloadAsync(string hash, string customLevelsPath, IProgress<float>? progress = null)
+        public async Task<string> DownloadAsync(string hash, string customLevelsPath, IProgress<float>? progress = null, System.Threading.CancellationToken cancellationToken = default)
         {
-            JObject map = JObject.Parse(await _http.GetStringAsync($"{ApiBaseUrl}/maps/hash/{hash.ToLowerInvariant()}").ConfigureAwait(false));
+            if (!XC.Protocol.Models.LevelRef.IsValidCustomHash(hash))
+            {
+                throw new ArgumentException("Invalid beatmap hash.", nameof(hash));
+            }
+
+            using HttpResponseMessage metaResponse = await _http.GetAsync($"{ApiBaseUrl}/maps/hash/{hash.ToLowerInvariant()}", cancellationToken).ConfigureAwait(false);
+            metaResponse.EnsureSuccessStatusCode();
+            JObject map = JObject.Parse(await metaResponse.Content.ReadAsStringAsync().ConfigureAwait(false));
             JToken version = map["versions"]?.FirstOrDefault(v => string.Equals(v.Value<string>("hash"), hash, StringComparison.OrdinalIgnoreCase))
                 ?? throw new InvalidOperationException("BeatSaver has no version with this hash.");
             string url = version.Value<string>("downloadURL") ?? throw new InvalidOperationException("No download URL.");
 
-            byte[] zip = await DownloadWithProgressAsync(url, progress).ConfigureAwait(false);
+            byte[] zip = await DownloadWithProgressAsync(url, progress, cancellationToken).ConfigureAwait(false);
 
             string folderName = SafeFolderName($"{map.Value<string>("id")} ({map["metadata"]?.Value<string>("songName")} - {map["metadata"]?.Value<string>("levelAuthorName")})");
             string target = Path.Combine(customLevelsPath, folderName);
@@ -52,10 +61,10 @@ namespace XC.Multiplayer.Lobby
         public void Dispose() => _http.Dispose();
 
         /// <summary>Reads the archive in chunks and reports 0..1 (size limit checked while reading).</summary>
-        private async Task<byte[]> DownloadWithProgressAsync(string url, IProgress<float>? progress)
+        private async Task<byte[]> DownloadWithProgressAsync(string url, IProgress<float>? progress, System.Threading.CancellationToken cancellationToken)
         {
             const int ChunkBytes = 64 * 1024;
-            using HttpResponseMessage response = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+            using HttpResponseMessage response = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             long? total = response.Content.Headers.ContentLength;
             if (total > MaxZipBytes)
@@ -67,7 +76,7 @@ namespace XC.Multiplayer.Lobby
             using var buffer = new MemoryStream(total is long known ? (int)known : ChunkBytes);
             var chunk = new byte[ChunkBytes];
             int read;
-            while ((read = await stream.ReadAsync(chunk, 0, chunk.Length).ConfigureAwait(false)) > 0)
+            while ((read = await stream.ReadAsync(chunk, 0, chunk.Length, cancellationToken).ConfigureAwait(false)) > 0)
             {
                 buffer.Write(chunk, 0, read);
                 if (buffer.Length > MaxZipBytes)
@@ -86,9 +95,13 @@ namespace XC.Multiplayer.Lobby
 
         private static void Extract(byte[] zip, string target)
         {
-            string root = Path.GetFullPath(target) + Path.DirectorySeparatorChar;
-            Directory.CreateDirectory(root);
+            const int CopyBufferBytes = 64 * 1024;
+            string rootPath = Path.GetFullPath(target).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string root = rootPath + Path.DirectorySeparatorChar;
+            Directory.CreateDirectory(rootPath);
             using var archive = new ZipArchive(new MemoryStream(zip), ZipArchiveMode.Read);
+            var copyBuffer = new byte[CopyBufferBytes];
+            long writtenTotal = 0;
             foreach (ZipArchiveEntry entry in archive.Entries.Where(e => e.Name.Length > 0))
             {
                 string path = Path.GetFullPath(Path.Combine(root, entry.FullName));
@@ -100,7 +113,17 @@ namespace XC.Multiplayer.Lobby
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 using Stream input = entry.Open();
                 using FileStream output = File.Create(path);
-                input.CopyTo(output);
+                int read;
+                while ((read = input.Read(copyBuffer, 0, copyBuffer.Length)) > 0)
+                {
+                    writtenTotal += read;
+                    if (writtenTotal > MaxUnpackedBytes)
+                    {
+                        throw new InvalidOperationException("Map archive exceeds unpacked size limit.");
+                    }
+
+                    output.Write(copyBuffer, 0, read);
+                }
             }
         }
 
@@ -108,7 +131,7 @@ namespace XC.Multiplayer.Lobby
         {
             char[] invalid = Path.GetInvalidFileNameChars();
             string cleaned = new string(name.Select(c => invalid.Contains(c) ? '_' : c).ToArray()).Trim();
-            return cleaned.Length > 100 ? cleaned.Substring(0, 100) : cleaned;
+            return cleaned.Length > MaxFolderNameLength ? cleaned.Substring(0, MaxFolderNameLength) : cleaned;
         }
     }
 }

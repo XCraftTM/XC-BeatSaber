@@ -81,5 +81,16 @@ namespace XC.Server.Tests
 
             Assert.False(f.Sink.LastTo<MapShareStatusPacket>(2).Available);
         }
+
+        [Fact]
+        public void UploaderDisconnect_NotifiesWaitingPlayersAtOnce()
+        {
+            HubFixture f = RoomWithCustomMap();
+            f.Send(2, new RequestMapSharePacket { Hash = Hash });
+            Assert.True(f.Hub.IsValidSharedMapUpload(Hash, f.Sink.LastTo<UploadMapSharePacket>(1).Token));
+
+            f.Hub.OnDisconnected(1);
+            Assert.False(f.Sink.LastTo<MapShareStatusPacket>(2).Available);
+        }
     }
 }

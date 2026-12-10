@@ -55,26 +55,60 @@ namespace XC.Multiplayer.Lobby
         /// </summary>
         public static void Unpack(byte[] archive, string target)
         {
-            string root = Path.GetFullPath(target) + Path.DirectorySeparatorChar;
+            string finalPath = Path.GetFullPath(target).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string tempPath = finalPath + ".tmp-" + Guid.NewGuid().ToString("N");
+            string tempRoot = tempPath + Path.DirectorySeparatorChar;
             using var zip = new ZipArchive(new MemoryStream(archive), ZipArchiveMode.Read);
             List<ZipArchiveEntry> files = zip.Entries.Where(e => e.Name.Length > 0).ToList();
-            Check(files, root);
+            Check(files, tempRoot);
 
             try
             {
-                Directory.CreateDirectory(root);
+                Directory.CreateDirectory(tempPath);
+                long writtenTotal = 0;
                 foreach (ZipArchiveEntry entry in files)
                 {
-                    entry.ExtractToFile(Path.Combine(root, entry.Name), overwrite: true);
+                    writtenTotal = ExtractLimited(entry, Path.Combine(tempPath, entry.Name), writtenTotal, MaxUnpackedBytes);
                 }
 
-                CheckRequirements(root);
+                CheckRequirements(tempPath);
+                if (Directory.Exists(finalPath))
+                {
+                    Directory.Delete(finalPath, recursive: true);
+                }
+
+                Directory.Move(tempPath, finalPath);
             }
             catch
             {
-                Directory.Delete(root, recursive: true);
+                if (Directory.Exists(tempPath))
+                {
+                    Directory.Delete(tempPath, recursive: true);
+                }
+
                 throw;
             }
+        }
+
+        private static long ExtractLimited(ZipArchiveEntry entry, string destination, long writtenTotal, long maxBytes)
+        {
+            const int CopyBufferBytes = 64 * 1024;
+            var buffer = new byte[CopyBufferBytes];
+            using Stream input = entry.Open();
+            using FileStream output = File.Create(destination);
+            int read;
+            while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                writtenTotal += read;
+                if (writtenTotal > maxBytes)
+                {
+                    throw new InvalidOperationException("Shared map exceeds unpacked size limit.");
+                }
+
+                output.Write(buffer, 0, read);
+            }
+
+            return writtenTotal;
         }
 
         private static void Check(List<ZipArchiveEntry> files, string root)

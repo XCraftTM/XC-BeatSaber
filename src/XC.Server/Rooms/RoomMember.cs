@@ -33,10 +33,16 @@ namespace XC.Server.Rooms
         /// <summary>Server time the current level suggestion was made (Quick Play vote tie-break).</summary>
         public long SuggestedAtMs { get; set; }
 
-        /// <summary>Converts to the wire model.</summary>
+        /// <summary>Converts to the wire model (redacts the private user id from other players).</summary>
         public RoomPlayer ToRoomPlayer() => new RoomPlayer
         {
-            Info = Session.Info,
+            Info = new PlayerInfo
+            {
+                PlayerId = Session.Info.PlayerId,
+                UserId = string.Empty,
+                Name = Session.Info.Name,
+                Platform = Session.Info.Platform,
+            },
             IsReady = IsReady,
             MapAvailability = MapAvailability,
         };

@@ -3,6 +3,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
+using XC.Protocol.Models;
 
 namespace XC.Server.Sharing
 {
@@ -13,6 +15,8 @@ namespace XC.Server.Sharing
     /// </summary>
     internal sealed class MapShareStore
     {
+        private const int UploadTokenBytes = 24;
+
         private readonly Dictionary<string, (byte[] Data, long ExpiresMs)> _maps = new Dictionary<string, (byte[], long)>();
         private readonly Dictionary<string, PendingUpload> _uploads = new Dictionary<string, PendingUpload>();
         private readonly long _maxMapBytes;
@@ -32,16 +36,22 @@ namespace XC.Server.Sharing
         public long MaxMapBytes => _maxMapBytes;
 
         /// <summary>True if a SongCore hash looks valid (40 hex characters).</summary>
-        public static bool IsValidHash(string hash) => hash.Length == 40 && hash.All(Uri.IsHexDigit);
+        public static bool IsValidHash(string hash) => LevelRef.IsValidCustomHash(hash);
 
-        public bool Has(string hash) => _maps.ContainsKey(hash);
-
+        /// <summary>Returns the cached map bytes if present and not expired, otherwise null.</summary>
         public byte[]? Get(string hash, long nowMs) => _maps.TryGetValue(hash, out var map) && map.ExpiresMs > nowMs ? map.Data : null;
 
         /// <summary>True if an upload for <paramref name="hash"/> is already requested.</summary>
         public bool IsUploadPending(string hash) => _uploads.ContainsKey(hash);
 
-        /// <summary>Remembers a waiting player; returns false if they were already waiting.</summary>
+        /// <summary>True if <paramref name="token"/> matches an active upload request for <paramref name="hash"/>.</summary>
+        public bool IsUploadTokenValid(string hash, string token, long nowMs) =>
+            IsValidHash(hash)
+            && _uploads.TryGetValue(hash, out PendingUpload? pending)
+            && pending.ExpiresMs > nowMs
+            && ConstantTimeEquals(pending.Token, token);
+
+        /// <summary>Remembers a waiting player for an active upload request.</summary>
         public void AddWaiting(string hash, int playerId)
         {
             if (_uploads.TryGetValue(hash, out PendingUpload? pending))
@@ -53,7 +63,7 @@ namespace XC.Server.Sharing
         /// <summary>Starts an upload request and returns its one-time token.</summary>
         public string RequestUpload(string hash, int uploaderId, int firstWaiting, long nowMs)
         {
-            string token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+            string token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(UploadTokenBytes)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
             var pending = new PendingUpload(token, uploaderId, nowMs + _uploadTimeoutMs);
             pending.Waiting.Add(firstWaiting);
             _uploads[hash] = pending;
@@ -66,16 +76,33 @@ namespace XC.Server.Sharing
         /// </summary>
         public IReadOnlyCollection<int>? Complete(string hash, string token, byte[] data, long nowMs)
         {
-            if (!_uploads.TryGetValue(hash, out PendingUpload? pending) || pending.Token != token || pending.ExpiresMs < nowMs
-                || data.Length == 0 || data.Length > _maxMapBytes)
+            if (!IsUploadTokenValid(hash, token, nowMs) || data.Length == 0 || data.Length > _maxMapBytes)
             {
                 return null;
             }
 
+            PendingUpload pending = _uploads[hash];
             _uploads.Remove(hash);
             MakeRoom(data.Length);
-            _maps[hash] = (data, nowMs + _lifetimeMs);
+            if (data.Length <= _maxTotalBytes)
+            {
+                _maps[hash] = (data, nowMs + _lifetimeMs);
+            }
+
             return pending.Waiting;
+        }
+
+        /// <summary>Cancels any pending uploads assigned to a departing uploader and returns affected waiters.</summary>
+        public List<(string Hash, IReadOnlyCollection<int> Waiting)> CancelUploadsByUploader(int uploaderId)
+        {
+            var cancelled = new List<(string, IReadOnlyCollection<int>)>();
+            foreach (var upload in _uploads.Where(u => u.Value.UploaderId == uploaderId).ToList())
+            {
+                _uploads.Remove(upload.Key);
+                cancelled.Add((upload.Key, upload.Value.Waiting));
+            }
+
+            return cancelled;
         }
 
         /// <summary>Drops expired maps; returns the players of timed-out uploads per hash.</summary>
@@ -104,6 +131,9 @@ namespace XC.Server.Sharing
                 _maps.Remove(_maps.OrderBy(m => m.Value.ExpiresMs).First().Key);
             }
         }
+
+        private static bool ConstantTimeEquals(string a, string b) =>
+            CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
 
         private sealed class PendingUpload
         {

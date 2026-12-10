@@ -83,6 +83,24 @@ namespace XC.Server.Tests
         }
 
         [Fact]
+        public void Vote_NotAllReady_DoesNotMutateSelection()
+        {
+            var f = new HubFixture(new XcServerOptions { MapWaitSec = 40, StartCountdownSec = 0 });
+            f.CreateRoomWithPlayers(3);
+            SetMode(f, SongPickMode.Vote);
+            f.SelectDemoLevel();
+            f.Send(2, new SuggestPacket { Suggestion = new Suggestion { Level = Other() } });
+            f.Send(3, new SuggestPacket { Suggestion = new Suggestion { Level = Other() } });
+            f.MakeReady(1, 2);   // player 3 is not ready
+
+            int selectionsBefore = f.Sink.To<SelectLevelPacket>(2).Count();
+            f.Send(1, new StartRequestPacket { Force = false });
+
+            Assert.Equal(ErrorCode.NotAllReady, f.ErrorsTo(1).Last());
+            Assert.Equal(selectionsBefore, f.Sink.To<SelectLevelPacket>(2).Count());
+        }
+
+        [Fact]
         public void Countdown_UsesTheRoomSetting()
         {
             var f = new HubFixture(new XcServerOptions { MapWaitSec = 0 });

@@ -56,7 +56,8 @@ namespace XC.Protocol.Models
 
             for (int i = 0; i < 3; i++)
             {
-                if (Math.Abs(t[i]) > MaxPositionMetres)
+                // Inverted check so NaN and Infinity are rejected too.
+                if (!(Math.Abs(t[i]) <= MaxPositionMetres))
                 {
                     return false;
                 }

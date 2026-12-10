@@ -1,8 +1,8 @@
 # XC für Beat Saber – Projektplan (v2)
 
 > **Projekt:** Modulares Mod-Framework **XC Core** + erstes Modul **XC Multiplayer** mit **eigener Server-Infrastruktur**
-> **Zielversion:** Beat Saber **1.40.8** (PC, BSIPA). Später evtl. 1.44.1 (nicht Teil dieses Plans)
-> **Stand:** 25.11.2026 – v0.1.0: Protokoll, Server, FakeClient und spielunabhängiger Netzwerk-Client fertig und getestet. Spiel-Plugins warten auf die Spiel-DLLs (siehe §6.1)
+> **Zielversionen:** PC **1.40.8** & **1.44.1** (BSIPA) · Meta Quest **1.40.8** & **1.45.3** (Scotland2, C++)
+> **Stand:** 10.12.2026 – v0.1.0: PC 1.40.8 (XC.Core + XC.Multiplayer) und XC.Server laufen und sind per Harness (18 Szenarien) & 318 Unit-Tests geprüft. Code-Audit durchgeführt; nächste Schwerpunkte: Stabilisierung/Sicherheit, einheitlicher Transport (Option A / ENet), `XC.Voice`, PC 1.44.1, Quest 1.40.8 & 1.45.3.
 > **Begleitdatei:** [`AGENTS.md`](./AGENTS.md) – verbindliche Regeln für Code, Kommentare und Updates (Menschen *und* KIs)
 
 ---
@@ -27,6 +27,9 @@
 - ✅ Eigene Infrastruktur (Client-Netzwerk + Server), kein Vanilla-MP / MultiplayerCore / BeatTogether
 - ✅ Modularer Aufbau mit XC-Branding; Module sind im Spiel an- und abschaltbar
 - ✅ Gut lesbarer, kommentierter, update-freundlicher Code + Doku für Menschen und KIs
+- ✅ **E8 – Zielversionen & Plattformen:** PC **1.40.8** + **1.44.1** sowie Meta Quest **1.40.8** + **1.45.3** mit Crossplay über denselben `XC.Server` (siehe [`docs/quest-architecture.md`](./docs/quest-architecture.md))
+- ✅ **E9 – Einheitlicher Crossplay-Transport (Option A):** Umstellung von LiteNetLib (C#-only) auf einen gemeinsamen C/C++-UDP-Transport (**ENet**) für Server, PC und Quest
+- ✅ **E10 – Voice Chat (`XC.Voice`):** Eigenständiges XC-Modul, nicht auf Multiplayer beschränkt: dauerhafter Voice-Channel per Code in den Einstellungen (verbindet automatisch beim Spielstart) **und** Option für klassisches Multiplayer-Only (siehe [`docs/features/voice-chat.md`](./docs/features/voice-chat.md))
 
 ### Offen (jeweils mit Empfehlung; ohne Rückmeldung gilt die Empfehlung)
 
@@ -197,17 +200,18 @@ XC-BeatSaber/
 
 ## 6. Roadmap
 
-### 6.1 Aktueller Stand (25.11.2026)
+### 6.1 Aktueller Stand (10.12.2026)
 | Bereich | Stand |
 |---|---|
-| `XC.Protocol` | ✅ 25 Pakete, Serialisierung, Zeit-Sync-Schätzer, 122 Tests |
-| `XC.Server` | ✅ REST + UDP, Lobby (Host, Kick, Übergabe, Map, Ready), Runde (Laden, synchroner Start, Live-Scores, Ergebnisse), Force Start, sofort zurück, Rate-Limits, 44 Tests, Docker-Image |
-| `XC.FakeClient` | ✅ `idle` + `smoke`; Smoke-Test gegen Docker-Container: 4 Bots, Start-Versatz ≤ 5 ms, Uhr-Streuung ≤ 7 ms |
-| `XC.Core` (Spiel) | 🟢 läuft im Spiel (1.40.8, fpfc): Modulsystem (Auto-Discovery, An/Aus, Fehler-Isolation), XC-Menü mit Modul-Liste, Statuszeile und Einstellungsseiten pro Modul, JSON-Config, Netzwerk-Client; automatisch getestet (`module-toggle`) |
+| `XC.Protocol` | ✅ 48 Pakete, 27 Modelle, Serialisierung, Zeit-Sync-Schätzer, 221 Tests |
+| `XC.Server` | ✅ REST + UDP, Lobby (Host, Kick, Übergabe, Map, Ready, Song-Modi), Quick Play + Song-Pool, Runde (Laden, synchroner Start, Live-Scores, Note-Events, Ergebnisse), Force Start, sofort zurück, Map-Sharing, Rate-Limits, 97 Tests, Docker-Image |
+| `XC.FakeClient` | ✅ `idle` + `smoke` + `--note-map`; Smoke-Test gegen Docker-Container: 4 Bots, Start-Versatz ≤ 5 ms, Uhr-Streuung ≤ 7 ms |
+| `XC.Core` (PC 1.40.8) | 🟢 läuft im Spiel (1.40.8, fpfc): Modulsystem (Auto-Discovery, Live-An/Aus, Fehler-Isolation), XC-Menü mit Modul-Liste, Statuszeile und Einstellungsseiten pro Modul, JSON-Config, Netzwerk-Client; automatisch getestet (`module-toggle`) |
 | `XC.Sample` | 🟡 baut, Beispielmodul |
-| `XC.Multiplayer` (Spiel) | 🟢 Läuft im Spiel (fpfc, Homelab) mit **UI aus den Original-Multiplayer-Bildschirmen**: Lobby im MP+-Stil, Server-Browser, Quick Play, Beitritt per Code, Song-Browser/BetterSongSearch, BeatSaver-Download mit Fortschritt, Map-Weitergabe, synchroner Start mit Countdown, eigenes Pausemenü, Live-Rangliste (auch als Counters+-Zähler), Ergebnisse, Einsteigen, Avatare mit Bahnen/Galerie, Zuschauen mit Live-Replay, Song-Modi, Schwierigkeit/Modifier pro Spieler. 16 automatische Szenarien grün, auch mit Fremd-Mods (BSP, BSS, Chroma, Noodle, ME, Counters+, BeatLeader, ScoreSaber). **In VR noch nicht getestet** |
-| Lobby/Komfort (25.11.) | ✅ Mittige Lobby-Leiste (Code verdeckt, neuer Code, öffentlich), Server-Browser, Quick Play, Start-Ablauf (Downloads ≤ 40 s, 5 s Countdown + Gong, READY/SET/GO), eigenes Pausenmenü (Song läuft weiter), Online-Knopf, XC-Einstellungen, Rangliste in der Lobby, BetterSongSearch-Knopf, Anordnung Lanes/Gallery auf gemeinsamem Ring. 13 Szenarien |
-| Deployment Rootserver | ⏳ wartet auf Freigabe (Subdomain, UDP-Freigabe) |
+| `XC.Multiplayer` (PC 1.40.8) | 🟢 Läuft im Spiel (fpfc, Homelab) mit **UI aus den Original-Multiplayer-Bildschirmen**: Lobby im MP+-Stil, Server-Browser, Quick Play, Beitritt per Code, Song-Browser/BetterSongSearch, BeatSaver-Download mit Fortschritt, Map-Weitergabe, synchroner Start mit Countdown, Original-Pausemenü (Song läuft weiter), Live-Rangliste (auch als Counters+-Zähler), Ergebnisse, Einsteigen, echte Spiel-Avatare + echte Säbel mit Bahnen/Noten, Zuschauen mit Live-Replay, Song-Modi, Schwierigkeit/Modifier pro Spieler. **18 automatische Szenarien grün**, auch mit Fremd-Mods (BSP, BSS, Chroma, Noodle, ME, Counters+, BeatLeader, ScoreSaber). **In VR noch nicht getestet** |
+| `XC.Voice` | 📋 Spezifiziert in [`docs/features/voice-chat.md`](./docs/features/voice-chat.md) |
+| Quest (`1.40.8`, `1.45.3`) & PC `1.44.1` | 📋 Architektur in [`docs/quest-architecture.md`](./docs/quest-architecture.md) |
+| Deployment Rootserver | ⏳ wartet auf Stabilisierung (Phase 10) + Freigabe (Subdomain, UDP-Freigabe) |
 
 **Arbeitsweise:** Entwicklung und Tests auf dem Homelab. Beat Saber 1.40.8 liegt dort (DepotDownloader, QR-Login), `game-hooks.md` ist geprüft. Spiel-Tests macht Erik unter Windows (VR oder fpfc). Der Server zieht erst zum Schluss auf den Rootserver.
 
@@ -289,8 +293,35 @@ Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP 
 - [x] Wiederverbinden mit derselben User-ID ersetzt die alte Sitzung sofort
 - [x] Host-Option: Countdown-Länge, Ergebnisse überspringen · [x] Option „Noten der anderen ausblenden" (*Others' notes*)
 
+### Phase 10 – Stabilisierung, Sicherheit & Architektur-Hygiene (Audit 10.12.2026)
+- [x] Paket 1: Server-Korrektheit & Sicherheit (`RoundCoordinator` Quit/Failed-Timeout & Late-Joiner, `Room.RequestStart` Vote-Reihenfolge, `PUT /maps/{hash}` Auth/Limit/Kestrel-50-MB, `LevelRef.CustomLevelHash`-Validierung & Zip-Bomb-Schutz, `_reconnectHosts`-Leak & Host-Reclaim-Absicherung, `UdpTransport`-Loop)
+- [ ] Paket 2: Client-Stabilität & Lifecycle-Leaks (`SpectatorControlsViewController`, `MultiplayerSession`-Disconnect/`RunServerTask`, `RoundGameplayController`-Gate-Freeze, `XC.Core` Live-Toggle/Isolation/`XcConnection.PingMs`, Vanilla-UI-Aufräumen, `Game/V1_40_8`-Adapter-Fixes)
+- [ ] Paket 3: VR-Performance & Feinschliff (Zero-Alloc Float-Serialisierung, weniger Per-Frame-Allokationen, `Material`-Cleanup, `PerPlayerDifficulty` auf Bahnen, TMP-Rich-Text-Escaping)
+- [ ] Paket 4: Layout & Architektur (Regel-2-Kapselung für Multi-Version, `XC.LiteNetLib`-Referenz bereinigen, `.gitignore`/`.dockerignore`/Docker-Hardening, Skript-Härtung)
+- [ ] Paket 5: Doku-Konsolidierung (`docs/protocol.md`, `docs/game-hooks.md`, `AGENTS.md`, `docs/architecture.md`, `docs/version-matrix.md`, `CHANGELOG.md`)
+
+### Phase 11 – Einheitlicher Crossplay-Transport (Option A: ENet)
+- [ ] `third_party/enet/` + native Builds (Linux Server, Windows x64 PC, Android ARM64 Quest)
+- [ ] `XC.Server.Transport` und `XC.Core.Networking` auf ENet umstellen (inkl. 4. Kanal `Voice`)
+- [ ] Alle Unit-Tests, `XC.FakeClient` und 18 Harness-Szenarien auf ENet grün
+
+### Phase 12 – XC Voice Chat (`XC.Voice`, [`docs/features/voice-chat.md`](./docs/features/voice-chat.md))
+- [ ] `IXcRoomContext` in `XC.Core.Api` + Anbindung in `XC.Multiplayer`
+- [ ] Voice-Pakete in `XC.Protocol` + Voice-Relay in `XC.Server` + Tests & FakeClient-Audio-Bot
+- [ ] PC-Modul `src/XC.Voice/` (Opus, Mikrofon-Wahl, VAD, Mute-Toggle, Lobby-Code-Auto-Connect & Multiplayer-Only)
+
+### Phase 13 – PC-Port Beat Saber 1.44.1
+- [ ] Multi-Version-Build (`-p:GameVersion=1.40.8|1.44.1`) + `Game/V1_44_1/`-Adapter
+- [ ] `docs/game-hooks.md` und `docs/version-matrix.md` für 1.44.1 verifizieren
+
+### Phase 14 – Meta Quest (`1.40.8` → `1.45.3`, [`docs/quest-architecture.md`](./docs/quest-architecture.md))
+- [ ] Goldene Protokoll-Testvektoren (`protocol/vectors/`) + `quest/xc-protocol` (C++20 + CTest)
+- [ ] `quest/xc-core` (Scotland2, ENet, Config, XC-Menü)
+- [ ] `quest/xc-voice` (Opus + Oboe/AudioRecord, Crossplay-Test Quest ↔ PC)
+- [ ] `quest/xc-multiplayer` für `1.40.8`, danach Port auf `1.45.3`
+
 ### Später
-- Port auf 1.44.1 (neue Adapter `Game/V1_44_1`), weitere XC-Module, Steam-Ticket-Auth, Democracy-/Abstimmungs-Modus, Replays speichern (fällt aus dem Zuschauen fast gratis ab), Noten der anderen auf ihren Bahnen (braucht den Noten-Ereignis-Stream aus Phase 8 Stufe B).
+- Steam-Ticket-Auth, Democracy-/Abstimmungs-Erweiterungen, Replays speichern (fällt aus dem Zuschauen fast gratis ab), optionales 3D-Spatial-Audio im Multiplayer.
 
 ---
 

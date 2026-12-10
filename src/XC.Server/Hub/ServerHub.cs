@@ -43,7 +43,7 @@ namespace XC.Server.Hub
 
         // Host rights of replaced sessions, by user id (see ReplaceOlderSessionsOf).
         private const long ReconnectHostGraceMs = 60_000;
-        private readonly Dictionary<string, (Room Room, long UntilMs)> _reconnectHosts = new Dictionary<string, (Room, long)>();
+        private readonly Dictionary<string, (string RoomCode, long UntilMs)> _reconnectHosts = new Dictionary<string, (string, long)>();
 
         /// <summary>Creates the hub; called by DI.</summary>
         public ServerHub(IOptions<XcServerOptions> options, IServerClock clock, IPacketSink sink, ILoggerFactory loggerFactory)
@@ -84,6 +84,7 @@ namespace XC.Server.Hub
                     return;
                 }
 
+                CancelPendingUploadsOf(sessionId);
                 LeaveCurrentRoom(session, PlayerLeftReason.Disconnected);
                 _sessions.Remove(sessionId);
                 _logger.LogInformation("Session {SessionId} disconnected.", sessionId);
@@ -148,11 +149,21 @@ namespace XC.Server.Hub
                 }
 
                 _rooms.Tick(nowMs);
+                ExpireReconnectHosts(nowMs);
                 foreach ((string hash, IReadOnlyCollection<int> waiting) in _maps.Expire(nowMs))
                 {
                     _logger.LogInformation("Map share {Hash}: upload timed out.", hash);
                     NotifyMapShare(hash, waiting, available: false);
                 }
+            }
+        }
+
+        /// <summary>True if a PUT /maps/{hash}?token=… matches an active upload request (checked before reading the body).</summary>
+        public bool IsValidSharedMapUpload(string hash, string token)
+        {
+            lock (_gate)
+            {
+                return _maps.IsUploadTokenValid(hash.ToUpperInvariant(), token, _clock.NowMs);
             }
         }
 
@@ -351,7 +362,7 @@ namespace XC.Server.Hub
             ErrorCode? error = packet switch
             {
                 SetPlayerStatePacket p => room.SetPlayerState(id, p.IsReady, p.MapAvailability),
-                SelectLevelPacket p => room.SelectLevel(id, p.Selection),
+                SelectLevelPacket p => room.SelectLevel(id, p.Selection, nowMs),
                 RoomSettingsPacket p => room.UpdateSettings(id, p.Settings),
                 RoomRulesPacket p => room.UpdateRules(id, p.ForbiddenModIds),
                 SuggestPacket p => room.Suggest(id, p.Suggestion, nowMs),
@@ -364,7 +375,7 @@ namespace XC.Server.Hub
                 LevelLoadedPacket p => room.Round.OnLevelLoaded(id, p.Success, nowMs),
                 ScoreUpdatePacket p => room.Round.OnScore(id, p.Score),
                 LevelFinishedPacket p => room.Round.OnLevelFinished(id, p.Result, nowMs),
-                JoinRoundPacket _ => room.Round.OnJoinRound(id),
+                JoinRoundPacket _ => room.Round.OnJoinRound(id, nowMs),
                 PoseUpdatePacket p => room.RelayPose(id, p.Pose),
                 NoteEventsPacket p => room.Round.OnNoteEvents(id, p.Events),
                 RerollCodePacket _ => id != room.HostPlayerId ? ErrorCode.NotHost : _rooms.Reroll(room) ? (ErrorCode?)null : ErrorCode.Unknown,
@@ -431,7 +442,7 @@ namespace XC.Server.Hub
                 Room? room = old.RoomCode == null ? null : _rooms.Find(old.RoomCode);
                 if (room != null && room.HostPlayerId == old.SessionId)
                 {
-                    _reconnectHosts[userId] = (room, _clock.NowMs + ReconnectHostGraceMs);
+                    _reconnectHosts[userId] = (room.Code, _clock.NowMs + ReconnectHostGraceMs);
                 }
 
                 _logger.LogInformation("Session {Old}: replaced by session {New} (same user).", old.SessionId, session.SessionId);
@@ -439,10 +450,27 @@ namespace XC.Server.Hub
             }
         }
 
+        private void ExpireReconnectHosts(long nowMs)
+        {
+            foreach (string userId in _reconnectHosts.Where(kv => kv.Value.UntilMs <= nowMs).Select(kv => kv.Key).ToList())
+            {
+                _reconnectHosts.Remove(userId);
+            }
+        }
+
+        private void CancelPendingUploadsOf(int uploaderId)
+        {
+            foreach ((string hash, IReadOnlyCollection<int> waiting) in _maps.CancelUploadsByUploader(uploaderId))
+            {
+                _logger.LogInformation("Map share {Hash}: uploader {Uploader} left before completing upload.", hash, uploaderId);
+                NotifyMapShare(hash, waiting, available: false);
+            }
+        }
+
         private void HandleClientMods(PlayerSession session, ClientModsPacket mods)
         {
             session.ModIds.Clear();
-            session.ModIds.UnionWith(mods.ModIds);
+            session.ModIds.UnionWith(mods.ModIds.Select(id => id.Trim()).Where(id => id.Length > 0));
             if (session.RoomCode != null)
             {
                 _rooms.Find(session.RoomCode)?.ReevaluateRules();
@@ -471,10 +499,10 @@ namespace XC.Server.Hub
                 return;
             }
 
-            if (_reconnectHosts.TryGetValue(session.Info.UserId, out (Room Room, long UntilMs) reclaim))
+            if (_reconnectHosts.TryGetValue(session.Info.UserId, out (string RoomCode, long UntilMs) reclaim))
             {
                 _reconnectHosts.Remove(session.Info.UserId);
-                if (reclaim.Room == room && _clock.NowMs <= reclaim.UntilMs)
+                if (string.Equals(reclaim.RoomCode, room.Code, StringComparison.Ordinal) && _clock.NowMs <= reclaim.UntilMs)
                 {
                     room.ReclaimHost(session.SessionId);
                 }
@@ -488,6 +516,7 @@ namespace XC.Server.Hub
                 return;
             }
 
+            CancelPendingUploadsOf(session.SessionId);
             _rooms.Find(session.RoomCode)?.Remove(session.SessionId, reason, _clock.NowMs);
             session.RoomCode = null;
         }
