@@ -12,7 +12,7 @@
       <toggle-setting text='Public room' value='is-public' apply-on-change='true' bind-value='true'
                       hover-hint='Listed in the server browser; otherwise only joinable with the code' />
       <list-setting text='Players in the song' value='layout' options='layout-options' apply-on-change='true' bind-value='true'
-                    hover-hint='Lanes: own lanes beside you like the original multiplayer, flash red on misses. Gallery: the others stand behind you.' />
+                    hover-hint='Lanes: own lanes beside you with notes. Front: 50:50 front-left and front-right facing inward, no lanes or notes. Gallery: behind you.' />
       <list-setting text='Song choice' value='pick-mode' options='pick-mode-options' apply-on-change='true' bind-value='true'
                     hover-hint='Host picks · Vote: the most suggested song wins when the host starts · Round robin: players take turns · Random player: a random player picks each round' />
       <toggle-setting text='Own difficulty per player' value='per-player-difficulty' apply-on-change='true' bind-value='true'

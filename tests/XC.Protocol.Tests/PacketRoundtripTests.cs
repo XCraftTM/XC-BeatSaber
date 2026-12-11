@@ -150,5 +150,17 @@ namespace XC.Protocol.Tests
             Assert.Equal(PlayerLayout.Lanes, read.Settings.Layout);
             Assert.Equal(DifficultyMask.All, read.Difficulties);
         }
+
+        [Fact]
+        public void RoomSettings_FrontLayout_RoundtripsAndClamps()
+        {
+            var settings = new RoomSettings { Layout = PlayerLayout.Front };
+            RoomSettings clamped = settings.Clamped(2);
+            Assert.Equal(PlayerLayout.Front, clamped.Layout);
+
+            var packet = new RoomSettingsPacket { Settings = clamped };
+            var decoded = (RoomSettingsPacket)_serializer.Decode(_serializer.Encode(packet));
+            Assert.Equal(PlayerLayout.Front, decoded.Settings.Layout);
+        }
     }
 }

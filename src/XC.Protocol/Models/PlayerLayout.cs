@@ -14,5 +14,12 @@ namespace XC.Protocol.Models
 
         /// <summary>Spectator rows: the others stand behind on the left and right, without lanes.</summary>
         Gallery = 1,
+
+        /// <summary>
+        /// Front circle without lanes or notes: the other players stand 50:50 front-left and front-right
+        /// on a shared rigid circle with wide spacing, facing inward toward the centre so mutual gaze
+        /// aligns without mirroring.
+        /// </summary>
+        Front = 2,
     }
 }

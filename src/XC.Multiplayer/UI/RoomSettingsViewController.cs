@@ -24,6 +24,7 @@ namespace XC.Multiplayer.UI
         private static readonly Dictionary<PlayerLayout, string> LayoutNames = new Dictionary<PlayerLayout, string>
         {
             [PlayerLayout.Lanes] = "Lanes",
+            [PlayerLayout.Front] = "Front",
             [PlayerLayout.Gallery] = "Gallery",
         };
 

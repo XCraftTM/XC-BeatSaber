@@ -16,13 +16,13 @@ namespace XC.Multiplayer.Avatars
     /// menu and once in levels; each instance owns the avatars of its scene.
     /// </summary>
     /// <remarks>
-    /// Menu: ring around the player outside the menu screens, facing them. Level: the room's
-    /// <see cref="PlayerLayout"/> on one shared ring (<see cref="RingLayout"/>), with lanes in the Lanes layout.
+    /// Menu and level both use one shared rigid circle (<see cref="RingLayout"/>) so mutual
+    /// gaze aligns without mirroring. Menu: front circle behind the menu screens (never behind
+    /// the player). Level: the room's <see cref="PlayerLayout"/> (Lanes, Front or Gallery).
     /// </remarks>
     internal sealed class AvatarRenderer : XcModuleBehaviour<MultiplayerModule>, ITickable
     {
         private const float StalePoseSec = 3f;
-        private const float MenuRadiusMetres = 4f;
 
         // Players without avatar data (test bots, other clients) get a random game avatar after this.
         private const float RandomLookAfterSec = 1.5f;
@@ -30,10 +30,6 @@ namespace XC.Multiplayer.Avatars
         // Spectating (#3): the watched player stands in front-left, so the viewer sees
         // them from behind-right (PLAN.md #3).
         private static readonly Vector3 SpectateTargetAnchor = new Vector3(-0.6f, 0f, 1.1f);
-
-        // The menu screens cover roughly ±65° in front; avatars stand around the player
-        // outside of them, like the ring of the vanilla lobby.
-        private static readonly float[] MenuAnglesDeg = { -80f, 80f, -110f, 110f, -140f, 140f, 180f, -165f, 165f };
         private static readonly string[] ShaderCandidates = { "Custom/SimpleLit", "Custom/Glowing", "Unlit/Color", "Sprites/Default", "UI/Default" };
 
         private readonly MultiplayerSession _session;
@@ -242,16 +238,12 @@ namespace XC.Multiplayer.Avatars
 
             if (_inLevel)
             {
-                // One shared ring for everybody (see RingLayout), so mutual looks line up.
+                // One shared rigid ring for everybody (see RingLayout), so mutual looks line up.
                 return RingLayout.Anchor(room.Settings.Layout, _slotOrder, room.LocalPlayerId, playerId);
             }
 
-            float angle = MenuAnglesDeg[slot % MenuAnglesDeg.Length];
-            Quaternion around = Quaternion.Euler(0f, angle, 0f);
-            Vector3 position = around * new Vector3(0f, 0f, MenuRadiusMetres);
-
-            // Face the local player: their forward (+z) points back to the origin.
-            return (position, around * Quaternion.Euler(0f, 180f, 0f));
+            // Lobby: shared circle in front of the player behind the menu screens (never behind).
+            return RingLayout.LobbyAnchor(_slotOrder, room.LocalPlayerId, playerId);
         }
 
         /// <summary>Lanes layout: each remote player gets a lane that flashes red on misses.</summary>
