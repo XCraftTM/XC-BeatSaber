@@ -154,6 +154,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 SetLeftScreenViewController(_gameplaySetup, animationType);
                 _controls.ResetBoard();
                 SetRightScreenViewController(_playerList, animationType);
+                _rightTabBar.SetHost(_playerList.rectTransform);
                 SetBottomScreenViewController(null, animationType);
                 _controls.SetVisible(true);
                 _rightTabBar.SetVisible(true);
@@ -265,11 +266,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 titleBar,
                 FieldAccessor<LobbySetupViewController, Button>.Get(_lobbySetup, "_cancelGameUnreadyButton").GetComponent<UnityEngine.RectTransform>());
             _controls.SetVisible(false);
-            if (screenSystem?.rightScreen != null)
-            {
-                TextSegmentedControl? tabTemplate = FieldAccessor<GameplaySetupViewController, TextSegmentedControl>.Get(_gameplaySetup, "_selectionSegmentedControl");
-                _rightTabBar.AttachTo((UnityEngine.RectTransform)screenSystem.rightScreen.transform, _lobbySetup.gameObject, tabTemplate);
-            }
+            TextSegmentedControl? tabTemplate = FieldAccessor<GameplaySetupViewController, TextSegmentedControl>.Get(_gameplaySetup, "_selectionSegmentedControl");
+            _rightTabBar.AttachTo(_playerList.rectTransform, _lobbySetup.gameObject, tabTemplate);
 
             _multiplayerTab.AttachTo(_gameplaySetup);
             _multiplayerTab.ModSettingsRequested -= OpenModSettings;
@@ -430,6 +428,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                     SetRightScreenViewController(_roomSettings, ViewController.AnimationType.None);
                 }
 
+                _rightTabBar.SetVisible(false);
                 _roomSettings.Refresh();
             }
             else if (_controls.ShowsLeaderboard && selection != null && _presenter.ToBeatmapKey(selection.Level) is BeatmapKey key)
@@ -443,13 +442,26 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                     SetRightScreenViewController(_leaderboard, ViewController.AnimationType.None);
                     _log.Info($"Leaderboard shown for {selection.SongName}.");
                 }
+
+                _rightTabBar.SetHost(_leaderboard.rectTransform);
+                _rightTabBar.SetVisible(true);
             }
-            else if (rightScreenViewController != _playerList)
+            else
             {
-                _leaderboardLevel = string.Empty;
-                SetRightScreenViewController(_playerList, ViewController.AnimationType.None);
-                _presenter.Invalidate();
-                RefreshLobby();
+                if (rightScreenViewController != _playerList)
+                {
+                    _leaderboardLevel = string.Empty;
+                    SetRightScreenViewController(_playerList, ViewController.AnimationType.None);
+                    _rightTabBar.SetHost(_playerList.rectTransform);
+                    _rightTabBar.SetVisible(true);
+                    _presenter.Invalidate();
+                    RefreshLobby();
+                }
+                else
+                {
+                    _rightTabBar.SetHost(_playerList.rectTransform);
+                    _rightTabBar.SetVisible(true);
+                }
             }
 
             _rightTabBar.Refresh();

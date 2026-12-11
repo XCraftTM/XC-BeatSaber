@@ -6,24 +6,23 @@ using HMUI;
 using IPA.Utilities;
 using UnityEngine;
 using UnityEngine.UI;
-using VRUIControls;
 using XC.Multiplayer.Session;
 using Zenject;
 
 namespace XC.Multiplayer.UI
 {
     /// <summary>
-    /// Tab switcher ("Lobby" | "Global") anchored at the bottom of the right lobby screen
-    /// underneath the player list / leaderboard.
+    /// Tab switcher ("Lobby" | "Global") anchored at the bottom of the active right lobby
+    /// <see cref="ViewController"/> so Beat Saber's native <c>VRGraphicRaycaster</c> handles
+    /// all VR laser pointer hover, haptic, and click events cleanly.
     /// </summary>
     internal sealed class LobbyRightTabBar : ITickable
     {
-        private static readonly Vector2 OffsetFromBottom = new Vector2(0f, 0f);
+        private static readonly Vector2 OffsetFromBottom = new Vector2(0f, 1.5f);
         private static readonly Vector2 BarSize = new Vector2(64f, 8f);
 
         private readonly MultiplayerSession _session;
         private readonly LobbyControlsPanel _controls;
-        private readonly DiContainer _container;
 
         private GameObject? _root;
         private GameObject? _lobbyView;
@@ -33,56 +32,64 @@ namespace XC.Multiplayer.UI
         [UIComponent("tabs")]
         private TextSegmentedControl _tabs = null!;
 
-        public LobbyRightTabBar(MultiplayerSession session, LobbyControlsPanel controls, DiContainer container)
+        public LobbyRightTabBar(MultiplayerSession session, LobbyControlsPanel controls)
         {
             _session = session;
             _controls = controls;
-            _container = container;
         }
 
         [UIValue("tab-names")]
         private List<object> TabNames => new List<object> { "Lobby", "Global" };
 
         /// <summary>
-        /// Mounts the switcher once at the bottom of <paramref name="rightScreen"/>, styling it
+        /// Mounts the switcher once at the bottom of <paramref name="hostView"/>, styling it
         /// with the exact pill-tab prefabs from <paramref name="tabTemplate"/> (e.g. GameplaySetup's top tabs).
         /// </summary>
-        public void AttachTo(RectTransform rightScreen, GameObject lobbyView, TextSegmentedControl? tabTemplate)
+        public void AttachTo(RectTransform hostView, GameObject lobbyView, TextSegmentedControl? tabTemplate)
         {
             _lobbyView = lobbyView;
             if (_root != null)
             {
+                SetHost(hostView);
                 return;
             }
 
             _root = new GameObject("XcLobbyRightTabs", typeof(RectTransform));
-            _root.layer = 5; // UI
-            var rect = (RectTransform)_root.transform;
-            rect.SetParent(rightScreen, false);
-            rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0f);
-            rect.pivot = new Vector2(0.5f, 0f);
-            rect.anchoredPosition = OffsetFromBottom;
-            rect.sizeDelta = BarSize;
+            _root.layer = hostView.gameObject.layer;
             _root.AddComponent<LayoutElement>().ignoreLayout = true;
-
-            // RightScreen (HMUI.Screen) has no VRGraphicRaycaster of its own (only ViewControllers do).
-            // Give the tab bar its own Canvas + CurvedCanvasSettings + Zenject-injected VRGraphicRaycaster
-            // so VR laser pointers hover and click Lobby / Global reliably regardless of active right ViewController.
-            Canvas canvas = _root.AddComponent<Canvas>();
-            canvas.overrideSorting = true;
-            canvas.sortingOrder = 5;
-            CurvedCanvasSettings? parentCurve = rightScreen.GetComponentInParent<CurvedCanvasSettings>();
-            CurvedCanvasSettings curve = _root.AddComponent<CurvedCanvasSettings>();
-            if (parentCurve != null)
-            {
-                curve.SetRadius(parentCurve.radius);
-            }
-
-            _container.InstantiateComponent<VRGraphicRaycaster>(_root);
+            SetHost(hostView);
 
             BSMLParser.Instance.Parse(Utilities.GetResourceContent(typeof(LobbyRightTabBar).Assembly, "XC.Multiplayer.UI.LobbyRightTabBarView.bsml"), _root, this);
             ApplyTabStyle(tabTemplate);
+            _root.transform.SetAsLastSibling();
             _root.SetActive(false);
+        }
+
+        /// <summary>
+        /// Reparents the switcher onto the currently active right-screen <see cref="ViewController"/>
+        /// so it inherits that controller's native <c>Canvas</c>, <c>CurvedCanvasSettings</c>, and
+        /// <c>VRGraphicRaycaster</c>.
+        /// </summary>
+        public void SetHost(RectTransform hostView)
+        {
+            if (_root == null || hostView == null)
+            {
+                return;
+            }
+
+            var rect = (RectTransform)_root.transform;
+            if (rect.parent != hostView)
+            {
+                rect.SetParent(hostView, false);
+                rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0f);
+                rect.pivot = new Vector2(0.5f, 0f);
+                rect.anchoredPosition = OffsetFromBottom;
+                rect.sizeDelta = BarSize;
+                rect.localScale = Vector3.one;
+                rect.localRotation = Quaternion.identity;
+            }
+
+            rect.SetAsLastSibling();
         }
 
         private void ApplyTabStyle(TextSegmentedControl? template)
@@ -186,8 +193,13 @@ namespace XC.Multiplayer.UI
                 }
 
                 // Disable the "Global" cell until a level is selected.
-                Selectable[] cells = _tabs.GetComponentsInChildren<Selectable>(true);
-                if (cells.Length > 1)
+                IReadOnlyList<SegmentedControlCell> cells = _tabs.cells;
+                if (cells.Count > 0)
+                {
+                    cells[0].interactable = true;
+                }
+
+                if (cells.Count > 1)
                 {
                     cells[1].interactable = hasLevel;
                 }

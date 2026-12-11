@@ -1,11 +1,13 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using HMUI;
 using Newtonsoft.Json.Linq;
 using SiraUtil.Logging;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace XC.TestHarness.Commands
@@ -31,7 +33,7 @@ namespace XC.TestHarness.Commands
         /// <summary>Error text the runner recognizes as "try again shortly".</summary>
         public const string BusyMessage = "busy: UI transition in progress";
 
-        private static readonly string[] UiActions = { "click", "toggle", "set-string", "set-setting", "select-segment", "select-cell", "set-input", "select-level", "back", "click-cell-button" };
+        private static readonly string[] UiActions = { "click", "toggle", "set-string", "set-setting", "select-segment", "vr-click-segment", "select-cell", "set-input", "select-level", "back", "click-cell-button" };
 
         public JToken Execute(HarnessCommand command)
         {
@@ -57,6 +59,7 @@ namespace XC.TestHarness.Commands
             "set-string" => SetString(command),
             "set-setting" => SetSetting(command),
             "select-segment" => SelectSegment(command),
+            "vr-click-segment" => VrClickSegment(command),
             "select-cell" => SelectCell(command),
             "set-input" => SetInput(command),
             "select-level" => SelectLevel(command),
@@ -164,6 +167,130 @@ namespace XC.TestHarness.Commands
                     .GetField("didSelectCellEvent", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.GetValue(control);
                 handler?.DynamicInvoke(control, index);
                 return new JObject { ["selected"] = wanted, ["index"] = index };
+            }
+
+            throw new InvalidOperationException($"No visible segment '{wanted}'.");
+        }
+
+        /// <summary>
+        /// Simulates a real VR laser pointer raycast through <see cref="EventSystem.RaycastAll"/>
+        /// (running Beat Saber's active <c>VRGraphicRaycaster</c>s) at the target segmented-control cell,
+        /// verifying that the cell is actually hit and interactable before dispatching a real pointer click.
+        /// </summary>
+        private JObject VrClickSegment(HarnessCommand command)
+        {
+            string wanted = command.Text("text");
+            EventSystem? eventSystem = EventSystem.current;
+            if (eventSystem == null)
+            {
+                throw new InvalidOperationException("No active EventSystem for VR raycast.");
+            }
+
+            foreach (HMUI.TextSegmentedControl control in Resources.FindObjectsOfTypeAll<HMUI.TextSegmentedControl>().Where(c => c.isActiveAndEnabled && c.gameObject.activeInHierarchy))
+            {
+                foreach (HMUI.SegmentedControlCell cell in control.cells)
+                {
+                    if (cell == null || !cell.gameObject.activeInHierarchy)
+                    {
+                        continue;
+                    }
+
+                    TMPro.TMP_Text? label = cell.GetComponentInChildren<TMPro.TMP_Text>();
+                    if (label == null || !string.Equals(UiScanner.Clean(label.text), wanted, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (!cell.interactable)
+                    {
+                        throw new InvalidOperationException($"Segment '{wanted}' found but cell.interactable is false.");
+                    }
+
+                    var cellRect = (RectTransform)cell.transform;
+                    Vector3 flatWorld = cellRect.TransformPoint(cellRect.rect.center);
+                    Vector3 targetWorld = flatWorld;
+
+                    Canvas? canvas = cell.GetComponentInParent<Canvas>();
+                    if (canvas != null)
+                    {
+                        Canvas rootCanvas = canvas.rootCanvas;
+                        CurvedCanvasSettings? curve = canvas.GetComponent<CurvedCanvasSettings>() ?? rootCanvas.GetComponent<CurvedCanvasSettings>();
+                        if (curve != null && Math.Abs(curve.radius) >= 0.1f)
+                        {
+                            var rootRect = (RectTransform)rootCanvas.transform;
+                            float scaledRadius = curve.radius * rootRect.lossyScale.z;
+                            Vector3 inRoot = Quaternion.Inverse(rootRect.rotation) * (flatWorld - rootRect.position);
+                            float angle = inRoot.x / scaledRadius;
+                            Vector3 curvedLocal = new Vector3(
+                                scaledRadius * Mathf.Sin(angle),
+                                inRoot.y,
+                                scaledRadius * (Mathf.Cos(angle) - 1f));
+                            targetWorld = rootRect.rotation * curvedLocal + rootRect.position;
+                        }
+                    }
+
+                    Vector3 origin = new Vector3(0f, 1.4f, 0f);
+                    Vector3 direction = (targetWorld - origin).normalized;
+                    var pointer = new PointerEventData(eventSystem)
+                    {
+                        button = PointerEventData.InputButton.Left,
+                        pointerCurrentRaycast = new RaycastResult
+                        {
+                            worldPosition = origin,
+                            worldNormal = direction,
+                            depth = 10,
+                        },
+                    };
+
+                    var hits = new List<RaycastResult>();
+                    eventSystem.RaycastAll(pointer, hits);
+
+                    // Sort like VRInputModule (nearest distance, then highest sortingLayer, sortingOrder, depth).
+                    hits.Sort((a, b) =>
+                    {
+                        if (!Mathf.Approximately(a.distance, b.distance))
+                        {
+                            return a.distance.CompareTo(b.distance);
+                        }
+
+                        if (a.sortingLayer != b.sortingLayer)
+                        {
+                            return b.sortingLayer.CompareTo(a.sortingLayer);
+                        }
+
+                        if (a.sortingOrder != b.sortingOrder)
+                        {
+                            return b.sortingOrder.CompareTo(a.sortingOrder);
+                        }
+
+                        return b.depth.CompareTo(a.depth);
+                    });
+
+                    RaycastResult topHit = hits.FirstOrDefault(h => h.gameObject != null);
+                    if (topHit.gameObject == null)
+                    {
+                        throw new InvalidOperationException($"VR raycast toward '{wanted}' (world={targetWorld}, canvas={canvas?.name ?? "null"}) returned 0 hits.");
+                    }
+
+                    HMUI.SegmentedControlCell? hitCell = topHit.gameObject.GetComponentInParent<HMUI.SegmentedControlCell>();
+                    if (hitCell != cell)
+                    {
+                        string hitSummary = string.Join(", ", hits.Take(5).Select(h => $"{h.gameObject?.name}(mod={h.module?.GetType().Name},d={h.distance:F2},order={h.sortingOrder},depth={h.depth})"));
+                        throw new InvalidOperationException($"VR raycast toward '{wanted}' missed cell (top hit: '{topHit.gameObject.name}', hits: [{hitSummary}]).");
+                    }
+
+                    pointer.pointerCurrentRaycast = topHit;
+                    ExecuteEvents.Execute(cell.gameObject, pointer, ExecuteEvents.pointerEnterHandler);
+                    ExecuteEvents.Execute(cell.gameObject, pointer, ExecuteEvents.pointerClickHandler);
+                    ExecuteEvents.Execute(cell.gameObject, pointer, ExecuteEvents.pointerExitHandler);
+                    return new JObject
+                    {
+                        ["selected"] = wanted,
+                        ["index"] = cell.cellNumber,
+                        ["hitObject"] = topHit.gameObject.name,
+                        ["raycaster"] = topHit.module?.gameObject.name ?? string.Empty,
+                    };
+                }
             }
 
             throw new InvalidOperationException($"No visible segment '{wanted}'.");
