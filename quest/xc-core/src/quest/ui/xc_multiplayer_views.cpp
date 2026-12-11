@@ -334,7 +334,7 @@ constexpr std::string_view kPlayerListBsml = R"xml(
   </vertical>
 
   <vertical tags='players-scroll-box' bg='round-rect-panel' background-color='#000000' background-alpha='0.52'
-            pref-width='94' pref-height='56' />
+            pref-width='94' pref-height='46' />
 </vertical>
 )xml";
 

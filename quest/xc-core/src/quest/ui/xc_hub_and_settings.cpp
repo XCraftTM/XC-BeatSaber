@@ -15,21 +15,28 @@
 #include "GlobalNamespace/BeatmapKey.hpp"
 #include "GlobalNamespace/BeatmapLevel.hpp"
 #include "GlobalNamespace/BeatmapLevelPack.hpp"
+#include "GlobalNamespace/GameServerLobbyFlowCoordinator.hpp"
+#include "GlobalNamespace/GameplaySetupViewController.hpp"
 #include "GlobalNamespace/LevelSearchViewController.hpp"
 #include "GlobalNamespace/LevelSelectionFlowCoordinator.hpp"
 #include "GlobalNamespace/LevelSelectionNavigationController.hpp"
+#include "GlobalNamespace/LobbySetupViewController.hpp"
 #include "GlobalNamespace/MainFlowCoordinator.hpp"
 #include "GlobalNamespace/MultiplayerModeSelectionFlowCoordinator.hpp"
 #include "GlobalNamespace/MultiplayerModeSelectionViewController.hpp"
 #include "GlobalNamespace/PlatformLeaderboardViewController.hpp"
 #include "GlobalNamespace/PlayerDataModel.hpp"
+#include "GlobalNamespace/PlayerSettingsPanelController.hpp"
 #include "GlobalNamespace/SearchFilterParamsViewController.hpp"
 #include "GlobalNamespace/SelectLevelCategoryViewController.hpp"
 #include "GlobalNamespace/SelectModifiersViewController.hpp"
 #include "GlobalNamespace/ServerCodeEntryViewController.hpp"
 #include "GlobalNamespace/SoloFreePlayFlowCoordinator.hpp"
 #include "HMUI/FlowCoordinator.hpp"
+#include "HMUI/ScreenSystem.hpp"
+#include "HMUI/TitleViewController.hpp"
 #include "HMUI/ViewController.hpp"
+#include "System/Action.hpp"
 #include "System/Action_2.hpp"
 #include "System/Collections/Generic/IEnumerable_1.hpp"
 #include "System/Collections/Generic/IEnumerator_1.hpp"
@@ -47,6 +54,7 @@
 
 #include "quest/multiplayer_bridge.hpp"
 #include "quest/ui/bsml_helpers.hpp"
+#include "quest/ui/xc_native_lobby.hpp"
 #include "quest/voice_bridge.hpp"
 #include "xc/core/runtime.hpp"
 
@@ -78,14 +86,21 @@ SafePtrUnity<GlobalNamespace::MultiplayerModeSelectionViewController> gNativeMod
 SafePtrUnity<GlobalNamespace::ServerCodeEntryViewController> gNativeCodeEntry;
 SafePtrUnity<GlobalNamespace::SelectModifiersViewController> gNativeModifiers;
 SafePtrUnity<GlobalNamespace::PlatformLeaderboardViewController> gNativeLeaderboard;
+SafePtrUnity<GlobalNamespace::LobbySetupViewController> gNativeLobbySetup;
+SafePtrUnity<GlobalNamespace::GameplaySetupViewController> gNativeGameplaySetup;
 
 // Keep exact delegate handles so we unsubscribe cleanly on DidDeactivate!
 SafePtr<System::Action_2<UnityW<GlobalNamespace::MultiplayerModeSelectionViewController>,
                          GlobalNamespace::MultiplayerModeSelectionViewController_MenuButton>> gModeSelectDelegate;
 SafePtr<System::Action_2<bool, StringW>> gCodeEntryDelegate;
+SafePtr<System::Action> gLobbySelectBeatmapDel;
+SafePtr<System::Action> gLobbySelectModsDel;
+SafePtr<System::Action> gLobbyStartReadyDel;
+SafePtr<System::Action> gLobbyCancelUnreadyDel;
 bool gNativeEventsSubscribed = false;
 
 XcPage gCurrentPage = XcPage::Hub;
+XcPage gMpSettingsReturnPage = XcPage::Hub;
 bool gFlowActive = false;
 bool gLobbyShowingLeaderboard = false;
 std::string gLastLeaderboardKey;
@@ -253,11 +268,22 @@ void resolveNativeViews() noexcept {
             if (!gNativeCodeEntry.isAlive() && mpFlow->_serverCodeEntryViewController) {
                 gNativeCodeEntry = mpFlow->_serverCodeEntryViewController.ptr();
             }
+            if (mpFlow->_gameServerLobbyFlowCoordinator) {
+                auto* lobbyFlow = mpFlow->_gameServerLobbyFlowCoordinator.ptr();
+                if (!gNativeLobbySetup.isAlive() && lobbyFlow->_lobbySetupViewController) {
+                    gNativeLobbySetup = lobbyFlow->_lobbySetupViewController.ptr();
+                }
+                if (!gNativeGameplaySetup.isAlive() && lobbyFlow->_gameplaySetupViewController) {
+                    gNativeGameplaySetup = lobbyFlow->_gameplaySetupViewController.ptr();
+                }
+            }
         }
         if (!gNativeModeSelect.isAlive()) gNativeModeSelect = findSceneObject<GlobalNamespace::MultiplayerModeSelectionViewController>();
         if (!gNativeCodeEntry.isAlive()) gNativeCodeEntry = findSceneObject<GlobalNamespace::ServerCodeEntryViewController>();
         if (!gNativeModifiers.isAlive()) gNativeModifiers = findSceneObject<GlobalNamespace::SelectModifiersViewController>();
         if (!gNativeLeaderboard.isAlive()) gNativeLeaderboard = findSceneObject<GlobalNamespace::PlatformLeaderboardViewController>();
+        if (!gNativeLobbySetup.isAlive()) gNativeLobbySetup = findSceneObject<GlobalNamespace::LobbySetupViewController>();
+        if (!gNativeGameplaySetup.isAlive()) gNativeGameplaySetup = findSceneObject<GlobalNamespace::GameplaySetupViewController>();
     } catch (const std::exception& e) {
         UiLog.warn("resolveNativeViews exception: {}", e.what());
     } catch (...) {
@@ -347,6 +373,53 @@ void subscribeNativeDelegates(bool on) noexcept {
                 gCodeEntryDelegate = del;
                 gNativeCodeEntry->add_didFinishEvent(del);
             }
+
+            if (gNativeLobbySetup.isAlive()) {
+                auto* beatmapDel = custom_types::MakeDelegate<System::Action*>(
+                    std::function<void()>([]() {
+                        openNativeSongSelector();
+                    }));
+                auto* modsDel = custom_types::MakeDelegate<System::Action*>(
+                    std::function<void()>([]() {
+                        auto snap = MultiplayerBridge::instance().roomSnapshot();
+                        if (snap.inRoom && snap.phase == xc::protocol::RoomPhase::Lobby) {
+                            navigateTo(XcPage::MpModifiers);
+                        }
+                    }));
+                auto* startReadyDel = custom_types::MakeDelegate<System::Action*>(
+                    std::function<void()>([]() {
+                        auto snap = MultiplayerBridge::instance().roomSnapshot();
+                        if (!snap.inRoom) return;
+                        if (snap.isHost()) {
+                            MultiplayerBridge::instance().startRound(true);
+                        } else {
+                            if (!snap.localPlayer() || !snap.localPlayer()->isReady) {
+                                MultiplayerBridge::instance().toggleReady();
+                            }
+                        }
+                    }));
+                auto* cancelUnreadyDel = custom_types::MakeDelegate<System::Action*>(
+                    std::function<void()>([]() {
+                        auto snap = MultiplayerBridge::instance().roomSnapshot();
+                        if (!snap.inRoom) return;
+                        if (snap.isHost() &&
+                            (snap.phase == xc::protocol::RoomPhase::Playing || snap.phase == xc::protocol::RoomPhase::Loading)) {
+                            MultiplayerBridge::instance().stopRound();
+                        } else if (snap.isHost() && snap.startStage != xc::protocol::StartStage::None) {
+                            MultiplayerBridge::instance().cancelStart();
+                        } else if (snap.localPlayer() && snap.localPlayer()->isReady) {
+                            MultiplayerBridge::instance().toggleReady();
+                        }
+                    }));
+                gLobbySelectBeatmapDel = beatmapDel;
+                gLobbySelectModsDel = modsDel;
+                gLobbyStartReadyDel = startReadyDel;
+                gLobbyCancelUnreadyDel = cancelUnreadyDel;
+                gNativeLobbySetup->add_selectBeatmapEvent(beatmapDel);
+                gNativeLobbySetup->add_selectModifiersEvent(modsDel);
+                gNativeLobbySetup->add_startGameOrReadyEvent(startReadyDel);
+                gNativeLobbySetup->add_cancelGameOrUnreadyEvent(cancelUnreadyDel);
+            }
             gNativeEventsSubscribed = true;
         } else {
             if (gNativeModeSelect.isAlive() && gModeSelectDelegate.isHandleValid() && gModeSelectDelegate.ptr()) {
@@ -355,9 +428,24 @@ void subscribeNativeDelegates(bool on) noexcept {
             if (gNativeCodeEntry.isAlive() && gCodeEntryDelegate.isHandleValid() && gCodeEntryDelegate.ptr()) {
                 gNativeCodeEntry->remove_didFinishEvent(gCodeEntryDelegate.ptr());
             }
+            if (gNativeLobbySetup.isAlive()) {
+                if (gLobbySelectBeatmapDel.isHandleValid() && gLobbySelectBeatmapDel.ptr())
+                    gNativeLobbySetup->remove_selectBeatmapEvent(gLobbySelectBeatmapDel.ptr());
+                if (gLobbySelectModsDel.isHandleValid() && gLobbySelectModsDel.ptr())
+                    gNativeLobbySetup->remove_selectModifiersEvent(gLobbySelectModsDel.ptr());
+                if (gLobbyStartReadyDel.isHandleValid() && gLobbyStartReadyDel.ptr())
+                    gNativeLobbySetup->remove_startGameOrReadyEvent(gLobbyStartReadyDel.ptr());
+                if (gLobbyCancelUnreadyDel.isHandleValid() && gLobbyCancelUnreadyDel.ptr())
+                    gNativeLobbySetup->remove_cancelGameOrUnreadyEvent(gLobbyCancelUnreadyDel.ptr());
+            }
+            NativeLobbyUi::instance().setActive(false);
             configureModeSelectionForXc(false);
             gModeSelectDelegate = nullptr;
             gCodeEntryDelegate = nullptr;
+            gLobbySelectBeatmapDel = nullptr;
+            gLobbySelectModsDel = nullptr;
+            gLobbyStartReadyDel = nullptr;
+            gLobbyCancelUnreadyDel = nullptr;
             gNativeEventsSubscribed = false;
         }
     } catch (const std::exception& e) {
@@ -464,7 +552,57 @@ std::string buildLobbyTitle(const xc::multiplayer::RoomSnapshot& snap) {
     if (!snap.inRoom) return "<color=#00E5FF>XC</color> Multiplayer";
     const char* phase = snap.phase == xc::protocol::RoomPhase::Playing ? "Playing"
                         : (snap.phase == xc::protocol::RoomPhase::Loading ? "Loading" : "Lobby");
-    return "<color=#00E5FF>XC</color> Multiplayer · " + snap.roomCode + " · " + phase;
+    std::string codePart;
+    if (snap.kind != xc::protocol::RoomKind::QuickPlay && NativeLobbyUi::instance().isCodeVisible()) {
+        codePart = " · " + snap.roomCode;
+    }
+    return "<color=#00E5FF>XC</color> Multiplayer" + codePart + " · " + phase;
+}
+
+void setRightScreenTab(bool showLeaderboard) noexcept {
+    try {
+        if (!gFlow.isAlive() || !gFlowActive || gCurrentPage != XcPage::MpLobby) return;
+        auto snap = MultiplayerBridge::instance().roomSnapshot();
+        if (showLeaderboard && gNativeLeaderboard.isAlive() && snap.selection.has_value()) {
+            gLobbyShowingLeaderboard = true;
+            gLastLeaderboardKey.clear();
+            updateLeaderboardForSelection(snap);
+            gFlow->SetRightScreenViewController(gNativeLeaderboard.ptr(), HMUI::ViewController_AnimationType::None);
+            NativeLobbyUi::instance().setRightTabHost(gNativeLeaderboard.ptr(), true);
+        } else {
+            gLobbyShowingLeaderboard = false;
+            gFlow->SetRightScreenViewController(gPlayerListVc.ptr(), HMUI::ViewController_AnimationType::None);
+            NativeLobbyUi::instance().setRightTabHost(gPlayerListVc.ptr(), false);
+        }
+        refreshActiveViews();
+    } catch (...) {
+    }
+}
+
+void ensureNativeLobbyAttached(XCQuestUI::XcMainFlowCoordinator* flow) noexcept {
+    try {
+        if (!flow || !gNativeLobbySetup.isAlive() || !gNativeGameplaySetup.isAlive()) return;
+        HMUI::TitleViewController* titleVc = nullptr;
+        if (flow->_screenSystem) {
+            titleVc = flow->_screenSystem->get_titleViewController().ptr();
+        }
+        NativeLobbyUi::instance().attach(
+            gNativeLobbySetup.ptr(),
+            gNativeGameplaySetup.ptr(),
+            gNativeLeaderboard.ptr(),
+            titleVc,
+            []() {
+                gMpSettingsReturnPage = XcPage::MpLobby;
+                navigateTo(XcPage::MpSettings);
+            },
+            [](bool showBoard) {
+                setRightScreenTab(showBoard);
+            },
+            []() {
+                refreshActiveViews();
+            });
+    } catch (...) {
+    }
 }
 
 void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool initial) noexcept {
@@ -478,6 +616,11 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
     std::string title = "XC";
 
     auto snap = MultiplayerBridge::instance().roomSnapshot();
+    const bool useNativeLobby = gNativeLobbySetup.isAlive() && gNativeGameplaySetup.isAlive();
+
+    if (page != XcPage::MpLobby) {
+        NativeLobbyUi::instance().setActive(false);
+    }
 
     switch (page) {
         case XcPage::Hub:
@@ -511,8 +654,17 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
             break;
         case XcPage::MpLobby:
             title = buildLobbyTitle(snap);
-            center = gLobbyCenterVc.ptr();
-            left = gRoomSettingsVc.ptr();
+            if (useNativeLobby) {
+                ensureNativeLobbyAttached(flow);
+                gNativeGameplaySetup->Setup(
+                    false, false, true, true,
+                    GlobalNamespace::PlayerSettingsPanelController_PlayerSettingsPanelLayout::Multiplayer);
+                center = gNativeLobbySetup.ptr();
+                left = gNativeGameplaySetup.ptr();
+            } else {
+                center = gLobbyCenterVc.ptr();
+                left = gRoomSettingsVc.ptr();
+            }
             if (gLobbyShowingLeaderboard && gNativeLeaderboard.isAlive() && snap.selection.has_value()) {
                 updateLeaderboardForSelection(snap);
                 right = gNativeLeaderboard.ptr();
@@ -529,7 +681,8 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
                 gNativeModifiers->Setup(toGameModifiers(flags, speed));
                 center = gNativeModifiers.ptr();
             } else {
-                center = gLobbyCenterVc.ptr();
+                center = useNativeLobby ? static_cast<HMUI::ViewController*>(gNativeLobbySetup.ptr())
+                                        : static_cast<HMUI::ViewController*>(gLobbyCenterVc.ptr());
             }
             break;
     }
@@ -550,6 +703,13 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
             flow->ReplaceTopViewController(center, nullptr, HMUI::ViewController_AnimationType::In,
                                            HMUI::ViewController_AnimationDirection::Horizontal);
         }
+    }
+
+    if (page == XcPage::MpLobby && useNativeLobby) {
+        NativeLobbyUi::instance().invalidate();
+        NativeLobbyUi::instance().setActive(true, right);
+        NativeLobbyUi::instance().setRightTabHost(right, gLobbyShowingLeaderboard);
+        NativeLobbyUi::instance().refresh(snap);
     }
 }
 
@@ -671,21 +831,7 @@ void openNativeSongSelector() noexcept {
 }
 
 void toggleLobbyRightLeaderboard() noexcept {
-    try {
-        if (!gFlow.isAlive() || !gFlowActive || gCurrentPage != XcPage::MpLobby) return;
-        auto snap = MultiplayerBridge::instance().roomSnapshot();
-        if (!gLobbyShowingLeaderboard && gNativeLeaderboard.isAlive() && snap.selection.has_value()) {
-            gLobbyShowingLeaderboard = true;
-            gLastLeaderboardKey.clear();
-            updateLeaderboardForSelection(snap);
-            gFlow->SetRightScreenViewController(gNativeLeaderboard.ptr(), HMUI::ViewController_AnimationType::None);
-        } else {
-            gLobbyShowingLeaderboard = false;
-            gFlow->SetRightScreenViewController(gPlayerListVc.ptr(), HMUI::ViewController_AnimationType::None);
-        }
-        refreshActiveViews();
-    } catch (...) {
-    }
+    setRightScreenTab(!gLobbyShowingLeaderboard);
 }
 
 bool isShowingLobbyLeaderboard() noexcept {
@@ -708,6 +854,7 @@ void refreshActiveViews() noexcept {
 
         if (gCurrentPage == XcPage::MpLobby) {
             gFlow->SetTitle(buildLobbyTitle(snap), HMUI::ViewController_AnimationType::None);
+            NativeLobbyUi::instance().refresh(snap);
             if (gLobbyShowingLeaderboard) {
                 updateLeaderboardForSelection(snap);
             }
@@ -735,11 +882,13 @@ void tickUiMainThread() noexcept {
 
 void resetAllUiHandles() noexcept {
     subscribeNativeDelegates(false);
+    NativeLobbyUi::instance().resetHandles();
     resetMultiplayerViewsHandles();
     gFlowActive = false;
     gLobbyShowingLeaderboard = false;
     gLastLeaderboardKey.clear();
     gCurrentPage = XcPage::Hub;
+    gMpSettingsReturnPage = XcPage::Hub;
 
     gFlow = nullptr;
     gSongSelectFlow = nullptr;
@@ -755,6 +904,8 @@ void resetAllUiHandles() noexcept {
     gNativeCodeEntry = nullptr;
     gNativeModifiers = nullptr;
     gNativeLeaderboard = nullptr;
+    gNativeLobbySetup = nullptr;
+    gNativeGameplaySetup = nullptr;
 
     gHubMpStatus = nullptr;
     gHubVoiceStatus = nullptr;
@@ -955,13 +1106,20 @@ void XCQuestUI::XcMainFlowCoordinator::BackButtonWasPressed(HMUI::ViewController
             case XcPage::MpBrowser:
                 navigateTo(XcPage::MpHome);
                 return;
-            case XcPage::MpLobby:
+            case XcPage::MpLobby: {
+                auto snap = xc::quest::MultiplayerBridge::instance().roomSnapshot();
+                if (snap.startStage == xc::protocol::StartStage::Countdown) {
+                    return;  // Match starting in seconds; match vanilla/PC behavior
+                }
                 xc::quest::MultiplayerBridge::instance().leaveRoom();
                 navigateTo(XcPage::MpHome);
                 return;
+            }
+            case XcPage::MpSettings:
+                navigateTo(gMpSettingsReturnPage);
+                return;
             case XcPage::MpHome:
             case XcPage::VoiceSettings:
-            case XcPage::MpSettings:
                 navigateTo(XcPage::Hub);
                 return;
             case XcPage::Hub:
@@ -1000,6 +1158,7 @@ void XCQuestUI::XcModuleListViewController::DidActivate(bool firstActivation, bo
                 navigateTo(snap.inRoom ? XcPage::MpLobby : XcPage::MpHome);
             });
             bindButton(parser, "hub-mp-gear", []() {
+                gMpSettingsReturnPage = XcPage::Hub;
                 navigateTo(XcPage::MpSettings);
             });
             bindButton(parser, "hub-voice-gear", []() {
