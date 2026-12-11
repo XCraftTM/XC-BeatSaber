@@ -13,3 +13,13 @@ publish/
 __pycache__/
 *.pyc
 .DS_Store
+
+# Quest C++ / QPM / CMake build artifacts
+quest/**/build/
+quest/**/build-*/
+quest/**/extern/
+quest/**/qpm_defines.cmake
+quest/**/extern.cmake
+quest/**/mod.json
+quest/**/*.qmod
+compile_commands.json
