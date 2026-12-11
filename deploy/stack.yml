@@ -1,0 +1,36 @@
+# XC.Server from the published GHCR image: paste this into a Portainer stack or run
+#   docker compose -f deploy/stack.yml up -d
+# Nothing to clone or build. See docs/server-operations.md for reverse proxy and firewall setup.
+#
+# Ports:
+# - 5180/tcp (REST): kept private; publish via Nginx Proxy Manager (HTTPS) with:
+#     client_max_body_size 60m;
+#   If NPM runs in Docker bridge mode, set XC_HTTP_BIND=172.17.0.1 (or attach NPM's network).
+# - 7650/udp (ENet multiplayer + voice): open directly in the firewall (DNS-only, no Cloudflare proxy).
+services:
+  xc-server:
+    image: ghcr.io/xcrafttm/xc-server:latest
+    container_name: xc-server
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      - "${XC_HTTP_BIND:-127.0.0.1}:5180:5180/tcp"
+      - "7650:7650/udp"
+    environment:
+      # Behind the reverse proxy, client IP comes from X-Forwarded-For (POST /rooms rate limit).
+      XcServer__TrustForwardedHeaders: "true"
+      # Set if the public UDP port differs from 7650 (port forwarding).
+      XcServer__PublicUdpPort: "${XC_PUBLIC_UDP_PORT:-0}"

@@ -4,9 +4,12 @@
 | Port | Protokoll | Zweck | Freigabe |
 |---|---|---|---|
 | 5180 | TCP/HTTP | REST (`/status`, `/rooms`) | **nur** über den Reverse-Proxy (HTTPS) |
-| 7650 | UDP | Echtzeit (LiteNetLib) | direkt im Router/Firewall freigeben |
+| 7650 | UDP | Echtzeit (ENet: Multiplayer + Voice) | direkt im Router/Firewall freigegeben (DNS-Only, kein Cloudflare-Proxy) |
 
 Auf dem Rootserver (Stand 25.11.2026) sind 5180/tcp und 7650/udp frei.
+
+## Portainer / GHCR (empfohlen für den Rootserver)
+Der GitHub-Actions-Workflow `.github/workflows/server-image.yml` baut automatisch `ghcr.io/xcrafttm/xc-server:latest` (öffentlich ohne Login pullbar). Einfach [`deploy/stack.yml`](../deploy/stack.yml) in Portainer als Stack einfügen (falls Nginx Proxy Manager im Docker-Bridge-Netz läuft, `XC_HTTP_BIND=172.17.0.1` setzen oder das Proxy-Netz anhängen).
 
 ## Konfiguration
 `src/XC.Server/appsettings.json`, Abschnitt `XcServer`. Jeder Wert lässt sich per Umgebungsvariable überschreiben, z. B. `XcServer__UdpPort=7650`.
