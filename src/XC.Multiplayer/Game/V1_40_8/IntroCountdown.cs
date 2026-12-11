@@ -350,9 +350,9 @@ namespace XC.Multiplayer.Game.V1_40_8
                 return false;
             }
 
-            // Place cleanly above the highway and in front of the distant arena rings.
-            instance.transform.SetPositionAndRotation(new Vector3(0f, 4.2f, 19f), Quaternion.identity);
-            instance.transform.localScale = Vector3.one * 0.75f;
+            // Closer to the player at eye-friendly height, scaled down so it stays crisp and never oversized.
+            instance.transform.SetPositionAndRotation(new Vector3(0f, 2.45f, 9.5f), Quaternion.identity);
+            instance.transform.localScale = Vector3.one * 0.30f;
             foreach (Transform t in instance.GetComponentsInChildren<Transform>(true))
             {
                 t.gameObject.layer = 0;
@@ -400,7 +400,7 @@ namespace XC.Multiplayer.Game.V1_40_8
             private const float AppearSec = 0.25f;
             private const float HoldSec = 0.55f;
             private const float FadeSec = 0.45f;
-            private const float LayerSplitMetres = 1.6f;
+            private const float LayerSplitMetres = 0.75f;
 
             public void Run(Transform[] groups, AudioSource? audio, AudioClip? buildUpClip, AudioClip?[] phaseClips, float totalSeconds)
             {

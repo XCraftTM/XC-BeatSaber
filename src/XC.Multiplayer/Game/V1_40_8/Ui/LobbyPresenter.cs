@@ -27,6 +27,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private readonly XcLobbyPlayersDataModel _playersModel = new XcLobbyPlayersDataModel();
         private string _lastSignature = string.Empty;
         private bool? _setupAsHost;
+        private string? _defaultCancelLabel;
 
         public LobbyPresenter(LobbySetupViewController lobby, ServerPlayerListViewController playerList, BeatmapCharacteristicCollection characteristics, ILevelInfoSource levels)
         {
@@ -69,15 +70,32 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 : CannotStartGameReason.None);
             _lobby.SetPlayersMissingLevelText(MissingLevelText(room));
 
-            // Keep Beat Saber's native CANCEL button in the exact START button slot clickable for the host
-            // during WaitingForMaps and Countdown (it fires cancelGameOrUnreadyEvent -> CancelStart).
-            if (room.IsHost && room.Phase == RoomPhase.Lobby && room.StartStage != StartStage.None)
+            // Keep Beat Saber's native CANCEL button in the exact START button slot clickable for the host:
+            // - during WaitingForMaps / Countdown -> "CANCEL" (fires CancelStart)
+            // - while a round is Loading or Playing -> "END ROUND" (fires StopRound for everyone)
+            Button startButton = FieldAccessor<LobbySetupViewController, Button>.Get(_lobby, "_startGameReadyButton");
+            Button cancelButton = FieldAccessor<LobbySetupViewController, Button>.Get(_lobby, "_cancelGameUnreadyButton");
+            TMPro.TMP_Text? cancelLabel = cancelButton != null ? cancelButton.GetComponentInChildren<TMPro.TMP_Text>(true) : null;
+            if (cancelLabel != null && _defaultCancelLabel == null && !string.IsNullOrEmpty(cancelLabel.text))
             {
-                Button startButton = FieldAccessor<LobbySetupViewController, Button>.Get(_lobby, "_startGameReadyButton");
-                Button cancelButton = FieldAccessor<LobbySetupViewController, Button>.Get(_lobby, "_cancelGameUnreadyButton");
+                _defaultCancelLabel = cancelLabel.text;
+            }
+
+            bool hostCanCancelStart = room.IsHost && room.Phase == RoomPhase.Lobby && room.StartStage != StartStage.None;
+            bool hostCanEndRound = room.IsHost && (room.Phase == RoomPhase.Playing || room.Phase == RoomPhase.Loading);
+            if ((hostCanCancelStart || hostCanEndRound) && cancelButton != null)
+            {
                 startButton.gameObject.SetActive(false);
                 cancelButton.gameObject.SetActive(true);
                 cancelButton.interactable = true;
+                if (cancelLabel != null)
+                {
+                    cancelLabel.text = hostCanEndRound ? "END ROUND" : (_defaultCancelLabel ?? "CANCEL");
+                }
+            }
+            else if (cancelLabel != null && _defaultCancelLabel != null && cancelLabel.text != _defaultCancelLabel)
+            {
+                cancelLabel.text = _defaultCancelLabel;
             }
 
             RefreshPlayerList(room);

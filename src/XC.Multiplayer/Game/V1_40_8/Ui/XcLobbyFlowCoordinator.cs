@@ -259,7 +259,11 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
 
             UnityEngine.RectTransform? titleBar = screenSystem?.titleViewController?.rectTransform;
-            _controls.AttachTo(_lobbySetup.rectTransform, FieldAccessor<LobbySetupViewController, Button>.Get(_lobbySetup, "_startGameReadyButton").GetComponent<UnityEngine.RectTransform>(), titleBar);
+            _controls.AttachTo(
+                _lobbySetup.rectTransform,
+                FieldAccessor<LobbySetupViewController, Button>.Get(_lobbySetup, "_startGameReadyButton").GetComponent<UnityEngine.RectTransform>(),
+                titleBar,
+                FieldAccessor<LobbySetupViewController, Button>.Get(_lobbySetup, "_cancelGameUnreadyButton").GetComponent<UnityEngine.RectTransform>());
             _controls.SetVisible(false);
             if (screenSystem?.rightScreen != null)
             {
@@ -819,7 +823,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         private void OnUnready()
         {
-            if (_session.Room?.IsHost == true && _session.Room.StartStage != StartStage.None)
+            if (_session.Room?.IsHost == true
+                && (_session.Room.Phase == RoomPhase.Playing || _session.Room.Phase == RoomPhase.Loading))
+            {
+                _session.StopRound();
+            }
+            else if (_session.Room?.IsHost == true && _session.Room.StartStage != StartStage.None)
             {
                 _session.CancelStart();
             }

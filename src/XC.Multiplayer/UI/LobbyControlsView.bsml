@@ -6,10 +6,9 @@
     <text text='~status-text' font-size='3.2' align='Center' word-wrapping='true' overflow-mode='Ellipsis' pref-width='90' />
   </horizontal>
 
-  <!-- Running round: jump in (#6), watch (#3), or host end-round for everyone -->
-  <horizontal spacing='2' child-expand-width='false' child-align='MiddleCenter' active='~has-running-controls' pref-height='7'>
+  <!-- Running round: jump in (#6) or watch (#3); host End Round lives in Beat Saber's native main button slot -->
+  <horizontal spacing='2' child-expand-width='false' child-align='MiddleCenter' active='~can-join-round' pref-height='7'>
     <button text='Join' active='~can-join-round' on-click='join-round' pref-width='24' pref-height='7' hover-hint='Join the running song at the current position (no leaderboard upload)' />
     <button text='Watch' active='~can-join-round' on-click='spectate' pref-width='24' pref-height='7' hover-hint='Watch a player of the running song' />
-    <button text='End Round' active='~can-stop-round' on-click='stop-round' pref-width='30' pref-height='7' hover-hint='End the running level for all players and return everyone to the lobby' />
   </horizontal>
 </vertical>

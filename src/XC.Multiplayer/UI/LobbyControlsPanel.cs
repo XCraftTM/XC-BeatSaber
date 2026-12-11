@@ -46,6 +46,7 @@ namespace XC.Multiplayer.UI
         private GameObject? _root;
         private GameObject? _icons;
         private RectTransform? _placeBelow;
+        private RectTransform? _placeBelowFallback;
         private bool _visible;
         private bool _codeVisible;
         private float _nextStatusRefresh;
@@ -195,9 +196,10 @@ namespace XC.Multiplayer.UI
         /// Builds the center panel inside <paramref name="lobbyView"/> below <paramref name="placeBelow"/>
         /// and attaches the 3 quick icon buttons directly onto <paramref name="titleBar"/> (TopScreen).
         /// </summary>
-        public void AttachTo(RectTransform lobbyView, RectTransform placeBelow, RectTransform? titleBar)
+        public void AttachTo(RectTransform lobbyView, RectTransform placeBelow, RectTransform? titleBar, RectTransform? placeBelowFallback = null)
         {
             _placeBelow = placeBelow;
+            _placeBelowFallback = placeBelowFallback;
             if (_root != null)
             {
                 return;
@@ -278,14 +280,19 @@ namespace XC.Multiplayer.UI
         /// </summary>
         private void Place()
         {
-            if (_root == null || _placeBelow == null || !_placeBelow.gameObject.activeInHierarchy || _placeBelow.rect.height <= 0f)
+            RectTransform? anchor = (_placeBelow != null && _placeBelow.gameObject.activeInHierarchy && _placeBelow.rect.height > 0f)
+                ? _placeBelow
+                : (_placeBelowFallback != null && _placeBelowFallback.gameObject.activeInHierarchy && _placeBelowFallback.rect.height > 0f)
+                    ? _placeBelowFallback
+                    : null;
+            if (_root == null || anchor == null)
             {
                 return;
             }
 
             var rect = (RectTransform)_root.transform;
             var parent = (RectTransform)rect.parent;
-            Vector3 bottom = parent.InverseTransformPoint(_placeBelow.TransformPoint(new Vector3(_placeBelow.rect.center.x, _placeBelow.rect.yMin, 0f)));
+            Vector3 bottom = parent.InverseTransformPoint(anchor.TransformPoint(new Vector3(anchor.rect.center.x, anchor.rect.yMin, 0f)));
             rect.localPosition = new Vector3(0f, bottom.y - GapBelowStartUnits, 0f);
         }
 
