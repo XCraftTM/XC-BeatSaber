@@ -83,6 +83,14 @@ namespace XC.Protocol.Tests
                         p.ForbiddenModIds.Add(S(ProtocolInfo.MaxModIdLength, "IntroSkip"));
                     }
 
+                    if (p.Selection != null)
+                    {
+                        for (int i = 0; i < N(LevelSelection.MaxRequiredCapabilities, 2); i++)
+                        {
+                            p.Selection.RequiredCapabilities.Add(S(LevelSelection.MaxCapabilityLength, i == 0 ? "Chroma" : "Noodle Extensions"));
+                        }
+                    }
+
                     return p;
                 }
 
@@ -97,7 +105,15 @@ namespace XC.Protocol.Tests
                 case PacketId.PlayerStateChanged:
                     return new PlayerStateChangedPacket { PlayerId = 5, IsReady = true, MapAvailability = MapAvailability.Downloading, ViolatesRules = true };
                 case PacketId.SelectLevel:
-                    return new SelectLevelPacket { Selection = Selection(max) };
+                {
+                    LevelSelection sel = Selection(max);
+                    for (int i = 0; i < N(LevelSelection.MaxRequiredCapabilities, 2); i++)
+                    {
+                        sel.RequiredCapabilities.Add(S(LevelSelection.MaxCapabilityLength, i == 0 ? "Chroma" : "Vivify"));
+                    }
+
+                    return new SelectLevelPacket { Selection = sel };
+                }
                 case PacketId.RoomSettings:
                     return new RoomSettingsPacket { Settings = Settings() };
                 case PacketId.KickPlayer:

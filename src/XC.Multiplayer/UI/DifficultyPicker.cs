@@ -34,6 +34,9 @@ namespace XC.Multiplayer.UI
         [UIComponent("segments")]
         private TextSegmentedControl _segments = null!;
 
+        [UIObject("bg-panel")]
+        private GameObject? _bgPanel = null;
+
         public DifficultyPicker(MultiplayerSession session, ILevelInfoSource levels)
         {
             _session = session;
@@ -65,7 +68,42 @@ namespace XC.Multiplayer.UI
             _root.AddComponent<LayoutElement>().ignoreLayout = true;   // the vanilla layout stays untouched
             _group = _root.AddComponent<CanvasGroup>();
             BSMLParser.Instance.Parse(Utilities.GetResourceContent(typeof(DifficultyPicker).Assembly, "XC.Multiplayer.UI.DifficultyPickerView.bsml"), _root, this);
+            MatchBackgroundStyle(above);
             _root.SetActive(false);
+        }
+
+        /// <summary>Copies the exact background sprite/color/gradient from Beat Saber's modifier bar above.</summary>
+        private void MatchBackgroundStyle(RectTransform referenceBar)
+        {
+            if (_bgPanel == null)
+            {
+                return;
+            }
+
+            ImageView? target = _bgPanel.GetComponent<ImageView>();
+            if (target == null)
+            {
+                return;
+            }
+
+            // Pick the largest background ImageView on the vanilla modifier bar (skip small icons).
+            ImageView? source = referenceBar.GetComponentsInChildren<ImageView>(true)
+                .Where(img => img != null && img.rectTransform.rect.width >= 30f || (img != null && img.gameObject.name.IndexOf("BG", StringComparison.OrdinalIgnoreCase) >= 0))
+                .OrderByDescending(img => img.rectTransform.rect.width * img.rectTransform.rect.height)
+                .FirstOrDefault();
+            if (source == null)
+            {
+                return;
+            }
+
+            target.sprite = source.sprite;
+            target.material = source.material;
+            target.color = source.color;
+            target.type = source.type;
+            target.pixelsPerUnitMultiplier = source.pixelsPerUnitMultiplier;
+            target.gradient = source.gradient;
+            target.color0 = source.color0;
+            target.color1 = source.color1;
         }
 
         private void Place()
@@ -158,14 +196,16 @@ namespace XC.Multiplayer.UI
                 return;
             }
 
+            var nextLevel = new LevelRef { LevelId = selection.Level.LevelId, Characteristic = selection.Level.Characteristic, Difficulty = _shown[index] };
             _session.SelectLevel(new LevelSelection
             {
-                Level = new LevelRef { LevelId = selection.Level.LevelId, Characteristic = selection.Level.Characteristic, Difficulty = _shown[index] },
+                Level = nextLevel,
                 SongName = selection.SongName,
                 SongAuthor = selection.SongAuthor,
                 Mapper = selection.Mapper,
                 Modifiers = selection.Modifiers,
                 SongSpeed = selection.SongSpeed,
+                RequiredCapabilities = _levels.RequiredCapabilities(nextLevel).ToList(),
             });
         }
     }

@@ -50,6 +50,19 @@ namespace XC.Server.Rooms
         {
             _candidates.Clear();
             _candidates.AddRange(candidateIds);
+            if (AllMapsSettled() || _options.MapWaitSec <= 0)
+            {
+                if (!Participants().Any())
+                {
+                    Cancel("nobody has the level");
+                    return;
+                }
+
+                SetStage(StartStage.Countdown, nowMs + (long)_room.Settings.CountdownSec * MillisecondsPerSecond);
+                Tick(nowMs);
+                return;
+            }
+
             SetStage(StartStage.WaitingForMaps, nowMs + (long)_options.MapWaitSec * MillisecondsPerSecond);
             Tick(nowMs);
         }
@@ -85,7 +98,12 @@ namespace XC.Server.Rooms
                     return;
                 }
 
-                SetStage(StartStage.Countdown, nowMs + (long)_room.Settings.CountdownSec * MillisecondsPerSecond);
+                long countdownMs = (long)_room.Settings.CountdownSec * MillisecondsPerSecond;
+                long remainingMs = System.Math.Max(0L, EndServerMs - nowMs);
+                // Drop to the 5 s countdown when everyone finishes early; if already under 5 s
+                // remaining on the 30 s map-wait timer, keep the shorter remaining time unchanged.
+                long targetEndMs = nowMs + System.Math.Min(remainingMs, countdownMs);
+                SetStage(StartStage.Countdown, targetEndMs);
             }
 
             if (Stage == StartStage.Countdown && nowMs >= EndServerMs)
@@ -98,7 +116,9 @@ namespace XC.Server.Rooms
         }
 
         private bool AllMapsSettled() => _candidates.Select(_room.Find).All(m =>
-            m != null && (m.MapAvailability == MapAvailability.Ready || m.MapAvailability == MapAvailability.Unavailable));
+            m != null && (m.MapAvailability == MapAvailability.Ready
+                || m.MapAvailability == MapAvailability.Unavailable
+                || m.MapAvailability == MapAvailability.MissingMods));
 
         private IEnumerable<int> Participants() => _candidates.Select(_room.Find)
             .Where(m => m != null && m.MapAvailability == MapAvailability.Ready && !_room.ViolatesRules(m))

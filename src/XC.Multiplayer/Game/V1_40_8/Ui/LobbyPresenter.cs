@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using IPA.Utilities;
+using UnityEngine.UI;
+using XC.Multiplayer.Game.Abstractions;
 using XC.Multiplayer.Session;
 using XC.Protocol.Models;
 
@@ -21,15 +23,17 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private readonly LobbySetupViewController _lobby;
         private readonly ServerPlayerListViewController _playerList;
         private readonly BeatmapCharacteristicCollection _characteristics;
+        private readonly ILevelInfoSource _levels;
         private readonly XcLobbyPlayersDataModel _playersModel = new XcLobbyPlayersDataModel();
         private string _lastSignature = string.Empty;
         private bool? _setupAsHost;
 
-        public LobbyPresenter(LobbySetupViewController lobby, ServerPlayerListViewController playerList, BeatmapCharacteristicCollection characteristics)
+        public LobbyPresenter(LobbySetupViewController lobby, ServerPlayerListViewController playerList, BeatmapCharacteristicCollection characteristics, ILevelInfoSource levels)
         {
             _lobby = lobby;
             _playerList = playerList;
             _characteristics = characteristics;
+            _levels = levels;
         }
 
         /// <summary>Forgets the last state so the next <see cref="Refresh"/> rewrites everything.</summary>
@@ -64,6 +68,18 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 : room.Selection == null && !room.IsQuickPlay ? CannotStartGameReason.NoSongSelected
                 : CannotStartGameReason.None);
             _lobby.SetPlayersMissingLevelText(MissingLevelText(room));
+
+            // Keep Beat Saber's native CANCEL button in the exact START button slot clickable for the host
+            // during WaitingForMaps and Countdown (it fires cancelGameOrUnreadyEvent -> CancelStart).
+            if (room.IsHost && room.Phase == RoomPhase.Lobby && room.StartStage != StartStage.None)
+            {
+                Button startButton = FieldAccessor<LobbySetupViewController, Button>.Get(_lobby, "_startGameReadyButton");
+                Button cancelButton = FieldAccessor<LobbySetupViewController, Button>.Get(_lobby, "_cancelGameUnreadyButton");
+                startButton.gameObject.SetActive(false);
+                cancelButton.gameObject.SetActive(true);
+                cancelButton.interactable = true;
+            }
+
             RefreshPlayerList(room);
         }
 
@@ -103,11 +119,17 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             {
                 int id = player.Info.PlayerId;
                 string name = room.ViolatesRules(id) ? $"{player.Info.Name} <color=#FF5A5A>(forbidden mods)</color>" : player.Info.Name;
-                if (player.MapAvailability == MapAvailability.Downloading)
+                if (room.Selection != null)
                 {
-                    // Download progress (BeatSaver or another player), like a small progress bar.
-                    int percent = room.DownloadPercent.TryGetValue(id, out int p) ? p : 0;
-                    name += $" <size=65%><color=#00E5FF>⬇ {percent}%</color></size>";
+                    name += player.MapAvailability switch
+                    {
+                        MapAvailability.Ready => " <size=65%><color=#7CFC8A>Ready</color></size>",
+                        MapAvailability.Downloading => $" <size=65%><color=#00E5FF>DL {(room.DownloadPercent.TryGetValue(id, out int p) ? p : 0)}%</color></size>",
+                        MapAvailability.NeedsDownload => " <size=65%><color=#FFD54F>Needs DL</color></size>",
+                        MapAvailability.MissingMods => " <size=65%><color=#FF5A5A>Missing mods</color></size>",
+                        MapAvailability.Unavailable => " <size=65%><color=#FF9800>No map</color></size>",
+                        _ => string.Empty,
+                    };
                 }
 
                 if (room.RoundTripsMs.TryGetValue(id, out int roundTripMs))
@@ -186,14 +208,28 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         private static string PingColor(int roundTripMs) => roundTripMs < 60 ? "7CFC8A" : roundTripMs < 120 ? "FFD54F" : "FF6B6B";
 
-        private static string MissingLevelText(RoomModel room)
+        private string MissingLevelText(RoomModel room)
         {
             var downloading = room.Players.Where(p => p.MapAvailability == MapAvailability.Downloading).Select(p => p.Info.Name).ToList();
+            var missingMods = room.Players.Where(p => p.MapAvailability == MapAvailability.MissingMods).Select(p => p.Info.Name).ToList();
             var missing = room.Players.Where(p => p.MapAvailability == MapAvailability.Unavailable).Select(p => p.Info.Name).ToList();
             var text = new StringBuilder();
             if (downloading.Count > 0)
             {
                 text.Append("Downloading: ").Append(string.Join(", ", downloading));
+            }
+
+            if (missingMods.Count > 0)
+            {
+                text.Append(text.Length > 0 ? "  ·  " : string.Empty).Append("Missing mods: ").Append(string.Join(", ", missingMods));
+                if (room.Selection != null)
+                {
+                    IReadOnlyList<string> localMissing = _levels.MissingCapabilities(room.Selection.RequiredCapabilities);
+                    if (localMissing.Count > 0)
+                    {
+                        text.Append(" (you need: ").Append(string.Join(", ", localMissing)).Append(')');
+                    }
+                }
             }
 
             if (missing.Count > 0)

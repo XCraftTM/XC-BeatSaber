@@ -36,6 +36,7 @@ namespace XC.Multiplayer.Installers
             Container.Bind<LobbyPresenter>().AsSingle();
             Container.BindInterfacesAndSelfTo<LobbyControlsPanel>().AsSingle();
             Container.Bind<LobbyMultiplayerTab>().AsSingle();
+            Container.BindInterfacesAndSelfTo<LobbyRightTabBar>().AsSingle();
             Container.Bind<SongCard>().AsSingle();
             Container.Bind<DifficultyPicker>().AsSingle();
             Container.Bind<StatusViewController>().FromNewComponentAsViewController().AsSingle();

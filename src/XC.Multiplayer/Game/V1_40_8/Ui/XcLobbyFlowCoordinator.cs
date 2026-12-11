@@ -34,11 +34,13 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private VanillaUiGuard _guard = null!;
         private LobbyControlsPanel _controls = null!;
         private LobbyMultiplayerTab _multiplayerTab = null!;
+        private LobbyRightTabBar _rightTabBar = null!;
         private StatusViewController _status = null!;
         private MultiplayerSettingsViewController _settings = null!;
         private RoomSettingsViewController _roomSettings = null!;
         private XcLevelSelectionFlowCoordinator _levelSelection = null!;
         private Multiplayer.Game.V1_40_8.LevelCatalog _catalog = null!;
+        private Game.Abstractions.ILevelInfoSource _levels = null!;
         private Game.Abstractions.ISongBrowserMod _songSearch = null!;
         private SongCard _songCard = null!;
         private DifficultyPicker _difficulties = null!;
@@ -55,14 +57,16 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private PlatformLeaderboardViewController _leaderboard = null!;
         private ServerBrowserPresenter? _browser;
         private SimpleDialogPromptViewController _dialog = null!;
+        private ScreenModeController? _screenModeController;
+        private ScreenModeSO? _lobbyScreenMode;
 
         private ResultsPacket? _pendingResults;
         private SessionStatus _lastStatus;
 
         [Inject]
         public void Construct(MultiplayerSession session, VanillaViews views, LobbyPresenter presenter, VanillaUiGuard guard,
-            LobbyControlsPanel controls, LobbyMultiplayerTab multiplayerTab, StatusViewController status, MultiplayerSettingsViewController settings, RoomSettingsViewController roomSettings, XcLevelSelectionFlowCoordinator levelSelection,
-            Multiplayer.Game.V1_40_8.LevelCatalog catalog, Game.Abstractions.ISongBrowserMod songSearch, SongCard songCard, DifficultyPicker difficulties, SiraLog log)
+            LobbyControlsPanel controls, LobbyMultiplayerTab multiplayerTab, LobbyRightTabBar rightTabBar, StatusViewController status, MultiplayerSettingsViewController settings, RoomSettingsViewController roomSettings, XcLevelSelectionFlowCoordinator levelSelection,
+            Multiplayer.Game.V1_40_8.LevelCatalog catalog, Game.Abstractions.ILevelInfoSource levels, Game.Abstractions.ISongBrowserMod songSearch, SongCard songCard, DifficultyPicker difficulties, SiraLog log)
         {
             _session = session;
             _views = views;
@@ -70,11 +74,13 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _guard = guard;
             _controls = controls;
             _multiplayerTab = multiplayerTab;
+            _rightTabBar = rightTabBar;
             _status = status;
             _settings = settings;
             _roomSettings = roomSettings;
             _levelSelection = levelSelection;
             _catalog = catalog;
+            _levels = levels;
             _songSearch = songSearch;
             _songCard = songCard;
             _difficulties = difficulties;
@@ -111,6 +117,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 Subscribe(false);
                 _controls.SetVisible(false);
                 _multiplayerTab.SetXcActive(false);
+                _rightTabBar.SetVisible(false);
+                _screenModeController?.SetDefaultMode();
                 _songCard.Show(null, false);
                 _difficulties.Hide();
                 _browser?.SetXcActive(false);
@@ -129,8 +137,14 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         {
             if (newViewController == _lobbySetup)
             {
-                // Same arrangement as the vanilla lobby: settings left (with XC MULTIPLAYER tab), players right.
+                // Same arrangement as the vanilla lobby: lowered floor-proximity screen mode,
+                // settings left (with XC MULTIPLAYER tab), players right (with Lobby | Global tabs).
                 _guard.XcLobbyActive = true;
+                if (_lobbyScreenMode != null)
+                {
+                    _screenModeController?.SetMode(_lobbyScreenMode.data);
+                }
+
                 _gameplaySetup.Setup(false, false, true, true, PlayerSettingsPanelController.PlayerSettingsPanelLayout.Multiplayer);
                 _multiplayerTab.SetXcActive(true);
                 SetLeftScreenViewController(_gameplaySetup, animationType);
@@ -138,6 +152,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 SetRightScreenViewController(_playerList, animationType);
                 SetBottomScreenViewController(null, animationType);
                 _controls.SetVisible(true);
+                _rightTabBar.SetVisible(true);
                 _presenter.Invalidate();
                 RefreshLobby();
                 SetTitle(LobbyTitle(), animationType);
@@ -145,7 +160,9 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             else if (newViewController == _modeSelection)
             {
                 // XC settings on the left of the mode selection (empty in vanilla).
+                _screenModeController?.SetDefaultMode();
                 _multiplayerTab.SetXcActive(false);
+                _rightTabBar.SetVisible(false);
                 SetLeftScreenViewController(_settings, animationType);
                 SetRightScreenViewController(null, animationType);
                 SetBottomScreenViewController(null, animationType);
@@ -155,7 +172,13 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
             else
             {
+                if (newViewController == _status)
+                {
+                    _screenModeController?.SetDefaultMode();
+                }
+
                 _multiplayerTab.SetXcActive(false);
+                _rightTabBar.SetVisible(false);
                 SetLeftScreenViewController(null, animationType);
                 SetRightScreenViewController(null, animationType);
                 SetBottomScreenViewController(null, animationType);
@@ -218,10 +241,22 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _quickPlay = _views.Get<JoinQuickPlayViewController>();
             _leaderboard = _views.Get<PlatformLeaderboardViewController>();
             _browser = ServerBrowserPresenter.TryCreate(_views, _session, _log);
+            GameServerLobbyFlowCoordinator? vanillaLobby = UnityEngine.Resources.FindObjectsOfTypeAll<GameServerLobbyFlowCoordinator>().FirstOrDefault();
+            if (vanillaLobby != null)
+            {
+                _screenModeController = FieldAccessor<GameServerLobbyFlowCoordinator, ScreenModeController>.Get(vanillaLobby, "_screenModeController");
+                _lobbyScreenMode = FieldAccessor<GameServerLobbyFlowCoordinator, ScreenModeSO>.Get(vanillaLobby, "_screenMode");
+            }
+
             ScreenSystem? screenSystem = FieldAccessor<FlowCoordinator, ScreenSystem>.Get(this, "_screenSystem");
             UnityEngine.RectTransform? titleBar = screenSystem?.titleViewController?.rectTransform;
             _controls.AttachTo(_lobbySetup.rectTransform, FieldAccessor<LobbySetupViewController, Button>.Get(_lobbySetup, "_startGameReadyButton").GetComponent<UnityEngine.RectTransform>(), titleBar);
             _controls.SetVisible(false);
+            if (screenSystem?.rightScreen != null)
+            {
+                _rightTabBar.AttachTo((UnityEngine.RectTransform)screenSystem.rightScreen.transform, _lobbySetup.gameObject);
+            }
+
             _multiplayerTab.AttachTo(_gameplaySetup);
             _songCard.AttachTo(_lobbySetup.rectTransform);
             _difficulties.Attach(_lobbySetup.rectTransform,
@@ -352,6 +387,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
             _controls.Refresh();
             _multiplayerTab.Refresh();
+            _rightTabBar.Refresh();
             _difficulties.Refresh();
             _songCard.Show(_session.Room?.Selection, topViewController == _lobbySetup);
             UpdateLobbyTitle();
@@ -407,6 +443,9 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _presenter.Invalidate();
                 RefreshLobby();
             }
+
+            _rightTabBar.Refresh();
+            _multiplayerTab.Refresh();
         }
 
         private string _leaderboardLevel = string.Empty;
@@ -635,6 +674,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                     Mapper = suggested.Mapper,
                     Modifiers = room.Selection?.Modifiers ?? ModifierFlags.None,
                     SongSpeed = room.Selection?.SongSpeed ?? SongSpeed.Normal,
+                    RequiredCapabilities = _levels.RequiredCapabilities(suggested.Level).ToList(),
                 });
             }
         }
@@ -655,15 +695,20 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private Suggestion OwnSuggestion(RoomModel room) =>
             room.Suggestions.TryGetValue(room.LocalPlayerId, out Suggestion? own) ? own : new Suggestion();
 
-        private static LevelSelection ToSelection(BeatmapKey key, BeatmapLevel level, LevelSelection? previous) => new LevelSelection
+        private LevelSelection ToSelection(BeatmapKey key, BeatmapLevel level, LevelSelection? previous)
         {
-            Level = new LevelRef { LevelId = level.levelID, Characteristic = key.beatmapCharacteristic.serializedName, Difficulty = (Difficulty)(int)key.difficulty },
-            SongName = Truncate(level.songName),
-            SongAuthor = Truncate(level.songAuthorName),
-            Mapper = Truncate(string.Join(", ", level.allMappers)),
-            Modifiers = previous?.Modifiers ?? ModifierFlags.None,
-            SongSpeed = previous?.SongSpeed ?? SongSpeed.Normal,
-        };
+            var levelRef = new LevelRef { LevelId = level.levelID, Characteristic = key.beatmapCharacteristic.serializedName, Difficulty = (Difficulty)(int)key.difficulty };
+            return new LevelSelection
+            {
+                Level = levelRef,
+                SongName = Truncate(level.songName),
+                SongAuthor = Truncate(level.songAuthorName),
+                Mapper = Truncate(string.Join(", ", level.allMappers)),
+                Modifiers = previous?.Modifiers ?? ModifierFlags.None,
+                SongSpeed = previous?.SongSpeed ?? SongSpeed.Normal,
+                RequiredCapabilities = _levels.RequiredCapabilities(levelRef).ToList(),
+            };
+        }
 
         private static LevelSelection WithModifiers(LevelSelection selection, ModifierFlags flags, SongSpeed speed) => new LevelSelection
         {
@@ -673,6 +718,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             Mapper = selection.Mapper,
             Modifiers = flags,
             SongSpeed = speed,
+            RequiredCapabilities = selection.RequiredCapabilities.ToList(),
         };
 
         private void CloseLevelSelection() => DismissFlowCoordinator(_levelSelection);

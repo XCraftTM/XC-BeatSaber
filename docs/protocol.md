@@ -541,7 +541,7 @@ Kopf und Hände (Avatare, Phase 5), Standard 30 Hz (`PoseSendRateHz`). Der Serve
 | `PlayerInfo` | `PlayerId` int32 · `UserId` string ≤ 64 (vom Server gegenüber anderen Clients geleert) · `Name` string ≤ 32 · `Platform` byte |
 | `RoomPlayer` | `Info` PlayerInfo · `IsReady` bool · `MapAvailability` byte |
 | `LevelRef` | `LevelId` string ≤ 128 (`custom_level_<40-Hex-SHA1>` für Custom-Maps) · `Characteristic` string ≤ 32 · `Difficulty` byte |
-| `LevelSelection` | `Level` LevelRef · `SongName`/`SongAuthor`/`Mapper` string ≤ 96 · `Modifiers` uint32 (Flags) · `SongSpeed` byte |
+| `LevelSelection` | `Level` LevelRef · `SongName`/`SongAuthor`/`Mapper` string ≤ 96 · `Modifiers` uint32 (Flags) · `SongSpeed` byte · v2 (`SelectLevel` v2 / `RoomState` v6): `RequiredCapabilities` uint16 Anzahl (≤ 16) + string[] (≤ 64 Zeichen, SongCore-Anforderungen wie `Chroma`, `Noodle Extensions`, `Mapping Extensions`, `Vivify`) |
 | `Suggestion` | `Level` (bool + `LevelSelection`) · `HasModifiers` bool · `Modifiers` uint32 · `SongSpeed` byte |
 | `PlayerOptions` | `HasDifficulty` bool · `Difficulty` byte · `HasModifiers` bool · `Modifiers` uint32 |
 | `AvatarLook` | uint16 Anzahl (≤ 4) + je `uint32` TypeHash + Bytes (uint16 Länge, ≤ 1024) |
@@ -553,7 +553,7 @@ Kopf und Hände (Avatare, Phase 5), Standard 30 Hz (`PoseSendRateHz`). Der Serve
 | `VoicePeer` | `PeerId` int32 · `DisplayName` string ≤ 32 · `IsMuted` bool |
 | `VoiceChannelKey` | Hilfsklasse (kein Wire-Modell): SHA-256-Ableitung (32 Bytes) aus Lobby-Code (`"xc-voice-v1:"`) oder Raum-Voice-Token (`"xc-voice-room-v1:"`) |
 
-**Enums:** `Platform` (Unknown, Steam, Oculus) · `RoomKind` (Custom, QuickPlay) · `RoomPhase` (Lobby, Loading, Playing) · `StartStage` (None, WaitingForMaps, Countdown) · `PlayerLayout` (Lanes, Gallery, Front) · `SongPickMode` (HostPicks, Vote, RoundRobin, RandomPlayer) · `MapAvailability` (Unknown, Downloading, Ready, Unavailable) · `Difficulty` (Easy…ExpertPlus) · `DifficultyMask` (Flags: Easy…ExpertPlus, All) · `SongSpeed` (Normal, Faster, Slower, SuperFast) · `LevelEndReason` (Cleared, Failed, Quit, DidNotFinish) · `NoteResult` (GoodCut, BadCut, Miss, BombHit) · `PlayerLeftReason` (Left, Kicked, Disconnected) · `ModifierFlags` (NoFail, InstaFail, BatteryEnergy, NoBombs, NoWalls, NoArrows, GhostNotes, DisappearingArrows, SmallNotes, ProMode, StrictAngles, ZenMode).
+**Enums:** `Platform` (Unknown, Steam, Oculus) · `RoomKind` (Custom, QuickPlay) · `RoomPhase` (Lobby, Loading, Playing) · `StartStage` (None, WaitingForMaps, Countdown) · `PlayerLayout` (Lanes, Gallery, Front) · `SongPickMode` (HostPicks, Vote, RoundRobin, RandomPlayer) · `MapAvailability` (Unknown, Downloading, Ready, Unavailable, MissingMods, NeedsDownload) · `Difficulty` (Easy…ExpertPlus) · `DifficultyMask` (Flags: Easy…ExpertPlus, All) · `SongSpeed` (Normal, Faster, Slower, SuperFast) · `LevelEndReason` (Cleared, Failed, Quit, DidNotFinish) · `NoteResult` (GoodCut, BadCut, Miss, BombHit) · `PlayerLeftReason` (Left, Kicked, Disconnected) · `ModifierFlags` (NoFail, InstaFail, BatteryEnergy, NoBombs, NoWalls, NoArrows, GhostNotes, DisappearingArrows, SmallNotes, ProMode, StrictAngles, ZenMode).
 
 ### ErrorCode
 | Wert | Name | Bedeutung |

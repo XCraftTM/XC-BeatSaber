@@ -1,0 +1,6 @@
+<!-- Lobby | Global tab switcher mounted at the bottom of the right screen underneath the player list / leaderboard. -->
+<horizontal xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
+            xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
+            child-expand-width='true' pref-width='54' pref-height='7' pad-left='1' pad-right='1'>
+  <text-segments id='tabs' contents='tab-names' select-cell='tab-selected' />
+</horizontal>

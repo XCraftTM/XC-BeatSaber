@@ -74,7 +74,7 @@ namespace XC.Server.Configuration
         public int RoomCreationsPerMinute { get; set; } = 10;
 
         /// <summary>After "Start": how long players without the map get to download it, in seconds.</summary>
-        public int MapWaitSec { get; set; } = 40;
+        public int MapWaitSec { get; set; } = 30;
 
         /// <summary>Lobby countdown once everybody has the map, in seconds (unready/leave blocked).</summary>
         public int StartCountdownSec { get; set; } = 5;

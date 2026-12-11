@@ -1,4 +1,5 @@
 #nullable enable
+using System.Collections.Generic;
 using XC.Core.Api;
 using XC.Multiplayer.Game.Abstractions;
 using XC.Multiplayer.Session;
@@ -7,8 +8,10 @@ using XC.Protocol.Models;
 namespace XC.Multiplayer.Lobby
 {
     /// <summary>
-    /// Tells the server whether the selected level is installed here and downloads
-    /// missing custom levels from BeatSaver (Phase 3).
+    /// Checks required mod capabilities (Vivify, Chroma, Noodle Extensions, Mapping Extensions, etc.)
+    /// immediately on level selection — even before the map is installed — reports whether the player
+    /// can play or needs a download, and downloads missing custom levels when the round starts
+    /// (streaming live progress to the lobby scoreboard).
     /// </summary>
     internal sealed class MapAvailabilityReporter : XcModuleBehaviour<MultiplayerModule>
     {
@@ -18,18 +21,21 @@ namespace XC.Multiplayer.Lobby
 
         private readonly MultiplayerSession _session;
         private readonly ILevelCatalog _catalog;
+        private readonly ILevelInfoSource _levels;
         private readonly ISongLibrary _library;
         private readonly SiraUtil.Logging.SiraLog _log;
         private string? _reportedKey;
         private bool _awaitingEcho;
+        private bool _downloadStarted;
         private System.Threading.CancellationTokenSource? _activeWork;
 
         public MapAvailabilityReporter(IXcModuleState<MultiplayerModule> state, MultiplayerSession session, ILevelCatalog catalog,
-            ISongLibrary library, SiraUtil.Logging.SiraLog log)
+            ILevelInfoSource levels, ISongLibrary library, SiraUtil.Logging.SiraLog log)
             : base(state)
         {
             _session = session;
             _catalog = catalog;
+            _levels = levels;
             _library = library;
             _log = log;
         }
@@ -46,6 +52,7 @@ namespace XC.Multiplayer.Lobby
             CancelActiveWork();
             _reportedKey = null;
             _awaitingEcho = false;
+            _downloadStarted = false;
         }
 
         private void OnSessionChanged()
@@ -57,27 +64,39 @@ namespace XC.Multiplayer.Lobby
                 CancelActiveWork();
                 _reportedKey = null;
                 _awaitingEcho = false;
+                _downloadStarted = false;
                 return;
             }
 
             // The server resets everybody to Unknown on a new selection, so report again then.
             string key = $"{room.Code}/{selection.Level.LevelId}/{selection.Level.Characteristic}/{selection.Level.Difficulty}";
-            bool serverForgot = room.LocalPlayer?.MapAvailability == MapAvailability.Unknown;
+            MapAvailability localAvailability = room.LocalPlayer?.MapAvailability ?? MapAvailability.Unknown;
+            bool serverForgot = localAvailability == MapAvailability.Unknown;
             if (!serverForgot)
             {
                 _awaitingEcho = false;
             }
 
+            // Trigger download when the host starts (WaitingForMaps) if this client needs the map and meets mod requirements.
+            bool shouldDownloadNow = room.StartStage == StartStage.WaitingForMaps;
             if (key == _reportedKey && (!serverForgot || _awaitingEcho))
             {
+                if (shouldDownloadNow && !_downloadStarted && localAvailability == MapAvailability.NeedsDownload && selection.Level.CustomLevelHash is string hash)
+                {
+                    _downloadStarted = true;
+                    _activeWork ??= new System.Threading.CancellationTokenSource();
+                    _ = DownloadAndVerifyAsync(selection, hash, key, _activeWork.Token);
+                }
+
                 return;
             }
 
             CancelActiveWork();
             _reportedKey = key;
             _awaitingEcho = true;
+            _downloadStarted = false;
             _activeWork = new System.Threading.CancellationTokenSource();
-            _ = ReportAsync(selection.Level, key, _activeWork.Token);
+            _ = CheckAvailabilityAsync(selection, key, shouldDownloadNow, _activeWork.Token);
         }
 
         private void CancelActiveWork()
@@ -87,26 +106,63 @@ namespace XC.Multiplayer.Lobby
             _activeWork = null;
         }
 
-        private async System.Threading.Tasks.Task ReportAsync(LevelRef level, string key, System.Threading.CancellationToken ct)
+        private async System.Threading.Tasks.Task CheckAvailabilityAsync(LevelSelection selection, string key, bool downloadImmediately, System.Threading.CancellationToken ct)
         {
             try
             {
-                bool available = await _catalog.IsAvailableAsync(level);
+                // 1. Check host-announced mod requirements FIRST (works even when the map is not installed yet).
+                IReadOnlyList<string> missingFromSelection = _levels.MissingCapabilities(selection.RequiredCapabilities);
+                if (missingFromSelection.Count > 0)
+                {
+                    _log.Info($"Missing required mod capabilities for {selection.SongName}: {string.Join(", ", missingFromSelection)}.");
+                    if (!ct.IsCancellationRequested && key == _reportedKey)
+                    {
+                        _session.ReportMapAvailability(MapAvailability.MissingMods);
+                    }
+
+                    return;
+                }
+
+                // 2. Check if the map is already installed locally.
+                bool available = await _catalog.IsAvailableAsync(selection.Level);
                 if (ct.IsCancellationRequested || key != _reportedKey)
                 {
                     return;
                 }
 
-                if (!available && level.CustomLevelHash is string hash)
+                if (available)
                 {
-                    _session.ReportMapAvailability(MapAvailability.Downloading);
-                    available = await TryDownloadAsync(hash, level, ct);
+                    // Also check local SongCore requirements in case the host/bot omitted them.
+                    IReadOnlyList<string> missingLocal = _levels.MissingCapabilities(_levels.RequiredCapabilities(selection.Level));
+                    if (missingLocal.Count > 0)
+                    {
+                        _log.Info($"Missing local required mod capabilities for {selection.SongName}: {string.Join(", ", missingLocal)}.");
+                        _session.ReportMapAvailability(MapAvailability.MissingMods);
+                    }
+                    else
+                    {
+                        _session.ReportMapAvailability(MapAvailability.Ready);
+                    }
+
+                    return;
                 }
 
-                // The selection may have changed while checking or downloading.
-                if (!ct.IsCancellationRequested && key == _reportedKey)
+                // 3. Not installed locally: OST/DLC cannot be downloaded; custom maps download on Start.
+                if (selection.Level.CustomLevelHash is string hash)
                 {
-                    _session.ReportMapAvailability(available ? MapAvailability.Ready : MapAvailability.Unavailable);
+                    if (downloadImmediately)
+                    {
+                        _downloadStarted = true;
+                        await DownloadAndVerifyAsync(selection, hash, key, ct);
+                    }
+                    else
+                    {
+                        _session.ReportMapAvailability(MapAvailability.NeedsDownload);
+                    }
+                }
+                else
+                {
+                    _session.ReportMapAvailability(MapAvailability.Unavailable);
                 }
             }
             catch (System.OperationCanceledException)
@@ -119,6 +175,49 @@ namespace XC.Multiplayer.Lobby
                 if (!ct.IsCancellationRequested && key == _reportedKey)
                 {
                     _awaitingEcho = false;
+                    _session.ReportMapAvailability(MapAvailability.Unavailable);
+                }
+            }
+        }
+
+        private async System.Threading.Tasks.Task DownloadAndVerifyAsync(LevelSelection selection, string hash, string key, System.Threading.CancellationToken ct)
+        {
+            try
+            {
+                _session.ReportDownloadProgress(0);
+                _session.ReportMapAvailability(MapAvailability.Downloading);
+                bool available = await TryDownloadAsync(hash, selection.Level, ct);
+                if (ct.IsCancellationRequested || key != _reportedKey)
+                {
+                    return;
+                }
+
+                if (!available)
+                {
+                    _session.ReportMapAvailability(MapAvailability.Unavailable);
+                    return;
+                }
+
+                IReadOnlyList<string> missingLocal = _levels.MissingCapabilities(_levels.RequiredCapabilities(selection.Level));
+                if (missingLocal.Count > 0)
+                {
+                    _log.Info($"Downloaded {selection.SongName}, but missing required mod capabilities: {string.Join(", ", missingLocal)}.");
+                    _session.ReportMapAvailability(MapAvailability.MissingMods);
+                    return;
+                }
+
+                _session.ReportDownloadProgress(100);
+                _session.ReportMapAvailability(MapAvailability.Ready);
+            }
+            catch (System.OperationCanceledException)
+            {
+                // Selection changed or cancelled.
+            }
+            catch (System.Exception ex)
+            {
+                _log.Warn($"Downloading map {hash} failed: {ex.Message}");
+                if (!ct.IsCancellationRequested && key == _reportedKey)
+                {
                     _session.ReportMapAvailability(MapAvailability.Unavailable);
                 }
             }

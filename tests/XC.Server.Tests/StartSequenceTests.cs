@@ -140,5 +140,41 @@ namespace XC.Server.Tests
             Assert.Equal(2, results.Results.Count);
             Assert.All(results.Results, r => Assert.Equal(LevelEndReason.DidNotFinish, r.EndReason));
         }
+
+        [Fact]
+        public void Start_DownloadFinishesUnder5SecondsLeft_KeepsRemainingTimeUnchanged()
+        {
+            HubFixture f = RoomWithSelection(out XcServerOptions options);
+            Assert.Equal(30, options.MapWaitSec);
+            f.Send(2, new SetPlayerStatePacket { MapAvailability = MapAvailability.NeedsDownload });
+            f.Send(1, new StartRequestPacket { Force = true });
+            RoomCountdownPacket wait = f.Sink.LastTo<RoomCountdownPacket>(2);
+            Assert.Equal(StartStage.WaitingForMaps, wait.Stage);
+
+            // Player 2 finishes downloading with only 3 seconds left on the 30 s wait timer.
+            f.Clock.Advance((options.MapWaitSec - 3) * 1000L);
+            f.Send(2, new SetPlayerStatePacket { IsReady = true, MapAvailability = MapAvailability.Ready });
+            f.Hub.Tick();
+
+            RoomCountdownPacket countdown = f.Sink.LastTo<RoomCountdownPacket>(2);
+            Assert.Equal(StartStage.Countdown, countdown.Stage);
+            Assert.Equal(f.Clock.NowMs + 3_000L, countdown.EndServerMs);
+        }
+
+        [Fact]
+        public void Start_MissingModsPlayer_NotWaitedOnAndExcluded()
+        {
+            HubFixture f = RoomWithSelection(out _);
+            f.Send(2, new SetPlayerStatePacket { MapAvailability = MapAvailability.MissingMods });
+            f.Send(1, new StartRequestPacket { Force = true });
+
+            // Does not wait 30 s for a player who lacks required mods.
+            RoomCountdownPacket countdown = f.Sink.LastTo<RoomCountdownPacket>(1);
+            Assert.Equal(StartStage.Countdown, countdown.Stage);
+            f.Clock.NowMs = countdown.EndServerMs;
+            f.Hub.Tick();
+
+            Assert.Equal(new[] { 1 }, f.Sink.LastTo<LoadLevelPacket>(1).ParticipantIds);
+        }
     }
 }

@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -75,6 +76,60 @@ namespace XC.Multiplayer.Game.V1_40_8
         {
             BeatmapLevel? found = _catalog.Find(levelId);
             return found == null ? null : await found.previewMediaData.GetCoverSpriteAsync();
+        }
+
+        public IReadOnlyList<string> RequiredCapabilities(LevelRef level)
+        {
+            if (level.CustomLevelHash == null)
+            {
+                return Array.Empty<string>();
+            }
+
+            BeatmapCharacteristicSO? characteristic = _characteristics.GetBeatmapCharacteristicBySerializedName(level.Characteristic);
+            if (characteristic == null)
+            {
+                return Array.Empty<string>();
+            }
+
+            var key = new BeatmapKey(level.LevelId, characteristic, (BeatmapDifficulty)(int)level.Difficulty);
+            string[]? reqs = SongCore.Collections.GetCustomLevelSongDifficultyData(key)?.additionalDifficultyData?._requirements;
+            if (reqs == null || reqs.Length == 0)
+            {
+                return Array.Empty<string>();
+            }
+
+            return reqs
+                .Where(r => !string.IsNullOrWhiteSpace(r))
+                .Select(r => r.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(LevelSelection.MaxRequiredCapabilities)
+                .ToList();
+        }
+
+        public IReadOnlyList<string> MissingCapabilities(IReadOnlyList<string> required)
+        {
+            if (required == null || required.Count == 0)
+            {
+                return Array.Empty<string>();
+            }
+
+            IReadOnlyCollection<string> installed = SongCore.Collections.capabilities;
+            var missing = new List<string>();
+            foreach (string req in required)
+            {
+                if (string.IsNullOrWhiteSpace(req))
+                {
+                    continue;
+                }
+
+                bool has = installed.Any(c => string.Equals(c, req, StringComparison.OrdinalIgnoreCase));
+                if (!has)
+                {
+                    missing.Add(req);
+                }
+            }
+
+            return missing;
         }
     }
 }

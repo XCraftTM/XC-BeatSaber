@@ -15,8 +15,8 @@ namespace XC.Multiplayer.UI
 {
     /// <summary>
     /// Populates Beat Saber's native left-screen <c>MULTIPLAYER</c> tab
-    /// (<c>GameplaySetupViewController</c> → <c>MultiplayerSettingsPanelController</c>) with XC's
-    /// quick tools (Song Search, Leaderboard, XC Settings) and all room settings while in an XC lobby.
+    /// (<c>GameplaySetupViewController</c> → <c>MultiplayerSettingsPanelController</c>) with a
+    /// transparent full-height scrollable list containing XC Settings + all room settings.
     /// Restores the vanilla connection/spectate widgets whenever XC lobby is inactive.
     /// </summary>
     internal sealed class LobbyMultiplayerTab : INotifyPropertyChanged
@@ -40,8 +40,8 @@ namespace XC.Multiplayer.UI
 
         private static readonly string[] BoundProperties =
         {
-            nameof(HasSongSearch), nameof(HasLevel), nameof(BoardLabel), nameof(ModSettingsLabel),
-            nameof(HeaderText), nameof(IsPublic), nameof(Layout), nameof(ResultsTimeout), nameof(AllowSubmission),
+            nameof(ModSettingsLabel),
+            nameof(IsPublic), nameof(Layout), nameof(ResultsTimeout), nameof(AllowSubmission),
             nameof(ForbiddenMods), nameof(PickMode), nameof(PerPlayerDifficulty), nameof(PerPlayerModifiers),
             nameof(Countdown), nameof(SkipResults),
         };
@@ -51,9 +51,10 @@ namespace XC.Multiplayer.UI
 
         private MultiplayerSettingsPanelController? _panel;
         private GameObject? _root;
+        private RectTransform? _scrollContent;
 
-        [UIObject("controls")]
-        private GameObject? _roomControls = null;
+        [UIObject("xc-settings-row")]
+        private GameObject? _xcSettingsRow = null;
 
         public LobbyMultiplayerTab(MultiplayerSession session, LobbyControlsPanel controls)
         {
@@ -63,22 +64,8 @@ namespace XC.Multiplayer.UI
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
-        [UIValue("has-song-search")]
-        public bool HasSongSearch => _controls.HasSongSearch;
-
-        [UIValue("has-level")]
-        public bool HasLevel => _controls.HasLevel;
-
-        [UIValue("board-label")]
-        public string BoardLabel => _controls.ShowsLeaderboard ? "Players" : "Leaderboard";
-
         [UIValue("mod-settings-label")]
-        public string ModSettingsLabel => _controls.ShowsModSettings ? "Players" : "XC Settings";
-
-        [UIValue("header-text")]
-        public string HeaderText => _session.Room?.IsHost == true
-            ? "<color=#00E5FF>Room Settings</color>  <color=#CCCCCC>· Host edits apply right away</color>"
-            : "<color=#00E5FF>Room Settings</color>  <color=#CCCCCC>· Host only</color>";
+        public string ModSettingsLabel => _controls.ShowsModSettings ? "Close" : "Open";
 
         [UIValue("is-public")]
         public bool IsPublic
@@ -200,7 +187,35 @@ namespace XC.Multiplayer.UI
             _root.AddComponent<LayoutElement>().ignoreLayout = true;
 
             BSMLParser.Instance.Parse(Utilities.GetResourceContent(typeof(LobbyMultiplayerTab).Assembly, "XC.Multiplayer.UI.LobbyMultiplayerTabView.bsml"), _root, this);
+            FixScrollContentPadding(_root);
             _root.SetActive(false);
+        }
+
+        /// <summary>
+        /// Ensures every BSML setting row inside the ScrollView content stays strictly inside the
+        /// viewport width with clean left/right padding so no label letters are ever clipped.
+        /// </summary>
+        private void FixScrollContentPadding(GameObject root)
+        {
+            HMUI.ScrollView? scrollView = root.GetComponentInChildren<HMUI.ScrollView>(true);
+            if (scrollView == null)
+            {
+                return;
+            }
+
+            _scrollContent = FieldAccessor<HMUI.ScrollView, RectTransform>.Get(scrollView, "_contentRectTransform");
+            if (_scrollContent == null)
+            {
+                return;
+            }
+
+            VerticalLayoutGroup? vlg = _scrollContent.GetComponent<VerticalLayoutGroup>();
+            if (vlg != null)
+            {
+                vlg.childControlWidth = true;
+                vlg.childForceExpandWidth = true;
+                vlg.padding = new RectOffset(5, 3, 1, 2);
+            }
         }
 
         /// <summary>Replaces vanilla's multiplayer tab content while in an XC lobby; restores vanilla otherwise.</summary>
@@ -233,27 +248,26 @@ namespace XC.Multiplayer.UI
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
             }
 
-            if (_roomControls != null)
+            if (_scrollContent != null)
             {
-                if (!_roomControls.TryGetComponent(out CanvasGroup group))
-                {
-                    group = _roomControls.AddComponent<CanvasGroup>();
-                }
-
                 bool host = _session.Room?.IsHost == true;
-                group.interactable = host;
-                group.alpha = host ? 1f : ReadOnlyAlpha;
+                for (int i = 0; i < _scrollContent.childCount; i++)
+                {
+                    GameObject row = _scrollContent.GetChild(i).gameObject;
+                    if (row == _xcSettingsRow)
+                    {
+                        continue;   // XC client settings stay editable for guests too
+                    }
+
+                    if (!row.TryGetComponent(out CanvasGroup group))
+                    {
+                        group = row.AddComponent<CanvasGroup>();
+                    }
+
+                    group.interactable = host;
+                    group.alpha = host ? 1f : ReadOnlyAlpha;
+                }
             }
-        }
-
-        [UIAction("open-song-search")]
-        private void OpenSongSearch() => _controls.OpenSongSearch();
-
-        [UIAction("toggle-board")]
-        private void ToggleBoard()
-        {
-            _controls.ToggleBoard();
-            Refresh();
         }
 
         [UIAction("toggle-mod-settings")]

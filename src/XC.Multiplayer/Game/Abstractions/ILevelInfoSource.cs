@@ -36,5 +36,11 @@ namespace XC.Multiplayer.Game.Abstractions
 
         /// <summary>Cover image, or null.</summary>
         Task<Sprite?> GetCoverAsync(string levelId);
+
+        /// <summary>SongCore mod capabilities required to play this difficulty (empty if none or not installed).</summary>
+        IReadOnlyList<string> RequiredCapabilities(LevelRef level);
+
+        /// <summary>Subset of <paramref name="required"/> that is not currently installed on this client.</summary>
+        IReadOnlyList<string> MissingCapabilities(IReadOnlyList<string> required);
     }
 }

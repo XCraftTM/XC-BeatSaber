@@ -520,7 +520,7 @@ namespace XC.Server.Rooms
 
             LevelSelection? voteWinner = Settings.SongSelection == SongPickMode.Vote ? VoteWinner() : null;
             bool switchingToVoteWinner = voteWinner != null && !IsSameLevel(voteWinner, Selection);
-            if (!switchingToVoteWinner && candidates.All(m => m.MapAvailability == MapAvailability.Unavailable))
+            if (!switchingToVoteWinner && candidates.All(m => m.MapAvailability == MapAvailability.Unavailable || m.MapAvailability == MapAvailability.MissingMods))
             {
                 return ErrorCode.MapNotReady;
             }
@@ -535,6 +535,7 @@ namespace XC.Server.Rooms
                     Mapper = voteWinner.Mapper,
                     Modifiers = Selection.Modifiers,
                     SongSpeed = Selection.SongSpeed,
+                    RequiredCapabilities = new List<string>(voteWinner.RequiredCapabilities),
                 }, resetReady: false);
                 _logger.LogInformation("Room {Code}: vote picked {LevelId}.", Code, voteWinner.Level.LevelId);
             }

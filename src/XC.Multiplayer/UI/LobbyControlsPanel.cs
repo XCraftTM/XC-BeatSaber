@@ -94,6 +94,18 @@ namespace XC.Multiplayer.UI
 
         public void ToggleModSettings() => Switch(RightPanel.ModSettings);
 
+        public void SetRightPanel(RightPanel panel)
+        {
+            if (Right == panel)
+            {
+                return;
+            }
+
+            Right = panel;
+            Refresh();
+            BoardToggled?.Invoke();
+        }
+
         private void Switch(RightPanel panel)
         {
             Right = Right == panel ? RightPanel.Players : panel;
