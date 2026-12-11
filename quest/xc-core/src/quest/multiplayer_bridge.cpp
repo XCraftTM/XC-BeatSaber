@@ -8,6 +8,7 @@
 #include <cmath>
 #include <exception>
 #include <filesystem>
+#include <future>
 #include <iomanip>
 #include <memory>
 #include <optional>
@@ -129,13 +130,40 @@ void ensureRememberedModifiersInitialized() noexcept {
 }
 
 // Map availability / download worker state (guarded against redundant packet spam!).
-std::string gLastCheckedLevelId;
+std::string gLastCheckedSelectionKey;
+std::string gLastReportedSelectionKey;
 std::string gLastReportedLevelId;
 xc::protocol::MapAvailability gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
+uint64_t gDownloadGen = 0;
+bool gDownloadActive = false;
+std::string gActiveDownloadLevelId;
 std::string gActiveDownloadHash;
-std::atomic<bool> gDownloadCancel{false};
-std::atomic<bool> gDownloadInFlight{false};
+std::shared_ptr<std::atomic<bool>> gActiveDownloadCancel;
 std::string gPendingMapShareHash;
+bool gSongsLoadedHooked = false;
+
+std::string makeSelectionKey(const xc::multiplayer::RoomSnapshot& snap) {
+    if (!snap.inRoom || !snap.selection.has_value()) return {};
+    const auto& sel = *snap.selection;
+    std::ostringstream ss;
+    ss << snap.roomCode << "|" << sel.level.levelId << "|" << sel.level.characteristic << "|"
+       << static_cast<int>(sel.level.difficulty) << "|" << static_cast<uint32_t>(sel.modifiers) << "|"
+       << static_cast<int>(sel.songSpeed);
+    return ss.str();
+}
+
+void resetAvailabilityTracking() noexcept {
+    gLastCheckedSelectionKey.clear();
+    gLastReportedSelectionKey.clear();
+    gLastReportedLevelId.clear();
+    gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
+}
+
+void clearRateLimitNoticeIfPresent() noexcept {
+    if (gUiNotice.rfind("Error: RateLimited", 0) == 0) {
+        gUiNotice.clear();
+    }
+}
 
 // Synchronized gameplay state (main-thread only!).
 bool gHooksInstalled = false;
@@ -639,13 +667,18 @@ void MultiplayerBridge::registerModule(const std::string& configDir) noexcept {
             MultiplayerBridge::instance().onResults();
         };
         cbs.onMapShareStatus = [](const xc::protocol::MapShareStatusPacket& pkt) {
-            if (!pkt.available || pkt.hash.empty()) {
+            if (!pkt.available || pkt.hash.empty() || !gMpSession) {
                 return;
             }
-            if (!gDownloadInFlight.load(std::memory_order_acquire) && gPendingMapShareHash == pkt.hash) {
+            if (!gDownloadActive && gPendingMapShareHash == pkt.hash) {
                 gPendingMapShareHash.clear();
-                std::string levelId = "custom_level_" + pkt.hash;
-                MultiplayerBridge::instance().startDownloadForSelection(levelId, pkt.hash);
+                auto snap = gMpSession->snapshot();
+                std::string levelId = snap.selection.has_value()
+                                          ? snap.selection->level.levelId
+                                          : ("custom_level_" + pkt.hash);
+                std::string selKey = makeSelectionKey(snap);
+                MultiplayerBridge::instance().startDownloadForSelection(
+                    std::move(selKey), std::move(levelId), pkt.hash);
             }
         };
         cbs.onError = [](const std::string& err) {
@@ -669,6 +702,21 @@ void MultiplayerBridge::startAfterBoot(std::string userId, std::string userName)
     try {
         gMpBooted = true;
         setLocalUser(userId, userName);
+        if (!gSongsLoadedHooked) {
+            gSongsLoadedHooked = true;
+            SongCore::API::Loading::GetSongsLoadedEvent() +=
+                [](std::span<::SongCore::SongLoader::CustomBeatmapLevel* const>) {
+                    BSML::MainThreadScheduler::Schedule([]() {
+                        if (!gMpSession) return;
+                        auto snap = gMpSession->snapshot();
+                        if (!snap.inRoom || !snap.selection.has_value()) return;
+                        if (findBeatmapLevel(snap.selection->level.levelId) != nullptr) {
+                            MultiplayerBridge::instance().ensureMapAvailability();
+                            MultiplayerBridge::instance().notifyUiChanged();
+                        }
+                    });
+                };
+        }
         MLog.info("XC.Multiplayer ready post-boot (user={})", userName);
     } catch (...) {
     }
@@ -763,8 +811,7 @@ void MultiplayerBridge::createRoom() noexcept {
     if (!gMpSession) return;
     preloadCountdownAssets();
     gUiNotice = "Creating room...";
-    gLastReportedLevelId.clear();
-    gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
+    resetAvailabilityTracking();
     gMpSession->createRoom();
     notifyUiChanged();
 }
@@ -773,8 +820,7 @@ void MultiplayerBridge::quickPlay() noexcept {
     if (!gMpSession) return;
     preloadCountdownAssets();
     gUiNotice = "Searching Quick Play...";
-    gLastReportedLevelId.clear();
-    gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
+    resetAvailabilityTracking();
     gMpSession->quickPlay(xc::protocol::DifficultyMask::All);
     notifyUiChanged();
 }
@@ -788,8 +834,7 @@ void MultiplayerBridge::joinRoom(const std::string& code) noexcept {
     }
     preloadCountdownAssets();
     gUiNotice = "Joining room " + code + "...";
-    gLastReportedLevelId.clear();
-    gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
+    resetAvailabilityTracking();
     gMpSession->joinRoom(code);
     notifyUiChanged();
 }
@@ -798,9 +843,7 @@ void MultiplayerBridge::leaveRoom() noexcept {
     if (!gMpSession) return;
     cancelActiveDownload();
     gUiNotice.clear();
-    gLastCheckedLevelId.clear();
-    gLastReportedLevelId.clear();
-    gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
+    resetAvailabilityTracking();
     gMpSession->leaveRoom();
     notifyUiChanged();
 }
@@ -854,8 +897,7 @@ void MultiplayerBridge::selectLevel(const xc::protocol::LevelSelection& sel) noe
     gRememberedSongSpeed = sel.songSpeed;
     gModifiersInitialized = true;
     gUiNotice.clear();
-    gLastReportedLevelId.clear();
-    gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
+    resetAvailabilityTracking();
     gMpSession->selectLevel(sel);
     notifyUiChanged();
 }
@@ -1000,6 +1042,28 @@ std::string MultiplayerBridge::harnessSelectMissingSong() noexcept {
         return std::string("harnessSelectMissingSong exception: ") + e.what();
     } catch (...) {
         return "harnessSelectMissingSong unknown exception";
+    }
+}
+
+std::string MultiplayerBridge::harnessSelectCustomLevel(const std::string& levelId,
+                                                        int diff,
+                                                        const std::string& songName,
+                                                        const std::string& songAuthor) noexcept {
+    try {
+        xc::protocol::LevelSelection sel;
+        sel.level.levelId = levelId;
+        sel.level.characteristic = "Standard";
+        sel.level.difficulty = static_cast<xc::protocol::Difficulty>(std::clamp(diff, 0, 4));
+        sel.songName = songName.empty() ? levelId : songName;
+        sel.songAuthor = songAuthor;
+        sel.modifiers = xc::protocol::ModifierFlags::NoFail;
+        sel.songSpeed = xc::protocol::SongSpeed::Normal;
+        selectLevel(sel);
+        return "Selected custom level: " + sel.songName + " (" + levelId + ")";
+    } catch (const std::exception& e) {
+        return std::string("harnessSelectCustomLevel exception: ") + e.what();
+    } catch (...) {
+        return "harnessSelectCustomLevel unknown exception";
     }
 }
 
@@ -1215,60 +1279,107 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
     if (!gMpSession) return;
     auto snap = gMpSession->snapshot();
     if (!snap.inRoom || !snap.selection.has_value()) {
-        gLastCheckedLevelId.clear();
-        gLastReportedLevelId.clear();
-        gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
+        if (gDownloadActive) {
+            cancelActiveDownload();
+        }
+        resetAvailabilityTracking();
         return;
     }
 
     const std::string& levelId = snap.selection->level.levelId;
     if (levelId.empty()) return;
+    const std::string selKey = makeSelectionKey(snap);
 
-    // Never re-report Ready/Unavailable repeatedly for the same selected song!
-    if (levelId == gLastReportedLevelId &&
-        (gLastReportedAvail == xc::protocol::MapAvailability::Ready ||
-         gLastReportedAvail == xc::protocol::MapAvailability::Unavailable)) {
-        return;
-    }
-
+    // Always check local availability first: if SongCore just finished loading a map
+    // (even after an earlier Unavailable), immediately promote to Ready!
     auto* existing = findBeatmapLevel(levelId);
     if (existing != nullptr) {
-        gLastCheckedLevelId = levelId;
+        if (selKey == gLastReportedSelectionKey &&
+            gLastReportedAvail == xc::protocol::MapAvailability::Ready) {
+            return;
+        }
+        if (gDownloadActive && gActiveDownloadLevelId != levelId) {
+            cancelActiveDownload();
+        }
+        clearRateLimitNoticeIfPresent();
+        gLastCheckedSelectionKey = selKey;
+        gLastReportedSelectionKey = selKey;
         gLastReportedLevelId = levelId;
         gLastReportedAvail = xc::protocol::MapAvailability::Ready;
         gMpSession->setMapAvailability(xc::protocol::MapAvailability::Ready);
         return;
     }
 
-    if (levelId == gLastCheckedLevelId && gDownloadInFlight.load(std::memory_order_acquire)) {
+    // Do not retry a failed download in a loop for the exact same selection.
+    if (selKey == gLastReportedSelectionKey &&
+        gLastReportedAvail == xc::protocol::MapAvailability::Unavailable) {
         return;
     }
-    gLastCheckedLevelId = levelId;
+
+    // Already downloading this exact map (even if host tweaked difficulty/modifiers).
+    if (gDownloadActive && gActiveDownloadLevelId == levelId) {
+        if (selKey != gLastReportedSelectionKey) {
+            gLastCheckedSelectionKey = selKey;
+            gLastReportedSelectionKey = selKey;
+            gLastReportedLevelId = levelId;
+            gLastReportedAvail = xc::protocol::MapAvailability::Downloading;
+            gMpSession->setMapAvailability(xc::protocol::MapAvailability::Downloading);
+        }
+        return;
+    }
+
+    // Host switched to a different unowned map while a previous download was running -> cancel old one.
+    if (gDownloadActive && gActiveDownloadLevelId != levelId) {
+        cancelActiveDownload();
+    }
+
+    gLastCheckedSelectionKey = selKey;
 
     std::string hash = extractCustomHash(levelId);
     if (hash.empty()) {
+        gLastReportedSelectionKey = selKey;
         gLastReportedLevelId = levelId;
         gLastReportedAvail = xc::protocol::MapAvailability::Unavailable;
         gMpSession->setMapAvailability(xc::protocol::MapAvailability::Unavailable);
         return;
     }
 
-    startDownloadForSelection(levelId, hash);
+    startDownloadForSelection(selKey, levelId, hash);
 }
 
 void MultiplayerBridge::cancelActiveDownload() noexcept {
-    gDownloadCancel.store(true, std::memory_order_release);
+    ++gDownloadGen;
+    if (gActiveDownloadCancel) {
+        gActiveDownloadCancel->store(true, std::memory_order_release);
+        gActiveDownloadCancel.reset();
+    }
+    gDownloadActive = false;
+    gActiveDownloadLevelId.clear();
+    gActiveDownloadHash.clear();
+    gPendingMapShareHash.clear();
 }
 
-void MultiplayerBridge::startDownloadForSelection(std::string levelId, std::string hash) noexcept {
-    bool expected = false;
-    if (!gDownloadInFlight.compare_exchange_strong(expected, true)) {
-        return;
+void MultiplayerBridge::startDownloadForSelection(std::string selKey,
+                                                  std::string levelId,
+                                                  std::string hash) noexcept {
+    if (!gMpSession) return;
+
+    // Cancel any previous download and advance generation so stale callbacks are ignored.
+    if (gActiveDownloadCancel) {
+        gActiveDownloadCancel->store(true, std::memory_order_release);
     }
-    gDownloadCancel.store(false, std::memory_order_release);
+    const uint64_t myGen = ++gDownloadGen;
+    auto cancelFlag = std::make_shared<std::atomic<bool>>(false);
+    gActiveDownloadCancel = cancelFlag;
+    gDownloadActive = true;
+    gActiveDownloadLevelId = levelId;
     gActiveDownloadHash = hash;
+    gLastCheckedSelectionKey = selKey;
+    gLastReportedSelectionKey = selKey;
     gLastReportedLevelId = levelId;
     gLastReportedAvail = xc::protocol::MapAvailability::Downloading;
+
+    clearRateLimitNoticeIfPresent();
     gMpSession->setMapAvailability(xc::protocol::MapAvailability::Downloading);
     gMpSession->sendMapProgress(0);
 
@@ -1278,31 +1389,50 @@ void MultiplayerBridge::startDownloadForSelection(std::string levelId, std::stri
         customRoot = "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CustomLevels";
     }
 
-    MLog.info("Starting background map download for hash={}", hash);
+    MLog.info("Starting background map download for hash={} (gen={})", hash, myGen);
 
-    std::thread([levelId = std::move(levelId), hash = std::move(hash), serverUrl = std::move(serverUrl),
-                 customRoot = std::move(customRoot)]() {
+    auto lastPct = std::make_shared<std::atomic<int>>(0);
+    auto lastSentMs = std::make_shared<std::atomic<int64_t>>(
+        xc::multiplayer::MultiplayerSession::nowMonoMs());
+
+    std::thread([myGen, levelId = std::move(levelId), hash = std::move(hash),
+                 serverUrl = std::move(serverUrl), customRoot = std::move(customRoot),
+                 cancelFlag = std::move(cancelFlag), lastPct = std::move(lastPct),
+                 lastSentMs = std::move(lastSentMs)]() {
         bool downloaded = false;
         bool tryMapShare = false;
         std::string destDir;
-        std::string tmpZip = customRoot + "/.xc_dl_" + hash + ".zip";
+        std::string tmpZip = customRoot + "/.xc_dl_" + hash + "_" + std::to_string(myGen) + ".zip";
 
         try {
             auto http = createWebUtilsHttpTransport();
             xc::multiplayer::RestClient rest(http);
 
-            auto onProgress = [](uint64_t done, uint64_t total) {
-                if (total == 0) return;
-                uint8_t pct = static_cast<uint8_t>(std::min<uint64_t>(99, (done * 100) / total));
-                BSML::MainThreadScheduler::Schedule([pct]() {
-                    if (gMpSession) gMpSession->sendMapProgress(pct);
+            // Throttle progress strictly (>= 5% step AND >= 250 ms interval) so we never flood
+            // BSML::MainThreadScheduler or trigger server RateLimited errors!
+            auto onProgress = [myGen, cancelFlag, lastPct, lastSentMs](uint64_t done, uint64_t total) {
+                if (total == 0 || cancelFlag->load(std::memory_order_acquire)) return;
+                int pct = static_cast<int>(std::min<uint64_t>(99, (done * 100) / total));
+                int prev = lastPct->load(std::memory_order_relaxed);
+                int64_t nowMs = xc::multiplayer::MultiplayerSession::nowMonoMs();
+                int64_t prevMs = lastSentMs->load(std::memory_order_relaxed);
+                if (pct < prev + 5 || (nowMs - prevMs) < 250) {
+                    return;
+                }
+                lastPct->store(pct, std::memory_order_relaxed);
+                lastSentMs->store(nowMs, std::memory_order_relaxed);
+                uint8_t u8pct = static_cast<uint8_t>(pct);
+                BSML::MainThreadScheduler::Schedule([myGen, u8pct]() {
+                    if (myGen != gDownloadGen || !gMpSession) return;
+                    gMpSession->sendMapProgress(u8pct);
+                    MultiplayerBridge::instance().notifyUiChanged();
                 });
             };
 
             auto bsInfo = rest.getBeatSaverMapByHash(hash);
             if (bsInfo && !bsInfo.value.downloadUrl.empty()) {
-                auto dl = rest.downloadBeatSaverZip(bsInfo.value.downloadUrl, tmpZip, onProgress, &gDownloadCancel);
-                if (dl) {
+                auto dl = rest.downloadBeatSaverZip(bsInfo.value.downloadUrl, tmpZip, onProgress, cancelFlag.get());
+                if (dl && !cancelFlag->load(std::memory_order_acquire)) {
                     std::string folder = xc::multiplayer::RestClient::buildBeatSaverFolderName(bsInfo.value);
                     destDir = customRoot + "/" + folder;
                     xc::multiplayer::ZipExtractOptions opts;
@@ -1313,9 +1443,9 @@ void MultiplayerBridge::startDownloadForSelection(std::string levelId, std::stri
                         MLog.warn("BeatSaver ZIP extract failed for {}: {}", hash, ex.error);
                     }
                 }
-            } else {
-                auto shared = rest.downloadSharedMap(serverUrl, hash, tmpZip, onProgress, &gDownloadCancel);
-                if (shared) {
+            } else if (!cancelFlag->load(std::memory_order_acquire)) {
+                auto shared = rest.downloadSharedMap(serverUrl, hash, tmpZip, onProgress, cancelFlag.get());
+                if (shared && !cancelFlag->load(std::memory_order_acquire)) {
                     destDir = customRoot + "/xc_shared_" + hash;
                     xc::multiplayer::ZipExtractOptions opts;
                     opts.flatOnly = true;
@@ -1336,35 +1466,115 @@ void MultiplayerBridge::startDownloadForSelection(std::string levelId, std::stri
 
         std::error_code ec;
         std::filesystem::remove(tmpZip, ec);
-        gDownloadInFlight.store(false, std::memory_order_release);
 
-        BSML::MainThreadScheduler::Schedule([levelId, hash, downloaded, tryMapShare]() {
-            if (!gMpSession) return;
+        BSML::MainThreadScheduler::Schedule([myGen, levelId, hash, destDir, downloaded, tryMapShare, cancelFlag]() {
+            if (myGen != gDownloadGen || cancelFlag->load(std::memory_order_acquire)) {
+                return;
+            }
+            gActiveDownloadCancel.reset();
+
+            auto finishDownloadState = []() {
+                gDownloadActive = false;
+                gActiveDownloadLevelId.clear();
+                gActiveDownloadHash.clear();
+            };
+
+            if (!gMpSession) {
+                finishDownloadState();
+                return;
+            }
+            auto snap = gMpSession->snapshot();
+            if (!snap.inRoom || !snap.selection.has_value()) {
+                finishDownloadState();
+                return;
+            }
+
             if (downloaded) {
-                MLog.info("Map {} downloaded & extracted -> refreshing SongCore", hash);
+                // Keep gDownloadActive=true and gActiveDownloadLevelId set until SongCore finishes
+                // indexing so periodic room updates (pings, peer state) do NOT trigger a duplicate download!
+                MLog.info("Map {} downloaded & extracted to '{}' -> refreshing SongCore", hash, destDir);
                 gMpSession->sendMapProgress(100);
-                SongCore::API::Loading::RefreshSongs(false);
-                BSML::MainThreadScheduler::ScheduleAfterTime(1.5f, [levelId]() {
-                    if (!gMpSession) return;
-                    if (findBeatmapLevel(levelId) != nullptr) {
-                        gLastReportedLevelId = levelId;
-                        gLastReportedAvail = xc::protocol::MapAvailability::Ready;
-                        gMpSession->setMapAvailability(xc::protocol::MapAvailability::Ready);
-                    } else {
-                        gLastReportedLevelId = levelId;
-                        gLastReportedAvail = xc::protocol::MapAvailability::Unavailable;
-                        gMpSession->setMapAvailability(xc::protocol::MapAvailability::Unavailable);
-                    }
-                    MultiplayerBridge::instance().notifyUiChanged();
-                });
+
+                auto refreshFuture = SongCore::API::Loading::RefreshSongs(false);
+                auto sharedFut = std::make_shared<std::shared_future<void>>(std::move(refreshFuture));
+                const int64_t refreshStartMs = xc::multiplayer::MultiplayerSession::nowMonoMs();
+
+                // Wait for SongCore's real RefreshSongs future (and !AreSongsRefreshing()) instead of
+                // a fixed timer, so large custom song libraries never race and lock into Unavailable!
+                BSML::MainThreadScheduler::ScheduleUntil(
+                    [myGen, sharedFut, refreshStartMs]() -> bool {
+                        if (myGen != gDownloadGen) return true;
+                        const int64_t elapsed = xc::multiplayer::MultiplayerSession::nowMonoMs() - refreshStartMs;
+                        if (elapsed >= 45000) return true;
+                        const bool refreshing = SongCore::API::Loading::AreSongsRefreshing();
+                        if (sharedFut->valid()) {
+                            const bool futReady =
+                                sharedFut->wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+                            return futReady && !refreshing;
+                        }
+                        return elapsed >= 250 && !refreshing;
+                    },
+                    [myGen, levelId, hash, refreshStartMs]() {
+                        if (myGen != gDownloadGen) return;
+                        gDownloadActive = false;
+                        gActiveDownloadLevelId.clear();
+                        gActiveDownloadHash.clear();
+                        if (!gMpSession) return;
+                        const int64_t elapsed = xc::multiplayer::MultiplayerSession::nowMonoMs() - refreshStartMs;
+                        auto curSnap = gMpSession->snapshot();
+                        if (!curSnap.inRoom || !curSnap.selection.has_value()) return;
+
+                        if (curSnap.selection->level.levelId != levelId) {
+                            MLog.info("Selection changed during SongCore refresh -> re-evaluating");
+                            MultiplayerBridge::instance().ensureMapAvailability();
+                            MultiplayerBridge::instance().notifyUiChanged();
+                            return;
+                        }
+
+                        const std::string curKey = makeSelectionKey(curSnap);
+                        auto* loaded = findBeatmapLevel(levelId);
+                        if (loaded != nullptr) {
+                            std::string loadedId = loaded->levelID ? static_cast<std::string>(loaded->levelID) : "";
+                            bool inModel = false;
+                            if (auto* mf = BSML::Helpers::GetMainFlowCoordinator()) {
+                                if (mf->_beatmapLevelsModel && loaded->levelID) {
+                                    inModel = (mf->_beatmapLevelsModel->GetBeatmapLevel(loaded->levelID) != nullptr);
+                                }
+                            }
+                            MLog.info("Map {} ready in SongCore after {} ms (levelID='{}', inBeatmapLevelsModel={}) -> reporting Ready",
+                                      hash, elapsed, loadedId, inModel);
+                            clearRateLimitNoticeIfPresent();
+                            gLastCheckedSelectionKey = curKey;
+                            gLastReportedSelectionKey = curKey;
+                            gLastReportedLevelId = levelId;
+                            gLastReportedAvail = xc::protocol::MapAvailability::Ready;
+                            gMpSession->setMapAvailability(xc::protocol::MapAvailability::Ready);
+                        } else {
+                            MLog.warn("Map {} still missing from SongCore after {} ms refresh -> reporting Unavailable",
+                                      hash, elapsed);
+                            gLastCheckedSelectionKey = curKey;
+                            gLastReportedSelectionKey = curKey;
+                            gLastReportedLevelId = levelId;
+                            gLastReportedAvail = xc::protocol::MapAvailability::Unavailable;
+                            gMpSession->setMapAvailability(xc::protocol::MapAvailability::Unavailable);
+                        }
+                        MultiplayerBridge::instance().notifyUiChanged();
+                    });
             } else if (tryMapShare) {
+                finishDownloadState();
                 MLog.info("BeatSaver miss for {} -> requesting server MapShare", hash);
                 gPendingMapShareHash = hash;
                 gMpSession->requestMapShare(hash);
             } else {
-                gLastReportedLevelId = levelId;
-                gLastReportedAvail = xc::protocol::MapAvailability::Unavailable;
-                gMpSession->setMapAvailability(xc::protocol::MapAvailability::Unavailable);
+                finishDownloadState();
+                if (snap.selection->level.levelId == levelId) {
+                    const std::string curKey = makeSelectionKey(snap);
+                    gLastCheckedSelectionKey = curKey;
+                    gLastReportedSelectionKey = curKey;
+                    gLastReportedLevelId = levelId;
+                    gLastReportedAvail = xc::protocol::MapAvailability::Unavailable;
+                    gMpSession->setMapAvailability(xc::protocol::MapAvailability::Unavailable);
+                }
                 MultiplayerBridge::instance().notifyUiChanged();
             }
         });

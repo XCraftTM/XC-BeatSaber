@@ -211,6 +211,15 @@ std::string executeCommand(const std::string& line) noexcept {
     if (cmd == "select_missing_song") {
         return MultiplayerBridge::instance().harnessSelectMissingSong();
     }
+    if (cmd == "select_custom_level") {
+        std::string levelId;
+        int diff = 2;
+        std::string songName;
+        iss >> levelId >> diff;
+        std::getline(iss, songName);
+        while (!songName.empty() && songName.front() == ' ') songName.erase(songName.begin());
+        return MultiplayerBridge::instance().harnessSelectCustomLevel(levelId, diff, songName, "");
+    }
     if (cmd == "open_song_browser") {
         ui::openNativeSongSelector();
         return "OK open_song_browser";

@@ -85,6 +85,10 @@ public:
     // Dev test harness triggers (only called when explicit local XC_TestCmd.txt is present).
     std::string harnessSelectSong(int index, bool withNoFail) noexcept;
     std::string harnessSelectMissingSong() noexcept;
+    std::string harnessSelectCustomLevel(const std::string& levelId,
+                                         int diff,
+                                         const std::string& songName,
+                                         const std::string& songAuthor) noexcept;
     std::string harnessPause() noexcept;
     std::string harnessResume() noexcept;
     std::string harnessQuitLevel() noexcept;
@@ -102,7 +106,7 @@ private:
     void onResults() noexcept;
 
     void ensureMapAvailability() noexcept;
-    void startDownloadForSelection(std::string levelId, std::string hash) noexcept;
+    void startDownloadForSelection(std::string selKey, std::string levelId, std::string hash) noexcept;
     void cancelActiveDownload() noexcept;
 
     void launchSynchronizedLevel() noexcept;

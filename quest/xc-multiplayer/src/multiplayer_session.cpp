@@ -307,6 +307,8 @@ void MultiplayerSession::leaveRoom() noexcept {
         disconnectInternal(true);
         state_ = RoomSnapshot{};
         localMapAvailability_ = xc::protocol::MapAvailability::Unknown;
+        lastMapProgressSent_ = -1;
+        lastMapProgressMonoMs_ = 0;
         resultSentForCurrentRound_ = false;
         publishSnapshot();
         clearRoomContext();
@@ -527,7 +529,19 @@ bool MultiplayerSession::sendLevelFinished(const xc::protocol::PlayerResult& res
 }
 
 bool MultiplayerSession::sendMapProgress(uint8_t percent) noexcept {
-    uint8_t clamped = std::min<uint8_t>(percent, 100);
+    const uint8_t clamped = std::min<uint8_t>(percent, 100);
+    const int64_t nowMs = nowMonoMs();
+    if (static_cast<int>(clamped) == lastMapProgressSent_) {
+        return true;
+    }
+    if (clamped > 0 && clamped < 100 && lastMapProgressSent_ >= 0) {
+        const int delta = std::abs(static_cast<int>(clamped) - lastMapProgressSent_);
+        if (delta < 5 || (nowMs - lastMapProgressMonoMs_) < 200) {
+            return true;
+        }
+    }
+    lastMapProgressSent_ = static_cast<int>(clamped);
+    lastMapProgressMonoMs_ = nowMs;
     if (state_.inRoom && state_.localPlayerId != 0) {
         state_.downloadPercent[state_.localPlayerId] = clamped;
         publishSnapshot();
@@ -912,6 +926,12 @@ void MultiplayerSession::handleDecodedPacket(const xc::protocol::Packet& packet)
     if (const auto* selected = std::get_if<SelectLevelPacket>(&packet)) {
         state_.selection = selected->selection;
         localMapAvailability_ = MapAvailability::Unknown;
+        lastMapProgressSent_ = -1;
+        lastMapProgressMonoMs_ = 0;
+        for (auto& p : state_.players) {
+            p.mapAvailability = MapAvailability::Unknown;
+        }
+        state_.downloadPercent.clear();
         publishSnapshot();
         notifyRoomChanged();
         return;
@@ -1073,6 +1093,8 @@ void MultiplayerSession::handleRoomState(const xc::protocol::RoomStatePacket& pk
     } else {
         localMapAvailability_ = xc::protocol::MapAvailability::Unknown;
     }
+    lastMapProgressSent_ = -1;
+    lastMapProgressMonoMs_ = 0;
 
     publishSnapshot();
     syncRoomContext();

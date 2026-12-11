@@ -279,6 +279,8 @@ private:
     std::string pendingJoinHostKey_;
     std::optional<xc::protocol::ErrorPacket> pendingFatalError_;
     xc::protocol::MapAvailability localMapAvailability_ = xc::protocol::MapAvailability::Unknown;
+    int lastMapProgressSent_ = -1;
+    int64_t lastMapProgressMonoMs_ = 0;
     std::optional<xc::protocol::AvatarLook> localAvatarLook_;
     bool resultSentForCurrentRound_ = false;
 

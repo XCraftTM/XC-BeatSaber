@@ -547,14 +547,18 @@ void updateLeaderboardForSelection(const xc::multiplayer::RoomSnapshot& snap) no
     try {
         if (!gNativeLeaderboard.isAlive() || !snap.selection.has_value()) return;
         const auto& lvl = snap.selection->level;
-        std::string keySig = lvl.levelId + "|" + lvl.characteristic + "|" + std::to_string(static_cast<int>(lvl.difficulty));
+        auto* localLvl = MultiplayerBridge::instance().findLevel(lvl.levelId);
+        std::string keySig = lvl.levelId + "|" + lvl.characteristic + "|" +
+                             std::to_string(static_cast<int>(lvl.difficulty)) + "|" +
+                             (localLvl != nullptr ? "1" : "0");
         if (keySig == gLastLeaderboardKey) return;
 
         auto* charSO = findBeatmapCharacteristic(lvl.characteristic);
         if (!charSO) return;
 
+        StringW resolvedId = (localLvl && localLvl->levelID) ? localLvl->levelID : StringW(lvl.levelId);
         GlobalNamespace::BeatmapDifficulty bd = static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(lvl.difficulty));
-        GlobalNamespace::BeatmapKey key(charSO, bd, lvl.levelId);
+        GlobalNamespace::BeatmapKey key(charSO, bd, resolvedId);
         gNativeLeaderboard->SetData(byref(key));
         gLastLeaderboardKey = keySig;
     } catch (...) {
