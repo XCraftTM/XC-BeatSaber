@@ -233,6 +233,25 @@ namespace XC.Multiplayer.UI
             icons.sizeDelta = TitleIconBarSize;
             _icons.AddComponent<LayoutElement>().ignoreLayout = true;
             BSMLParser.Instance.Parse(Utilities.GetResourceContent(typeof(LobbyControlsPanel).Assembly, "XC.Multiplayer.UI.LobbyIconBarView.bsml"), _icons, this);
+            EnlargeQuickIcons(_icons);
+        }
+
+        private static void EnlargeQuickIcons(GameObject iconBar)
+        {
+            foreach (Button button in iconBar.GetComponentsInChildren<Button>(true))
+            {
+                Transform? content = button.transform.Find("Content");
+                if (content != null && content.TryGetComponent(out LayoutGroup layout))
+                {
+                    layout.padding = new RectOffset(1, 1, 1, 1);
+                }
+
+                Transform? icon = content != null ? content.Find("Icon") : button.transform.Find("Icon");
+                if (icon != null)
+                {
+                    icon.localScale = new Vector3(1.5f, 1.5f, 1f);
+                }
+            }
         }
 
         /// <summary>Shows or hides the panel (only visible while the XC lobby is shown).</summary>

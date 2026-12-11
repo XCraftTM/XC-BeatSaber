@@ -1,7 +1,7 @@
 <!-- XC icon buttons in the lobby title bar (attached directly to TitleViewController so TopScreen's
      VRGraphicRaycaster handles all clicks): show/hide code · new code · public/private. Host = LobbyControlsPanel. -->
 <horizontal xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd' spacing='1.5' child-expand-width='false' child-align='MiddleLeft' pref-height='8'>
-  <icon-button icon='#ArcVisibilityIcon' on-click='toggle-code' active='~has-code' pref-width='8' pref-height='8' hover-hint='Show / hide the room code in the title bar (hidden by default, e.g. for streams)' />
-  <icon-button icon='#RandomIcon' on-click='reroll-code' active='~can-reroll' pref-width='8' pref-height='8' hover-hint='New room code (the old one stops working)' />
-  <icon-button icon='~public-icon' on-click='toggle-public' active='~is-host-custom' pref-width='8' pref-height='8' hover-hint='~public-hint' />
+  <icon-button icon='#ArcVisibilityIcon' on-click='toggle-code' active='~has-code' pref-width='8' pref-height='8' pad='0' hover-hint='Show / hide the room code in the title bar (hidden by default, e.g. for streams)' />
+  <icon-button icon='#RandomIcon' on-click='reroll-code' active='~can-reroll' pref-width='8' pref-height='8' pad='0' hover-hint='New room code (the old one stops working)' />
+  <icon-button icon='~public-icon' on-click='toggle-public' active='~is-host-custom' pref-width='8' pref-height='8' pad='0' hover-hint='~public-hint' />
 </horizontal>
