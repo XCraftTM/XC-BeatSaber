@@ -328,10 +328,13 @@ namespace XC.TestHarness.Commands
             string name = command.Text("file", DateTime.Now.ToString("HHmmss"));
             string path = Path.Combine(_host.ScreenshotDir, name + ".png");
 
-            // Optional view direction (degrees): turns the camera for this one frame.
+            // Optional view direction / offset: turns (and optionally shifts) the camera for two frames.
             float yaw = command.Args.Value<float?>("yaw") ?? 0f;
             float pitch = command.Args.Value<float?>("pitch") ?? 0f;
-            if (yaw != 0f || pitch != 0f)
+            float dx = command.Args.Value<float?>("dx") ?? 0f;
+            float dy = command.Args.Value<float?>("dy") ?? 0f;
+            float dz = command.Args.Value<float?>("dz") ?? 0f;
+            if (yaw != 0f || pitch != 0f || dx != 0f || dy != 0f || dz != 0f)
             {
                 Camera? camera = Camera.main;
                 if (camera == null)
@@ -339,7 +342,9 @@ namespace XC.TestHarness.Commands
                     throw new InvalidOperationException("No main camera.");
                 }
 
-                new GameObject("XC.Harness.TurnedScreenshot").AddComponent<TurnedScreenshot>().Run(camera.transform, yaw, pitch, path);
+                new GameObject("XC.Harness.TurnedScreenshot")
+                    .AddComponent<TurnedScreenshot>()
+                    .Run(camera.transform, yaw, pitch, new Vector3(dx, dy, dz), path);
                 return new JObject { ["path"] = path };
             }
 
@@ -348,18 +353,20 @@ namespace XC.TestHarness.Commands
             return new JObject { ["path"] = path };
         }
 
-        /// <summary>Turns the camera after everything else moved it, captures the frame, turns it back.</summary>
+        /// <summary>Turns (and optionally offsets) the camera after everything else moved it, captures via ScreenCapture, then restores.</summary>
         private sealed class TurnedScreenshot : MonoBehaviour
         {
             private Transform? _camera;
             private Quaternion _turn;
+            private Vector3 _offset;
             private string _path = string.Empty;
             private int _frames;
 
-            public void Run(Transform camera, float yaw, float pitch, string path)
+            public void Run(Transform camera, float yaw, float pitch, Vector3 offset, string path)
             {
                 _camera = camera;
                 _turn = Quaternion.Euler(pitch, yaw, 0f);
+                _offset = offset;
                 _path = path;
             }
 
@@ -371,37 +378,40 @@ namespace XC.TestHarness.Commands
                     return;
                 }
 
-                // Two frames turned so bloom/trails settle, the second one is captured.
-                Quaternion original = _camera.rotation;
-                _camera.rotation = _turn * original;
+                // Hold the turned pose for two frames so bloom/UI settle; schedule CaptureScreenshot
+                // on the second frame (unlike CaptureScreenshotAsTexture, this handles HDR/DXVK cleanly).
+                Vector3 originalPos = _camera.position;
+                Quaternion originalRot = _camera.rotation;
+                _camera.position = originalPos + _offset;
+                _camera.rotation = _turn * originalRot;
                 if (++_frames == 2)
                 {
-                    StartCoroutine(CaptureAndRestore(original));
+                    ScreenCapture.CaptureScreenshot(_path);
+                    StartCoroutine(RestoreAndDestroy(originalPos, originalRot));
                 }
                 else
                 {
-                    StartCoroutine(Restore(original));
+                    StartCoroutine(Restore(originalPos, originalRot));
                 }
             }
 
-            private System.Collections.IEnumerator Restore(Quaternion original)
+            private System.Collections.IEnumerator Restore(Vector3 originalPos, Quaternion originalRot)
             {
                 yield return new WaitForEndOfFrame();
                 if (_camera != null)
                 {
-                    _camera.rotation = original;
+                    _camera.position = originalPos;
+                    _camera.rotation = originalRot;
                 }
             }
 
-            private System.Collections.IEnumerator CaptureAndRestore(Quaternion original)
+            private System.Collections.IEnumerator RestoreAndDestroy(Vector3 originalPos, Quaternion originalRot)
             {
                 yield return new WaitForEndOfFrame();
-                Texture2D shot = ScreenCapture.CaptureScreenshotAsTexture();
-                File.WriteAllBytes(_path, shot.EncodeToPNG());
-                Destroy(shot);
                 if (_camera != null)
                 {
-                    _camera.rotation = original;
+                    _camera.position = originalPos;
+                    _camera.rotation = originalRot;
                 }
 
                 Destroy(gameObject);
