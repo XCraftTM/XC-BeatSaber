@@ -262,7 +262,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _controls.SetVisible(false);
             if (screenSystem?.rightScreen != null)
             {
-                _rightTabBar.AttachTo((UnityEngine.RectTransform)screenSystem.rightScreen.transform, _lobbySetup.gameObject);
+                TextSegmentedControl? tabTemplate = FieldAccessor<GameplaySetupViewController, TextSegmentedControl>.Get(_gameplaySetup, "_selectionSegmentedControl");
+                _rightTabBar.AttachTo((UnityEngine.RectTransform)screenSystem.rightScreen.transform, _lobbySetup.gameObject, tabTemplate);
             }
 
             _multiplayerTab.AttachTo(_gameplaySetup);

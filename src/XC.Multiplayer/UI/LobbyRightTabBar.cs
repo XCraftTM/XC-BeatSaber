@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using BeatSaberMarkupLanguage;
 using BeatSaberMarkupLanguage.Attributes;
 using HMUI;
+using IPA.Utilities;
 using UnityEngine;
 using UnityEngine.UI;
 using XC.Multiplayer.Session;
@@ -17,7 +18,7 @@ namespace XC.Multiplayer.UI
     internal sealed class LobbyRightTabBar : ITickable
     {
         private static readonly Vector2 OffsetFromBottom = new Vector2(0f, -2f);
-        private static readonly Vector2 BarSize = new Vector2(54f, 7f);
+        private static readonly Vector2 BarSize = new Vector2(64f, 8f);
 
         private readonly MultiplayerSession _session;
         private readonly LobbyControlsPanel _controls;
@@ -39,8 +40,11 @@ namespace XC.Multiplayer.UI
         [UIValue("tab-names")]
         private List<object> TabNames => new List<object> { "Lobby", "Global" };
 
-        /// <summary>Mounts the switcher once at the bottom of <paramref name="rightScreen"/>.</summary>
-        public void AttachTo(RectTransform rightScreen, GameObject lobbyView)
+        /// <summary>
+        /// Mounts the switcher once at the bottom of <paramref name="rightScreen"/>, styling it
+        /// with the exact pill-tab prefabs from <paramref name="tabTemplate"/> (e.g. GameplaySetup's top tabs).
+        /// </summary>
+        public void AttachTo(RectTransform rightScreen, GameObject lobbyView, TextSegmentedControl? tabTemplate)
         {
             _lobbyView = lobbyView;
             if (_root != null)
@@ -58,7 +62,76 @@ namespace XC.Multiplayer.UI
             _root.AddComponent<LayoutElement>().ignoreLayout = true;
 
             BSMLParser.Instance.Parse(Utilities.GetResourceContent(typeof(LobbyRightTabBar).Assembly, "XC.Multiplayer.UI.LobbyRightTabBarView.bsml"), _root, this);
+            ApplyTabStyle(tabTemplate);
             _root.SetActive(false);
+        }
+
+        private void ApplyTabStyle(TextSegmentedControl? template)
+        {
+            if (_tabs == null)
+            {
+                return;
+            }
+
+            // Copy the exact dark pill-tab cell prefabs from GameplaySetupViewController (PLAYER OPTIONS | COLORS | MULTIPLAYER)
+            // and make sure cell backgrounds are visible instead of BSML's flat difficulty-selector style.
+            FieldAccessor<TextSegmentedControl, bool>.Set(_tabs, "_hideCellBackground", false);
+            if (template != null)
+            {
+                FieldAccessor<TextSegmentedControl, TextSegmentedControlCell>.Set(_tabs, "_firstCellPrefab",
+                    FieldAccessor<TextSegmentedControl, TextSegmentedControlCell>.Get(template, "_firstCellPrefab"));
+                FieldAccessor<TextSegmentedControl, TextSegmentedControlCell>.Set(_tabs, "_middleCellPrefab",
+                    FieldAccessor<TextSegmentedControl, TextSegmentedControlCell>.Get(template, "_middleCellPrefab"));
+                FieldAccessor<TextSegmentedControl, TextSegmentedControlCell>.Set(_tabs, "_lastCellPrefab",
+                    FieldAccessor<TextSegmentedControl, TextSegmentedControlCell>.Get(template, "_lastCellPrefab"));
+                FieldAccessor<TextSegmentedControl, TextSegmentedControlCell>.Set(_tabs, "_singleCellPrefab",
+                    FieldAccessor<TextSegmentedControl, TextSegmentedControlCell>.Get(template, "_singleCellPrefab"));
+                FieldAccessor<SegmentedControl, Transform>.Set(_tabs, "_separatorPrefab",
+                    FieldAccessor<SegmentedControl, Transform>.Get(template, "_separatorPrefab"));
+                FieldAccessor<TextSegmentedControl, float>.Set(_tabs, "_fontSize",
+                    FieldAccessor<TextSegmentedControl, float>.Get(template, "_fontSize"));
+                FieldAccessor<TextSegmentedControl, float>.Set(_tabs, "_padding",
+                    FieldAccessor<TextSegmentedControl, float>.Get(template, "_padding"));
+            }
+
+            // Clear any flat cells created during initial BSML parse so SetTexts instantiates the pill prefabs cleanly.
+            var cells = FieldAccessor<SegmentedControl, List<SegmentedControlCell>>.Get(_tabs, "_cells");
+            if (cells != null)
+            {
+                foreach (SegmentedControlCell cell in cells)
+                {
+                    if (cell != null)
+                    {
+                        UnityEngine.Object.DestroyImmediate(cell.gameObject);
+                    }
+                }
+
+                cells.Clear();
+            }
+
+            var separators = FieldAccessor<SegmentedControl, List<GameObject>>.Get(_tabs, "_separators");
+            if (separators != null)
+            {
+                foreach (GameObject sep in separators)
+                {
+                    if (sep != null)
+                    {
+                        UnityEngine.Object.DestroyImmediate(sep);
+                    }
+                }
+
+                separators.Clear();
+            }
+
+            ClearDictionaryField(_tabs, "_reusableCellPools");
+            ClearDictionaryField(_tabs, "_cellToPrefabMap");
+            _tabs.SetTexts(new[] { "Lobby", "Global" });
+        }
+
+        private static void ClearDictionaryField(SegmentedControl control, string fieldName)
+        {
+            var field = typeof(SegmentedControl).GetField(fieldName, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            (field?.GetValue(control) as System.Collections.IDictionary)?.Clear();
         }
 
         public void SetVisible(bool visible)
