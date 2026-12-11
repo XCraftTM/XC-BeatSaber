@@ -13,26 +13,28 @@ namespace XC.Multiplayer.Avatars
     /// <remarks>
     /// Local frame: the local player stands at the origin and looks along +z.
     /// <list type="bullet">
-    /// <item>Lobby (<see cref="LobbyAnchor"/>): compact front arc centered on the player behind
-    /// the ~5 m menu screens (<see cref="LobbyArcRadiusMetres"/> m, within ±44°, never behind
-    /// the player). 2 players = directly opposite, 3 = front-left and front-right, 4 = front-left,
-    /// opposite and front-right, etc.</item>
+    /// <item>Lobby (<see cref="LobbyAnchor"/>): front arc centered on the player behind the ~5 m
+    /// menu screens (within ±52°, never behind the player), scaling radius gently from 6.5 m up to
+    /// ~9.5 m at 10 players so neighbours always have &gt;= 2.15 m breathing room.</item>
     /// <item><see cref="PlayerLayout.Lanes"/>: everybody faces the centre of a big ring far ahead
     /// (like the vanilla multiplayer), the others stand left and right with almost parallel lanes.</item>
-    /// <item><see cref="PlayerLayout.Front"/>: compact split front arc left and right of the
-    /// gameplay counters (±26°..±45°, staggered into a 2nd row for &gt;7 players) with no lanes or
-    /// notes, facing inward with exact antisymmetric mutual-gaze alignment.</item>
+    /// <item><see cref="PlayerLayout.Front"/>: single gently-curved wing on each side, 50:50 left
+    /// and right of the HUD counters with ~2.7 m spacing and no lanes or notes, facing inward with
+    /// exact antisymmetric mutual-gaze alignment.</item>
     /// <item><see cref="PlayerLayout.Gallery"/>: everybody faces away from a small ring
     /// centre behind them, so the others stand behind on the left and right.</item>
     /// </list>
     /// </remarks>
     internal static class RingLayout
     {
-        /// <summary>Lobby: constant arc radius (metres) cleanly behind the ~5 m menu screens without growing huge.</summary>
-        public const float LobbyArcRadiusMetres = 6.5f;
+        /// <summary>Lobby: minimum arc radius (metres) cleanly behind the ~5 m menu screens.</summary>
+        public const float LobbyMinRadiusMetres = 6.5f;
+
+        /// <summary>Lobby: minimum chord spacing between neighbours (metres) so players never crowd each other.</summary>
+        public const float LobbyMinSpacingMetres = 2.15f;
 
         /// <summary>Lobby: maximum half-angle of the front arc (degrees); keeps everybody visible in front and facing inward.</summary>
-        public const float LobbyArcMaxHalfDeg = 44f;
+        public const float LobbyArcMaxHalfDeg = 52f;
 
         /// <summary>Lanes: slots on the big ring; 15° apart, so neighbouring lanes run almost parallel.</summary>
         public const int LanesSlots = 24;
@@ -40,20 +42,17 @@ namespace XC.Multiplayer.Avatars
         /// <summary>Lanes: neighbours stand this far apart (metres), like the vanilla lanes.</summary>
         public const float LanesSpacingMetres = 4.5f;
 
-        /// <summary>Front: base arc radius (metres) for the first row right outside the gameplay counters.</summary>
-        public const float FrontRowRadiusMetres = 9.0f;
+        /// <summary>Front: lateral start offset (metres) cleanly outside the left/right HUD counters.</summary>
+        public const float FrontInnerXMetres = 5.8f;
 
-        /// <summary>Front: depth step (metres) for staggered back rows in larger lobbies (&gt;7 players).</summary>
-        public const float FrontRowStepMetres = 2.0f;
+        /// <summary>Front: lateral spacing (metres) between adjacent players on each side wing.</summary>
+        public const float FrontStepXMetres = 2.7f;
 
-        /// <summary>Front: inner viewing angle (degrees) cleanly outside the left/right HUD counters.</summary>
-        public const float FrontInnerDeg = 32f;
+        /// <summary>Front: forward depth (metres) of the innermost player beside each counter.</summary>
+        public const float FrontBaseZMetres = 10.0f;
 
-        /// <summary>Front: angular step (degrees) between adjacent players on one side of the front arc.</summary>
-        public const float FrontStepDeg = 8.5f;
-
-        /// <summary>Front: players per side in the front row before staggering into the next row.</summary>
-        public const int FrontSlotsPerRow = 3;
+        /// <summary>Front: gentle quadratic curve pull-in (metres per slot²) so the wings curve softly instead of wrapping sharply.</summary>
+        public const float FrontCurveZMetres = 0.14f;
 
         /// <summary>Gallery: ring radius (metres); neighbours stand ~1.5 m behind, ~2.6 m beside.</summary>
         public const float GalleryRadiusMetres = 3f;
@@ -61,12 +60,12 @@ namespace XC.Multiplayer.Avatars
         /// <summary>Gallery: minimum number of slots on the small ring.</summary>
         public const int GalleryMinSlots = 6;
 
-        /// <summary>Lobby anchor (position + rotation) of <paramref name="playerId"/> on the compact front arc behind the menus.</summary>
+        /// <summary>Lobby anchor (position + rotation) of <paramref name="playerId"/> on the front arc behind the menus.</summary>
         public static (Vector3 Position, Quaternion Rotation) LobbyAnchor(IReadOnlyList<int> sortedPlayerIds, int localPlayerId, int playerId)
         {
-            float viewDeg = LobbyViewAngle(sortedPlayerIds, localPlayerId, playerId);
-            float reverseViewDeg = LobbyViewAngle(sortedPlayerIds, playerId, localPlayerId);
-            return OnFrontArc(viewDeg, reverseViewDeg, LobbyArcRadiusMetres);
+            (float viewDeg, float radius) = LobbyPolar(sortedPlayerIds, localPlayerId, playerId);
+            (float reverseViewDeg, _) = LobbyPolar(sortedPlayerIds, playerId, localPlayerId);
+            return OnFrontArc(viewDeg, reverseViewDeg, radius);
         }
 
         /// <summary>Level anchor (position + rotation) of <paramref name="playerId"/> as seen by <paramref name="localPlayerId"/>.</summary>
@@ -74,9 +73,11 @@ namespace XC.Multiplayer.Avatars
         {
             if (layout == PlayerLayout.Front)
             {
-                (float viewDeg, float radius) = FrontSlotPolar(sortedPlayerIds, localPlayerId, playerId);
-                (float reverseViewDeg, _) = FrontSlotPolar(sortedPlayerIds, playerId, localPlayerId);
-                return OnFrontArc(viewDeg, reverseViewDeg, radius);
+                Vector3 position = FrontPosition(sortedPlayerIds, localPlayerId, playerId);
+                Vector3 reversePosition = FrontPosition(sortedPlayerIds, playerId, localPlayerId);
+                float viewDeg = Mathf.Atan2(position.x, position.z) * Mathf.Rad2Deg;
+                float reverseViewDeg = Mathf.Atan2(reversePosition.x, reversePosition.z) * Mathf.Rad2Deg;
+                return (position, Quaternion.Euler(0f, 180f + viewDeg - reverseViewDeg, 0f));
             }
 
             bool gallery = layout == PlayerLayout.Gallery;
@@ -103,15 +104,15 @@ namespace XC.Multiplayer.Avatars
         }
 
         /// <summary>
-        /// Antisymmetric viewing angle on the lobby front arc: if A sees B at +a, B sees A at -a.
-        /// 2 players: 0°; 3 players: ±20°; 4 players: ±24° &amp; 0°; 10 players: ±44°..0° (11° step).
+        /// Antisymmetric (angle, radius) on the lobby front arc: if A sees B at +a, B sees A at -a.
+        /// Keeps >= <see cref="LobbyMinSpacingMetres"/> between neighbours while staying within ±52°.
         /// </summary>
-        private static float LobbyViewAngle(IReadOnlyList<int> sortedPlayerIds, int localPlayerId, int playerId)
+        private static (float ViewDeg, float Radius) LobbyPolar(IReadOnlyList<int> sortedPlayerIds, int localPlayerId, int playerId)
         {
             int count = sortedPlayerIds.Count;
             if (count <= 2)
             {
-                return 0f;
+                return (0f, LobbyMinRadiusMetres);
             }
 
             int localIdx = IndexOf(sortedPlayerIds, localPlayerId);
@@ -119,28 +120,30 @@ namespace XC.Multiplayer.Avatars
             int rank = (otherIdx - localIdx + count) % count;   // 1 .. count - 1
             if (rank == 0)
             {
-                return 0f;
+                return (0f, LobbyMinRadiusMetres);
             }
 
             int others = count - 1;
-            float step = others == 2 ? 40f : Mathf.Min(24f, (LobbyArcMaxHalfDeg * 2f) / (others - 1));
+            float step = others == 2 ? 44f : Mathf.Min(26f, (LobbyArcMaxHalfDeg * 2f) / (others - 1));
             float halfSpan = step * (others - 1) * 0.5f;
+            float spacingRadius = LobbyMinSpacingMetres / (2f * Mathf.Sin(step * 0.5f * Mathf.Deg2Rad));
+            float radius = Mathf.Max(LobbyMinRadiusMetres, spacingRadius);
             // Rank 1..others maps from +halfSpan (right) to -halfSpan (left); since rank(A->B) + rank(B->A) = count,
             // angle(A->B) = -angle(B->A) holds for every pair.
-            return halfSpan - (rank - 1) * step;
+            return (halfSpan - (rank - 1) * step, radius);
         }
 
         /// <summary>
-        /// Antisymmetric (angle, radius) on the split front arc left and right of the gameplay HUD counters.
-        /// Splits players 50:50 right (+angle) and left (-angle) while guaranteeing angle(A->B) = -angle(B->A)
-        /// for every pair (including the opposite pair when player count is even).
+        /// Antisymmetric position on two gently curved wings left and right of the gameplay HUD counters.
+        /// Splits players 50:50 right (+x) and left (-x) with wide spacing (~2.7 m) while guaranteeing
+        /// x(A->B) = -x(B->A) and z(A->B) = z(B->A) for every pair so mutual gaze aligns exactly.
         /// </summary>
-        private static (float ViewDeg, float Radius) FrontSlotPolar(IReadOnlyList<int> sortedPlayerIds, int localPlayerId, int playerId)
+        private static Vector3 FrontPosition(IReadOnlyList<int> sortedPlayerIds, int localPlayerId, int playerId)
         {
             int count = sortedPlayerIds.Count;
             if (count <= 1)
             {
-                return (FrontInnerDeg, FrontRowRadiusMetres);
+                return new Vector3(FrontInnerXMetres, 0f, FrontBaseZMetres);
             }
 
             int localIdx = IndexOf(sortedPlayerIds, localPlayerId);
@@ -148,14 +151,14 @@ namespace XC.Multiplayer.Avatars
             int rank = (otherIdx - localIdx + count) % count;   // 1 .. count - 1
             if (rank == 0)
             {
-                return (FrontInnerDeg, FrontRowRadiusMetres);
+                return new Vector3(FrontInnerXMetres, 0f, FrontBaseZMetres);
             }
 
             int side;
             int sideSlot;
             if (count % 2 == 0 && rank == count / 2)
             {
-                // Exact opposite rank in an even room: break symmetry by player id so A sees +a and B sees -a.
+                // Exact opposite rank in an even room: break symmetry by player id so A sees +x and B sees -x.
                 side = localPlayerId < playerId ? 1 : -1;
                 sideSlot = rank - 1;
             }
@@ -170,13 +173,9 @@ namespace XC.Multiplayer.Avatars
                 sideSlot = count - 1 - rank;
             }
 
-            int row = sideSlot / FrontSlotsPerRow;
-            int col = sideSlot % FrontSlotsPerRow;
-            // Stagger back rows by half a step so they sit cleanly in the gaps between the front row.
-            float stagger = (row % 2) * (FrontStepDeg * 0.5f);
-            float angle = side * (FrontInnerDeg + col * FrontStepDeg + stagger);
-            float radius = FrontRowRadiusMetres + row * FrontRowStepMetres;
-            return (angle, radius);
+            float x = side * (FrontInnerXMetres + sideSlot * FrontStepXMetres);
+            float z = Mathf.Max(3.5f, FrontBaseZMetres - FrontCurveZMetres * sideSlot * sideSlot);
+            return new Vector3(x, 0f, z);
         }
 
         private static (Vector3 Position, Quaternion Rotation) OnCircle(IReadOnlyList<int> sortedPlayerIds, int localPlayerId, int playerId, float stepDeg, Vector3 centre)
