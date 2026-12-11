@@ -28,6 +28,7 @@ namespace XC.Multiplayer.Lobby
         protected override void OnModuleDisabled()
         {
             _session.Changed -= OnChanged;
+            _sounds.StopStartGong();
             _lastStage = StartStage.None;
         }
 
@@ -37,6 +38,10 @@ namespace XC.Multiplayer.Lobby
             if (stage == StartStage.Countdown && _lastStage != StartStage.Countdown && !_session.IsInLevel)
             {
                 _sounds.PlayStartGong();
+            }
+            else if (stage != StartStage.Countdown && _lastStage == StartStage.Countdown)
+            {
+                _sounds.StopStartGong();
             }
 
             _lastStage = stage;

@@ -94,5 +94,51 @@ namespace XC.Server.Tests
 
             Assert.Equal(StartStage.Countdown, f.Sink.LastTo<RoomCountdownPacket>(1).Stage);
         }
+
+        [Fact]
+        public void HostCancelsCountdown_ReturnsToNoneAndBlocksNonHost()
+        {
+            HubFixture f = RoomWithSelection(out _);
+            f.Send(2, new SetPlayerStatePacket { IsReady = true, MapAvailability = MapAvailability.Ready });
+            f.Send(1, new StartRequestPacket { Force = true });
+            Assert.Equal(StartStage.Countdown, f.Sink.LastTo<RoomCountdownPacket>(1).Stage);
+
+            // Guest cannot cancel.
+            f.Send(2, new CancelStartPacket());
+            Assert.Equal(ErrorCode.NotHost, f.ErrorsTo(2).Last());
+
+            // Host cancels during countdown.
+            f.Send(1, new CancelStartPacket());
+            Assert.Equal(StartStage.None, f.Sink.LastTo<RoomCountdownPacket>(1).Stage);
+            Assert.Equal(StartStage.None, f.Sink.LastTo<RoomCountdownPacket>(2).Stage);
+
+            // Advancing time no longer starts the round.
+            f.Clock.Advance(6_000);
+            f.Hub.Tick();
+            Assert.Empty(f.Sink.To<LoadLevelPacket>(1));
+        }
+
+        [Fact]
+        public void HostStopsRunningRound_EndsForEveryoneAndReturnsToLobby()
+        {
+            HubFixture f = RoomWithSelection(out XcServerOptions options);
+            f.Send(2, new SetPlayerStatePacket { IsReady = true, MapAvailability = MapAvailability.Ready });
+            f.Send(1, new StartRequestPacket { Force = true });
+            f.Clock.Advance(options.StartCountdownSec * 1000L);
+            f.Hub.Tick();
+            f.Send(1, new LevelLoadedPacket { Success = true });
+            f.Send(2, new LevelLoadedPacket { Success = true });
+            Assert.NotEmpty(f.Sink.To<LevelStartPacket>(1));
+
+            // Guest cannot stop the round.
+            f.Send(2, new StopRoundPacket());
+            Assert.Equal(ErrorCode.NotHost, f.ErrorsTo(2).Last());
+
+            // Host aborts the round for everyone.
+            f.Send(1, new StopRoundPacket());
+            ResultsPacket results = f.Sink.LastTo<ResultsPacket>(2);
+            Assert.Equal(2, results.Results.Count);
+            Assert.All(results.Results, r => Assert.Equal(LevelEndReason.DidNotFinish, r.EndReason));
+        }
     }
 }

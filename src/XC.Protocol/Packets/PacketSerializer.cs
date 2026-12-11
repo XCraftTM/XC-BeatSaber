@@ -122,6 +122,7 @@ namespace XC.Protocol.Packets
             Register(() => new RequestMapSharePacket());
             Register(() => new MapShareStatusPacket());
             Register(() => new UploadMapSharePacket());
+            Register(() => new CancelStartPacket());
 
             Register(() => new StartRequestPacket());
             Register(() => new LoadLevelPacket());
@@ -136,6 +137,7 @@ namespace XC.Protocol.Packets
             Register(() => new PlayerPosePacket());
             Register(() => new NoteEventsPacket());
             Register(() => new PlayerNoteEventsPacket());
+            Register(() => new StopRoundPacket());
 
             Register(() => new JoinVoiceChannelPacket());
             Register(() => new LeaveVoiceChannelPacket());

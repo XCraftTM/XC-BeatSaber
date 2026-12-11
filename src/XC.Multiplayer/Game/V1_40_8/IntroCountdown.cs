@@ -1,7 +1,6 @@
 #nullable enable
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 using BeatSaberMarkupLanguage;
 using BeatSaberMarkupLanguage.FloatingScreen;
@@ -18,13 +17,12 @@ namespace XC.Multiplayer.Game.V1_40_8
     /// <summary>
     /// Plays Beat Saber's native 4-layer 3D glowing "READY · SET · GO" countdown prefab
     /// ("Assets/Prefabs/Effects/MultiplayerIntroCountdown.prefab") with vanilla-style split/fly-in
-    /// animation and sound right before the synchronized level start.
+    /// animation and clean synthesized electronic chimes right before the synchronized level start.
     /// </summary>
     internal sealed class IntroCountdown : IStartCountdown, IInitializable, IDisposable
     {
         private const string PrefabKey = "Assets/Prefabs/Effects/MultiplayerIntroCountdown.prefab";
-        private const string TickKey = "Packages/com.beatgames.beatsaber.packs.debug/Audio/MetronomeTick.wav";
-        private const string SpawnKey = "Assets/Audio/SFX/PlayerSpawn.wav";
+        private const int SynthSampleRate = 44100;
 
         private const float FallbackFontSize = 40f;
         private static readonly Vector2 FallbackScreenSize = new Vector2(160f, 50f);
@@ -33,11 +31,10 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         private readonly SiraLog _log;
         private AsyncOperationHandle<GameObject>? _prefabHandle;
-        private AsyncOperationHandle<AudioClip>? _tickHandle;
-        private AsyncOperationHandle<AudioClip>? _spawnHandle;
         private GameObject? _prefab;
-        private AudioClip? _tickClip;
-        private AudioClip? _spawnClip;
+        private AudioClip? _readyClip;
+        private AudioClip? _setClip;
+        private AudioClip? _goClip;
         private GameObject? _instance;
         private bool _disposed;
 
@@ -55,26 +52,21 @@ namespace XC.Multiplayer.Game.V1_40_8
                         _prefab = h.Result;
                     }
                 };
-                _tickHandle = Addressables.LoadAssetAsync<AudioClip>(TickKey);
-                _tickHandle.Value.Completed += h =>
-                {
-                    if (!_disposed && h.Status == AsyncOperationStatus.Succeeded)
-                    {
-                        _tickClip = h.Result;
-                    }
-                };
-                _spawnHandle = Addressables.LoadAssetAsync<AudioClip>(SpawnKey);
-                _spawnHandle.Value.Completed += h =>
-                {
-                    if (!_disposed && h.Status == AsyncOperationStatus.Succeeded)
-                    {
-                        _spawnClip = h.Result;
-                    }
-                };
             }
             catch (Exception ex)
             {
-                _log.Warn($"Could not preload vanilla intro countdown assets: {ex.Message}");
+                _log.Warn($"Could not preload vanilla intro countdown prefab: {ex.Message}");
+            }
+
+            try
+            {
+                _readyClip = SynthesizeChime("XcCountdownReady", 0.38f, 0.11f, 0.65f, (440.00f, 1.00f), (880.00f, 0.22f), (659.25f, 0.10f));
+                _setClip = SynthesizeChime("XcCountdownSet", 0.38f, 0.11f, 0.68f, (587.33f, 1.00f), (1174.66f, 0.25f), (880.00f, 0.10f));
+                _goClip = SynthesizeChime("XcCountdownGo", 0.68f, 0.24f, 0.78f, (440.00f, 0.55f), (659.25f, 0.60f), (880.00f, 0.80f), (1108.73f, 0.40f));
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"Could not synthesize intro countdown chimes: {ex.Message}");
             }
         }
 
@@ -89,11 +81,10 @@ namespace XC.Multiplayer.Game.V1_40_8
             _disposed = true;
             DestroyInstance();
             ReleaseHandle(ref _prefabHandle);
-            ReleaseHandle(ref _tickHandle);
-            ReleaseHandle(ref _spawnHandle);
+            DestroyClip(ref _readyClip);
+            DestroyClip(ref _setClip);
+            DestroyClip(ref _goClip);
             _prefab = null;
-            _tickClip = null;
-            _spawnClip = null;
         }
 
         private static void ReleaseHandle<T>(ref AsyncOperationHandle<T>? handle)
@@ -103,6 +94,65 @@ namespace XC.Multiplayer.Game.V1_40_8
                 Addressables.Release(handle.Value);
                 handle = null;
             }
+        }
+
+        private static void DestroyClip(ref AudioClip? clip)
+        {
+            if (clip != null)
+            {
+                UnityEngine.Object.Destroy(clip);
+                clip = null;
+            }
+        }
+
+        /// <summary>
+        /// Synthesizes a smooth, click-free electronic Beat Saber-style chime from additive sine harmonics
+        /// with a short attack and warm exponential decay.
+        /// </summary>
+        private static AudioClip SynthesizeChime(string name, float durationSec, float decayTauSec, float peakGain, params (float FreqHz, float Weight)[] partials)
+        {
+            int sampleCount = Math.Max(1, (int)(SynthSampleRate * durationSec));
+            float[] data = new float[sampleCount];
+            float attackSec = 0.008f;
+            float tailFadeSec = 0.04f;
+            float maxAbs = 0f;
+
+            for (int i = 0; i < sampleCount; i++)
+            {
+                float t = i / (float)SynthSampleRate;
+                float attack = t < attackSec ? t / attackSec : 1f;
+                float decay = Mathf.Exp(-t / decayTauSec);
+                float tailRemaining = durationSec - t;
+                float tail = tailRemaining < tailFadeSec ? 0.5f - 0.5f * Mathf.Cos(Mathf.PI * Mathf.Clamp01(tailRemaining / tailFadeSec)) : 1f;
+                float env = attack * decay * tail;
+
+                float sum = 0f;
+                for (int p = 0; p < partials.Length; p++)
+                {
+                    sum += Mathf.Sin(2f * Mathf.PI * partials[p].FreqHz * t) * partials[p].Weight;
+                }
+
+                float sample = sum * env;
+                data[i] = sample;
+                float abs = Mathf.Abs(sample);
+                if (abs > maxAbs)
+                {
+                    maxAbs = abs;
+                }
+            }
+
+            if (maxAbs > 0f)
+            {
+                float scale = peakGain / maxAbs;
+                for (int i = 0; i < sampleCount; i++)
+                {
+                    data[i] *= scale;
+                }
+            }
+
+            AudioClip clip = AudioClip.Create(name, sampleCount, 1, SynthSampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
         }
 
         private async Task ShowAsync(float seconds)
@@ -189,11 +239,11 @@ namespace XC.Multiplayer.Game.V1_40_8
             }
 
             audioSource.spatialBlend = 0f;
-            audioSource.volume = 0.85f;
+            audioSource.volume = 0.80f;
 
             VanillaCountdownRunner runner = instance.AddComponent<VanillaCountdownRunner>();
-            runner.Run(new[] { ready, set, go }, audioSource, _tickClip, _spawnClip, remainingSeconds);
-            _log.Info($"Vanilla 3D intro countdown started ({remainingSeconds:0.00}s) tick={_tickClip?.name ?? "null"} go={_spawnClip?.name ?? "null"}.");
+            runner.Run(new[] { ready, set, go }, audioSource, new[] { _readyClip, _setClip, _goClip }, remainingSeconds);
+            _log.Info($"Vanilla 3D intro countdown started ({remainingSeconds:0.00}s) with synthesized chimes.");
             return true;
         }
 
@@ -226,17 +276,17 @@ namespace XC.Multiplayer.Game.V1_40_8
             private const float FadeSec = 0.45f;
             private const float LayerSplitMetres = 1.6f;
 
-            public void Run(Transform[] groups, AudioSource? audio, AudioClip? tickClip, AudioClip? goClip, float totalSeconds)
+            public void Run(Transform[] groups, AudioSource? audio, AudioClip?[] clips, float totalSeconds)
             {
                 for (int i = 0; i < groups.Length; i++)
                 {
                     groups[i].gameObject.SetActive(false);
                 }
 
-                StartCoroutine(Routine(groups, audio, tickClip, goClip, totalSeconds));
+                StartCoroutine(Routine(groups, audio, clips, totalSeconds));
             }
 
-            private IEnumerator Routine(Transform[] groups, AudioSource? audio, AudioClip? tickClip, AudioClip? goClip, float totalSeconds)
+            private IEnumerator Routine(Transform[] groups, AudioSource? audio, AudioClip?[] clips, float totalSeconds)
             {
                 float span = Mathf.Clamp(totalSeconds - AppearSec, 1.4f, 3.0f);
                 float initialDelay = Mathf.Max(0f, totalSeconds - AppearSec - span);
@@ -246,7 +296,6 @@ namespace XC.Multiplayer.Game.V1_40_8
                 }
 
                 float[] at = { 0f, span * 0.5f, span };
-                float[] pitches = { 1.0f, 1.25f, 1.5f };
                 float started = Time.unscaledTime;
                 for (int i = 0; i < groups.Length; i++)
                 {
@@ -256,7 +305,8 @@ namespace XC.Multiplayer.Game.V1_40_8
                     }
 
                     bool isGo = i == groups.Length - 1;
-                    PlayCue(audio, isGo ? (goClip ?? tickClip) : tickClip, isGo ? 1.0f : pitches[i]);
+                    AudioClip? clip = i < clips.Length ? clips[i] : null;
+                    PlayCue(audio, clip);
                     StartCoroutine(AnimateGroup(groups[i], isGo));
                 }
 
@@ -264,14 +314,14 @@ namespace XC.Multiplayer.Game.V1_40_8
                 gameObject.SetActive(false);
             }
 
-            private static void PlayCue(AudioSource? audio, AudioClip? clip, float pitch)
+            private static void PlayCue(AudioSource? audio, AudioClip? clip)
             {
                 if (audio == null || clip == null)
                 {
                     return;
                 }
 
-                audio.pitch = pitch;
+                audio.pitch = 1.0f;
                 audio.PlayOneShot(clip);
             }
 

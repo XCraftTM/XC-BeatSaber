@@ -3,6 +3,7 @@ using System;
 using IPA.Utilities;
 using SiraUtil.Logging;
 using XC.Multiplayer.Game.Abstractions;
+using Zenject;
 
 namespace XC.Multiplayer.Game.V1_40_8
 {
@@ -15,8 +16,10 @@ namespace XC.Multiplayer.Game.V1_40_8
     internal sealed class SongStartGate : ISongStartGate, IDisposable
     {
         private readonly SiraLog _log;
+        private readonly IReturnToMenuController? _returnToMenu;
         private bool _armed;
         private bool _releasing;
+        private bool _returningToMenu;
         private GameSongController? _controller;
         private float _heldOffsetSec;
         private PauseController? _pause;
@@ -24,7 +27,11 @@ namespace XC.Multiplayer.Game.V1_40_8
         private float _timeScale = 1f;
         private AudioTimeSyncController? _audio;
 
-        public SongStartGate(SiraLog log) => _log = log;
+        public SongStartGate(SiraLog log, [InjectOptional] IReturnToMenuController? returnToMenu = null)
+        {
+            _log = log;
+            _returnToMenu = returnToMenu;
+        }
 
         public event Action? Held;
 
@@ -62,6 +69,26 @@ namespace XC.Multiplayer.Game.V1_40_8
 
             _controller.SeekTo(_heldOffsetSec + Math.Max(0f, roundSec - LevelStartRoundSec));
             _log.Info($"Resynchronized to {roundSec:F2} s after the start.");
+        }
+
+        public void ReturnToMenu()
+        {
+            if (_returningToMenu)
+            {
+                return;
+            }
+
+            _returningToMenu = true;
+            _armed = false;
+            if (_returnToMenu != null)
+            {
+                _log.Info("Returning to lobby (round ended on server).");
+                _returnToMenu.ReturnToMenu();
+            }
+            else
+            {
+                _log.Warn("IReturnToMenuController was not bound; cannot force return to lobby.");
+            }
         }
 
         public float? DriftSec(float roundSec)

@@ -12,5 +12,8 @@ namespace XC.Multiplayer.UI
 
         /// <summary>The room settings (host can edit).</summary>
         Settings,
+
+        /// <summary>XC Multiplayer client settings.</summary>
+        ModSettings,
     }
 }

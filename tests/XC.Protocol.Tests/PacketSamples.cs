@@ -179,6 +179,10 @@ namespace XC.Protocol.Tests
                     return new JoinRoundPacket();
                 case PacketId.RerollCode:
                     return new RerollCodePacket();
+                case PacketId.CancelStart:
+                    return new CancelStartPacket();
+                case PacketId.StopRound:
+                    return new StopRoundPacket();
                 case PacketId.RoomCodeChanged:
                     return new RoomCodeChangedPacket { RoomCode = S(ProtocolInfo.RoomCodeLength, "FGHJK") };
                 case PacketId.NoteEvents:

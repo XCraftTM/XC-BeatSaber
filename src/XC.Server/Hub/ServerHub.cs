@@ -402,6 +402,8 @@ namespace XC.Server.Hub
                 KickPlayerPacket p => room.Kick(id, p.PlayerId, nowMs),
                 TransferHostPacket p => room.TransferHost(id, p.PlayerId),
                 StartRequestPacket p => room.RequestStart(id, p.Force, nowMs),
+                CancelStartPacket _ => room.CancelStart(id),
+                StopRoundPacket _ => room.StopRound(id),
                 LevelLoadedPacket p => room.Round.OnLevelLoaded(id, p.Success, nowMs),
                 ScoreUpdatePacket p => room.Round.OnScore(id, p.Score),
                 LevelFinishedPacket p => room.Round.OnLevelFinished(id, p.Result, nowMs),

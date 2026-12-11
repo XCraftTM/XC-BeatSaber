@@ -543,6 +543,41 @@ namespace XC.Server.Rooms
             return null;
         }
 
+        /// <summary>Host cancels a pending start sequence (map download wait or lobby countdown).</summary>
+        public ErrorCode? CancelStart(int playerId)
+        {
+            ErrorCode? error = RequireHostInLobby(playerId);
+            if (error != null)
+            {
+                return error;
+            }
+
+            if (!Start.IsActive)
+            {
+                return ErrorCode.InvalidState;
+            }
+
+            Start.Cancel("cancelled by host");
+            return null;
+        }
+
+        /// <summary>Host ends a loading or running round for all players and returns everyone to the lobby.</summary>
+        public ErrorCode? StopRound(int playerId)
+        {
+            if (playerId != HostPlayerId)
+            {
+                return ErrorCode.NotHost;
+            }
+
+            if (Phase == RoomPhase.Lobby)
+            {
+                return ErrorCode.InvalidState;
+            }
+
+            Round.AbortByHost();
+            return null;
+        }
+
         /// <summary>Sends everybody the round-trip times of all members (player list).</summary>
         public void BroadcastPings()
         {

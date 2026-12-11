@@ -332,6 +332,12 @@ namespace XC.Multiplayer.Session
 
         public void StartRound(bool force) => _connection?.Send(new StartRequestPacket { Force = force });
 
+        /// <summary>Host cancels an active lobby start sequence (WaitingForMaps or Countdown).</summary>
+        public void CancelStart() => _connection?.Send(new CancelStartPacket());
+
+        /// <summary>Host aborts a loading or running round for everyone and returns all players to the lobby.</summary>
+        public void StopRound() => _connection?.Send(new StopRoundPacket());
+
         public void SendLevelLoaded(bool success) => _connection?.Send(new LevelLoadedPacket { Success = success });
 
         public void SendPose(PlayerPose pose) => _connection?.Send(new PoseUpdatePacket { Pose = pose });
@@ -358,6 +364,8 @@ namespace XC.Multiplayer.Session
             {
                 LevelEnded?.Invoke();
             }
+
+            NotifyChanged();
         }
 
         protected override void OnModuleEnabled()

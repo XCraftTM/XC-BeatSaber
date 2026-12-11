@@ -1,5 +1,5 @@
 <horizontal xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
             xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
-            child-expand-width='true' pref-width='80' pref-height='6' bg='round-rect-panel' pad-left='2' pad-right='2'>
+            child-expand-width='true' pref-width='80' pref-height='6' bg='round-rect-panel' bg-color='#00000055' pad-left='2' pad-right='2'>
   <text-segments id='segments' contents='initial' select-cell='difficulty-selected' />
 </horizontal>

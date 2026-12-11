@@ -123,8 +123,10 @@ Die Spalte „Max. Payload" ist eine obere Schranke (alle Strings voll, 3-Byte-U
 | 45 | [`RequestMapSharePacket`](#map-weitergabe) | Client → server | ReliableOrdered |
 | 46 | [`MapShareStatusPacket`](#map-weitergabe) | Server → client | ReliableOrdered |
 | 47 | [`UploadMapSharePacket`](#map-weitergabe) | Server → client | ReliableOrdered |
+| 48 | [`CancelStartPacket`](#cancelstart) | Host → server | ReliableOrdered |
 | 71 | [`NoteEventsPacket`](#noteevents--playernoteevents) | Teilnehmer → server | ReliableOrdered |
 | 72 | [`PlayerNoteEventsPacket`](#noteevents--playernoteevents) | Server → clients | ReliableOrdered |
+| 73 | [`StopRoundPacket`](#stopround) | Host → server | ReliableOrdered |
 | 60 | [`StartRequestPacket`](#startrequest) | Host → server | ReliableOrdered |
 | 61 | [`LoadLevelPacket`](#loadlevel) | Server → clients | ReliableOrdered |
 | 62 | [`LevelLoadedPacket`](#levelloaded) | Client → server | ReliableOrdered |
@@ -454,6 +456,14 @@ IDs der aktivierten BSIPA-Plugins (≤ 200, je ≤ 48 Zeichen). Wird nach `Welco
 
 **Id** 38 · **Version** 1 · **Kanal** ReliableOrdered. `Stage` `StartStage` (byte: `None` 0, `WaitingForMaps` 1, `Countdown` 2) + `EndServerMs` int64 (Frist bzw. Startzeit, 0 bei `None`). Gilt für eigene Räume (nach *Start*) und Quick Play: Quick Play startet, wenn alle bereit sind oder mindestens die Hälfte `QuickPlayPartialReadyWaitSec` (30 s) lang; der Server wählt per Abstimmung den meistgewünschten Vorschlag (gleiches Level und gleiche Schwierigkeit, bei Gleichstand der zuerst gemachte; ohne Modifier), schickt `SelectLevel` (ohne Vorschlag: zufälliger Song aus dem `SongPool` des Servers) und beginnt mit `WaitingForMaps` (Kandidaten = die Bereiten; wer dabei Unready drückt, fällt raus).
 
+### CancelStart
+
+**Id** 48 · **Version** 1 · **Richtung** Host → server · **Kanal** ReliableOrdered · **Klasse** `CancelStartPacket`
+
+Der Host bricht eine laufende Start-Sequenz (`WaitingForMaps` oder `Countdown`) in der Lobby ab. Der Server setzt `StartStage` zurück auf `None` und verteilt `RoomCountdown(None, 0)` an alle. Außerhalb der Lobby oder wenn kein Start läuft: `InvalidState`; für Nicht-Hosts: `NotHost`.
+
+_Keine Felder._
+
 ### PickerChanged
 
 **Id** 40 · **Version** 1. `PlayerId` int32: wer jetzt den Song wählt (Song-Auswahl-Modi). `RoomSettings.SongSelection` (`SongPickMode` byte): `HostPicks` 0 · `Vote` 1 (beim *Start* gewinnt der meistgewünschte Vorschlag, die Wahl des Hosts zählt als eine Stimme, bei Gleichstand der früheste) · `RoundRobin` 2 (nach jeder Runde der Nächste in Beitrittsreihenfolge) · `RandomPlayer` 3. `SelectLevel` dürfen Host und aktueller Picker.
@@ -493,6 +503,14 @@ Der Server öffnet die Archive nie; er hält sie höchstens `SharedMapLifetimeMi
 **Id** 68 · **Version** 1 · **Richtung** Client → server · **Kanal** ReliableOrdered · **Klasse** `JoinRoundPacket`
 
 Einsteigen in die laufende Runde (#6). Nur in Phase `Playing` und nur für Raum-Mitglieder, die nicht schon mitspielen (sonst `InvalidState`). Der Server schickt dem Einsteiger `LoadLevel` (`AllowScoreSubmission = false`, wie Practice). Nach dessen `LevelLoaded` schickt er **allen** `LevelStart` mit **unveränderter** Startzeit und neuer Teilnehmerliste. Der Einsteiger erscheint in den Ergebnissen wie alle anderen.
+
+_Keine Felder._
+
+### StopRound
+
+**Id** 73 · **Version** 1 · **Richtung** Host → server · **Kanal** ReliableOrdered · **Klasse** `StopRoundPacket`
+
+Der Host beendet eine ladende (`Loading`) oder laufende (`Playing`) Runde sofort für alle Spieler (z. B. wenn der Host vorzeitig in die Lobby zurückgekehrt ist). Der Server schließt die Runde ab, schickt `ResultsPacket` (in `Playing` mit den bis dahin gemeldeten Ergebnissen bzw. `DidNotFinish` für noch laufende Teilnehmer, in `Loading` leer) und setzt den Raum zurück in `RoomPhase.Lobby`. Laufende Clients kehren automatisch in die Lobby zurück. In `RoomPhase.Lobby`: `InvalidState`; für Nicht-Hosts: `NotHost`.
 
 _Keine Felder._
 

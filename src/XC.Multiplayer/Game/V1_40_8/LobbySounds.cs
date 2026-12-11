@@ -22,11 +22,22 @@ namespace XC.Multiplayer.Game.V1_40_8
         private AudioSource? _source;
         private AudioClip? _gong;
         private AsyncOperationHandle<AudioClip>? _gongHandle;
+        private int _playGeneration;
         private bool _disposed;
 
         public LobbySounds(SiraLog log) => _log = log;
 
-        public void PlayStartGong() => _ = PlayAsync();
+        public void PlayStartGong() => _ = PlayAsync(++_playGeneration);
+
+        public void StopStartGong()
+        {
+            _playGeneration++;
+            if (_source != null && _source.isPlaying)
+            {
+                _source.Stop();
+                _log.Info("Start gong stopped.");
+            }
+        }
 
         public void Dispose()
         {
@@ -46,7 +57,7 @@ namespace XC.Multiplayer.Game.V1_40_8
             _gong = null;
         }
 
-        private async Task PlayAsync()
+        private async Task PlayAsync(int generation)
         {
             try
             {
@@ -64,7 +75,7 @@ namespace XC.Multiplayer.Game.V1_40_8
                     _gong = clip;
                 }
 
-                if (_disposed || _gong == null)
+                if (_disposed || _gong == null || generation != _playGeneration)
                 {
                     return;
                 }
@@ -75,7 +86,9 @@ namespace XC.Multiplayer.Game.V1_40_8
                     _source.spatialBlend = 0f;   // UI sound, not positional
                 }
 
-                _source.PlayOneShot(_gong);
+                _source.Stop();
+                _source.clip = _gong;
+                _source.Play();
                 _log.Info("Start gong played.");
             }
             catch (Exception ex)

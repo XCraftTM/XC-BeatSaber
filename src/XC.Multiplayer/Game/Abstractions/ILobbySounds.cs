@@ -6,5 +6,8 @@ namespace XC.Multiplayer.Game.Abstractions
     {
         /// <summary>The gong that announces the start (final lobby countdown).</summary>
         void PlayStartGong();
+
+        /// <summary>Stops the start gong if the host cancels the countdown.</summary>
+        void StopStartGong();
     }
 }

@@ -33,6 +33,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private LobbyPresenter _presenter = null!;
         private VanillaUiGuard _guard = null!;
         private LobbyControlsPanel _controls = null!;
+        private LobbyMultiplayerTab _multiplayerTab = null!;
         private StatusViewController _status = null!;
         private MultiplayerSettingsViewController _settings = null!;
         private RoomSettingsViewController _roomSettings = null!;
@@ -60,7 +61,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         [Inject]
         public void Construct(MultiplayerSession session, VanillaViews views, LobbyPresenter presenter, VanillaUiGuard guard,
-            LobbyControlsPanel controls, StatusViewController status, MultiplayerSettingsViewController settings, RoomSettingsViewController roomSettings, XcLevelSelectionFlowCoordinator levelSelection,
+            LobbyControlsPanel controls, LobbyMultiplayerTab multiplayerTab, StatusViewController status, MultiplayerSettingsViewController settings, RoomSettingsViewController roomSettings, XcLevelSelectionFlowCoordinator levelSelection,
             Multiplayer.Game.V1_40_8.LevelCatalog catalog, Game.Abstractions.ISongBrowserMod songSearch, SongCard songCard, DifficultyPicker difficulties, SiraLog log)
         {
             _session = session;
@@ -68,6 +69,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _presenter = presenter;
             _guard = guard;
             _controls = controls;
+            _multiplayerTab = multiplayerTab;
             _status = status;
             _settings = settings;
             _roomSettings = roomSettings;
@@ -108,6 +110,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             {
                 Subscribe(false);
                 _controls.SetVisible(false);
+                _multiplayerTab.SetXcActive(false);
                 _songCard.Show(null, false);
                 _difficulties.Hide();
                 _browser?.SetXcActive(false);
@@ -126,9 +129,10 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         {
             if (newViewController == _lobbySetup)
             {
-                // Same arrangement as the vanilla lobby: settings left, players right.
+                // Same arrangement as the vanilla lobby: settings left (with XC MULTIPLAYER tab), players right.
                 _guard.XcLobbyActive = true;
-                _gameplaySetup.Setup(false, false, true, false, PlayerSettingsPanelController.PlayerSettingsPanelLayout.Multiplayer);
+                _gameplaySetup.Setup(false, false, true, true, PlayerSettingsPanelController.PlayerSettingsPanelLayout.Multiplayer);
+                _multiplayerTab.SetXcActive(true);
                 SetLeftScreenViewController(_gameplaySetup, animationType);
                 _controls.ResetBoard();
                 SetRightScreenViewController(_playerList, animationType);
@@ -141,6 +145,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             else if (newViewController == _modeSelection)
             {
                 // XC settings on the left of the mode selection (empty in vanilla).
+                _multiplayerTab.SetXcActive(false);
                 SetLeftScreenViewController(_settings, animationType);
                 SetRightScreenViewController(null, animationType);
                 SetBottomScreenViewController(null, animationType);
@@ -150,6 +155,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
             else
             {
+                _multiplayerTab.SetXcActive(false);
                 SetLeftScreenViewController(null, animationType);
                 SetRightScreenViewController(null, animationType);
                 SetBottomScreenViewController(null, animationType);
@@ -212,8 +218,11 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _quickPlay = _views.Get<JoinQuickPlayViewController>();
             _leaderboard = _views.Get<PlatformLeaderboardViewController>();
             _browser = ServerBrowserPresenter.TryCreate(_views, _session, _log);
-            _controls.AttachTo(_lobbySetup.rectTransform, FieldAccessor<LobbySetupViewController, Button>.Get(_lobbySetup, "_startGameReadyButton").GetComponent<UnityEngine.RectTransform>());
+            ScreenSystem? screenSystem = FieldAccessor<FlowCoordinator, ScreenSystem>.Get(this, "_screenSystem");
+            UnityEngine.RectTransform? titleBar = screenSystem?.titleViewController?.rectTransform;
+            _controls.AttachTo(_lobbySetup.rectTransform, FieldAccessor<LobbySetupViewController, Button>.Get(_lobbySetup, "_startGameReadyButton").GetComponent<UnityEngine.RectTransform>(), titleBar);
             _controls.SetVisible(false);
+            _multiplayerTab.AttachTo(_gameplaySetup);
             _songCard.AttachTo(_lobbySetup.rectTransform);
             _difficulties.Attach(_lobbySetup.rectTransform,
                 (UnityEngine.RectTransform)FieldAccessor<LobbySetupViewController, EditableModifiersSelectionView>.Get(_lobbySetup, "_modifiersSelectionView").transform,
@@ -342,6 +351,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
 
             _controls.Refresh();
+            _multiplayerTab.Refresh();
             _difficulties.Refresh();
             _songCard.Show(_session.Room?.Selection, topViewController == _lobbySetup);
             UpdateLobbyTitle();
@@ -360,7 +370,15 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 return;
             }
 
-            if (_controls.Right == RightPanel.Settings)
+            if (_controls.Right == RightPanel.ModSettings)
+            {
+                if (rightScreenViewController != _settings)
+                {
+                    _leaderboardLevel = string.Empty;
+                    SetRightScreenViewController(_settings, ViewController.AnimationType.None);
+                }
+            }
+            else if (_controls.Right == RightPanel.Settings)
             {
                 if (rightScreenViewController != _roomSettings)
                 {
@@ -715,7 +733,17 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
         }
 
-        private void OnUnready() => _session.SetReady(false);
+        private void OnUnready()
+        {
+            if (_session.Room?.IsHost == true && _session.Room.StartStage != StartStage.None)
+            {
+                _session.CancelStart();
+            }
+            else
+            {
+                _session.SetReady(false);
+            }
+        }
 
         private void OnKick(string userId)
         {

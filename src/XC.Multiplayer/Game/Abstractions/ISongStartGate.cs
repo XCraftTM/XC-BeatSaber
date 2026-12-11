@@ -39,5 +39,8 @@ namespace XC.Multiplayer.Game.Abstractions
 
         /// <summary>Raised when the player resumes after a pause.</summary>
         event Action? Resumed;
+
+        /// <summary>Returns the player straight to the lobby (e.g. when the host ended the round).</summary>
+        void ReturnToMenu();
     }
 }

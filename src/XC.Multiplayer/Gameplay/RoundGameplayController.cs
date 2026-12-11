@@ -58,9 +58,20 @@ namespace XC.Multiplayer.Gameplay
 
             if (_round != _session.Round)
             {
-                // Disconnected or round cancelled while waiting at the start gate: never freeze the level.
-                ReleaseGateIfHolding();
+                // Round ended on the server (e.g. host pressed End Round) or disconnected.
+                bool shouldReturnToLobby = _session.Room?.Phase == RoomPhase.Lobby && (!_round.ResultSent || _round.IsSpectating);
                 _round = null;
+                if (shouldReturnToLobby)
+                {
+                    _log.Info("Round ended by server while in level — returning to lobby.");
+                    _gate.ReturnToMenu();
+                }
+                else
+                {
+                    // Disconnected while waiting at the start gate: never freeze the level.
+                    ReleaseGateIfHolding();
+                }
+
                 return;
             }
 

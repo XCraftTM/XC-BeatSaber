@@ -208,6 +208,25 @@ namespace XC.Server.Rooms
             return null;
         }
 
+        /// <summary>Host aborts a loading or running round for everyone and returns the room to the lobby.</summary>
+        public void AbortByHost()
+        {
+            if (Phase == RoomPhase.Lobby)
+            {
+                return;
+            }
+
+            if (Phase == RoomPhase.Loading)
+            {
+                _logger.LogInformation("Room {Code}: round aborted by host while loading.", _room.Code);
+                _room.Broadcast(new ResultsPacket());
+                ReturnToLobby();
+                return;
+            }
+
+            Finish("aborted by host");
+        }
+
         /// <summary>A player left the room or disconnected.</summary>
         public void OnPlayerRemoved(int playerId, long nowMs)
         {

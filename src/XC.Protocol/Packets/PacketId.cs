@@ -116,11 +116,17 @@ namespace XC.Protocol.Packets
         /// <summary>Server → client: please upload this map.</summary>
         UploadMapShare = 47,
 
+        /// <summary>Host → server: cancel a pending start countdown or map wait.</summary>
+        CancelStart = 48,
+
         /// <summary>Participant → server: note events (live replay).</summary>
         NoteEvents = 71,
 
         /// <summary>Server → clients: a participant's note events.</summary>
         PlayerNoteEvents = 72,
+
+        /// <summary>Host → server: immediately end the running round for everyone.</summary>
+        StopRound = 73,
 
         /// <summary>Host → server: start the round (optionally forced).</summary>
         StartRequest = 60,
