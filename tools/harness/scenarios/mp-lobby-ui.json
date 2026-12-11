@@ -111,9 +111,15 @@
       "timeout": 20
     },
     {
-      "name": "open BetterSongSearch from the lobby",
+      "name": "open BetterSongSearch tab on the left screen",
+      "do": "select-segment",
+      "text": "BETTER SONG SEARCH"
+    },
+    {
+      "name": "open BetterSongSearch from its tab",
       "do": "click",
-      "text": "hint:Find and download songs"
+      "text": "Open Better Song Search",
+      "optional": true
     },
     {
       "name": "BSS shown on top of the lobby",

@@ -54,9 +54,9 @@
       }
     },
     {
-      "name": "open room settings (gear)",
-      "do": "click",
-      "text": "hint:Switch between players and the room settings"
+      "name": "open room settings in left MULTIPLAYER tab",
+      "do": "select-segment",
+      "text": "MULTIPLAYER"
     },
     {
       "name": "host enables leaderboard upload",
@@ -80,11 +80,6 @@
     {
       "do": "screenshot",
       "file": "mp-room-settings"
-    },
-    {
-      "name": "back to the players",
-      "do": "click",
-      "text": "hint:Switch between players and the room settings"
     },
     {
       "name": "two bots join",
@@ -168,9 +163,9 @@
       "file": "mp-lobby"
     },
     {
-      "name": "leaderboard tab",
-      "do": "click",
-      "text": "hint:Switch between players and the leaderboard"
+      "name": "leaderboard tab (Global)",
+      "do": "select-segment",
+      "text": "Global"
     },
     {
       "name": "leaderboard of the level",
@@ -185,9 +180,9 @@
       "file": "mp-lobby-leaderboard"
     },
     {
-      "name": "players again",
-      "do": "click",
-      "text": "hint:Switch between players and the leaderboard"
+      "name": "players again (Lobby)",
+      "do": "select-segment",
+      "text": "Lobby"
     },
     {
       "mark_log": true

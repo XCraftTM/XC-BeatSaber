@@ -32,20 +32,15 @@
       "timeout": 20
     },
     {
-      "name": "open room settings (gear)",
-      "do": "click",
-      "text": "hint:Switch between players and the room settings"
+      "name": "open room settings in left MULTIPLAYER tab",
+      "do": "select-segment",
+      "text": "MULTIPLAYER"
     },
     {
       "name": "forbid IntroSkip",
       "do": "set-string",
       "label": "Blocked mods",
       "value": "IntroSkip"
-    },
-    {
-      "name": "back to the players",
-      "do": "click",
-      "text": "hint:Switch between players and the room settings"
     },
     {
       "name": "XC neutralizes IntroSkip",
