@@ -1,71 +1,339 @@
 #nullable enable
 using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using BeatSaberMarkupLanguage;
 using BeatSaberMarkupLanguage.FloatingScreen;
 using SiraUtil.Logging;
 using TMPro;
 using UnityEngine;
+using UnityEngine.AddressableAssets;
+using UnityEngine.ResourceManagement.AsyncOperations;
 using XC.Multiplayer.Game.Abstractions;
+using Zenject;
 
 namespace XC.Multiplayer.Game.V1_40_8
 {
     /// <summary>
-    /// "READY! · SET! · GO!" right before the synchronized start, like the vanilla
-    /// multiplayer countdown. The lobby gong is played in the menu (LobbySounds).
+    /// Plays Beat Saber's native 4-layer 3D glowing "READY · SET · GO" countdown prefab
+    /// ("Assets/Prefabs/Effects/MultiplayerIntroCountdown.prefab") with vanilla-style split/fly-in
+    /// animation and sound right before the synchronized level start.
     /// </summary>
-    /// <remarks>
-    /// The vanilla countdown (prefab "Assets/Prefabs/Effects/MultiplayerIntroCountdown.prefab")
-    /// is driven by a timeline of the multiplayer scene in 1.40.8 and stays invisible on its
-    /// own (tested), its voice lines are part of that scene. So XC draws the texts itself.
-    /// </remarks>
-    internal sealed class IntroCountdown : IStartCountdown, IDisposable
+    internal sealed class IntroCountdown : IStartCountdown, IInitializable, IDisposable
     {
-        private const float FontSize = 40f;
-        private static readonly Vector2 ScreenSize = new Vector2(160f, 50f);
-        private static readonly string[] Words = { "READY!", "SET!", "GO!" };
+        private const string PrefabKey = "Assets/Prefabs/Effects/MultiplayerIntroCountdown.prefab";
+        private const string TickKey = "Packages/com.beatgames.beatsaber.packs.debug/Audio/MetronomeTick.wav";
+        private const string SpawnKey = "Assets/Audio/SFX/PlayerSpawn.wav";
 
-        // In front of the player, above the track (metres).
-        private static readonly Vector3 Position = new Vector3(0f, 2f, 7f);
+        private const float FallbackFontSize = 40f;
+        private static readonly Vector2 FallbackScreenSize = new Vector2(160f, 50f);
+        private static readonly string[] FallbackWords = { "READY!", "SET!", "GO!" };
+        private static readonly Vector3 FallbackPosition = new Vector3(0f, 2f, 7f);
 
         private readonly SiraLog _log;
-        private GameObject? _root;
+        private AsyncOperationHandle<GameObject>? _prefabHandle;
+        private AsyncOperationHandle<AudioClip>? _tickHandle;
+        private AsyncOperationHandle<AudioClip>? _spawnHandle;
+        private GameObject? _prefab;
+        private AudioClip? _tickClip;
+        private AudioClip? _spawnClip;
+        private GameObject? _instance;
+        private bool _disposed;
 
         public IntroCountdown(SiraLog log) => _log = log;
 
-        public void Show(float seconds)
+        public void Initialize()
         {
-            Dispose();
             try
             {
-                // BSML floating screen: rendered with the game's UI materials (a plain
-                // TextMeshPro with the default material is swallowed by the game's bloom pass).
-                FloatingScreen screen = FloatingScreen.CreateFloatingScreen(ScreenSize, false, Position, Quaternion.identity);
-                screen.name = "XcIntroCountdown";
-                _root = screen.gameObject;
-                TextMeshProUGUI text = BeatSaberUI.CreateText((RectTransform)screen.transform, string.Empty, Vector2.zero, ScreenSize);
-                text.fontSize = FontSize;
-                text.fontStyle = FontStyles.Italic | FontStyles.Bold;
-                text.alignment = TextAlignmentOptions.Center;
-                _root.AddComponent<CountdownAnimator>().Run(text, seconds);
-                _log.Info($"Intro countdown shown ({seconds:0.0} s).");
+                _prefabHandle = Addressables.LoadAssetAsync<GameObject>(PrefabKey);
+                _prefabHandle.Value.Completed += h =>
+                {
+                    if (!_disposed && h.Status == AsyncOperationStatus.Succeeded)
+                    {
+                        _prefab = h.Result;
+                    }
+                };
+                _tickHandle = Addressables.LoadAssetAsync<AudioClip>(TickKey);
+                _tickHandle.Value.Completed += h =>
+                {
+                    if (!_disposed && h.Status == AsyncOperationStatus.Succeeded)
+                    {
+                        _tickClip = h.Result;
+                    }
+                };
+                _spawnHandle = Addressables.LoadAssetAsync<AudioClip>(SpawnKey);
+                _spawnHandle.Value.Completed += h =>
+                {
+                    if (!_disposed && h.Status == AsyncOperationStatus.Succeeded)
+                    {
+                        _spawnClip = h.Result;
+                    }
+                };
             }
             catch (Exception ex)
             {
-                _log.Warn($"Intro countdown failed, starting without it: {ex.Message}");
+                _log.Warn($"Could not preload vanilla intro countdown assets: {ex.Message}");
             }
+        }
+
+        public void Show(float seconds)
+        {
+            DestroyInstance();
+            _ = ShowAsync(seconds);
         }
 
         public void Dispose()
         {
-            if (_root != null)
+            _disposed = true;
+            DestroyInstance();
+            ReleaseHandle(ref _prefabHandle);
+            ReleaseHandle(ref _tickHandle);
+            ReleaseHandle(ref _spawnHandle);
+            _prefab = null;
+            _tickClip = null;
+            _spawnClip = null;
+        }
+
+        private static void ReleaseHandle<T>(ref AsyncOperationHandle<T>? handle)
+        {
+            if (handle.HasValue)
             {
-                UnityEngine.Object.Destroy(_root);
+                Addressables.Release(handle.Value);
+                handle = null;
             }
         }
 
-        /// <summary>READY at 0, SET at half time, GO at the start; each pops in and fades out (unscaled time: the held level may run with time scale 0).</summary>
-        private sealed class CountdownAnimator : MonoBehaviour
+        private async Task ShowAsync(float seconds)
+        {
+            float requestedAt = Time.unscaledTime;
+            try
+            {
+                if (_prefab == null)
+                {
+                    _prefabHandle ??= Addressables.LoadAssetAsync<GameObject>(PrefabKey);
+                    _prefab = await _prefabHandle.Value.Task;
+                }
+
+                if (_disposed)
+                {
+                    return;
+                }
+
+                float remaining = seconds - (Time.unscaledTime - requestedAt);
+                if (remaining < 0.5f)
+                {
+                    return;
+                }
+
+                if (_prefab != null && TryStartVanillaPrefab(_prefab, remaining))
+                {
+                    return;
+                }
+
+                ShowFallback(remaining);
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"Intro countdown failed, using fallback: {ex.Message}");
+                if (!_disposed)
+                {
+                    float remaining = seconds - (Time.unscaledTime - requestedAt);
+                    if (remaining >= 0.5f)
+                    {
+                        ShowFallback(remaining);
+                    }
+                }
+            }
+        }
+
+        private bool TryStartVanillaPrefab(GameObject prefab, float remainingSeconds)
+        {
+            GameObject instance = UnityEngine.Object.Instantiate(prefab);
+            instance.name = "XcVanillaIntroCountdown";
+            _instance = instance;
+
+            // Remove multiplayer offset component before activating (depends on MultiplayerPlayersManager which is absent in solo scenes).
+            foreach (MultiplayerOffsetPositionByLocalPlayerPosition offset in instance.GetComponentsInChildren<MultiplayerOffsetPositionByLocalPlayerPosition>(true))
+            {
+                offset.enabled = false;
+                UnityEngine.Object.Destroy(offset);
+            }
+
+            // The vanilla prefab is saved inactive and normally enabled by the multiplayer timeline.
+            instance.SetActive(true);
+
+            Transform? ready = instance.transform.Find("Ready");
+            Transform? set = instance.transform.Find("Set");
+            Transform? go = instance.transform.Find("Go");
+            if (ready == null || set == null || go == null)
+            {
+                _log.Warn("Vanilla intro countdown prefab is missing Ready/Set/Go children.");
+                DestroyInstance();
+                return false;
+            }
+
+            // Place cleanly above the highway and in front of the distant arena rings.
+            instance.transform.SetPositionAndRotation(new Vector3(0f, 4.2f, 19f), Quaternion.identity);
+            instance.transform.localScale = Vector3.one * 0.75f;
+            foreach (Transform t in instance.GetComponentsInChildren<Transform>(true))
+            {
+                t.gameObject.layer = 0;
+            }
+
+            AudioSource? audioSource = instance.GetComponentInChildren<AudioSource>(true);
+            if (audioSource == null)
+            {
+                audioSource = instance.AddComponent<AudioSource>();
+            }
+
+            audioSource.spatialBlend = 0f;
+            audioSource.volume = 0.85f;
+
+            VanillaCountdownRunner runner = instance.AddComponent<VanillaCountdownRunner>();
+            runner.Run(new[] { ready, set, go }, audioSource, _tickClip, _spawnClip, remainingSeconds);
+            _log.Info($"Vanilla 3D intro countdown started ({remainingSeconds:0.00}s) tick={_tickClip?.name ?? "null"} go={_spawnClip?.name ?? "null"}.");
+            return true;
+        }
+
+        private void ShowFallback(float seconds)
+        {
+            FloatingScreen screen = FloatingScreen.CreateFloatingScreen(FallbackScreenSize, false, FallbackPosition, Quaternion.identity);
+            screen.name = "XcIntroCountdown";
+            _instance = screen.gameObject;
+            TextMeshProUGUI text = BeatSaberUI.CreateText((RectTransform)screen.transform, string.Empty, Vector2.zero, FallbackScreenSize);
+            text.fontSize = FallbackFontSize;
+            text.fontStyle = FontStyles.Italic | FontStyles.Bold;
+            text.alignment = TextAlignmentOptions.Center;
+            _instance.AddComponent<FallbackAnimator>().Run(text, seconds);
+            _log.Info($"Intro countdown fallback shown ({seconds:0.0} s).");
+        }
+
+        private void DestroyInstance()
+        {
+            if (_instance != null)
+            {
+                UnityEngine.Object.Destroy(_instance);
+                _instance = null;
+            }
+        }
+
+        private sealed class VanillaCountdownRunner : MonoBehaviour
+        {
+            private const float AppearSec = 0.25f;
+            private const float HoldSec = 0.55f;
+            private const float FadeSec = 0.45f;
+            private const float LayerSplitMetres = 1.6f;
+
+            public void Run(Transform[] groups, AudioSource? audio, AudioClip? tickClip, AudioClip? goClip, float totalSeconds)
+            {
+                for (int i = 0; i < groups.Length; i++)
+                {
+                    groups[i].gameObject.SetActive(false);
+                }
+
+                StartCoroutine(Routine(groups, audio, tickClip, goClip, totalSeconds));
+            }
+
+            private IEnumerator Routine(Transform[] groups, AudioSource? audio, AudioClip? tickClip, AudioClip? goClip, float totalSeconds)
+            {
+                float span = Mathf.Clamp(totalSeconds - AppearSec, 1.4f, 3.0f);
+                float initialDelay = Mathf.Max(0f, totalSeconds - AppearSec - span);
+                if (initialDelay > 0f)
+                {
+                    yield return new WaitForSecondsRealtime(initialDelay);
+                }
+
+                float[] at = { 0f, span * 0.5f, span };
+                float[] pitches = { 1.0f, 1.25f, 1.5f };
+                float started = Time.unscaledTime;
+                for (int i = 0; i < groups.Length; i++)
+                {
+                    while (Time.unscaledTime - started < at[i])
+                    {
+                        yield return null;
+                    }
+
+                    bool isGo = i == groups.Length - 1;
+                    PlayCue(audio, isGo ? (goClip ?? tickClip) : tickClip, isGo ? 1.0f : pitches[i]);
+                    StartCoroutine(AnimateGroup(groups[i], isGo));
+                }
+
+                yield return new WaitForSecondsRealtime(AppearSec + HoldSec + FadeSec + 0.5f);
+                gameObject.SetActive(false);
+            }
+
+            private static void PlayCue(AudioSource? audio, AudioClip? clip, float pitch)
+            {
+                if (audio == null || clip == null)
+                {
+                    return;
+                }
+
+                audio.pitch = pitch;
+                audio.PlayOneShot(clip);
+            }
+
+            private static IEnumerator AnimateGroup(Transform group, bool isGo)
+            {
+                group.gameObject.SetActive(true);
+                group.localRotation = Quaternion.identity;
+                group.localScale = Vector3.one;
+                TextMeshPro[] texts = group.GetComponentsInChildren<TextMeshPro>(true);
+                for (int k = 0; k < texts.Length; k++)
+                {
+                    texts[k].gameObject.SetActive(true);
+                    texts[k].enabled = true;
+                    texts[k].transform.localRotation = Quaternion.identity;
+                    texts[k].transform.localScale = Vector3.one;
+                    MeshRenderer? mr = texts[k].GetComponent<MeshRenderer>();
+                    if (mr != null)
+                    {
+                        mr.enabled = true;
+                    }
+                }
+
+                Vector3 baseLocalPos = Vector3.zero;
+                var startPos = new Vector3(baseLocalPos.x, baseLocalPos.y, baseLocalPos.z + 10f);
+                var endPos = new Vector3(baseLocalPos.x, baseLocalPos.y, baseLocalPos.z - 5f);
+                float baseFontSize = texts.Length > 0 && texts[0].fontSize > 1f ? texts[0].fontSize : 70f;
+                float total = AppearSec + HoldSec + (isGo ? FadeSec * 1.4f : FadeSec);
+                Color tint = isGo ? new Color(0.2f, 0.92f, 1f, 1f) : Color.white;
+
+                for (float t = 0f; t < total; t += Time.unscaledDeltaTime)
+                {
+                    float u = Mathf.Clamp01(t / total);
+                    float appear = Mathf.Clamp01(t / AppearSec);
+                    float fade = t <= AppearSec + HoldSec ? 1f : 1f - Mathf.Clamp01((t - AppearSec - HoldSec) / (total - AppearSec - HoldSec));
+                    float alpha = Mathf.Min(appear, fade);
+
+                    // Fly forward from deep in the arena toward the player, like vanilla multiplayer.
+                    float easedZ = 1f - Mathf.Pow(1f - u, 2.5f);
+                    group.localPosition = Vector3.Lerp(startPos, endPos, easedZ);
+
+                    // Vanilla 4-layer depth split & scale pop with Teko-Medium SDF Fancy Countdown glow.
+                    float pop = Mathf.Lerp(1.45f, 1.0f, 1f - Mathf.Pow(1f - appear, 3f));
+                    float split = Mathf.Lerp(0f, LayerSplitMetres, u);
+                    for (int k = 0; k < texts.Length; k++)
+                    {
+                        TextMeshPro tmp = texts[k];
+                        tmp.fontSize = baseFontSize * pop;
+                        float layerFactor = texts.Length > 1 ? (k / (float)(texts.Length - 1)) : 0f;
+                        float layerAlpha = alpha * (k == 0 ? 1f : Mathf.Lerp(0.65f, 0.2f, layerFactor));
+                        tmp.color = new Color(tint.r, tint.g, tint.b, layerAlpha);
+                        tmp.alpha = layerAlpha;
+                        tmp.transform.localPosition = new Vector3(0f, 0f, k * split);
+                    }
+
+                    yield return null;
+                }
+
+                group.gameObject.SetActive(false);
+            }
+        }
+
+        private sealed class FallbackAnimator : MonoBehaviour
         {
             private const float AppearSec = 0.2f;
             private const float HoldSec = 0.7f;
@@ -78,16 +346,16 @@ namespace XC.Multiplayer.Game.V1_40_8
             {
                 float[] at = { 0f, seconds * 0.5f, seconds };
                 float started = Time.unscaledTime;
-                for (int i = 0; i < Words.Length; i++)
+                for (int i = 0; i < FallbackWords.Length; i++)
                 {
                     while (Time.unscaledTime - started < at[i])
                     {
                         yield return null;
                     }
 
-                    text.text = Words[i];
-                    text.color = i == Words.Length - 1 ? GoColor : Color.white;
-                    for (float t = 0f; t < AppearSec + HoldSec + FadeSec && (i == Words.Length - 1 || Time.unscaledTime - started < at[i + 1]); t += Time.unscaledDeltaTime)
+                    text.text = FallbackWords[i];
+                    text.color = i == FallbackWords.Length - 1 ? GoColor : Color.white;
+                    for (float t = 0f; t < AppearSec + HoldSec + FadeSec && (i == FallbackWords.Length - 1 || Time.unscaledTime - started < at[i + 1]); t += Time.unscaledDeltaTime)
                     {
                         float appear = Mathf.Clamp01(t / AppearSec);
                         text.transform.localScale = Vector3.one * Mathf.Lerp(1.6f, 1f, 1f - Mathf.Pow(1f - appear, 3f));
