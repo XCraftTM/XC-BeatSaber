@@ -1,8 +1,8 @@
 # CLAUDE.md
 
-Alle Projektregeln stehen in AGENTS.md (gemeinsame Datei für alle KI-Assistenten und Menschen).
-Bitte hier nichts doppelt pflegen.
+All project rules live in `AGENTS.md` (shared guide for all AI assistants and human contributors).
+Do not duplicate rules here.
 
 @AGENTS.md
 
-Aktueller Plan und Roadmap: @PLAN.md
+Current plan and roadmap: @PLAN.md

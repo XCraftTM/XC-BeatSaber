@@ -1,88 +1,77 @@
 # Changelog
 
-## [Unveröffentlicht] – 0.1.0
-### Behoben
-- Architektur, Build & Tooling: `IPlatformUserModel` und `ScoreSubmissionBlocker` hinter `Game/Abstractions/` (`IPlatformUserSource`, `IScoreSubmissionBlocker`) gekapselt (Regel 2, Vorbereitung für PC 1.44.1); `ServerApiClient` per DI-Lifecycle gebunden; unnötige `XC.LiteNetLib`-Referenz aus `XC.Multiplayer.csproj` entfernt und `Libs/`-Kopie auf `XC.Core` beschränkt; `docker-compose.yml` (`read_only`, `cap_drop`, `no-new-privileges`, `mem_limit`), `.dockerignore`, `.gitignore` und `appsettings.json` gehärtet; `check_name_clashes.py`, `package_release.py` und `xcharness.py` robuster gemacht.
-- `XC.Protocol` & VR-Performance: `XcReader.ReadFloat` und `XcWriter.WriteFloat`/`WriteString` allokieren keine Zwischen-Byte-Arrays mehr (spart ~6.500 Allokationen/s bei 30-Hz-Posen); Bounds-Checks überlauffrei; Alt-Versionstests für `RoomSettingsPacket` v1/v2 ergänzt.
-- `XC.Multiplayer` (Avatare/Performance/UI): `Material`-Leaks in `AvatarRenderer`, `RemoteAvatar`, `PlayerLane` und `LaneNotes` geschlossen; `RoomModel.Players` gecacht und Per-Frame-LINQ-Allokationen in `AvatarRenderer` entfernt; `SpectatorView` scannt Saber-Models nur noch im Startfenster; `PerPlayerDifficulty` bei `LaneNotes` korrigiert; `LaneNotes` spult Cursor bei Rückwärts-Resync zurück; TMP-Rich-Text-Escaping (`TextSanitizer`) für Spielernamen und Songtitel ergänzt.
-- `XC.Core`: `ModuleListItem`-Event-Leak an `IXcModuleStatus` behoben; Live-Toggle und Fehlerstatus aktualisieren die Modul-Liste jetzt sofort über `ModuleRegistry.Changed`; `FailureReason` und per-Subscriber-Isolation in `ModuleRegistry`; `isInTransition`-Guards und Fehler-Isolation in `XcFlowCoordinator`/`XcPageNavigator`/`XcMenuButton`; `XcConnection.PingMs` liefert jetzt die echte RTT (`RoundTripTime`) und schützt Handshake/Disconnect sauber; `JsonConfigStore.Save` nutzt atomares `File.Replace`.
-- `XC.Multiplayer` (Session/Gameplay/UI): Event-Leak in `SpectatorControlsViewController` behoben; UDP-Socket-/Thread-Leak bei unerwartetem Disconnect behoben; Generationszähler gegen alte HTTP-Connect-Tasks nach `Leave()`; `MainThreadQueue` fängt Handler-Exceptions; `RoundGameplayController` gibt das Start-Gate auch bei Disconnect/Rundenabbruch während `Loading` frei und unterscheidet sauber zwischen erstem Load und Pause-Restart; Spectator-`Round` wird bei fehlgeschlagenem Start/Jump-In anderer nicht mehr korrumpiert; `SongCard`/`RoomSettingsViewController`/`NoteEventStreamer`/`StartGongController` gehärtet.
-- `XC.Multiplayer` (1.40.8-Adapter): `ServerBrowserPresenter` und `XcLobbyFlowCoordinator` setzen geteilte Vanilla-UI-Änderungen beim Verlassen sauber zurück; `IntroSkipAdapter` wird per `BindInterfacesTo` sauber unpatched; `IsEnabled`-Prüfungen und `try/catch`-Isolation in `ServerPlayerListPatch`/`IntroSkipAdapter`/`BetterSongSearchAdapter`/`CountersPlusLiveCounter`; Async-Race in `LobbyMusic` behoben; `MaterialPropertyBlock`-Kopie in `LaneNoteSource` nach `Instantiate` wiederhergestellt; Unity-Object-Lifetime-Checks (`VanillaAvatars`, `ScoreSource`, `LobbySounds`, `VanillaViews`, `SaberModels`, `PausePatch`, `SongStartGate`) korrigiert.
-- Server/Runden: Frühes `Failed` oder `Quit` eines Spielers löst nicht mehr den `ResultsTimeoutSec`-Abbruch für alle übrigen Spieler aus; Late-Joiner erhalten jetzt ein Load-Timeout, können vor `LevelLoaded` keine Scores/Ergebnisse schicken und lassen Runden bei Ladeabbruch nicht mehr hängen.
-- Server/Lobby: Vote-Modus mutiert die Raum-Auswahl nicht mehr bei abgelehntem Start (`NotAllReady`) und prüft Level-Gleichheit inhaltlich; Countdown-Unready-Sperre lässt sich nicht mehr über `MapAvailability` umgehen; Quick-Play-Auswahl wird nach Rundenende geleert.
-- Server/Sicherheit & Map-Sharing: `PUT /maps/{hash}` prüft Token/Hash vor dem Lesen des Bodys, hebt das Kestrel-Body-Limit gezielt auf `MaxSharedMapMb` (50 MB) an, liefert bei Überschreitung konsistent `413` und ist rate-limitiert; Uploader-Disconnect benachrichtigt wartende Spieler sofort; `ServerApiClient` nutzt 120-s-Transfer-Timeout.
-- Server/Datenschutz & Stabilität: Private `UserId`s werden nicht mehr in `RoomState`/`PlayerJoined` an andere Clients herausgegeben; `_reconnectHosts` räumt abgelaufene Einträge im `Tick()` auf (kein Room-Leak mehr); `UdpTransport`-Loop nutzt monotone Uhr (`Environment.TickCount64`) und `try/catch`-Schutz.
-- Client/Protokoll-Sicherheit: `LevelRef.CustomLevelHash` akzeptiert nur noch echte 40-stellige Hex-SHA1-Hashes (verhindert Path-Traversal); `SharedMapArchive` & `BeatSaverClient` zählen beim Entpacken echte Bytes (Zip-Bomb-Schutz) und entpacken sicher über ein temporäres Verzeichnis; `PlayerPose.IsValid()` lehnt jetzt auch `NaN`/`Infinity` ab.
-- `LocalClock` lief auf Linux nach ~107 Tagen Uptime über (negative Zeit): Bots schickten keine Live-Scores. Jetzt überlauffreie Umrechnung + Tests.
+## [Unreleased] – 0.1.0
 
-### Neu
-- **UI-Overhaul (`XC.Core`, `XC.Multiplayer`, `XC.Voice`):** Alle BSML-Ansichten und schwebenden HUDs vereinheitlicht und gegen Überlappungen sowie Textüberlauf gehärtet: dunkle abgerundete Karten-Frames, native `<scrollable-settings-container>` in `VoiceSettingsView` und `RoomSettingsView`, durchgängiges `overflow-mode='Ellipsis'` und feste Zeilen-/Spaltenbreiten (`ModuleListView`, `SongCard`, `LobbyControlsView`, `SpectatorControlsView`, `StatusView`), mehr Abstand zwischen `SongCard` und Lobby-Titelleiste, gekürzte Namen in `LiveRanking`/`RemoteAvatar`/`VoiceHudIndicator` (max. 5 Sprecher + `+N more`), visuell per In-Game-Screenshots verifiziert.
-- **Voice Chat (`XC.Voice`, Phase 12):** Eigenständiges XC-Modul für spielweiten und Multiplayer-Voice-Chat (Opus über ENet Kanal 3):
-  - Drei Modi: `LobbyCode` (automatische Verbindung bei Spielstart über clientseitig gehashten Code – aktiv im Menü, Solo und Multiplayer), `MultiplayerOnly` (nur in XC-Multiplayer-Räumen über serverseitiges `VoiceToken` und `IXcRoomContext`) und `AutoSwitch` (automatischer Wechsel in den MP-Raum und zurück).
-  - Protokoll: Pakete `JoinVoiceChannel` (90), `LeaveVoiceChannel` (91), `VoiceChannelState` (92), `VoicePeerJoined` (93), `VoicePeerLeft` (94), `VoiceMuteState` (95), `VoiceAudio` (96), `VoicePeer`, `VoiceChannelKey` und `RoomState` v5 (`VoiceToken`).
-  - Server: Reiner SFU-Relay (`VoiceChannelRegistry`/`VoiceChannel`) mit eigenem 65-Hz-Voice-Rate-Limiter, Spoofing-Schutz (`SenderId`/`PeerId` serverseitig überschrieben), Kapazitätslimit (`MaxVoicePeersPerChannel`) und Koexistenz von `XC.Voice`- und `XC.Multiplayer`-Sessions derselben `UserId`.
-  - PC-Client (`src/XC.Voice/`): `Concentus 2.2.3` (pure-managed RFC-6716 Opus, 48 kHz Mono 20 ms, 24 kbps VoIP + In-Band-FEC + PLC, fehler-isoliert in `OnModuleEnabled`), Mikrofon-Capture mit Resampling & RMS-VAD (260 ms Hold), Jitter-Buffer-Wiedergabe, BSML-Einstellungen, Statuszeile und optionaler HUD-Indikator; im Spiel über `voice-chat.json` (31/31 Schritte) verifiziert.
-  - `XC.FakeClient`: Voice-Testbot `--voice-code <code> [--voice-tone] [--voice-freq <hz>]` für Solo-Tests ohne zweites Headset.
-- **Einheitlicher Crossplay-Transport (ENet, Phase 11):** `XC.Server.Transport` und `XC.Core.Networking` von LiteNetLib auf **ENet** (`ENet-CSharp` 2.4.8 + `third_party/enet/ENet.cs` mit `Libs/Native/xc_enet.dll` gegen Konflikt mit Beat Sabers eigenem `enet.dll` + `third_party/enet/enet.h` für Quest C++) umgestellt, inkl. 4. Kanal `DeliveryChannel.Voice`, `EnetConnectionMagic` und Thread-sicherer Outgoing-Queue; im Spiel über `mp-round.json` (57/57 Schritte) verifiziert.
-- **Test-Harness (`tools/harness/xcharness.py`):** Automatische Wayland/Xwayland-Erkennung für neuere Sealskin-Images (`DISPLAY=:0`, `XDG_RUNTIME_DIR`), RAM-Schutzprüfung vor Spielstart (`MIN_AVAILABLE_RAM_MB=3500`), neuer `stop`-Befehl, `XC.Voice`-Fehlerprüfung und neues Szenario `voice-chat.json`.
-- Lobby-Steuerung in der Mitte unter *Start* (statt Leiste am Boden + Einstellungs-Modal): Code standardmäßig verdeckt, Symbol-Knöpfe (Code zeigen, neuer Code, öffentlich/privat) mit Tooltips, Host-Einstellungen direkt einstellbar, Status in der Titelleiste.
-- Host sieht in der Spielerliste seine eigene Auswahl.
-- Server-Browser (Original-Bildschirm, öffentliche Räume, `GET /rooms`) und Quick Play (Original-Auswahl, serverseitige Räume ohne Host, Countdown, `POST /quickplay`). Pakete `RerollCode` 36, `RoomCodeChanged` 37, `RoomCountdown` 38; `RoomState` v3, `RoomSettings` v2.
-- Start-Ablauf wie im Original: Maps laden (bis 40 s), 5 s Lobby-Countdown mit Original-Gong (Unready/Zurück gesperrt), im Level „READY! / SET! / GO!" bis zum synchronen Start (`StartLeadMs` 3500). `RoomCountdown` mit `StartStage`.
-- Testumgebung: 1912×1068 Vollbild, FPFC-Sichtfeld 80°; Harness klickt Symbol-Knöpfe über den Tooltip (`hint:`).
-- „Online“ im Hauptmenü öffnet XC Multiplayer (abschaltbar); XC-Einstellungen links neben der Moduswahl.
-- Eigenes Pausenmenü im Multiplayer: der Song läuft weiter, kein Sync-Verlust.
-- Lobby: Rangliste des Levels rechts umschaltbar; BetterSongSearch direkt aus der Lobby.
-- Anordnung der Mitspieler im Level: *Lanes* (eigene Bahnen, rot bei Fehlern) oder *Gallery* (hinten links/rechts), auf einem gemeinsamen Ring, damit gegenseitige Blicke stimmen.
-- Core-API: `IXcPages.OpenFromMainMenu<T>()`.
-- Lobby nach MP+-Vorbild: Song-Karte über dem Titel (Werte der gewählten Schwierigkeit), Schwierigkeitsauswahl zwischen Modifiern und *Start*, Symbol-Knöpfe neben dem Titel, Ping je Spieler in der Spielerliste (Paket `PlayerPings` 39), kein doppelter Code, kein Ping/Clock unten.
-- Raumeinstellungen als eigener Tab rechts (Zahnrad) statt unter *Start*; Schwierigkeitsauswahl mit Hintergrund, kompaktere Song-Karte, breitere Bahnen.
-- Quick Play wählt per Abstimmung (meistgewünscht, bei Gleichstand der erste Vorschlag); Raum-Codes ohne anstößige Buchstabenfolgen (Ideen aus BeatUpRcelyte).
-- Behoben: Spielerliste konnte beim Beitritt eine NullReferenceException werfen (leere Zellentexte).
-- Raumoptionen: Song-Auswahl-Modi (Host, Abstimmung, reihum, zufälliger Spieler; Paket `PickerChanged` 40), eigene Schwierigkeit/Modifier pro Spieler (`SetPlayerOptions` 41/`PlayerOptions` 42), Countdown-Länge, Ergebnisse überspringen. `RoomSettings` v3, `RoomState` v4.
-- Server: Wiederverbinden mit derselben User-ID ersetzt die alte Sitzung sofort (Fehler `Replaced`, Host-Rechte bleiben 60 s), Posen/Live-Scores werden bei gestauter Verbindung ausgelassen.
-- Harness: Fehler anderer Mods lassen Szenarien nicht mehr scheitern; neue Befehle `set-setting`, `select-segment`; Namensprüfung umfasst `XC.Protocol` (Kollision `SongSelectionMode` → `SongPickMode`).
-- Pause im Multiplayer: Original-Pausenmenü des Spiels, der Song läuft weiter (ohne Restart).
-- Sync-Überwachung: Audio-Position wird alle 2 s mit der Rundenuhr verglichen und bei mehr als 30 ms nachgezogen (der Anlaufversatz der Audioausgabe nach dem Start wird so korrigiert).
-- Test-Bots schlagen mit `--note-map` ihre Noten zur richtigen Zeit (Sync sichtbar); neues Szenario `mp-sync`.
-- Kein Schwierigkeitswechsel mehr im Pausenmenü: die eigene Schwierigkeit wird nur in der Lobby gewählt.
-- Mitspieler mit den Säbel-Modellen des Spiels samt Leuchtspur; Spieler ohne Avatar-Daten (z. B. Test-Bots) bekommen einen zufälligen, bei allen gleichen Spiel-Avatar.
-- Bahnen der anderen zeigen das Level mit echten Noten-Modellen, Bomben und Wänden; Treffer/Fehler aus den Notenereignissen.
-- Puffer: andere werden im Level 0,75 s verzögert gezeigt, Zuschauer laufen entsprechend später (`ReplayDelaySec`).
-- Quick Play: Song-Pool des Servers, wenn niemand etwas vorschlägt (`SongPool`); bereit bleibt man in Quick Play auch während des Downloads.
-- Song-Karte füllt sich, sobald eine fehlende Map geladen ist.
-- Test-Harness: Screenshots mit Blickrichtung (`yaw`/`pitch`).
-- XC Core: Einstellungen pro Modul (Zahnrad im XC-Menü, `AddSettingsView`) und Statuszeile (`IXcModuleStatus`); Multiplayer zeigt Verbindung, Raumart, Spieler und Ping.
-- Download-Fortschritt pro Spieler in der Spielerliste (`MapProgress` 43/`PlayerMapProgress` 44).
-- Map-Weitergabe für Maps, die nicht auf BeatSaver sind (`RequestMapShare` 45, `MapShareStatus` 46, `UploadMapShare` 47, `PUT/GET /maps/{hash}`), mit Prüfung von Größe, Dateitypen und Mod-Anforderungen.
-- Zuschauen Stufe B: Notenereignisse (`NoteEvents` 71/`PlayerNoteEvents` 72), Zuschauer spielt die Map lokal und sieht die Treffer des Spielers; Bahnen leuchten pro Note (abschaltbar: *Others' notes*).
-- Live-Rangliste als Counters+-Zähler „XC Live“ (optional, frei positionierbar).
-- BetterSongSearch in der Lobby: „Play“ wird zu „Select“ und öffnet den XC-Song-Browser mit dem Song; Bahnen laufen parallel zur eigenen Plattform.
-- Behoben: Verlassen eines Raums warf eine NullReferenceException (Disconnect-Ereignis während `Leave`).
-- Original-Avatare: andere Spieler erscheinen mit ihrem im Spiel eingestellten Avatar (Pakete `SetAvatarLook` 7, `PlayerAvatarLook` 35).
-- Vorschläge wie im Original: Gäste schlagen Song/Modifier vor (Pakete `Suggest` 33, `PlayerSuggestion` 34), der Host übernimmt sie in der Spielerliste.
-- Ergebnis-Screen: doppeltes „Results“ (Titelleiste + Ansicht) behoben.
-- `deploy/docker-compose.yml` für den Rootserver, Kompatibilitätstests mit 13 Fremd-Mods.
-- Soft-Disable-Adapter für IntroSkip (#5): wird in Räumen, die es verbieten, automatisch abgeschaltet statt zu blockieren.
-- Zuschauen (#3, Stufe A): Runde ohne Noten beobachten, Avatar des Zielspielers vorne-links, Umschalten.
-- Avatare (Phase 5): Pakete `PoseUpdate` (69) / `PlayerPose` (70), Säbel/Kopf/Namensschild in Lobby und Level.
-- **UI im Stil des Original-Spiels:** Multiplayer nutzt die Original-Bildschirme (Auswahl, Code-Eingabe, Lobby, Spielerliste, Song-Browser, Modifier, Ergebnisse) mit XC-Daten; XC-Menü mit Modul-Panels.
-- Live-Rangliste im Level (schwebendes Panel).
-- Lobby-Musik (#4): Song der laufenden Runde an der Rundenposition im Menü.
-- Raum-Regeln (#5): Pakete `ClientMods` (6) und `RoomRules` (32), `RoomState` v2 und `PlayerStateChanged` v2 (erste echte Versionserhöhung inkl. Tests für alte Versionen), `ErrorCode.ForbiddenMods`. Max. Paketgröße 32 KB.
-- Einsteigen in laufende Runden (#6): Paket `JoinRound` (68), Practice-Start mit exakter Freigabe.
-- Ergebnis-Screen mit „Back to lobby“, Raum-Einstellungen für den Host.
-- `tools/scripts/check_name_clashes.py`: findet Typnamen, die von globalen Spiel-Typen überdeckt werden.
-- `XC.Protocol`: Binär-Serialisierung (`XcWriter`/`XcReader`, Bounds-Checks), 25 Pakete (Handshake, Zeit-Sync, Lobby, Runde), Modelle, `ClockSyncEstimator`.
-- `XC.Server` (.NET 10): REST (`/status`, `/rooms`, `/rooms/{code}`), UDP-Transport (LiteNetLib), Räume mit Host-Rechten, Kick, Host-Übergabe, Level-Auswahl, Ready, Runden-Ablauf mit synchronem Start, Live-Score-Relay, Ergebnissen, **Force Start (#1)** und **sofort zurück zur Lobby (#2)**, Rate-Limits, Docker-Image.
-- `XC.Core/Networking` + `Time`: spielunabhängiger Client (`XcConnection`) mit Handshake und Zeit-Sync.
-- `XC.FakeClient`: Bot-Spieler, Modi `idle` und `smoke`.
-- `third_party/LiteNetLib` 1.2.0 als `XC.LiteNetLib` (net472 + netstandard2.0).
-- `XC.Core` (BSIPA-Plugin): Modulsystem mit Auto-Discovery, An/Aus ab dem nächsten Szenenwechsel, Fehler-Isolation, XC-Menü-Button mit Modul-Liste, JSON-Config unter `UserData/XC/`.
-- `XC.Sample`: Beispielmodul.
-- `docs/game-hooks.md`: geprüfte Signaturen für 1.40.8.
-- `XC.Multiplayer` (Spiel-Teil): Multiplayer-Seite im XC-Menü, Raum erstellen/per Code beitreten, Lobby (Spieler, Host, Ready, Map-Status), Song-Auswahl aus eigenen Levels (Besitz geprüft), Start/Force Start, synchroner Start (Song wird gehalten und zur Serverzeit freigegeben), Live-Scores, Ergebnisse, Score-Upload nach E4.
-- Fehlende Custom-Maps werden automatisch von BeatSaver geladen; Beitritt per Raum-Code; Pause-Resync (E3); No-Fail-Raum-Modifier.
-- `XC.TestHarness` + `tools/harness/xcharness.py`: automatische Spieltests im Sealskin-Container, Szenarien `module-toggle` und `mp-round`.
-- Live-An/Aus von Modulen ohne Szenenwechsel (`XcModuleBehaviour`), Modul-Seiten im XC-Menü.
-- Tests: 122 Protokoll-Tests, 44 Server-Tests (inkl. End-to-End über echtes UDP).
+### Fixed
+- Architecture, build & tooling: encapsulated `IPlatformUserModel` and `ScoreSubmissionBlocker` behind `Game/Abstractions/` (`IPlatformUserSource`, `IScoreSubmissionBlocker`) for Rule 2 / PC 1.44.1 readiness; bound `ServerApiClient` via DI lifecycle; removed stale `XC.LiteNetLib` reference from `XC.Multiplayer.csproj` and restricted `Libs/` copying to `XC.Core`; hardened `docker-compose.yml` (`read_only`, `cap_drop`, `no-new-privileges`, `mem_limit`), `.dockerignore`, `.gitignore`, and `appsettings.json`; improved robustness of `check_name_clashes.py`, `package_release.py`, and `xcharness.py`.
+- `XC.Protocol` & VR performance: eliminated intermediate byte-array allocations in `XcReader.ReadFloat` and `XcWriter.WriteFloat`/`WriteString` (~6,500 allocations/s saved at 30 Hz poses); overflow-safe bounds checks; added legacy-version tests for `RoomSettingsPacket` v1/v2.
+- `XC.Multiplayer` (avatars/performance/UI): fixed `Material` leaks in `AvatarRenderer`, `RemoteAvatar`, `PlayerLane`, and `LaneNotes`; cached `RoomModel.Players` and removed per-frame LINQ allocations in `AvatarRenderer`; `SpectatorView` scans saber models only during the start window; fixed `PerPlayerDifficulty` in `LaneNotes`; rewound `LaneNotes` cursor on backward resync; added TMP rich-text escaping (`TextSanitizer`) for player names and song titles.
+- `XC.Core`: fixed `ModuleListItem` event leak on `IXcModuleStatus`; live toggles and error states now refresh the module list immediately via `ModuleRegistry.Changed`; added `FailureReason` and per-subscriber isolation in `ModuleRegistry`; added `isInTransition` guards and error isolation in `XcFlowCoordinator`/`XcPageNavigator`/`XcMenuButton`; `XcConnection.PingMs` now reports real RTT (`RoundTripTime`) and guards handshake/disconnect cleanly; `JsonConfigStore.Save` uses atomic `File.Replace`.
+- `XC.Multiplayer` (session/gameplay/UI): fixed event leak in `SpectatorControlsViewController`; fixed UDP socket/thread leak on unexpected disconnect; added generation counter guarding stale HTTP connect tasks after `Leave()`; `MainThreadQueue` catches handler exceptions; `RoundGameplayController` releases the start gate on disconnect/round abort during `Loading` and cleanly distinguishes initial load from pause resume; spectator `Round` is no longer corrupted by other players' failed starts/jump-ins; hardened `SongCard`/`RoomSettingsViewController`/`NoteEventStreamer`/`StartGongController`.
+- `XC.Multiplayer` (1.40.8 adapters): `ServerBrowserPresenter` and `XcLobbyFlowCoordinator` cleanly restore shared vanilla UI changes on leave; `IntroSkipAdapter` unpatches cleanly via `BindInterfacesTo`; added `IsEnabled` checks and `try/catch` isolation in `ServerPlayerListPatch`/`IntroSkipAdapter`/`BetterSongSearchAdapter`/`CountersPlusLiveCounter`; fixed async race in `LobbyMusic`; restored `MaterialPropertyBlock` copy in `LaneNoteSource` after `Instantiate`; fixed Unity object lifetime checks (`VanillaAvatars`, `ScoreSource`, `LobbySounds`, `VanillaViews`, `SaberModels`, `PausePatch`, `SongStartGate`).
+- Lobby & VR UI fixes: hosted `Lobby | Global` tab switcher directly on the active right `ViewController` for native `VRGraphicRaycaster` laser clicks and hid `LevelStatsView` footer while viewing `Global` in the lobby to prevent BeatLeader clipping; reclaimed wasted top gap and fixed horizontal clipping in the left `MULTIPLAYER` tab; deferred `XcLobbyFlowCoordinator.SyncScreens()` while in gameplay so mid-song disconnects do not crash inactive menu coroutines; hid misleading vanilla spectator banner under `END ROUND`; fixed multiplayer pause menu close so `Continue` closes cleanly; added global leaderboard display during song selection (`XcLevelSelectionFlowCoordinator`).
+- Server/rounds: early `Failed` or `Quit` by one player no longer triggers `ResultsTimeoutSec` abort for all remaining players; late joiners now have a load timeout, cannot send scores/results before `LevelLoaded`, and no longer hang rounds on load abort.
+- Server/lobby: Vote mode no longer mutates room selection when start is rejected (`NotAllReady`) and compares level equality by content; countdown unready lock can no longer be bypassed via `MapAvailability`; Quick Play selection clears after round end.
+- Server/security & map sharing: `PUT /maps/{hash}` validates token/hash before reading the body, raises the Kestrel body limit specifically to `MaxSharedMapMb` (50 MB), consistently returns `413` on overflow, and is rate-limited; uploader disconnect immediately notifies waiting players; `ServerApiClient` uses a 120 s transfer timeout.
+- Server/privacy & stability: private `UserId`s are no longer leaked to other clients in `RoomState`/`PlayerJoined`; `_reconnectHosts` prunes expired entries in `Tick()` (no room leak); `UdpTransport` loop uses monotonic clock (`Environment.TickCount64`) with `try/catch` protection.
+- Client/protocol security: `LevelRef.CustomLevelHash` accepts only strict 40-character hex SHA-1 hashes (prevents path traversal); `SharedMapArchive` & `BeatSaverClient` count actual extracted bytes (zip-bomb protection) and extract safely via a temporary directory; `PlayerPose.IsValid()` now also rejects `NaN`/`Infinity`.
+- Fixed `LocalClock` overflow on Linux after ~107 days uptime (negative timestamps stopped bots from sending live scores) with overflow-free conversion and unit tests.
+
+### Added
+- **GHCR & Portainer deployment:** added `.github/workflows/server-image.yml` (`ghcr.io/xcrafttm/xc-server:latest`) and Portainer-ready `deploy/stack.yml`; published repository under GPLv3.
+- **UI overhaul (`XC.Core`, `XC.Multiplayer`, `XC.Voice`):** unified all BSML views and floating HUDs against overlap and text overflow: rounded dark card frames, native `<scrollable-settings-container>` in `VoiceSettingsView` and `RoomSettingsView`, consistent `overflow-mode='Ellipsis'` and fixed column widths (`ModuleListView`, `SongCard`, `LobbyControlsView`, `SpectatorControlsView`, `StatusView`), 3-field server URL editor (`Protocol`/`Host`/`Port`), enlarged quick-action title-bar icons, host `END ROUND` in Beat Saber's main button slot, and compact closer 3D `READY · SET · GO` intro countdown.
+- **Voice Chat (`XC.Voice`, Phase 12):** standalone voice-only XC module (Opus over ENet channel 3):
+  - Three modes: `LobbyCode` (auto-connect on game start via client-hashed code — active in menu, solo, and multiplayer), `MultiplayerOnly` (only in XC multiplayer rooms via server `VoiceToken` and `IXcRoomContext`), and `AutoSwitch` (switches automatically into the MP room and back).
+  - Push-to-Talk (`Hold`), Push-to-Toggle (`Toggle`), and `VoiceActivity` modes with VR controller keybinds (`UnityEngine.XR.InputDevices` + keyboard `V` fallback) and head-locked helmet-visor microphone icon HUD with live speaking scale/glow pulse and configurable viewport offset (`0.02` step granularity).
+  - Protocol: packets `JoinVoiceChannel` (90), `LeaveVoiceChannel` (91), `VoiceChannelState` (92), `VoicePeerJoined` (93), `VoicePeerLeft` (94), `VoiceMuteState` (95), `VoiceAudio` (96), `VoicePeer`, `VoiceChannelKey`, and `RoomState` v5 (`VoiceToken`).
+  - Server: pure SFU relay (`VoiceChannelRegistry`/`VoiceChannel`) with dedicated 65 Hz voice rate limiter, spoofing protection (`SenderId`/`PeerId` stamped server-side), capacity limit (`MaxVoicePeersPerChannel`), and coexistence of `XC.Voice` and `XC.Multiplayer` sessions for the same `UserId`.
+  - PC client (`src/XC.Voice/`): `Concentus 2.2.3` (pure-managed RFC-6716 Opus, 48 kHz mono 20 ms, 24 kbps VoIP + in-band FEC + PLC, fault-isolated in `OnModuleEnabled`), microphone capture with resampling & RMS VAD, jitter-buffer playback, BSML settings, status line, and live HUD preview; verified in-game via `voice-chat.json` (33/33 steps).
+  - `XC.FakeClient`: voice test bot `--voice-code <code> [--voice-tone] [--voice-freq <hz>]` for solo testing without a second headset.
+- **Unified crossplay transport (ENet, Phase 11):** migrated `XC.Server.Transport` and `XC.Core.Networking` from LiteNetLib to **ENet** (`ENet-CSharp` 2.4.8 + `third_party/enet/ENet.cs` using `Libs/Native/xc_enet.dll` to avoid colliding with Beat Saber's own `enet.dll`, plus `third_party/enet/enet.h` for Quest C++), including 4th channel `DeliveryChannel.Voice`, `EnetConnectionMagic`, and thread-safe outgoing queue; verified in-game via `mp-round.json` (57/57 steps).
+- **Test Harness (`tools/harness/xcharness.py`):** automatic Wayland/Xwayland detection for newer Sealskin images (`DISPLAY=:0`, `XDG_RUNTIME_DIR`), RAM safety guard before game launch (`MIN_AVAILABLE_RAM_MB=3500`), `stop` command, `vr-click-segment` real `EventSystem.RaycastAll` / `VRGraphicRaycaster` verification, `XC.Voice` error checks, and `voice-chat.json` scenario.
+- Center lobby controls below *Start*: room code hidden by default, icon buttons (show/hide code, reroll code, public/private) with tooltips, room settings in the left `MULTIPLAYER` tab, status in the title bar.
+- Host sees their own selection in the player list.
+- Server Browser (vanilla screen, public rooms, `GET /rooms`) and Quick Play (vanilla screen, hostless server-managed rooms, countdown, `POST /quickplay`). Packets `RerollCode` 36, `RoomCodeChanged` 37, `RoomCountdown` 38; `RoomState` v3, `RoomSettings` v2.
+- Vanilla-style start flow: map downloads (up to 40 s), 5 s lobby countdown with original gong (unready/leave locked), in-level `READY! / SET! / GO!` until synchronized start (`StartLeadMs` 3500). `RoomCountdown` with `StartStage`.
+- Test environment: 1912×1068 fullscreen, 80° FPFC FOV; harness clicks icon buttons by tooltip (`hint:`).
+- Main menu "Online" button opens XC Multiplayer (toggleable); XC settings on the left of mode selection.
+- Custom multiplayer pause flow: song keeps running without losing sync (no Restart button).
+- Lobby right screen toggles between player list and global level leaderboard; BetterSongSearch works directly from the lobby.
+- Player layouts in level: *Lanes* (own lanes flashing red on misses), *Front*, or *Gallery* (behind left/right) arranged on a shared ring so gaze directions align.
+- Core API: `IXcPages.OpenFromMainMenu<T>()`.
+- MP+-inspired lobby layout: Song Card above title (stats for chosen difficulty), Difficulty Picker between modifiers and *Start*, quick-action icons next to title, per-player ping in the player list (`PlayerPings` 39).
+- Quick Play selects by vote (most suggested, tie-broken by first suggestion); room codes filter offensive letter sequences.
+- Fixed NullReferenceException in player list on join (empty cell text).
+- Room options: song selection modes (Host, Vote, Round Robin, Random Player; `PickerChanged` 40), per-player difficulty/modifiers (`SetPlayerOptions` 41/`PlayerOptions` 42), countdown duration, skip results. `RoomSettings` v3, `RoomState` v4.
+- Server: reconnecting with the same `UserId` immediately replaces the old session (`ErrorCode.Replaced`, host rights preserved 60 s); poses/live scores dropped when a connection's reliable queue backs up.
+- Harness: third-party mod errors no longer fail scenarios; added `set-setting`, `select-segment`; name-clash checker covers `XC.Protocol` (`SongSelectionMode` -> `SongPickMode`).
+- Sync monitor: compares audio position with the round clock every 2 s and corrects drift above 30 ms.
+- Test bots slice notes on time via `--note-map` (`mp-sync` scenario).
+- Disabled mid-level difficulty switching in the pause menu (own difficulty is chosen in the lobby).
+- Remote players render with vanilla saber models and trails; players without avatar data (e.g. bots) receive a deterministic shared game avatar.
+- Remote lanes display the level with real note models, bombs, and walls; hits/misses driven by note events.
+- Replay buffer: remote players rendered 0.75 s delayed; spectators follow accordingly (`ReplayDelaySec`).
+- Quick Play server song pool (`SongPool`) when nobody suggests a song; ready state preserved during downloads.
+- Song Card populates automatically once a missing map finishes downloading.
+- Test harness screenshots support viewing direction (`yaw`/`pitch`).
+- XC Core per-module settings (gear icon in XC menu, `AddSettingsView`) and status line (`IXcModuleStatus`).
+- Per-player download progress in the player list (`MapProgress` 43/`PlayerMapProgress` 44).
+- Map sharing for non-BeatSaver maps (`RequestMapShare` 45, `MapShareStatus` 46, `UploadMapShare` 47, `PUT/GET /maps/{hash}`) with size, file-type, and mod-requirement validation.
+- Spectate Stage B: note events (`NoteEvents` 71/`PlayerNoteEvents` 72) let spectators run the map locally and see the target's cuts; lanes flash per note (toggleable via *Others' notes*).
+- Live ranking available as a Counters+ counter ("XC Live").
+- BetterSongSearch integration in the lobby ("Play" becomes "Select" and opens XC's song browser on that map).
+- Fixed NullReferenceException on leaving a room (disconnect event during `Leave`).
+- Vanilla avatars synced via `SetAvatarLook` (7) / `PlayerAvatarLook` (35).
+- Guest song/modifier suggestions (`Suggest` 33 / `PlayerSuggestion` 34) adoptable by the host from the player list.
+- Results screen: fixed duplicate "Results" title.
+- `deploy/docker-compose.yml` for rootserver hosting; compatibility tested with 13 third-party mods.
+- Soft-disable adapter for IntroSkip (#5): disables IntroSkip automatically in rooms that forbid it.
+- Spectate (#3, Stage A): observe a running round without notes, target avatar front-left, switch targets.
+- Avatars (Phase 5): `PoseUpdate` (69) / `PlayerPose` (70) with sabers/head/nameplate in lobby and level.
+- Vanilla-style UI across all multiplayer screens (`ModeSelection`, `CodeEntry`, `Lobby`, `PlayerList`, `SongBrowser`, `Modifiers`, `Results`).
+- Floating in-level live ranking panel.
+- Lobby music (#4): plays the running round's song at the synchronized round position in the lobby.
+- Room rules (#5): `ClientMods` (6), `RoomRules` (32), `RoomState` v2, `PlayerStateChanged` v2, `ErrorCode.ForbiddenMods`; 32 KB max packet size.
+- Jump-In (#6): `JoinRound` (68), Practice start released at exact synchronized round time.
+- `tools/scripts/check_name_clashes.py` detects type names shadowed by global Beat Saber types.
+- Initial `XC.Protocol`, `XC.Server` (.NET 10), `XC.Core` (BSIPA module system), `XC.Sample`, `XC.Multiplayer`, `XC.FakeClient`, and `XC.TestHarness`.

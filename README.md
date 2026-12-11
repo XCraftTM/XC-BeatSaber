@@ -1,40 +1,58 @@
-# XC für Beat Saber
+# XC for Beat Saber
 
-Modulares Mod-Framework **XC Core** mit **XC Multiplayer**, eigenem **XC Server** und geplantem **XC Voice**.
-Zielversionen: PC **1.40.8** (aktiv) & **1.44.1** (geplant) · Meta Quest **1.40.8** & **1.45.3** (geplant).
+Modular Beat Saber mod framework (**XC Core**) with custom multiplayer (**XC Multiplayer**), standalone voice chat (**XC Voice**), and its own dedicated ENet server (**XC Server**).
 
-> Stand 0.1.0: Multiplayer-MVP läuft im Spiel (automatisch getestet im Homelab, fpfc): Lobby, Raum-Code, Song-Auswahl, BeatSaver-Download, synchroner Start, Live-Rangliste, Ergebnisse, Pause-Resync, Einsteigen, Lobby-Musik, Raum-Regeln. **In VR noch nicht getestet.** Details: [`PLAN.md`](./PLAN.md), [`docs/test-harness.md`](./docs/test-harness.md).
+**Target versions:** PC **1.40.8** (active) & **1.44.1** (planned) · Meta Quest **1.40.8** & **1.45.3** (planned).
 
-## Schnellstart (ohne Spiel)
+> **Status (`0.1.0`):** `XC.Core`, `XC.Multiplayer`, `XC.Voice`, and `XC.Server` are running on Beat Saber **1.40.8** over a unified **ENet** transport — verified with automated unit/E2E tests and live in-game harness scenarios (`Lobby`, room codes, Server Browser, Quick Play, song browser with global leaderboard, BeatSaver download & map sharing, synchronized starts with 3D `READY · SET · GO` countdown, Force Start, Host `END ROUND`, Live Scores, Avatars, Live-Replay Spectating, Jump-In, Lobby Music, Room Rules, and Opus Voice Chat). Details: [`PLAN.md`](./PLAN.md), [`docs/test-harness.md`](./docs/test-harness.md).
+
+## Quick Start (Without Game Files)
 
 ```bash
-dotnet test XC.NoGame.slnf                            # alle Tests (Protokoll + Server), ohne Spiel
-dotnet build XC.sln                                   # inkl. Spiel-Plugins (braucht BeatSaberDir, siehe AGENTS.md 4.1)
-dotnet run --project src/XC.Server                    # Server: REST :5180, UDP :7650
-dotnet run --project tools/XC.FakeClient -- --scenario smoke --bots 3   # automatische Testrunde
-dotnet run --project tools/XC.FakeClient -- --bots 2                    # Bots bleiben online, Raum-Code wird angezeigt
+dotnet test XC.NoGame.slnf                                              # protocol + server tests (no Beat Saber install required)
+dotnet build XC.sln                                                     # full build incl. plugins (requires BeatSaberDir, see AGENTS.md §4.1)
+dotnet run --project src/XC.Server                                      # server: REST :5180, ENet UDP :7650
+dotnet run --project tools/XC.FakeClient -- --scenario smoke --bots 3   # automated test round
+dotnet run --project tools/XC.FakeClient -- --bots 2                    # keep bots online and print room code
 docker build -f src/XC.Server/Dockerfile -t xc-server .
 ```
 
-## Für Spieler (Release-Zip)
-```bash
-python3 tools/scripts/package_release.py    # → /home/CodeProjects/dist/XC-<version>-BeatSaber-1.40.8.zip
+## Hosting `XC.Server` (Docker / Portainer)
+
+Pre-built images are published automatically via GitHub Actions to GHCR:
+
+```text
+ghcr.io/xcrafttm/xc-server:latest
 ```
-Inhalt: `Plugins/XC.Core.dll`, `Plugins/XC.Multiplayer.dll`, `Libs/XC.Protocol.dll`, `Libs/XC.LiteNetLib.dll`, Installationsanleitung. **Nie** enthalten: `XC.TestHarness` (nur Entwicklung), `XC.Sample`.
 
-## Wegweiser
-| Datei | Inhalt |
+Paste [`deploy/stack.yml`](./deploy/stack.yml) into Portainer (or run `docker compose -f deploy/stack.yml up -d`). Expose `5180/tcp` through a reverse proxy (HTTPS, `client_max_body_size 60m;` for map sharing) and open `7650/udp` directly in your firewall (DNS-only, no Cloudflare proxy). See [`docs/server-operations.md`](./docs/server-operations.md) for details.
+
+## Packaging a Player Release ZIP
+
+```bash
+python3 tools/scripts/package_release.py    # -> ../dist/XC-<version>-BeatSaber-1.40.8.zip
+```
+
+Includes `Plugins/XC.Core.dll`, `Plugins/XC.Multiplayer.dll`, `Plugins/XC.Voice.dll`, `Libs/XC.Protocol.dll`, `Libs/Concentus.dll` (+ runtime deps), `Libs/Native/xc_enet.dll`, and `XC-INSTALL.txt`. Development-only plugins (`XC.TestHarness`, `XC.Sample`) are **never** packaged.
+
+## Documentation
+
+| File | Contents |
 |---|---|
-| [`AGENTS.md`](./AGENTS.md) | Verbindliche Regeln für Menschen und KIs |
-| [`PLAN.md`](./PLAN.md) | Plan, Roadmap, aktueller Stand |
-| [`docs/architecture.md`](./docs/architecture.md) | Aufbau, Datenflüsse |
-| [`docs/protocol.md`](./docs/protocol.md) | Alle Pakete, Abläufe, REST |
-| [`docs/server-operations.md`](./docs/server-operations.md) | Server betreiben (Docker, Ports, Proxy) |
-| [`docs/game-hooks.md`](./docs/game-hooks.md) | Verifizierte Spiel-Berührungspunkte (1.40.8) |
-| [`docs/version-matrix.md`](./docs/version-matrix.md) | Spielversion ↔ Abhängigkeiten (PC & Quest) |
-| [`docs/features/voice-chat.md`](./docs/features/voice-chat.md) | Spezifikation für das spielweite Voice-Chat-Modul (`XC.Voice`) |
-| [`docs/quest-architecture.md`](./docs/quest-architecture.md) | Quest-Port (`1.40.8`, `1.45.3`), PC `1.44.1` & Crossplay-Transport (ENet) |
-| [`docs/windows-dev.md`](./docs/windows-dev.md) | Weiterentwickeln auf dem Windows-PC (Einrichtung, Prompt für Claude Code, VR-Testliste) |
+| [`AGENTS.md`](./AGENTS.md) | Project rules for humans and AI assistants |
+| [`PLAN.md`](./PLAN.md) | Architecture plan, roadmap, and current status |
+| [`CHANGELOG.md`](./CHANGELOG.md) | Detailed list of changes |
+| [`docs/architecture.md`](./docs/architecture.md) | System structure and data flows |
+| [`docs/module-system.md`](./docs/module-system.md) | `XC.Core` module API, lifecycle, and isolation |
+| [`docs/protocol.md`](./docs/protocol.md) | Binary packets, flows, and REST endpoints |
+| [`docs/server-operations.md`](./docs/server-operations.md) | Running `XC.Server` (Portainer, GHCR, ports, reverse proxy) |
+| [`docs/game-hooks.md`](./docs/game-hooks.md) | Verified Beat Saber hooks and signatures (`1.40.8`) |
+| [`docs/version-matrix.md`](./docs/version-matrix.md) | Game versions vs. mod dependencies (PC & Quest) |
+| [`docs/features/voice-chat.md`](./docs/features/voice-chat.md) | Specification for the standalone voice chat module (`XC.Voice`) |
+| [`docs/quest-architecture.md`](./docs/quest-architecture.md) | Quest port (`1.40.8`, `1.45.3`), PC `1.44.1`, and ENet crossplay |
+| [`docs/windows-dev.md`](./docs/windows-dev.md) | Developing and VR-testing on Windows |
 
-## Lizenzen
-Eigener Code: noch festzulegen. `third_party/LiteNetLib`: MIT (siehe `third_party/LiteNetLib/LICENSE.txt`).
+## License
+
+This project is licensed under the **GNU General Public License v3.0** — see [`LICENSE`](./LICENSE).
+Third-party components: `third_party/enet` (MIT), `Concentus` (BSD-3-Clause), Google Material Design Icons (Apache-2.0).

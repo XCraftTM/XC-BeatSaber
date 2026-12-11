@@ -1,54 +1,54 @@
-# Server-Betrieb
+# Server Operations
 
 ## Ports
-| Port | Protokoll | Zweck | Freigabe |
+| Port | Protocol | Purpose | Exposure |
 |---|---|---|---|
-| 5180 | TCP/HTTP | REST (`/status`, `/rooms`) | **nur** über den Reverse-Proxy (HTTPS) |
-| 7650 | UDP | Echtzeit (ENet: Multiplayer + Voice) | direkt im Router/Firewall freigegeben (DNS-Only, kein Cloudflare-Proxy) |
+| 5180 | TCP/HTTP | REST (`/status`, `/rooms`) | **only** behind the reverse proxy (HTTPS) |
+| 7650 | UDP | Real-time (ENet: Multiplayer + Voice) | forwarded directly in router/firewall (DNS-only, no Cloudflare proxy) |
 
-Auf dem Rootserver (Stand 25.11.2026) sind 5180/tcp und 7650/udp frei.
+On the root server (as of 2026-11-25), 5180/tcp and 7650/udp are free.
 
-## Portainer / GHCR (empfohlen für den Rootserver)
-Der GitHub-Actions-Workflow `.github/workflows/server-image.yml` baut automatisch `ghcr.io/xcrafttm/xc-server:latest` (öffentlich ohne Login pullbar). Einfach [`deploy/stack.yml`](../deploy/stack.yml) in Portainer als Stack einfügen (falls Nginx Proxy Manager im Docker-Bridge-Netz läuft, `XC_HTTP_BIND=172.17.0.1` setzen oder das Proxy-Netz anhängen).
+## Portainer / GHCR (recommended for the root server)
+The GitHub Actions workflow `.github/workflows/server-image.yml` automatically builds `ghcr.io/xcrafttm/xc-server:latest` (publicly pullable without login). Simply paste [`deploy/stack.yml`](../deploy/stack.yml) into Portainer as a Stack (if Nginx Proxy Manager runs in the Docker bridge network, set `XC_HTTP_BIND=172.17.0.1` or attach the proxy network).
 
-## Konfiguration
-`src/XC.Server/appsettings.json`, Abschnitt `XcServer`. Jeder Wert lässt sich per Umgebungsvariable überschreiben, z. B. `XcServer__UdpPort=7650`.
+## Configuration
+`src/XC.Server/appsettings.json`, section `XcServer`. Every setting can be overridden via environment variables, e.g., `XcServer__UdpPort=7650`.
 
-| Schlüssel | Standard | Bedeutung |
+| Key | Default | Description |
 |---|---|---|
-| `UdpPort` | 7650 | UDP-Port im Container |
-| `PublicUdpPort` | 0 | Port, den Clients nutzen sollen, falls Docker/Router umleiten (0 = gleich) |
-| `MaxConnections` / `MaxRooms` / `MaxPlayersPerRoom` | 200 / 50 / 10 | Kapazität |
-| `LoadTimeoutSec` | 15 | Ladezeit pro Runde |
-| `StartLeadMs` | 3500 | Vorlauf zwischen `LevelStart` und Song-Start (darin zeigen die Clients „Ready, Set, Go") |
-| `MapWaitSec` | 40 | Nach *Start*: so lange wird auf Map-Downloads gewartet |
-| `StartCountdownSec` | 5 | Standard-Lobby-Countdown neuer Räume (Host kann 0–30 s einstellen; Unready/Verlassen gesperrt) |
-| `MaxSharedMapMb` / `SharedMapCacheMb` / `SharedMapLifetimeMin` / `MapShareUploadTimeoutSec` | 50 / 300 / 60 / 60 | Map-Weitergabe: Größe pro Map, Speicher gesamt, Lebensdauer, Wartezeit auf den Upload |
-| `QuickPlayPartialReadyWaitSec` | 30 | Quick Play: Start auch, wenn mindestens die Hälfte so lange bereit ist |
-| `SongPool` | 6 BeatSaver-Maps | Quick Play: Liste (`LevelId`, `SongName`, `SongAuthor`, `Mapper`, `Difficulties`), aus der der Server zufällig wählt, wenn niemand einen Song vorschlägt (nur Schwierigkeiten, die der Raum erlaubt). Leer = auf einen Vorschlag warten. Hashes ändern sich, wenn ein Mapper seine Map aktualisiert. |
-| `HandshakeTimeoutSec` | 5 | Zeit bis `Hello` |
-| `EmptyRoomTimeoutSec` | 120 | Leere Räume löschen |
-| `MaxRoundDurationMin` | 30 | Sicherheitsnetz |
-| `PacketsPerSecond` / `PacketBurst` | 120 / 240 | Rate-Limit pro Verbindung |
-| `TrustForwardedHeaders` | false | `X-Forwarded-For` vom Proxy vertrauen (für das IP-Limit bei `POST /rooms`). Nur aktivieren, wenn 5180 nicht direkt aus dem Internet erreichbar ist |
-| `RoomCreationsPerMinute` | 10 | Räume pro IP und Minute |
+| `UdpPort` | 7650 | UDP port inside the container |
+| `PublicUdpPort` | 0 | Port that clients should connect to if Docker/router remaps it (0 = same as `UdpPort`) |
+| `MaxConnections` / `MaxRooms` / `MaxPlayersPerRoom` | 200 / 50 / 10 | Capacity limits |
+| `LoadTimeoutSec` | 15 | Load timeout per round |
+| `StartLeadMs` | 3500 | Lead time between `LevelStart` and song start (clients display "Ready, Set, Go" during this window) |
+| `MapWaitSec` | 40 | After *Start*: maximum time to wait for map downloads |
+| `StartCountdownSec` | 5 | Default lobby countdown for new rooms (host can configure 0–30 s; unready/leaving locked) |
+| `MaxSharedMapMb` / `SharedMapCacheMb` / `SharedMapLifetimeMin` / `MapShareUploadTimeoutSec` | 50 / 300 / 60 / 60 | Map sharing: max size per map, total cache size, lifetime, upload wait timeout |
+| `QuickPlayPartialReadyWaitSec` | 30 | Quick Play: start once at least half the players have been ready for this long |
+| `SongPool` | 6 BeatSaver maps | Quick Play: list (`LevelId`, `SongName`, `SongAuthor`, `Mapper`, `Difficulties`) from which the server picks randomly when nobody suggests a song (filtered to difficulties allowed by the room). Empty = wait for a suggestion. Hashes change if a mapper updates their map. |
+| `HandshakeTimeoutSec` | 5 | Time allowed until `Hello` |
+| `EmptyRoomTimeoutSec` | 120 | Delete empty rooms after this duration |
+| `MaxRoundDurationMin` | 30 | Safety net maximum round duration |
+| `PacketsPerSecond` / `PacketBurst` | 120 / 240 | Per-connection rate limit |
+| `TrustForwardedHeaders` | false | Trust `X-Forwarded-For` from the proxy (used for IP rate limiting on `POST /rooms`). Only enable when port 5180 is not directly reachable from the internet |
+| `RoomCreationsPerMinute` | 10 | Room creations per IP per minute |
 
-## Docker Compose (empfohlen für den Rootserver)
+## Docker Compose (recommended for the root server)
 ```bash
 git clone <repo> && cd XC-BeatSaber
 docker compose -f deploy/docker-compose.yml up -d --build
 ```
-Danach im Reverse-Proxy (Nginx Proxy Manager) einen Proxy-Host `xc.<domain>` → `http://127.0.0.1:5180` mit Let's-Encrypt-Zertifikat anlegen und 7650/udp in Firewall/Router freigeben. Im Spiel `ServerUrl` in `UserData/XC/XC.Multiplayer.json` auf `https://xc.<domain>` setzen.
+Then create a proxy host in the reverse proxy (Nginx Proxy Manager) for `xc.<domain>` → `http://127.0.0.1:5180` with a Let's Encrypt certificate, and open 7650/udp in the firewall/router. In-game, set `ServerUrl` in `UserData/XC/XC.Multiplayer.json` to `https://xc.<domain>`.
 
-## Homelab-Entwicklungsserver
-Auf dem Homelab läuft `xc-server-dev` **ohne veröffentlichte Ports** im Docker-Netz `npm_default` (dasselbe wie der Sealskin-Container). Das Testspiel nutzt `ServerUrl = http://xc-server-dev:5180`. Aktualisieren:
+## Homelab Development Server
+On the homelab, `xc-server-dev` runs **without published ports** on the `npm_default` Docker network (the same network as the Sealskin container). The test game uses `ServerUrl = http://xc-server-dev:5180`. To update:
 ```bash
 docker build -f src/XC.Server/Dockerfile -t xc-server:dev .
 docker stop xc-server-dev && docker container rm xc-server-dev
 docker run -d --name xc-server-dev --restart unless-stopped --network npm_default -e XcServer__LoadTimeoutSec=60 xc-server:dev
 ```
 
-## Docker (manuell)
+## Docker (manual)
 ```bash
 docker build -f src/XC.Server/Dockerfile -t xc-server .
 docker run -d --name xc-server --restart unless-stopped \
@@ -57,20 +57,20 @@ docker run -d --name xc-server --restart unless-stopped \
   -e XcServer__TrustForwardedHeaders=true \
   xc-server
 ```
-- REST nur an `127.0.0.1` binden (oder ins Docker-Netz des Proxys hängen), damit es nur über den Proxy erreichbar ist.
-- Nginx Proxy Manager: Proxy-Host `xc.<domain>` → `http://<host>:5180`, SSL per Let's Encrypt. WebSockets sind nicht nötig.
-- Map-Weitergabe lädt Maps per `PUT /maps/{hash}` hoch (bis `MaxSharedMapMb`, 50 MB): im Proxy-Host unter *Advanced* `client_max_body_size 60m;` setzen, falls der Proxy kleinere Uploads begrenzt.
-- Checkliste Umzug: Ports wie oben, `ServerUrl` der Spieler auf `https://xc.<domain>`, `curl …/status`, Smoke-Test mit dem FakeClient, danach ein Spieltest in VR.
-- Container läuft als Nicht-Root-Benutzer `app`. Kein Zustand auf der Platte, ein Neustart löscht alle Räume.
+- Bind REST to `127.0.0.1` only (or attach the container to the proxy's Docker network) so it is only reachable via the proxy.
+- Nginx Proxy Manager: proxy host `xc.<domain>` → `http://<host>:5180`, SSL via Let's Encrypt. WebSockets are not required.
+- Map sharing uploads maps via `PUT /maps/{hash}` (up to `MaxSharedMapMb`, 50 MB): add `client_max_body_size 60m;` under *Advanced* in the proxy host if the proxy enforces a lower upload limit.
+- Migration checklist: ports configured as above, players' `ServerUrl` set to `https://xc.<domain>`, `curl …/status`, smoke test with FakeClient, then an in-VR playtest.
+- The container runs as the non-root user `app`. No state is persisted to disk; a restart clears all rooms.
 
-## Prüfen
+## Verification
 ```bash
 curl https://xc.<domain>/status
 dotnet run --project tools/XC.FakeClient -- --http https://xc.<domain> --scenario smoke --bots 3
 ```
-Für den Smoke-Test muss der UDP-Port von außen erreichbar sein. Zeigt `/status` einen falschen `udpPort`, `PublicUdpPort` setzen.
+For the smoke test, the UDP port must be reachable externally. If `/status` reports the wrong `udpPort`, set `PublicUdpPort`.
 
-## Update
-`git pull` → `docker build …` → `docker rm -f xc-server` → `docker run …` (laufende Räume gehen verloren).
+## Updating
+`git pull` → `docker build …` → `docker rm -f xc-server` → `docker run …` (active rooms are dropped).
 
-> **Deployment auf den Rootserver ist noch nicht passiert.** Nach AGENTS.md §7 nur nach Freigabe durch Erik.
+> **Deployment to the root server has not happened yet.** Per AGENTS.md §7, only deploy after explicit approval from Erik.

@@ -1,92 +1,92 @@
-# XC-Protokoll
+# XC Protocol
 
-> Quelle der Wahrheit ist der Code in `src/XC.Protocol/`. Diese Datei beschreibt ihn für Menschen und KIs.
-> **Protokollversion:** `ProtocolInfo.ProtocolVersion = 1` · **Stand:** 0.1.0
+> The source of truth is the code in `src/XC.Protocol/`. This file describes it for humans and AIs.
+> **Protocol version:** `ProtocolInfo.ProtocolVersion = 1` · **As of:** 0.1.0
 
 ## 1. Transport
 
 | | |
 |---|---|
-| REST | HTTP(S), JSON. Läuft hinter dem Reverse-Proxy (Standard-Port intern `5180`) |
-| Echtzeit | UDP über **ENet** (`ENet-CSharp` 2.4.8 auf PC/Server + `third_party/enet/enet.h` für Quest C++), Standard-Port `7650` |
-| Verbindungsschlüssel | `ProtocolInfo.EnetConnectionMagic = 0x58435031` (`"XCP1"`, 32-Bit ENet-Connect-Data, filtert fremden UDP-Verkehr) |
-| Max. Paketgröße | 32768 Bytes inkl. Header (ENet fragmentiert zuverlässige Pakete automatisch; nötig für `ClientMods`) |
-| Zeit | Serverzeit = Unix-Zeit in **ms** beim Serverstart + monotone Stoppuhr (`long`) |
+| REST | HTTP(S), JSON. Runs behind the reverse proxy (default internal port `5180`) |
+| Real-time | UDP via **ENet** (`ENet-CSharp` 2.4.8 on PC/server + `third_party/enet/enet.h` for Quest C++), default port `7650` |
+| Connection key | `ProtocolInfo.EnetConnectionMagic = 0x58435031` (`"XCP1"`, 32-bit ENet connect data, filters unrelated UDP traffic) |
+| Max. packet size | 32768 bytes incl. header (ENet fragments reliable packets automatically; needed for `ClientMods`) |
+| Time | Server time = Unix time in **ms** at server startup + monotonic stopwatch (`long`) |
 
-### Frame-Format
+### Frame Format
 ```
 ushort PacketId · byte PacketVersion · Payload…
 ```
-- Alles **Little Endian**. Strings: `uint16` Byte-Länge + UTF-8 (Limits in Zeichen, geprüft beim Lesen und Schreiben).
-- Bool = 1 Byte (0/1, alles andere ist ungültig). Enums = 1 Byte, nur definierte Werte erlaubt (Ausnahme: `ErrorCode` und `ModifierFlags`, die unbekannte Werte durchlassen, damit neuere Server/Clients neue Werte ergänzen können).
-- **Versionierung:** Neue Felder werden nur **angehängt** und die Paketversion erhöht. Leser ignorieren überschüssige Bytes. Ältere Peers können neuere Pakete also lesen, und `Read(reader, version)` muss alle älteren Versionen verstehen.
-- Ungültige Frames (zu kurz, unbekannte Id, Version 0, Limit verletzt) werden verworfen. Nach 20 ungültigen Frames trennt der Server die Verbindung.
+- All **Little Endian**. Strings: `uint16` byte length + UTF-8 (limits in characters, checked when reading and writing).
+- Bool = 1 byte (0/1, anything else is invalid). Enums = 1 byte, only defined values allowed (exception: `ErrorCode` and `ModifierFlags`, which pass through unknown values so newer servers/clients can add new values).
+- **Versioning:** New fields are only **appended** and the packet version is incremented. Readers ignore trailing bytes. Older peers can therefore read newer packets, and `Read(reader, version)` must understand all older versions.
+- Invalid frames (too short, unknown id, version 0, limit exceeded) are discarded. After 20 invalid frames, the server closes the connection.
 
-### Kanäle (`DeliveryChannel`)
-| Kanal | ENet-Kanal & Flags | Verwendung |
+### Channels (`DeliveryChannel`)
+| Channel | ENet Channel & Flags | Usage |
 |---|---|---|
-| `ReliableOrdered` | Kanal 0 (`Reliable`) | Lobby, Start, Ergebnisse, Noten-Ereignisse, Voice-Control |
-| `ReliableUnordered` | Kanal 1 (`Reliable`) | Ping/Pong (eigenständiger Kanal, blockiert Lobby nicht) |
-| `Sequenced` | Kanal 2 (`None` = unreliable sequenced) | Live-Scores, Posen, Download-Fortschritt |
-| `Voice` | Kanal 3 (`None` = unreliable sequenced) | Voice-Chat-Opus-Frames |
+| `ReliableOrdered` | Channel 0 (`Reliable`) | Lobby, start, results, note events, voice control |
+| `ReliableUnordered` | Channel 1 (`Reliable`) | Ping/Pong (dedicated channel, does not block lobby) |
+| `Sequenced` | Channel 2 (`None` = unreliable sequenced) | Live scores, poses, download progress |
+| `Voice` | Channel 3 (`None` = unreliable sequenced) | Voice chat Opus frames |
 
-## 2. Abläufe
+## 2. Flows
 
-### Verbindung & Handshake
+### Connection & Handshake
 ```
 Client                          Server
   │── UDP Connect (Key) ───────►│
-  │── Hello ───────────────────►│  Protokollversion prüfen
+  │── Hello ───────────────────►│  check protocol version
   │◄─────────────────── Welcome │  PlayerId
-  │── Ping ×8 (alle 100 ms) ───►│  danach alle 2 s
+  │── Ping ×8 (every 100 ms) ──►│  then every 2 s
   │◄──────────────────── Pong ×8│  → ClockSyncEstimator
 ```
-- Kein `Hello` innerhalb von 5 s → Trennung mit `HandshakeRequired`.
-- Falsche Protokollversion → Trennung mit `IncompatibleProtocol`. Der Server sendet das `ErrorPacket` (`IsFatal = true`) zuverlässig vor `DisconnectLater((uint)code)` und übergibt den `ErrorCode` zusätzlich als ENet-Disconnect-Data.
-- **Zeit-Sync:** `offset = serverTime − (send + rtt/2)`. Fenster von 16 Messungen, davon die schnellere Hälfte, Median. Gilt nach 5 Messungen als synchron.
+- No `Hello` within 5 s → disconnect with `HandshakeRequired`.
+- Wrong protocol version → disconnect with `IncompatibleProtocol`. The server reliably sends the `ErrorPacket` (`IsFatal = true`) before `DisconnectLater((uint)code)` and also passes the `ErrorCode` as ENet disconnect data.
+- **Clock sync:** `offset = serverTime − (send + rtt/2)`. Window of 16 samples, faster half, median. Considered synchronized after 5 samples.
 
-### Raum & Lobby
+### Room & Lobby
 ```
 POST /rooms ──► { code, hostKey, udpPort }
 Client ── JoinRoom(code, hostKey) ──► Server ── RoomState ──► Client
-                                         └── PlayerJoined ──► andere
-Host ── SelectLevel ──► Server ── SelectLevel + PlayerStateChanged(alle zurückgesetzt) ──► alle
-Spieler ── SetPlayerState(ready, map) ──► Server ── PlayerStateChanged ──► alle
+                                         └── PlayerJoined ──► others
+Host ── SelectLevel ──► Server ── SelectLevel + PlayerStateChanged(all reset) ──► all
+Player ── SetPlayerState(ready, map) ──► Server ── PlayerStateChanged ──► all
 ```
-- Host ist, wer den `hostKey` vorlegt, sonst der erste Spieler. Verlässt der Host den Raum, wird der nächste (Beitrittsreihenfolge) Host.
-- Ready ist nur in der Lobby, mit gewähltem Level und `MapAvailability.Ready` möglich. Abgelehnte Ready-Wünsche übernehmen trotzdem die Map-Verfügbarkeit.
-- Leere Räume werden nach `EmptyRoomTimeoutSec` (120 s) gelöscht.
+- The host is whoever presents the `hostKey`, otherwise the first player. If the host leaves the room, the next player (in join order) becomes host.
+- Ready is only allowed in the lobby, with a selected level and `MapAvailability.Ready`. Rejected ready requests still apply the map availability.
+- Empty rooms are deleted after `EmptyRoomTimeoutSec` (120 s).
 
-### Runde (MVP, #1 Force Start, #2 Schnell zurück)
+### Round (MVP, #1 Force Start, #2 Quick Return)
 ```
-Host ── StartRequest(force) ──► Server: Kandidaten bestimmen
-Server ── RoomCountdown(WaitingForMaps, jetzt + 40 s) ──► alle   (fehlende Maps laden)
-  (alle Kandidaten Ready/Unavailable ODER Frist) ─► RoomCountdown(Countdown, jetzt + 5 s)
-  (Unready/Verlassen gesperrt, Gong in der Lobby) ─► Ende ─► Teilnehmer = Kandidaten mit Map
-Server ── LoadLevel(selection, teilnehmer, deadline) ──► alle
-Teilnehmer ── LevelLoaded(success) ──► Server
-  (alle geladen ODER Deadline 15 s) ─► Server ── LevelStart(startTime = jetzt + 3500 ms) ──► alle
-  (Clients zeigen in dieser Zeit „READY! / SET! / GO!")
-Teilnehmer ── ScoreUpdate (≈4 Hz) ──► Server ── PlayerScore ──► alle anderen
-Teilnehmer ── LevelFinished(result) ──► Server
-  (alle fertig ODER ResultsTimeoutSec nach dem ersten Ergebnis) ─► Server ── Results ──► alle
-  → Raum ist wieder in der Lobby, alle Ready-Flags zurückgesetzt (PlayerStateChanged)
+Host ── StartRequest(force) ──► Server: determine candidates
+Server ── RoomCountdown(WaitingForMaps, now + 40 s) ──► all   (download missing maps)
+  (all candidates Ready/Unavailable OR deadline) ─► RoomCountdown(Countdown, now + 5 s)
+  (unready/leave locked, gong in lobby) ─► end ─► participants = candidates with map
+Server ── LoadLevel(selection, participants, deadline) ──► all
+Participant ── LevelLoaded(success) ──► Server
+  (all loaded OR 15 s deadline) ─► Server ── LevelStart(startTime = now + 3500 ms) ──► all
+  (clients show "READY! / SET! / GO!" during this time)
+Participant ── ScoreUpdate (≈4 Hz) ──► Server ── PlayerScore ──► all others
+Participant ── LevelFinished(result) ──► Server
+  (all finished OR ResultsTimeoutSec after first result) ─► Server ── Results ──► all
+  → room is back in the lobby, all ready flags reset (PlayerStateChanged)
 ```
-- **Normal:** alle Spieler müssen ready sein (sonst `NotAllReady`).
-- **Force (Start des Hosts):** Kandidaten = alle ohne verbotene Mods, egal ob ready. Wer die Map nicht hat, bekommt `MapWaitSec` (40 s) zum Laden; danach spielen alle mit `MapAvailability.Ready`.
-- Während des Lobby-Countdowns lehnt der Server „Unready" (`InvalidState`) und Level-Wechsel ab. Verlassen alle Kandidaten den Raum, wird der Start abgebrochen (`RoomCountdown(None)`).
-- Wer nicht rechtzeitig lädt oder `Success = false` meldet, fliegt aus der Runde. Lädt niemand: `ErrorPacket(RoundCancelled)` + leeres `Results`.
-- Trennung während des Spiels: Spieler bleibt als `DidNotFinish` in den Ergebnissen.
-- Identität in `LevelFinished` (PlayerId/Name) wird vom Server **überschrieben**.
-- Sortierung der Ergebnisse: `Cleared` vor Failed/Quit, dann Score absteigend, dann `DidNotFinish`.
-- Sicherheitsnetz: Runde endet spätestens nach `MaxRoundDurationMin` (30 min).
-- Wer während einer Runde beitritt, sieht im `RoomState` Phase und `RoundStartTimeServerMs`, ist aber kein Teilnehmer, bis er `JoinRound` schickt (#6).
+- **Normal:** all players must be ready (otherwise `NotAllReady`).
+- **Force (host start):** candidates = everyone without forbidden mods, ready or not. Anyone who does not have the map gets `MapWaitSec` (40 s) to download it; afterwards everyone with `MapAvailability.Ready` plays.
+- During the lobby countdown, the server rejects "Unready" (`InvalidState`) and level changes. If all candidates leave the room, the start is cancelled (`RoomCountdown(None)`).
+- Anyone who does not load in time or reports `Success = false` is dropped from the round. If nobody loads: `ErrorPacket(RoundCancelled)` + empty `Results`.
+- Disconnect during gameplay: the player stays in the results as `DidNotFinish`.
+- Identity in `LevelFinished` (PlayerId/Name) is **overwritten** by the server.
+- Results sorting: `Cleared` before Failed/Quit, then score descending, then `DidNotFinish`.
+- Safety net: a round ends at the latest after `MaxRoundDurationMin` (30 min).
+- Anyone joining during a round sees the phase and `RoundStartTimeServerMs` in `RoomState`, but is not a participant until they send `JoinRound` (#6).
 
-## 3. Pakete
+## 3. Packets
 
-Die Spalte „Max. Payload" ist eine obere Schranke (alle Strings voll, 3-Byte-UTF-8) und wird per Test geprüft.
+The "Max. Payload" column is an upper bound (all strings full, 3-byte UTF-8) and is verified by tests.
 
-| Id | Paket | Richtung | Kanal |
+| Id | Packet | Direction | Channel |
 |---|---|---|---|
 | 1 | [`HelloPacket`](#hello) | Client → server | ReliableOrdered |
 | 2 | [`WelcomePacket`](#welcome) | Server → client | ReliableOrdered |
@@ -120,11 +120,11 @@ Die Spalte „Max. Payload" ist eine obere Schranke (alle Strings voll, 3-Byte-U
 | 42 | [`PlayerOptionsPacket`](#setplayeroptions--playeroptions) | Server → clients | ReliableOrdered |
 | 43 | [`MapProgressPacket`](#mapprogress--playermapprogress) | Client → server | Sequenced |
 | 44 | [`PlayerMapProgressPacket`](#mapprogress--playermapprogress) | Server → clients | Sequenced |
-| 45 | [`RequestMapSharePacket`](#map-weitergabe) | Client → server | ReliableOrdered |
-| 46 | [`MapShareStatusPacket`](#map-weitergabe) | Server → client | ReliableOrdered |
-| 47 | [`UploadMapSharePacket`](#map-weitergabe) | Server → client | ReliableOrdered |
+| 45 | [`RequestMapSharePacket`](#map-sharing) | Client → server | ReliableOrdered |
+| 46 | [`MapShareStatusPacket`](#map-sharing) | Server → client | ReliableOrdered |
+| 47 | [`UploadMapSharePacket`](#map-sharing) | Server → client | ReliableOrdered |
 | 48 | [`CancelStartPacket`](#cancelstart) | Host → server | ReliableOrdered |
-| 71 | [`NoteEventsPacket`](#noteevents--playernoteevents) | Teilnehmer → server | ReliableOrdered |
+| 71 | [`NoteEventsPacket`](#noteevents--playernoteevents) | Participant → server | ReliableOrdered |
 | 72 | [`PlayerNoteEventsPacket`](#noteevents--playernoteevents) | Server → clients | ReliableOrdered |
 | 73 | [`StopRoundPacket`](#stopround) | Host → server | ReliableOrdered |
 | 60 | [`StartRequestPacket`](#startrequest) | Host → server | ReliableOrdered |
@@ -148,146 +148,146 @@ Die Spalte „Max. Payload" ist eine obere Schranke (alle Strings voll, 3-Byte-U
 
 ### Hello
 
-**Id** 1 · **Version** 1 · **Richtung** Client → server · **Kanal** ReliableOrdered · **Klasse** `HelloPacket`
+**Id** 1 · **Version** 1 · **Direction** Client → server · **Channel** ReliableOrdered · **Class** `HelloPacket`
 
 First packet after connecting: who the client is and what it can do.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `ProtocolVersion` | uint16 | Must equal `ProtocolInfo.ProtocolVersion` of the server. |
-| `ModVersion` | string (≤ `MaxModVersionLength` Zeichen) | Version of the sending mod or tool (e.g. "0.1.0"). |
-| `UserId` | string (≤ `MaxUserIdLength` Zeichen) | Platform user id (not verified in the MVP, see PLAN.md E7). |
-| `UserName` | string (≤ `MaxPlayerNameLength` Zeichen) | Display name. |
+| `ModVersion` | string (≤ `MaxModVersionLength` chars) | Version of the sending mod or tool (e.g. "0.1.0"). |
+| `UserId` | string (≤ `MaxUserIdLength` chars) | Platform user id (not verified in the MVP, see PLAN.md E7). |
+| `UserName` | string (≤ `MaxPlayerNameLength` chars) | Display name. |
 | `Platform` | `Platform` (byte) | Platform of `UserId`. |
-| `Capabilities` | uint16 Anzahl + string[] (≤ MaxCapabilities, je ≤ MaxCapabilityLength) | Ids of enabled XC modules/features, e.g. "XC.Multiplayer". |
+| `Capabilities` | uint16 count + string[] (≤ MaxCapabilities, each ≤ MaxCapabilityLength) | Ids of enabled XC modules/features, e.g. "XC.Multiplayer". |
 
 ### Welcome
 
-**Id** 2 · **Version** 1 · **Richtung** Server → client · **Kanal** ReliableOrdered · **Klasse** `WelcomePacket`
+**Id** 2 · **Version** 1 · **Direction** Server → client · **Channel** ReliableOrdered · **Class** `WelcomePacket`
 
 Handshake accepted. Carries the server-assigned player id.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `PlayerId` | int32 | Id of this connection; used in all room packets. |
-| `ServerVersion` | string (≤ `MaxServerVersionLength` Zeichen) | Server build version. |
+| `ServerVersion` | string (≤ `MaxServerVersionLength` chars) | Server build version. |
 | `ServerTimeMs` | int64 | Server time when sending. Only a first estimate; use Ping/Pong for real sync. |
 
 ### Error
 
-**Id** 3 · **Version** 1 · **Richtung** Server → client · **Kanal** ReliableOrdered · **Klasse** `ErrorPacket`
+**Id** 3 · **Version** 1 · **Direction** Server → client · **Channel** ReliableOrdered · **Class** `ErrorPacket`
 
 Tells the client that a request failed or the connection will be closed.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `Code` | `ErrorCode` (uint16) | Machine readable reason. |
-| `Message` | string (≤ `MaxMessageLength` Zeichen) | English text for logs; clients show a localized text based on `Code`. |
+| `Message` | string (≤ `MaxMessageLength` chars) | English text for logs; clients show a localized text based on `Code`. |
 | `IsFatal` | bool | True if the server closes the connection right after this packet. |
 
 ### Ping
 
-**Id** 4 · **Version** 1 · **Richtung** Client → server · **Kanal** ReliableUnordered · **Klasse** `PingPacket`
+**Id** 4 · **Version** 1 · **Direction** Client → server · **Channel** ReliableUnordered · **Class** `PingPacket`
 
 Clock sync request (NTP-like). The server answers immediately with Pong.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `ClientTimeMs` | int64 | Client's local monotonic time when sending. |
 
 ### Pong
 
-**Id** 5 · **Version** 1 · **Richtung** Server → client · **Kanal** ReliableUnordered · **Klasse** `PongPacket`
+**Id** 5 · **Version** 1 · **Direction** Server → client · **Channel** ReliableUnordered · **Class** `PongPacket`
 
 Clock sync answer.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `ClientTimeMs` | int64 | Echo of `PingPacket.ClientTimeMs`. |
 | `ServerTimeMs` | int64 | Server time when answering. |
 
 ### JoinRoom
 
-**Id** 20 · **Version** 1 · **Richtung** Client → server · **Kanal** ReliableOrdered · **Klasse** `JoinRoomPacket`
+**Id** 20 · **Version** 1 · **Direction** Client → server · **Channel** ReliableOrdered · **Class** `JoinRoomPacket`
 
 Join a room by its code. Rooms are created via REST (POST /rooms).
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
-| `RoomCode` | string (≤ `RoomCodeLength` Zeichen) | Room code, case-insensitive. |
-| `HostKey` | string (≤ `MaxHostKeyLength` Zeichen) | Secret returned by POST /rooms. Whoever presents it becomes host. Empty for normal players. |
+| `RoomCode` | string (≤ `RoomCodeLength` chars) | Room code, case-insensitive. |
+| `HostKey` | string (≤ `MaxHostKeyLength` chars) | Secret returned by POST /rooms. Whoever presents it becomes host. Empty for normal players. |
 
 ### RoomState
 
-**Id** 21 · **Version** 5 (v5: `VoiceToken` angehängt; v4: Settings-Extras 2 und `PickerPlayerId` angehängt; v2: `ForbiddenModIds`, `RuleViolatorIds` angehängt; v3: Settings-Extras, `Kind`, `Difficulties`, `CountdownEndServerMs` angehängt; ältere Frames werden weiterhin gelesen) · **Richtung** Server → client · **Kanal** ReliableOrdered · **Klasse** `RoomStatePacket`
+**Id** 21 · **Version** 5 (v5: `VoiceToken` appended; v4: Settings Extras 2 and `PickerPlayerId` appended; v2: `ForbiddenModIds`, `RuleViolatorIds` appended; v3: Settings Extras, `Kind`, `Difficulties`, `CountdownEndServerMs` appended; older frames remain readable) · **Direction** Server → client · **Channel** ReliableOrdered · **Class** `RoomStatePacket`
 
 Full snapshot of a room. Sent to a player right after joining.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
-| `RoomCode` | string (≤ `RoomCodeLength` Zeichen) | Room code. |
+| `RoomCode` | string (≤ `RoomCodeLength` chars) | Room code. |
 | `Phase` | `RoomPhase` (byte) | Current phase. |
 | `HostPlayerId` | int32 | Player id of the host. |
 | `Settings` | `RoomSettings` | Room settings. |
 | `Selection` | bool + `LevelSelection` (optional) | Selected level, or null if the host has not picked one. |
-| `Players` | uint16 Anzahl + `RoomPlayer`[] (≤ MaxPlayersPerRoom) | Everybody in the room, including the receiver. |
+| `Players` | uint16 count + `RoomPlayer`[] (≤ MaxPlayersPerRoom) | Everybody in the room, including the receiver. |
 | `RoundStartTimeServerMs` | int64 | Start time of the running round (Playing phase), otherwise 0. Needed later for jump-in (#6) and lobby music (#4). |
-| v2 `ForbiddenModIds`, `RuleViolatorIds` | Listen | Raum-Regeln (#5). |
-| v3 Settings-Extras | bool `IsPublic` + byte `PlayerLayout` | siehe `RoomSettings`. |
-| v3 `Kind` | `RoomKind` (byte) | `Custom` (Host) oder `QuickPlay` (serverseitig, kein Host). |
-| v3 `Difficulties` | `DifficultyMask` (byte) | Quick-Play-Filter (Easy = 1 … Expert+ = 16, 31 = alle). |
-| v3 `StartStage` | `StartStage` (byte) | Start-Fortschritt (siehe RoomCountdown). |
-| v3 `CountdownEndServerMs` | int64 | Ende der aktuellen Start-Stufe, sonst 0. |
-| v4 `PickerPlayerId` | int32 | Spieler-ID, die aktuell das Level wählen darf. |
-| v5 `VoiceToken` | string (≤ 48 Zeichen) | Serverseitiger Zufalls-Token für den privaten Voice-Channel des Raums (ändert sich beim Code-Reroll nicht). |
+| v2 `ForbiddenModIds`, `RuleViolatorIds` | lists | Room rules (#5). |
+| v3 Settings Extras | bool `IsPublic` + byte `PlayerLayout` | See `RoomSettings`. |
+| v3 `Kind` | `RoomKind` (byte) | `Custom` (host) or `QuickPlay` (server-managed, no host). |
+| v3 `Difficulties` | `DifficultyMask` (byte) | Quick Play filter (Easy = 1 … Expert+ = 16, 31 = all). |
+| v3 `StartStage` | `StartStage` (byte) | Start progress (see RoomCountdown). |
+| v3 `CountdownEndServerMs` | int64 | End of the current start stage, otherwise 0. |
+| v4 `PickerPlayerId` | int32 | Player ID currently allowed to pick the level. |
+| v5 `VoiceToken` | string (≤ 48 chars) | Server-generated random token for the room's private voice channel (does not change on code reroll). |
 
 ### PlayerJoined
 
-**Id** 22 · **Version** 1 · **Richtung** Server → clients · **Kanal** ReliableOrdered · **Klasse** `PlayerJoinedPacket`
+**Id** 22 · **Version** 1 · **Direction** Server → clients · **Channel** ReliableOrdered · **Class** `PlayerJoinedPacket`
 
 A player joined the room.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `Player` | `RoomPlayer` | The new player. |
 
 ### PlayerLeft
 
-**Id** 23 · **Version** 1 · **Richtung** Server → clients · **Kanal** ReliableOrdered · **Klasse** `PlayerLeftPacket`
+**Id** 23 · **Version** 1 · **Direction** Server → clients · **Channel** ReliableOrdered · **Class** `PlayerLeftPacket`
 
 A player left the room.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `PlayerId` | int32 | Who left. |
 | `Reason` | `PlayerLeftReason` (byte) | Why. |
 
 ### LeaveRoom
 
-**Id** 24 · **Version** 1 · **Richtung** Client → server · **Kanal** ReliableOrdered · **Klasse** `LeaveRoomPacket`
+**Id** 24 · **Version** 1 · **Direction** Client → server · **Channel** ReliableOrdered · **Class** `LeaveRoomPacket`
 
 Leave the current room (the connection stays open).
 
-_Keine Felder._
+_No fields._
 
 ### SetPlayerState
 
-**Id** 25 · **Version** 1 · **Richtung** Client → server · **Kanal** ReliableOrdered · **Klasse** `SetPlayerStatePacket`
+**Id** 25 · **Version** 1 · **Direction** Client → server · **Channel** ReliableOrdered · **Class** `SetPlayerStatePacket`
 
 The client's wish for its own lobby state. The server may refuse ready (e.g. map missing).
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `IsReady` | bool | Wants to be ready. |
 | `MapAvailability` | `MapAvailability` (byte) | Local availability of the selected level. |
 
 ### PlayerStateChanged
 
-**Id** 26 · **Version** 2 (v2: `ViolatesRules` angehängt) · **Richtung** Server → clients · **Kanal** ReliableOrdered · **Klasse** `PlayerStateChangedPacket`
+**Id** 26 · **Version** 2 (v2: `ViolatesRules` appended) · **Direction** Server → clients · **Channel** ReliableOrdered · **Class** `PlayerStateChangedPacket`
 
 Authoritative lobby state of one player.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `PlayerId` | int32 | Whose state changed. |
 | `IsReady` | bool | Ready state. |
@@ -295,303 +295,302 @@ Authoritative lobby state of one player.
 
 ### SelectLevel
 
-**Id** 27 · **Version** 1 · **Richtung** Host → server (request), server → clients (confirmed) · **Kanal** ReliableOrdered · **Klasse** `SelectLevelPacket`
+**Id** 27 · **Version** 1 · **Direction** Host → server (request), server → clients (confirmed) · **Channel** ReliableOrdered · **Class** `SelectLevelPacket`
 
 Level selection. Resets everybody's ready state and map availability.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `Selection` | `LevelSelection` | The selected level. |
 
 ### RoomSettings
 
-**Id** 28 · **Version** 3 (v2: Settings-Extras `IsPublic`, `Layout`; v3: Extras 2 angehängt) · **Richtung** Host → server (request), server → clients (clamped, confirmed) · **Kanal** ReliableOrdered · **Klasse** `RoomSettingsPacket`
+**Id** 28 · **Version** 3 (v2: Settings Extras `IsPublic`, `Layout`; v3: Extras 2 appended) · **Direction** Host → server (request), server → clients (clamped, confirmed) · **Channel** ReliableOrdered · **Class** `RoomSettingsPacket`
 
 Room settings change.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `Settings` | `RoomSettings` | New settings. |
 
 ### KickPlayer
 
-**Id** 29 · **Version** 1 · **Richtung** Host → server · **Kanal** ReliableOrdered · **Klasse** `KickPlayerPacket`
+**Id** 29 · **Version** 1 · **Direction** Host → server · **Channel** ReliableOrdered · **Class** `KickPlayerPacket`
 
 Remove a player from the room.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `PlayerId` | int32 | Player to kick. |
 
 ### TransferHost
 
-**Id** 30 · **Version** 1 · **Richtung** Host → server · **Kanal** ReliableOrdered · **Klasse** `TransferHostPacket`
+**Id** 30 · **Version** 1 · **Direction** Host → server · **Channel** ReliableOrdered · **Class** `TransferHostPacket`
 
 Give host rights to another player.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `PlayerId` | int32 | New host. |
 
 ### HostChanged
 
-**Id** 31 · **Version** 1 · **Richtung** Server → clients · **Kanal** ReliableOrdered · **Klasse** `HostChangedPacket`
+**Id** 31 · **Version** 1 · **Direction** Server → clients · **Channel** ReliableOrdered · **Class** `HostChangedPacket`
 
 The room has a new host.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `HostPlayerId` | int32 | New host. |
 
 ### StartRequest
 
-**Id** 60 · **Version** 1 · **Richtung** Host → server · **Kanal** ReliableOrdered · **Klasse** `StartRequestPacket`
+**Id** 60 · **Version** 1 · **Direction** Host → server · **Channel** ReliableOrdered · **Class** `StartRequestPacket`
 
 Start the round. Without force, every player must be ready.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `Force` | bool | Force start (#1): start with everybody who has the map, ready or not. |
 
 ### LoadLevel
 
-**Id** 61 · **Version** 1 · **Richtung** Server → clients · **Kanal** ReliableOrdered · **Klasse** `LoadLevelPacket`
+**Id** 61 · **Version** 1 · **Direction** Server → clients · **Channel** ReliableOrdered · **Class** `LoadLevelPacket`
 
 Load the level now. Players not in `ParticipantIds` stay in the lobby.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `Selection` | `LevelSelection` | Level and forced modifiers. |
-| `ParticipantIds` | uint16 Anzahl + int32[] (≤ MaxPlayersPerRoom) | Players who take part in this round. |
+| `ParticipantIds` | uint16 count + int32[] (≤ MaxPlayersPerRoom) | Players who take part in this round. |
 | `LoadDeadlineServerMs` | int64 | Participants that have not reported LevelLoaded by then are dropped from the round. |
 | `AllowScoreSubmission` | bool | Whether leaderboard mods may submit the score (E4). |
 
 ### LevelLoaded
 
-**Id** 62 · **Version** 1 · **Richtung** Client → server · **Kanal** ReliableOrdered · **Klasse** `LevelLoadedPacket`
+**Id** 62 · **Version** 1 · **Direction** Client → server · **Channel** ReliableOrdered · **Class** `LevelLoadedPacket`
 
 The client finished loading (or could not load) the level and waits for LevelStart.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `Success` | bool | False if loading failed; the player is dropped from the round. |
 
 ### LevelStart
 
-**Id** 63 · **Version** 1 · **Richtung** Server → clients · **Kanal** ReliableOrdered · **Klasse** `LevelStartPacket`
+**Id** 63 · **Version** 1 · **Direction** Server → clients · **Channel** ReliableOrdered · **Class** `LevelStartPacket`
 
 Synchronized start. Every participant starts the song at exactly this server time.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `StartTimeServerMs` | int64 | Server time at which song time 0 plays. |
-| `ParticipantIds` | uint16 Anzahl + int32[] (≤ MaxPlayersPerRoom) | Players who actually play (loaded in time). |
+| `ParticipantIds` | uint16 count + int32[] (≤ MaxPlayersPerRoom) | Players who actually play (loaded in time). |
 
 ### ScoreUpdate
 
-**Id** 64 · **Version** 1 · **Richtung** Client → server · **Kanal** Sequenced · **Klasse** `ScoreUpdatePacket`
+**Id** 64 · **Version** 1 · **Direction** Client → server · **Channel** Sequenced · **Class** `ScoreUpdatePacket`
 
 Live score of the sender (≈2–5 Hz).
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `Score` | `ScoreSnapshot` | Current score. |
 
 ### PlayerScore
 
-**Id** 65 · **Version** 1 · **Richtung** Server → clients · **Kanal** Sequenced · **Klasse** `PlayerScorePacket`
+**Id** 65 · **Version** 1 · **Direction** Server → clients · **Channel** Sequenced · **Class** `PlayerScorePacket`
 
 Live score of another player, relayed by the server.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `PlayerId` | int32 | Whose score. |
 | `Score` | `ScoreSnapshot` | The score. |
 
 ### LevelFinished
 
-**Id** 66 · **Version** 1 · **Richtung** Client → server · **Kanal** ReliableOrdered · **Klasse** `LevelFinishedPacket`
+**Id** 66 · **Version** 1 · **Direction** Client → server · **Channel** ReliableOrdered · **Class** `LevelFinishedPacket`
 
 Final result of the sender. The server ignores PlayerId/PlayerName in it and fills them itself.
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
 | `Result` | `PlayerResult` | Final result. |
 
 ### Results
 
-**Id** 67 · **Version** 1 · **Richtung** Server → clients · **Kanal** ReliableOrdered · **Klasse** `ResultsPacket`
+**Id** 67 · **Version** 1 · **Direction** Server → clients · **Channel** ReliableOrdered · **Class** `ResultsPacket`
 
 Round results. When this arrives, the room is already back in the Lobby phase (#2).
 
-| Feld | Typ | Bedeutung |
+| Field | Type | Description |
 |---|---|---|
-| `Results` | uint16 Anzahl + `PlayerResult`[] (≤ MaxPlayersPerRoom) | One entry per participant, best score first. |
+| `Results` | uint16 count + `PlayerResult`[] (≤ MaxPlayersPerRoom) | One entry per participant, best score first. |
 
 ### ClientMods
 
-**Id** 6 · **Version** 1 · **Richtung** Client → server · **Kanal** ReliableOrdered · **Klasse** `ClientModsPacket`
+**Id** 6 · **Version** 1 · **Direction** Client → server · **Channel** ReliableOrdered · **Class** `ClientModsPacket`
 
-IDs der aktivierten BSIPA-Plugins (≤ 200, je ≤ 48 Zeichen). Wird nach `Welcome` gesendet, vor `JoinRoom`. Ein manipulierter Client kann lügen: Das ist Fairness unter Freunden, kein Anti-Cheat (#5).
+IDs of enabled BSIPA plugins (≤ 200, each ≤ 48 chars). Sent after `Welcome`, before `JoinRoom`. A modified client can lie: this is fairness among friends, not anti-cheat (#5).
 
 ### RoomRules
 
-**Id** 32 · **Version** 1 · **Richtung** Host → server, server → clients · **Kanal** ReliableOrdered · **Klasse** `RoomRulesPacket`
+**Id** 32 · **Version** 1 · **Direction** Host → server, server → clients · **Channel** ReliableOrdered · **Class** `RoomRulesPacket`
 
-`ForbiddenModIds` (≤ 32, je ≤ 48 Zeichen, Groß/klein egal). Nur Host, nur in der Lobby. Der Server bereinigt die Liste (trim, doppelte entfernen), schickt sie allen und prüft alle Spieler neu: Regelverletzer verlieren „ready". `SetPlayerState(ready)` eines Verletzers → `ErrorCode.ForbiddenMods` mit Liste der zu deaktivierenden Mods. Force Start nimmt Verletzer nicht mit.
+`ForbiddenModIds` (≤ 32, each ≤ 48 chars, case-insensitive). Host only, lobby only. The server sanitizes the list (trim, deduplicate), broadcasts it to everyone, and re-evaluates all players: rule violators lose "ready". `SetPlayerState(ready)` from a violator → `ErrorCode.ForbiddenMods` with the list of mods to disable. Force Start excludes violators.
 
 ### Suggest / PlayerSuggestion
 
-**Id** 33 / 34 · **Version** 1 · **Kanal** ReliableOrdered. `Suggestion` = optionales `LevelSelection` + optionale Modifier (`HasModifiers`, `ModifierFlags`, `SongSpeed`). Jeder Spieler darf in der Lobby einen Vorschlag machen (ersetzt den vorherigen, leer = löschen); der Server schickt ihn als `PlayerSuggestion` an alle (auch an den Absender). Wer beitritt, bekommt die bestehenden Vorschläge nach dem `RoomState`. Nach jeder Runde löscht der Server alle Vorschläge. Außerhalb der Lobby: `InvalidState`.
+**Id** 33 / 34 · **Version** 1 · **Channel** ReliableOrdered. `Suggestion` = optional `LevelSelection` + optional modifiers (`HasModifiers`, `ModifierFlags`, `SongSpeed`). Any player in the lobby may make one suggestion (replaces their previous one, empty = clear); the server broadcasts it as `PlayerSuggestion` to everyone (including the sender). Newly joined players receive existing suggestions after `RoomState`. After each round, the server clears all suggestions. Outside the lobby: `InvalidState`.
 
 ### SetAvatarLook / PlayerAvatarLook
 
-**Id** 7 / 35 · **Version** 1 · **Kanal** ReliableOrdered. `AvatarLook` = bis zu 4 Einträge (`uint` Avatar-System-Hash + Bytes ≤ 1024) – die Avatar-Daten des Spiels, für XC undurchsichtig. Der Client sendet sie nach dem Verbinden und bei Änderungen; der Server merkt sie sich pro Verbindung, verteilt sie im Raum und tauscht sie beim Beitritt in beide Richtungen aus.
+**Id** 7 / 35 · **Version** 1 · **Channel** ReliableOrdered. `AvatarLook` = up to 4 entries (`uint` avatar system hash + bytes ≤ 1024) – the game's avatar data, opaque to XC. The client sends it after connecting and whenever it changes; the server stores it per connection, broadcasts it in the room, and exchanges it in both directions on join.
 
 ### RerollCode / RoomCodeChanged
 
-**Id** 36 / 37 · **Version** 1 · **Kanal** ReliableOrdered. Der Host bittet um einen neuen Raum-Code (keine Nutzdaten); der Server vergibt einen freien Code, der alte funktioniert sofort nicht mehr, und meldet allen `RoomCodeChanged { RoomCode }`. Quick-Play-Räume haben keinen Host, also kein Reroll.
+**Id** 36 / 37 · **Version** 1 · **Channel** ReliableOrdered. The host requests a new room code (no payload); the server assigns a free code, the old code immediately stops working, and it broadcasts `RoomCodeChanged { RoomCode }` to everyone. Quick Play rooms have no host, so no reroll.
 
 ### RoomCountdown
 
-**Id** 38 · **Version** 1 · **Kanal** ReliableOrdered. `Stage` `StartStage` (byte: `None` 0, `WaitingForMaps` 1, `Countdown` 2) + `EndServerMs` int64 (Frist bzw. Startzeit, 0 bei `None`). Gilt für eigene Räume (nach *Start*) und Quick Play: Quick Play startet, wenn alle bereit sind oder mindestens die Hälfte `QuickPlayPartialReadyWaitSec` (30 s) lang; der Server wählt per Abstimmung den meistgewünschten Vorschlag (gleiches Level und gleiche Schwierigkeit, bei Gleichstand der zuerst gemachte; ohne Modifier), schickt `SelectLevel` (ohne Vorschlag: zufälliger Song aus dem `SongPool` des Servers) und beginnt mit `WaitingForMaps` (Kandidaten = die Bereiten; wer dabei Unready drückt, fällt raus).
+**Id** 38 · **Version** 1 · **Channel** ReliableOrdered. `Stage` `StartStage` (byte: `None` 0, `WaitingForMaps` 1, `Countdown` 2) + `EndServerMs` int64 (deadline or start time, 0 for `None`). Applies to custom rooms (after *Start*) and Quick Play: Quick Play starts when everyone is ready or at least half the room has been ready for `QuickPlayPartialReadyWaitSec` (30 s); the server picks the most-voted suggestion (same level and difficulty, earliest tie-breaker; without modifiers), sends `SelectLevel` (if no suggestion: random song from the server's `SongPool`), and begins `WaitingForMaps` (candidates = ready players; anyone pressing Unready during this stage drops out).
 
 ### CancelStart
 
-**Id** 48 · **Version** 1 · **Richtung** Host → server · **Kanal** ReliableOrdered · **Klasse** `CancelStartPacket`
+**Id** 48 · **Version** 1 · **Direction** Host → server · **Channel** ReliableOrdered · **Class** `CancelStartPacket`
 
-Der Host bricht eine laufende Start-Sequenz (`WaitingForMaps` oder `Countdown`) in der Lobby ab. Der Server setzt `StartStage` zurück auf `None` und verteilt `RoomCountdown(None, 0)` an alle. Außerhalb der Lobby oder wenn kein Start läuft: `InvalidState`; für Nicht-Hosts: `NotHost`.
+The host cancels a running start sequence (`WaitingForMaps` or `Countdown`) in the lobby. The server resets `StartStage` back to `None` and broadcasts `RoomCountdown(None, 0)` to everyone. Outside the lobby or when no start is running: `InvalidState`; for non-hosts: `NotHost`.
 
-_Keine Felder._
+_No fields._
 
 ### PickerChanged
 
-**Id** 40 · **Version** 1. `PlayerId` int32: wer jetzt den Song wählt (Song-Auswahl-Modi). `RoomSettings.SongSelection` (`SongPickMode` byte): `HostPicks` 0 · `Vote` 1 (beim *Start* gewinnt der meistgewünschte Vorschlag, die Wahl des Hosts zählt als eine Stimme, bei Gleichstand der früheste) · `RoundRobin` 2 (nach jeder Runde der Nächste in Beitrittsreihenfolge) · `RandomPlayer` 3. `SelectLevel` dürfen Host und aktueller Picker.
+**Id** 40 · **Version** 1. `PlayerId` int32: who currently picks the song (song selection modes). `RoomSettings.SongSelection` (`SongPickMode` byte): `HostPicks` 0 · `Vote` 1 (on *Start*, the most-voted suggestion wins; the host's choice counts as one vote, earliest wins ties) · `RoundRobin` 2 (after each round, the next player in join order) · `RandomPlayer` 3. Both the host and the current picker may send `SelectLevel`.
 
 ### SetPlayerOptions / PlayerOptions
 
-**Id** 41 / 42 · **Version** 1. `PlayerOptions`: bool `HasDifficulty` + byte `Difficulty` + bool `HasModifiers` + uint32 `Modifiers` (ohne Song-Geschwindigkeit). Der Client meldet seine eigene Wahl, der Server verteilt sie (auch an Neue beim Beitritt). Wirkt nur, wenn `RoomSettings.PerPlayerDifficulty`/`PerPlayerModifiers` an ist; jeder Client startet das Level dann mit seiner Wahl, Zuschauer mit der des Ziels. Ein Teilnehmer, der das Level mit `Quit` verlassen hat, darf per `JoinRound` wieder einsteigen.
+**Id** 41 / 42 · **Version** 1. `PlayerOptions`: bool `HasDifficulty` + byte `Difficulty` + bool `HasModifiers` + uint32 `Modifiers` (excluding song speed). The client reports its own choice, and the server broadcasts it (including to newly joined players). Only takes effect when `RoomSettings.PerPlayerDifficulty`/`PerPlayerModifiers` is enabled; each client then starts the level with its own choice, and spectators use their target's choice. A participant who exited the level with `Quit` may rejoin via `JoinRound`.
 
 ### MapProgress / PlayerMapProgress
 
-**Id** 43 / 44 · **Version** 1 · **Kanal** Sequenced. `Percent` byte (0–100, Server begrenzt). Der Client meldet beim Laden einer fehlenden Map den Fortschritt in 5-%-Schritten; der Server verteilt ihn mit `PlayerId` an die anderen (Spielerliste: „⬇ 45%").
+**Id** 43 / 44 · **Version** 1 · **Channel** Sequenced. `Percent` byte (0–100, clamped by server). When downloading a missing map, the client reports progress in 5% steps; the server relays it with `PlayerId` to others (player list: "⬇ 45%").
 
-### Map-Weitergabe
+### Map Sharing
 
-Für Maps, die nicht auf BeatSaver sind (Idee aus BeatUpRcelyte, Umsetzung über HTTP):
+For maps not available on BeatSaver (idea from BeatUpRcelyte, implemented over HTTP):
 ```
-Client ── RequestMapShare(hash) ──► Server   (nur der Hash der aktuellen Auswahl des Raums)
-  Server hat sie schon ──► MapShareStatus(hash, true)
-  sonst ── UploadMapShare(hash, einmal-token) ──► ein Spieler mit MapAvailability Ready
-           Spieler ── PUT /maps/{hash}?token=… (Zip, ≤ MaxSharedMapMb) ──► Server
-  Server ── MapShareStatus(hash, true) ──► alle Wartenden   (false: niemand hat sie / Upload-Zeitüberschreitung)
-Client ── GET /maps/{hash} ──► Zip prüfen (flach, nur .dat/.json/.egg/.ogg/.wav/.png/.jpg, ≤ 150 MB entpackt,
-          Requirements nur Chroma/Noodle/Mapping Extensions) ─► entpacken nach CustomLevels/XC shared <hash>
+Client ── RequestMapShare(hash) ──► Server   (only the hash of the room's current selection)
+  Server already has it ──► MapShareStatus(hash, true)
+  otherwise ── UploadMapShare(hash, one-time token) ──► a player with MapAvailability Ready
+               Player ── PUT /maps/{hash}?token=… (zip, ≤ MaxSharedMapMb) ──► Server
+  Server ── MapShareStatus(hash, true) ──► all waiting clients   (false: nobody has it / upload timeout)
+Client ── GET /maps/{hash} ──► verify zip (flat, only .dat/.json/.egg/.ogg/.wav/.png/.jpg, ≤ 150 MB uncompressed,
+          requirements only Chroma/Noodle/Mapping Extensions) ─► extract to CustomLevels/XC shared <hash>
 ```
-Der Server öffnet die Archive nie; er hält sie höchstens `SharedMapLifetimeMin` (60 min) und insgesamt `SharedMapCacheMb` (300 MB).
+The server never opens the archives; it keeps them for at most `SharedMapLifetimeMin` (60 min) and up to `SharedMapCacheMb` (300 MB) total.
 
 ### NoteEvents / PlayerNoteEvents
 
-**Id** 71 / 72 · **Version** 1 · **Kanal** ReliableOrdered. Bis zu 64 `NoteEvent` je Paket, etwa 10 Pakete/s: float `NoteTimeSec` (Zeit der Note in der Map) · byte `LineIndex` · byte `LineLayer` · byte `Color` (0 links, 1 rechts, 255 Bombe) · byte `Result` (`GoodCut`, `BadCut`, `Miss`, `BombHit`) · uint16 `Score` (derzeit 0). Nur von aktiven Teilnehmern im Spiel; der Server verteilt sie an alle anderen. Zuschauer spielen die Map lokal synchron und lösen die passende Note bei einem Treffer auf (Live-Replay, #3 Stufe B); die Bahnen der anderen leuchten pro Note auf. Grundlage für spätere Replays.
+**Id** 71 / 72 · **Version** 1 · **Channel** ReliableOrdered. Up to 64 `NoteEvent` per packet, about 10 packets/s: float `NoteTimeSec` (time of the note in the map) · byte `LineIndex` · byte `LineLayer` · byte `Color` (0 left, 1 right, 255 bomb) · byte `Result` (`GoodCut`, `BadCut`, `Miss`, `BombHit`) · uint16 `Score` (currently 0). Sent only by active participants in gameplay; the server relays them to all others. Spectators play the map locally in sync and dissolve the matching note on a hit (live replay, #3 Stage B); other players' lanes light up per note. Foundation for future replays.
 
 ### PlayerPings
 
-**Id** 39 · **Version** 1 · **Kanal** ReliableOrdered. Alle 2 s pro Raum: uint16 Anzahl (≤ MaxPlayersPerRoom) + je int32 `PlayerId` und uint16 Round-Trip-Zeit in ms (vom Server gemessen, ENet `Peer.RoundTripTime`, auf 65535 begrenzt). Anzeige in der Spielerliste.
+**Id** 39 · **Version** 1 · **Channel** ReliableOrdered. Every 2 s per room: uint16 count (≤ MaxPlayersPerRoom) + for each, int32 `PlayerId` and uint16 round-trip time in ms (measured by the server, ENet `Peer.RoundTripTime`, capped at 65535). Displayed in the player list.
 
 ### JoinRound
 
-**Id** 68 · **Version** 1 · **Richtung** Client → server · **Kanal** ReliableOrdered · **Klasse** `JoinRoundPacket`
+**Id** 68 · **Version** 1 · **Direction** Client → server · **Channel** ReliableOrdered · **Class** `JoinRoundPacket`
 
-Einsteigen in die laufende Runde (#6). Nur in Phase `Playing` und nur für Raum-Mitglieder, die nicht schon mitspielen (sonst `InvalidState`). Der Server schickt dem Einsteiger `LoadLevel` (`AllowScoreSubmission = false`, wie Practice). Nach dessen `LevelLoaded` schickt er **allen** `LevelStart` mit **unveränderter** Startzeit und neuer Teilnehmerliste. Der Einsteiger erscheint in den Ergebnissen wie alle anderen.
+Jump into a running round (#6). Only in phase `Playing` and only for room members not already playing (otherwise `InvalidState`). The server sends `LoadLevel` to the joiner (`AllowScoreSubmission = false`, like Practice). After their `LevelLoaded`, it sends `LevelStart` to **everyone** with the **unchanged** start time and updated participant list. The late joiner appears in the results like everyone else.
 
-_Keine Felder._
+_No fields._
 
 ### StopRound
 
-**Id** 73 · **Version** 1 · **Richtung** Host → server · **Kanal** ReliableOrdered · **Klasse** `StopRoundPacket`
+**Id** 73 · **Version** 1 · **Direction** Host → server · **Channel** ReliableOrdered · **Class** `StopRoundPacket`
 
-Der Host beendet eine ladende (`Loading`) oder laufende (`Playing`) Runde sofort für alle Spieler (z. B. wenn der Host vorzeitig in die Lobby zurückgekehrt ist). Der Server schließt die Runde ab, schickt `ResultsPacket` (in `Playing` mit den bis dahin gemeldeten Ergebnissen bzw. `DidNotFinish` für noch laufende Teilnehmer, in `Loading` leer) und setzt den Raum zurück in `RoomPhase.Lobby`. Laufende Clients kehren automatisch in die Lobby zurück. In `RoomPhase.Lobby`: `InvalidState`; für Nicht-Hosts: `NotHost`.
+The host immediately ends a loading (`Loading`) or running (`Playing`) round for all players (e.g. if the host returned to the lobby early). The server concludes the round, sends `ResultsPacket` (in `Playing` with results reported so far and `DidNotFinish` for still-running participants; empty in `Loading`), and returns the room to `RoomPhase.Lobby`. Running clients automatically return to the lobby. In `RoomPhase.Lobby`: `InvalidState`; for non-hosts: `NotHost`.
 
-_Keine Felder._
+_No fields._
 
 ### PoseUpdate / PlayerPose
 
-**Id** 69 / 70 · **Version** 1 · **Kanal** Sequenced · Klassen `PoseUpdatePacket` (Client → Server: `Pose`), `PlayerPosePacket` (Server → alle anderen: `PlayerId` + `Pose`).
+**Id** 69 / 70 · **Version** 1 · **Channel** Sequenced · Classes `PoseUpdatePacket` (Client → server: `Pose`), `PlayerPosePacket` (Server → all others: `PlayerId` + `Pose`).
 
-Kopf und Hände (Avatare, Phase 5), Standard 30 Hz (`PoseSendRateHz`). Der Server leitet in jeder Phase weiter, prüft aber `PlayerPose.IsValid()` (Positionen ≤ 50 m, Rotationen annähernd Einheits-Quaternionen) und verwirft Ungültiges ohne Fehlermeldung.
+Head and hands (avatars, Phase 5), default 30 Hz (`PoseSendRateHz`). The server relays in every phase, but checks `PlayerPose.IsValid()` (positions ≤ 50 m, rotations approximately unit quaternions) and silently drops invalid data.
 
-### Voice-Chat
+### Voice Chat
 
-**Ids** 90–96 · **Version** 1 · Unabhängig von Multiplayer-Räumen nutzbar (Standalone Lobby-Code, Multiplayer-Only oder Auto-Switch via `IXcRoomContext`).
+**Ids** 90–96 · **Version** 1 · Usable independently of multiplayer rooms (standalone lobby code, multiplayer-only, or auto-switch via `IXcRoomContext`).
 
-- **`JoinVoiceChannel` (90, C → S, ReliableOrdered):** `ChannelKey` (32 Bytes SHA-256 via `VoiceChannelKey.FromLobbyCode` mit Domäne `"xc-voice-v1:"` oder `FromRoomToken` mit Domäne `"xc-voice-room-v1:"`), `DisplayName` (≤ 32 Zeichen), `IsMuted` (bool). Bei vollem Channel antwortet der Server mit `ErrorCode.RoomFull`.
-- **`LeaveVoiceChannel` (91, C → S, ReliableOrdered):** Keine Felder; verlässt den aktuellen Voice-Channel (Verbindung bleibt offen).
-- **`VoiceChannelState` (92, S → C, ReliableOrdered):** `Peers` (`uint16` Anzahl ≤ 32 + `VoicePeer[]`) – Snapshot direkt nach Beitritt.
-- **`VoicePeerJoined` (93, S → C, ReliableOrdered):** `Peer` (`VoicePeer`) – an bestehende Mitglieder.
+- **`JoinVoiceChannel` (90, C → S, ReliableOrdered):** `ChannelKey` (32 bytes SHA-256 via `VoiceChannelKey.FromLobbyCode` with domain `"xc-voice-v1:"` or `FromRoomToken` with domain `"xc-voice-room-v1:"`), `DisplayName` (≤ 32 chars), `IsMuted` (bool). If the channel is full, the server replies with `ErrorCode.RoomFull`.
+- **`LeaveVoiceChannel` (91, C → S, ReliableOrdered):** No fields; leaves the current voice channel (connection stays open).
+- **`VoiceChannelState` (92, S → C, ReliableOrdered):** `Peers` (`uint16` count ≤ 32 + `VoicePeer[]`) – snapshot immediately after joining.
+- **`VoicePeerJoined` (93, S → C, ReliableOrdered):** `Peer` (`VoicePeer`) – sent to existing members.
 - **`VoicePeerLeft` (94, S → C, ReliableOrdered):** `PeerId` (`int32`).
-- **`VoiceMuteState` (95, C ↔ S, ReliableOrdered):** `PeerId` (`int32`, vom Server überschrieben), `IsMuted` (bool).
-- **`VoiceAudio` (96, C ↔ S, Kanal `Voice` = ENet Kanal 3 unreliable sequenced):** `SenderId` (`int32`, vom Server überschrieben), `Sequence` (`uint16`), `OpusFrame` (`uint16` Länge + Bytes, max. 512 Bytes, 48 kHz Mono 20 ms Opus). Eigener Rate-Limiter auf dem Server (`VoicePacketsPerSecond = 65`, `VoicePacketBurst = 130`), sodass 50-Hz-Audio niemals Lobby-/Gameplay-Pakete drosselt.
+- **`VoiceMuteState` (95, C ↔ S, ReliableOrdered):** `PeerId` (`int32`, overwritten by server), `IsMuted` (bool).
+- **`VoiceAudio` (96, C ↔ S, channel `Voice` = ENet channel 3 unreliable sequenced):** `SenderId` (`int32`, overwritten by server), `Sequence` (`uint16`), `OpusFrame` (`uint16` length + bytes, max. 512 bytes, 48 kHz mono 20 ms Opus). Dedicated rate limiter on the server (`VoicePacketsPerSecond = 65`, `VoicePacketBurst = 130`) so 50 Hz audio never throttles lobby/gameplay packets.
 
-*Koexistenz:* Meldet ein Client im `HelloPacket` die Capability `"XC.Voice"` ohne `"XC.Multiplayer"`, behandelt der Server die Verbindung als reine Voice-Session (`IsVoiceOnly`), die sich mit der Multiplayer-Session derselben `UserId` nicht gegenseitig verdrängt.
+*Coexistence:* If a client advertises the `"XC.Voice"` capability in `HelloPacket` without `"XC.Multiplayer"`, the server treats the connection as a voice-only session (`IsVoiceOnly`), which does not displace a multiplayer session sharing the same `UserId`.
 
-## 4. Modelle (`XC.Protocol.Models`)
+## 4. Models (`XC.Protocol.Models`)
 
-| Modell | Felder |
+| Model | Fields |
 |---|---|
-| `PlayerInfo` | `PlayerId` int32 · `UserId` string ≤ 64 (vom Server gegenüber anderen Clients geleert) · `Name` string ≤ 32 · `Platform` byte |
+| `PlayerInfo` | `PlayerId` int32 · `UserId` string ≤ 64 (cleared by the server before sending to other clients) · `Name` string ≤ 32 · `Platform` byte |
 | `RoomPlayer` | `Info` PlayerInfo · `IsReady` bool · `MapAvailability` byte |
-| `LevelRef` | `LevelId` string ≤ 128 (`custom_level_<40-Hex-SHA1>` für Custom-Maps) · `Characteristic` string ≤ 32 · `Difficulty` byte |
-| `LevelSelection` | `Level` LevelRef · `SongName`/`SongAuthor`/`Mapper` string ≤ 96 · `Modifiers` uint32 (Flags) · `SongSpeed` byte · v2 (`SelectLevel` v2 / `RoomState` v6): `RequiredCapabilities` uint16 Anzahl (≤ 16) + string[] (≤ 64 Zeichen, SongCore-Anforderungen wie `Chroma`, `Noodle Extensions`, `Mapping Extensions`, `Vivify`) |
+| `LevelRef` | `LevelId` string ≤ 128 (`custom_level_<40-Hex-SHA1>` for custom maps) · `Characteristic` string ≤ 32 · `Difficulty` byte |
+| `LevelSelection` | `Level` LevelRef · `SongName`/`SongAuthor`/`Mapper` string ≤ 96 · `Modifiers` uint32 (flags) · `SongSpeed` byte · v2 (`SelectLevel` v2 / `RoomState` v6): `RequiredCapabilities` uint16 count (≤ 16) + string[] (≤ 64 chars, SongCore requirements such as `Chroma`, `Noodle Extensions`, `Mapping Extensions`, `Vivify`) |
 | `Suggestion` | `Level` (bool + `LevelSelection`) · `HasModifiers` bool · `Modifiers` uint32 · `SongSpeed` byte |
 | `PlayerOptions` | `HasDifficulty` bool · `Difficulty` byte · `HasModifiers` bool · `Modifiers` uint32 |
-| `AvatarLook` | uint16 Anzahl (≤ 4) + je `uint32` TypeHash + Bytes (uint16 Länge, ≤ 1024) |
-| `PlayerPose` | `Head`, `LeftHand`, `RightHand`: je `float[7]` = Position xyz + Rotation xyzw (Meter, Unity-Achsen, im eigenen Spielbereich), 84 Bytes |
+| `AvatarLook` | uint16 count (≤ 4) + for each, `uint32` TypeHash + bytes (uint16 length, ≤ 1024) |
+| `PlayerPose` | `Head`, `LeftHand`, `RightHand`: each `float[7]` = position xyz + rotation xyzw (meters, Unity axes, in the player's own playspace), 84 bytes |
 | `NoteEvent` | `NoteTimeSec` float · `LineIndex` byte · `LineLayer` byte · `Color` byte · `Result` byte · `Score` int16 |
-| `RoomSettings` | Basis: `MaxPlayers` byte (2–10, nie unter aktueller Spielerzahl) · `ResultsTimeoutSec` uint16 (0–120, Standard 10) · `AllowScoreSubmission` bool (E4). Extras (v2): `IsPublic` bool · `Layout` `PlayerLayout` byte (`Lanes` = 0, `Gallery` = 1, `Front` = 2). Extras 2 (v3 / `RoomState` v4): `CountdownSec` byte (0–30, Standard = Server-Option `StartCountdownSec`) · `SkipResults` bool · `SongSelection` byte · `PerPlayerDifficulty` bool · `PerPlayerModifiers` bool |
-| `ScoreSnapshot` | `Score` int32 · `AccuracyBasisPoints` uint16 (10000 = 100 %) · `Combo` int32 · `Misses` int32 · `SongTimeMs` int32 · `EnergyPercent` byte (0–100) |
+| `RoomSettings` | Base: `MaxPlayers` byte (2–10, never below current player count) · `ResultsTimeoutSec` uint16 (0–120, default 10) · `AllowScoreSubmission` bool (E4). Extras (v2): `IsPublic` bool · `Layout` `PlayerLayout` byte (`Lanes` = 0, `Gallery` = 1, `Front` = 2). Extras 2 (v3 / `RoomState` v4): `CountdownSec` byte (0–30, default = server option `StartCountdownSec`) · `SkipResults` bool · `SongSelection` byte · `PerPlayerDifficulty` bool · `PerPlayerModifiers` bool |
+| `ScoreSnapshot` | `Score` int32 · `AccuracyBasisPoints` uint16 (10000 = 100%) · `Combo` int32 · `Misses` int32 · `SongTimeMs` int32 · `EnergyPercent` byte (0–100) |
 | `PlayerResult` | `PlayerId` int32 · `PlayerName` string ≤ 32 · `EndReason` byte · `Score` int32 · `AccuracyBasisPoints` uint16 · `Misses` int32 · `MaxCombo` int32 |
 | `VoicePeer` | `PeerId` int32 · `DisplayName` string ≤ 32 · `IsMuted` bool |
-| `VoiceChannelKey` | Hilfsklasse (kein Wire-Modell): SHA-256-Ableitung (32 Bytes) aus Lobby-Code (`"xc-voice-v1:"`) oder Raum-Voice-Token (`"xc-voice-room-v1:"`) |
+| `VoiceChannelKey` | Helper class (not a wire model): SHA-256 derivation (32 bytes) from lobby code (`"xc-voice-v1:"`) or room voice token (`"xc-voice-room-v1:"`) |
 
 **Enums:** `Platform` (Unknown, Steam, Oculus) · `RoomKind` (Custom, QuickPlay) · `RoomPhase` (Lobby, Loading, Playing) · `StartStage` (None, WaitingForMaps, Countdown) · `PlayerLayout` (Lanes, Gallery, Front) · `SongPickMode` (HostPicks, Vote, RoundRobin, RandomPlayer) · `MapAvailability` (Unknown, Downloading, Ready, Unavailable, MissingMods, NeedsDownload) · `Difficulty` (Easy…ExpertPlus) · `DifficultyMask` (Flags: Easy…ExpertPlus, All) · `SongSpeed` (Normal, Faster, Slower, SuperFast) · `LevelEndReason` (Cleared, Failed, Quit, DidNotFinish) · `NoteResult` (GoodCut, BadCut, Miss, BombHit) · `PlayerLeftReason` (Left, Kicked, Disconnected) · `ModifierFlags` (NoFail, InstaFail, BatteryEnergy, NoBombs, NoWalls, NoArrows, GhostNotes, DisappearingArrows, SmallNotes, ProMode, StrictAngles, ZenMode).
 
 ### ErrorCode
-| Wert | Name | Bedeutung |
+| Value | Name | Description |
 |---|---|---|
-| 0 | Unknown | Unbestimmt (siehe Text) |
-| 1 | IncompatibleProtocol | Protokollversion passt nicht (fatal) |
-| 2 | HandshakeRequired | Erstes Paket muss Hello sein / Timeout (fatal) |
-| 3 | InvalidPacket | Paket ungültig |
-| 4 | RateLimited | Zu viele Pakete (120/s, Burst 240), Pakete verworfen |
-| 5 | ServerFull | Keine Kapazität |
-| 10 | RoomNotFound | Raum-Code unbekannt |
-| 11 | RoomFull | Raum voll |
-| 12 | NotHost | Nur der Host darf das |
-| 13 | NotInRoom | Erfordert einen Raum |
-| 14 | AlreadyInRoom | Schon in einem Raum |
-| 15 | InvalidState | In dieser Raum-Phase nicht erlaubt |
-| 16 | MapNotReady | Ready ohne lokal verfügbare Map |
-| 17 | NotAllReady | Start ohne Force, aber nicht alle bereit |
-| 18 | PlayerNotFound | Zielspieler nicht im Raum |
-| 19 | Kicked | Vom Host entfernt |
-| 20 | NoLevelSelected | Kein Level gewählt |
-| 21 | RoundCancelled | Niemand konnte laden, Runde abgebrochen |
-| 22 | ForbiddenMods | Ready verweigert: verbotene Mods aktiv (#5) |
-| 23 | Replaced | Derselbe Nutzer hat sich neu verbunden; diese ältere Verbindung wurde geschlossen (er bekommt beim Wiederbeitritt innerhalb von 60 s seine Host-Rechte zurück) |
+| 0 | Unknown | Unspecified (see text) |
+| 1 | IncompatibleProtocol | Protocol version mismatch (fatal) |
+| 2 | HandshakeRequired | First packet must be Hello / timeout (fatal) |
+| 3 | InvalidPacket | Invalid packet |
+| 4 | RateLimited | Too many packets (120/s, burst 240), packets dropped |
+| 5 | ServerFull | No capacity |
+| 10 | RoomNotFound | Unknown room code |
+| 11 | RoomFull | Room is full |
+| 12 | NotHost | Only the host may do this |
+| 13 | NotInRoom | Requires being in a room |
+| 14 | AlreadyInRoom | Already in a room |
+| 15 | InvalidState | Not allowed in this room phase |
+| 16 | MapNotReady | Ready requested without locally available map |
+| 17 | NotAllReady | Start without Force, but not everyone is ready |
+| 18 | PlayerNotFound | Target player not in the room |
+| 19 | Kicked | Removed by the host |
+| 20 | NoLevelSelected | No level selected |
+| 21 | RoundCancelled | Nobody was able to load, round cancelled |
+| 22 | ForbiddenMods | Ready rejected: forbidden mods enabled (#5) |
+| 23 | Replaced | The same user reconnected; this older connection was closed (they regain host rights if they rejoin within 60 s) |
 
-**Stau-Schutz:** Staut sich bei einer Verbindung die zuverlässige Warteschlange (> 32 Pakete), verwirft der Server für sie `Sequenced`-Pakete (Posen, Live-Scores), bis sie wieder frei ist.
+**Congestion protection:** If a connection's reliable queue backs up (> 32 packets), the server drops `Sequenced` packets (poses, live scores) for it until it clears again.
 
 ## 5. REST
 
-| Methode | Pfad | Antwort |
+| Method | Path | Response |
 |---|---|---|
 | `GET` | `/status` | `200 { name, version, protocolVersion, udpPort, rooms, players }` |
-| `POST` | `/rooms` | `201 { code, hostKey, udpPort }` · `503` Server voll · `429` mehr als 10/min pro IP |
+| `POST` | `/rooms` | `201 { code, hostKey, udpPort }` · `503` server full · `429` more than 10/min per IP |
 | `GET` | `/rooms/{code}` | `200 { code, playerCount, maxPlayers, phase, songName, name, kind, difficulties }` · `404` |
-| `PUT` | `/maps/{hash}?token=…` | Map-Weitergabe: Upload des angefragten Spielers (`204`, `400` ungültiger Token/Hash, `413` zu groß, `429` Rate-Limit); Token wird vor dem Lesen des Bodys geprüft |
-| `GET` | `/maps/{hash}` | Map-Weitergabe: Zip herunterladen (`404`, wenn nicht vorhanden oder ungültiger Hash, `429` Rate-Limit) |
-| `GET` | `/rooms` | `200 [ … ]` öffentliche Räume mit Spielern (gleiche Felder) für den Server-Browser |
-| `POST` | `/quickplay?difficulties=<mask>` | `200 { code, udpPort }`: offener Quick-Play-Raum mit genau diesem Filter, sonst neu erstellt · `503` · `429` |
+| `PUT` | `/maps/{hash}?token=…` | Map sharing: upload from the requested player (`204`, `400` invalid token/hash, `413` too large, `429` rate limit); token is verified before reading the body |
+| `GET` | `/maps/{hash}` | Map sharing: download zip (`404` if not present or invalid hash, `429` rate limit) |
+| `GET` | `/rooms` | `200 [ … ]` public rooms with players (same fields) for the server browser |
+| `POST` | `/quickplay?difficulties=<mask>` | `200 { code, udpPort }`: open Quick Play room with this exact filter, otherwise newly created · `503` · `429` |
 
-`hostKey` ist geheim und nur für den Ersteller gedacht. `GET /rooms/{code}` gibt bewusst **keine** User-IDs heraus.
-
+`hostKey` is secret and intended only for the creator. `GET /rooms/{code}` intentionally does **not** expose user IDs.

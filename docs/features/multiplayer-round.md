@@ -1,24 +1,24 @@
-# Feature: Synchrone Runde (MVP) inkl. #1 Force Start und #2 Schnell zurück
+# Feature: Synchronized Round (MVP) incl. #1 Force Start and #2 Quick Return
 
-**Status:** Server + Protokoll umgesetzt und getestet. Client-Teil (Spiel) offen.
+**Status:** Server + protocol implemented and tested. Client side (in-game) pending.
 
-## Verhalten
-Siehe [`protocol.md` → Runde](../protocol.md#runde-mvp-1-force-start-2-schnell-zurück). Kernregeln:
-1. Host startet normal (alle ready) oder per **Force Start** (alle mit Map).
-2. Server schickt `LoadLevel`. Clients laden das Level als **Solo-Level**, pausiert vor Song-Zeit 0, und melden `LevelLoaded`.
-3. Server setzt `StartTimeServerMs = jetzt + 1500 ms`. Jeder Client startet die Musik, wenn `ServerTimeMs` diesen Wert erreicht.
-4. Live-Scores ≈ 4 Hz (Sequenced). Am Ende `LevelFinished`.
-5. Sobald alle fertig sind, kommt **sofort** `Results` (#2). Sonst nach `ResultsTimeoutSec` (Standard 10 s) ab dem ersten Ergebnis.
-6. Client zeigt den XC-Ergebnis-Screen. „Zur Lobby" ist rein lokal, der Raum ist serverseitig schon in der Lobby.
+## Behavior
+See [`protocol.md` → Round](../protocol.md#round-mvp-1-force-start-2-quick-return). Core rules:
+1. Host starts normally (everyone ready) or via **Force Start** (everyone who has the map).
+2. Server sends `LoadLevel`. Clients load the level as a **solo level**, held before song time 0, and report `LevelLoaded`.
+3. Server sets `StartTimeServerMs = now + 1500 ms`. Each client starts the music when `ServerTimeMs` reaches that value.
+4. Live scores ≈ 4 Hz (Sequenced). At completion, `LevelFinished`.
+5. Once everyone finishes, `Results` arrives **immediately** (#2). Otherwise after `ResultsTimeoutSec` (default 10 s) from the first result.
+6. Client displays the XC results screen. "Back to Lobby" is purely local; server-side, the room is already back in the lobby.
 
 ## Config
-Raum: `ResultsTimeoutSec`, `AllowScoreSubmission` (E4). Server: `LoadTimeoutSec`, `StartLeadMs`, `MaxRoundDurationMin`.
+Room: `ResultsTimeoutSec`, `AllowScoreSubmission` (E4). Server: `LoadTimeoutSec`, `StartLeadMs`, `MaxRoundDurationMin`.
 
-## Adapter (Client, offen; braucht game-hooks H2–H6, H11)
-- `ILevelLauncher.StartLevel(LevelRef, LevelStartOptions)` mit Modifiern, ohne Score-Upload, wenn nicht erlaubt
-- `ISongClock`: Song angehalten laden, bei Startzeit starten, Abweichung messen
-- `IScoreSource`: Score-Snapshots für `ScoreUpdate`
+## Adapter (Client, pending; requires game-hooks H2–H6, H11)
+- `ILevelLauncher.StartLevel(LevelRef, LevelStartOptions)` with modifiers, without score submission when disallowed
+- `ISongClock`: load song paused, start at target start time, measure drift
+- `IScoreSource`: score snapshots for `ScoreUpdate`
 
 ## Tests
-- Automatisch: `tests/XC.Server.Tests/RoundTests.cs`, `FakeClient --scenario smoke`
-- Im Spiel (später, Erik): Raum per FakeClient erstellen (`--bots 2`), im Spiel beitreten, Map wählen, ready → Bots starten mit. Im Log nach `[XC.Multiplayer]` und „round starts at" suchen.
+- Automated: `tests/XC.Server.Tests/RoundTests.cs`, `FakeClient --scenario smoke`
+- In-game (later, Erik): create a room via FakeClient (`--bots 2`), join in-game, pick a map, ready up → bots start alongside you. Check the log for `[XC.Multiplayer]` and `"round starts at"`.

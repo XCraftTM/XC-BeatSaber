@@ -1,41 +1,41 @@
-# AGENTS.md – Leitfaden für Menschen und KIs
+# AGENTS.md – Guide for Humans and AI Assistants
 
-> Diese Datei ist die **verbindliche Arbeitsanleitung** für alle, die an XC arbeiten: Erik, Freunde, Claude Code und andere KI-Assistenten.
-> Wer neu ist: zuerst diese Datei lesen, dann [`PLAN.md`](./PLAN.md) (aktuelle Phase), dann die passende Datei in `docs/`.
-> `CLAUDE.md` importiert diese Datei. **Regeln nur hier pflegen**, nicht doppelt.
+> This file is the **binding working guide** for everyone working on XC: Erik, friends, Claude Code, and other AI assistants.
+> If you are new: read this file first, then [`PLAN.md`](./PLAN.md) (current phase), then the relevant file in `docs/`.
+> `CLAUDE.md` imports this file. **Maintain rules only here**, never duplicate them.
 
 ---
 
-## 1. Projekt in 30 Sekunden
+## 1. Project in 30 Seconds
 
 | | |
 |---|---|
-| **Was** | **XC Core**: modulares Mod-Framework für Beat Saber (eigenes Menü, Module live an/aus). **XC Multiplayer**: eigenes MP-Modul + Server. **XC Voice** (geplant): spielweiter & MP-Voice-Chat |
-| **Zielversionen** | PC **1.40.8** (aktiv) & **1.44.1** (geplant) · Meta Quest **1.40.8** & **1.45.3** (C++/Scotland2, geplant – siehe `docs/quest-architecture.md`) |
+| **What** | **XC Core**: modular mod framework for Beat Saber (custom menu, modules toggled live on/off). **XC Multiplayer**: custom MP module + server. **XC Voice** (planned): game-wide & MP voice chat |
+| **Target versions** | PC **1.40.8** (active) & **1.44.1** (planned) · Meta Quest **1.40.8** & **1.45.3** (C++/Scotland2, planned – see `docs/quest-architecture.md`) |
 | **Client** | C#, **net472**, BSIPA 4.3.6 · SiraUtil 3.2.1 · BSML 1.12.5 · SongCore 3.15.3 |
 | **Server** | C#, **.NET 10**, ASP.NET Core Minimal API + ENet (UDP), Docker |
-| **Gemeinsam** | `XC.Protocol` (netstandard2.0) – Pakete für Client **und** Server |
-| **Nicht verwendet** | Vanilla-Multiplayer, MultiplayerCore, BeatTogether, ChatPlexSDK (nur als Inspiration gelesen) |
+| **Shared** | `XC.Protocol` (netstandard2.0) – packets for both client **and** server |
+| **Not used** | Vanilla Multiplayer, MultiplayerCore, BeatTogether, ChatPlexSDK (read for inspiration only) |
 
 ---
 
-## 2. Goldene Regeln (nicht verhandelbar)
+## 2. Golden Rules (Non-Negotiable)
 
-1. **Lesbarkeit vor Cleverness.** Kurze Methoden, sprechende Namen, keine Tricks ohne Kommentar.
-2. **Spiel-Interna nur in `Game/V<Version>/`.** Alles andere nutzt Interfaces aus `Game/Abstractions/`. Spiel-Typen verlassen den Adapter nie.
-3. **Module kennen nur die öffentliche XC-Core-API:** `XC.Core.Api` (Modulsystem, `XcModuleBehaviour`, `XcPageFlowCoordinator`), `XC.Core.Networking` (spielunabhängiger Client `XcConnection`) und `XC.Core.Config` (`JsonConfigStore`). Module referenzieren sich nie gegenseitig direkt.
-4. **Client und Server teilen sich `XC.Protocol`.** Pakete werden nie doppelt definiert.
-5. **Der Server vertraut dem Client nicht:** Er prüft Rechte, Größen und Wertebereiche, und Entscheidungen (Start, Host, Regeln) trifft nur der Server.
-6. **Jeder Spiel-Berührungspunkt ist dokumentiert:** Patch-Header (§5.3) + Eintrag in `docs/game-hooks.md`.
-7. **Jedes Paket ist dokumentiert und getestet:** `docs/protocol.md` + Roundtrip-Test + Größentest.
-8. **Doku im selben Commit wie der Code.**
-9. **Keine Spiel-DLLs, keine dekompilierten Spiel-Quelltexte, keine Secrets ins Repo.**
-10. **Nichts raten.** Spiel-Signaturen, Versionsnummern und APIs werden geprüft (Decompiler, `game-hooks.md`, offizielle Doku) oder ausdrücklich als „unverifiziert" markiert.
-11. **Fehler bleiben lokal:** Ein kaputtes Feature/Modul deaktiviert sich selbst und crasht weder das Spiel noch andere Module.
+1. **Readability over cleverness.** Short methods, descriptive names, no tricks without a comment.
+2. **Game internals only in `Game/V<Version>/`.** Everything else uses interfaces from `Game/Abstractions/`. Game types never leave the adapter.
+3. **Modules only know the public XC Core API:** `XC.Core.Api` (module system, `XcModuleBehaviour`, `XcPageFlowCoordinator`), `XC.Core.Networking` (game-independent client `XcConnection`), and `XC.Core.Config` (`JsonConfigStore`). Modules never reference each other directly.
+4. **Client and server share `XC.Protocol`.** Packets are never defined twice.
+5. **The server does not trust the client:** It validates permissions, sizes, and value ranges, and only the server makes authoritative decisions (start, host, rules).
+6. **Every game touchpoint is documented:** patch header (§5.3) + entry in `docs/game-hooks.md`.
+7. **Every packet is documented and tested:** `docs/protocol.md` + roundtrip test + size test.
+8. **Documentation in the same commit as the code.**
+9. **No game DLLs, no decompiled game source code, no secrets in the repo.**
+10. **Never guess.** Game signatures, version numbers, and APIs are verified (decompiler, `game-hooks.md`, official docs) or explicitly marked as "unverified".
+11. **Failures stay isolated:** A broken feature/module disables itself and crashes neither the game nor other modules.
 
 ---
 
-## 3. Repository-Karte
+## 3. Repository Map
 
 ```
 AGENTS.md · CLAUDE.md · PLAN.md · README.md · CHANGELOG.md
@@ -44,42 +44,42 @@ docs/
   architecture.md · module-system.md · protocol.md · game-hooks.md
   version-matrix.md · server-operations.md · updating-game-version.md
   test-harness.md · windows-dev.md · quest-architecture.md
-  features/*.md                 ← Spezifikation VOR dem Code
+  features/*.md                 ← specification BEFORE code
 src/
   Client.Build.props · Client.Build.targets
-  XC.Protocol/                  ← netstandard2.0: Pakete, Modelle, Konstanten
-  XC.Core/                      ← net472, BSIPA-Plugin "XC.Core"
-    Api/                        ← öffentliche API für Module (IXcModule, Dienste)
-    Modules/                    ← Registry, Lebenszyklus, Fehler-Isolation
-    UI/                         ← XC-Menü, Theme (Aqua), Navigation
+  XC.Protocol/                  ← netstandard2.0: packets, models, constants
+  XC.Core/                      ← net472, BSIPA plugin "XC.Core"
+    Api/                        ← public API for modules (IXcModule, services)
+    Modules/                    ← registry, lifecycle, fault isolation
+    UI/                         ← XC menu, theme (Aqua), navigation
     Config/ · Installers/ · Networking/ · Time/
-  XC.Multiplayer/               ← net472, BSIPA-Plugin "XC.Multiplayer" (Modul)
+  XC.Multiplayer/               ← net472, BSIPA plugin "XC.Multiplayer" (module)
     Session/ · Lobby/ · Gameplay/ · Avatars/ · UI/ · Config/ · Installers/
     Game/Abstractions/ · Game/V1_40_8/
-  XC.Sample/                    ← Beispielmodul
+  XC.Sample/                    ← sample module
   XC.Server/                    ← .NET 10 + Dockerfile
-quest/                          ← (geplant, Phase 14) C++20-Clients für Meta Quest
-third_party/enet/               ← MIT, `enet.h` (Parität mit `ENet-CSharp 2.4.8` für Quest C++)
+quest/                          ← (planned, Phase 14) C++20 clients for Meta Quest
+third_party/enet/               ← MIT, `enet.h` (parity with `ENet-CSharp 2.4.8` for Quest C++)
 tests/  XC.Protocol.Tests/ · XC.Server.Tests/
 tools/  XC.FakeClient/ · XC.TestHarness/ · harness/ · scripts/
 ```
 
-**Erlaubte Abhängigkeiten (nur in Pfeilrichtung):**
+**Allowed dependencies (in arrow direction only):**
 ```
 XC.Multiplayer ──► XC.Core.Api ──► XC.Protocol
 XC.Server ───────────────────────► XC.Protocol
-XC.Core.Networking ──► ENet-CSharp       (nur hier!)
+XC.Core.Networking ──► ENet-CSharp       (only here!)
 Features ──► Game/Abstractions ◄── Game/V1_40_8
 ```
 
 ---
 
-## 4. Bauen, Starten, Testen
+## 4. Building, Running, Testing
 
-### 4.1 Voraussetzungen (Windows-Gaming-PC)
-- Beat Saber 1.40.8 über BSManager, gemoddet (BSIPA + Abhängigkeiten aus §1)
-- Visual Studio 2022 oder Rider mit BeatSaberModdingTools; .NET SDK
-- Je Client-Projekt eine `*.csproj.user` (nicht im Git):
+### 4.1 Prerequisites (Windows Gaming PC)
+- Beat Saber 1.40.8 via BSManager, modded (BSIPA + dependencies from §1)
+- Visual Studio 2022 or Rider with BeatSaberModdingTools; .NET SDK
+- One `*.csproj.user` per client project (not tracked in Git):
   ```xml
   <Project>
     <PropertyGroup>
@@ -88,69 +88,70 @@ Features ──► Game/Abstractions ◄── Game/V1_40_8
   </Project>
   ```
 
-### 4.2 Befehle
+### 4.2 Commands
 ```powershell
-dotnet build src/XC.Core -c Debug              # Client, kopiert nach Plugins/
+dotnet build src/XC.Core -c Debug              # Client, copies to Plugins/
 dotnet build src/XC.Multiplayer -c Debug
-dotnet test                                      # Protocol- + Server-Tests (ohne Spiel)
-dotnet run --project src/XC.Server               # Server lokal
+dotnet test                                      # Protocol + server tests (no game required)
+dotnet run --project src/XC.Server               # Server locally
 dotnet run --project tools/XC.FakeClient -- --room ABCD --bots 2
 docker build -f src/XC.Server/Dockerfile -t xc-server .
 ```
 
-### 4.2a Linux / Homelab / ohne Spiel
-- Entwickelt und getestet wird auf Eriks **Homelab** (Linux). Der Server zieht erst am Ende auf den Rootserver um.
-- Ohne Spiel-Dateien: `dotnet test XC.NoGame.slnf` (Protokoll, Server, FakeClient, Tests).
-- Mit Spiel-Dateien (Homelab: `/home/CodeProjects/BeatSaber-1.40.8`, per DepotDownloader geladen, nie ins Repo): `dotnet build XC.sln` baut zusätzlich die Spiel-Plugins und kopiert sie nach `Plugins/`/`Libs/` des Spielordners. Starten lässt sich das Spiel dort nicht (kein Windows, keine GPU/VR): Spieltests macht Erik unter Windows.
-- Gemeinsame Build-Logik der Spiel-Plugins: `src/Client.Build.props` + `src/Client.Build.targets`.
-- Ende-zu-Ende ohne Spiel: Server starten, dann `dotnet run --project tools/XC.FakeClient -- --scenario smoke --bots 3` (Exit-Code 0 = bestanden).
-- `src/XC.Core/Networking/**` und `src/XC.Core/Time/LocalClock.cs` werden zusätzlich in FakeClient und Server-Tests kompiliert (verlinkte Dateien). **Dort sind Spiel- und Unity-Typen verboten.**
+### 4.2a Linux / Homelab / Without Game
+- Development and testing take place on Erik's **homelab** (Linux). The server will only move to the dedicated root server at the end.
+- Without game files: `dotnet test XC.NoGame.slnf` (protocol, server, FakeClient, tests).
+- With game files (homelab: `/home/CodeProjects/BeatSaber-1.40.8`, downloaded via DepotDownloader, never committed to the repo): `dotnet build XC.sln` additionally builds the game plugins and copies them to `Plugins/`/`Libs/` in the game folder. The game cannot be launched directly there (no Windows, no GPU/VR): Erik runs game tests on Windows.
+- Shared build logic for the game plugins: `src/Client.Build.props` + `src/Client.Build.targets`.
+- End-to-end without the game: start the server, then `dotnet run --project tools/XC.FakeClient -- --scenario smoke --bots 3` (exit code 0 = passed).
+- `src/XC.Core/Networking/**` and `src/XC.Core/Time/LocalClock.cs` are also compiled into FakeClient and server tests (linked files). **Game and Unity types are forbidden there.**
 
-### 4.2b Spiel auf dem Homelab (Sealskin-Container)
-- Testinstallation: Host `/opt/sealskin/storage/admin/xcrafttm/Games/BeatSaber-1.40.8` = im Container `/config/Games/BeatSaber-1.40.8` (BSIPA manuell eingerichtet, `steam_appid.txt`). Die `*.csproj.user` auf dem Homelab zeigen dorthin.
-- Container: Sealskin „Gaming Desktop" (Name wechselt pro Sitzung, `docker ps --filter ancestor=ghcr.io/xcrafttm/sealskin-gaming:latest`). Steam muss laufen und angemeldet sein.
-- Start: `docker exec -u abc -d -e DISPLAY=:1 -e HOME=/config <container> /config/Games/run-beatsaber.sh` (GE-Proton, fpfc). Log: `<Spielordner>/Logs/_latest.log`.
-- Screenshot: `xwd -id <fenster>` im Container, dann `python3 /home/CodeProjects/tools/scripts/xwd2png.py` auf dem Host.
-- **Automatische Tests:** `tools/harness/xcharness.py` + Plugin `XC.TestHarness` (siehe `docs/test-harness.md`). Jede Spiel-Änderung bekommt ein Szenario, das vor dem Commit grün sein muss.
-- Grenzen: Radeon 740M, kein VR. Für Menüs, Abläufe und Logs gut, für Gefühl und Timing im VR nicht.
+### 4.2b Game on the Homelab (Sealskin Container)
+- Test installation: host `/opt/sealskin/storage/admin/xcrafttm/Games/BeatSaber-1.40.8` = inside container `/config/Games/BeatSaber-1.40.8` (BSIPA configured manually, `steam_appid.txt`). The `*.csproj.user` files on the homelab point there.
+- Container: Sealskin "Gaming Desktop" (name changes per session, `docker ps --filter ancestor=ghcr.io/xcrafttm/sealskin-gaming:latest`). Steam must be running and signed in.
+- Launch: `docker exec -u abc -d -e DISPLAY=:1 -e HOME=/config <container> /config/Games/run-beatsaber.sh` (GE-Proton, fpfc). Log: `<game-dir>/Logs/_latest.log`.
+- Screenshot: `xwd -id <window>` inside the container, then `python3 /home/CodeProjects/tools/scripts/xwd2png.py` on the host.
+- **Automated tests:** `tools/harness/xcharness.py` + plugin `XC.TestHarness` (see `docs/test-harness.md`). Every game change gets a scenario that must pass before committing.
+- Limitations: Radeon 740M, no VR. Good for menus, flows, and logs; not for VR feel and timing.
 
-### 4.3 Im Spiel testen
-- Ohne VR: Startargument `fpfc`. Log: `<BeatSaberDir>\Logs\_latest.log`, unsere Zeilen beginnen mit `[XC.`
-- Mitspieler simulieren: `XC.FakeClient`
+### 4.3 Testing In-Game
+- Without VR: launch argument `fpfc`. Log: `<BeatSaberDir>\Logs\_latest.log`, our lines start with `[XC.`
+- Simulate other players: `XC.FakeClient`
 
-### 4.4 Für KIs
-- Du kannst das Spiel nicht starten. Nach Änderungen: bauen/testen, was geht, und **konkrete Testschritte für Erik** aufschreiben (was klicken, was im Log stehen sollte).
-- Wenn ein Build mangels Spiel-DLLs nicht möglich ist, das klar sagen statt Erfolg zu behaupten.
-- Server-/Protokoll-Logik immer mit Tests absichern; dafür gibt es keine Ausrede.
+### 4.4 For AI Assistants
+- You cannot launch the game. After making changes: build/test what you can and write down **concrete test steps for Erik** (what to click, what should appear in the log).
+- If a build is not possible due to missing game DLLs, state that clearly instead of claiming success.
+- Always back up server/protocol logic with tests; there is no excuse not to.
 
 ---
 
-## 5. Code-Stil
+## 5. Code Style
 
-### 5.1 Benennung & Struktur
-- **Namenskollisionen:** Das Spiel hat viele Typen im globalen Namespace (z. B. `MultiplayerMenuInstaller`), die gleichnamige eigene Typen überdecken. Vor jedem Commit `python3 tools/scripts/check_name_clashes.py` ausführen (prüft gegen das lokale Dekompilat). Bisherige Fälle: `MultiplayerMenuInstaller` (→ `Mp*Installer`), `ResultsViewController` (→ `RoundResultsViewController`, hatte das Hauptmenü des Spiels zerstört), `SongSelectionMode` aus BGNetCore (→ `SongPickMode`; das Skript prüft deshalb auch `XC.Protocol`).
-- Methoden namens `Start`, `Update`, `Awake` usw. in MonoBehaviours (auch ViewControllern) **nie** für eigene Zwecke verwenden: Unity ruft sie automatisch auf.
-- C#-Standard: `PascalCase` (Typen, Methoden, Properties), `_camelCase` (private Felder), `I`-Präfix (Interfaces), `Async`-Suffix.
-- Keine ungarische Notation (`m_`, `l_`, `p_`).
-- Ein Typ pro Datei; Dateiname = Typname; Namespace = Ordnerpfad (`XC.Multiplayer.Features.Spectate`).
-- Methoden möglichst < 40 Zeilen.
-- Keine magischen Zahlen → benannte Konstanten/Config, **mit Einheit**: `private const int PoseSendRateHz = 30;`
-- Member-Namen nie als String: `nameof(...)`.
-- Dependency Injection (Client: Zenject/SiraUtil, Server: Microsoft.Extensions.DependencyInjection). Keine statischen Singletons außer dem Plugin-Logger beim Start.
-- `#nullable enable` überall.
-- Zeit: **Serverzeit immer als `long` Millisekunden** und Variablen mit Suffix benennen (`startTimeServerMs`, `songTimeSec`).
+### 5.1 Naming & Structure
+- **Name collisions:** The game defines many types in the global namespace (e.g., `MultiplayerMenuInstaller`) that shadow identically named custom types. Before every commit, run `python3 tools/scripts/check_name_clashes.py` (checks against the local decompilation). Previous cases: `MultiplayerMenuInstaller` (→ `Mp*Installer`), `ResultsViewController` (→ `RoundResultsViewController`, which broke the game's main menu), `SongSelectionMode` from BGNetCore (→ `SongPickMode`; therefore the script also checks `XC.Protocol`).
+- **Never** use methods named `Start`, `Update`, `Awake`, etc. in MonoBehaviours (including ViewControllers) for your own purposes: Unity invokes them automatically.
+- C# standard: `PascalCase` (types, methods, properties), `_camelCase` (private fields), `I` prefix (interfaces), `Async` suffix.
+- No Hungarian notation (`m_`, `l_`, `p_`).
+- One type per file; filename = type name; namespace = folder path (`XC.Multiplayer.Features.Spectate`).
+- Keep methods < 40 lines where possible.
+- No magic numbers → named constants/config **with units**: `private const int PoseSendRateHz = 30;`
+- Never reference member names as strings: use `nameof(...)`.
+- Dependency injection (client: Zenject/SiraUtil, server: Microsoft.Extensions.DependencyInjection). No static singletons except the plugin logger at startup.
+- `#nullable enable` everywhere.
+- Time: **server time always as `long` milliseconds**, and name variables with unit suffixes (`startTimeServerMs`, `songTimeSec`).
 
-### 5.2 Kommentare (Englisch)
-- `/// <summary>` für jeden Typ und jedes nicht-private Member; `<remarks>` für das Warum.
-- Inline-Kommentare erklären das **Warum**:
+### 5.2 Comments & Language (English)
+- Code, comments, commits, and all repository documentation (`README.md`, `docs/`, `PLAN.md`, `CHANGELOG.md`) are written in **English**.
+- `/// <summary>` for every type and every non-private member; `<remarks>` for the *why*.
+- Inline comments explain the **why**:
   ```csharp
   // Spectators run ~120 ms behind real time so that interpolated remote
   // sabers and locally spawned notes line up.
   ```
-- `TODO` nur mit Bereich: `// TODO(spectate): Support Noodle player-track animations.`
-- Kein auskommentierter Code im Commit.
+- `TODO` only with scope: `// TODO(spectate): Support Noodle player-track animations.`
+- No commented-out code in commits.
 
-### 5.3 Vorlage: Spiel-Patch (nur in `Game/V<x>/Patches/`)
+### 5.3 Template: Game Patch (only in `Game/V<x>/Patches/`)
 ```csharp
 namespace XC.Multiplayer.Game.V1_40_8.Patches
 {
@@ -181,10 +182,10 @@ namespace XC.Multiplayer.Game.V1_40_8.Patches
     }
 }
 ```
-- SiraUtil-**Affinity** bevorzugen (an Zenject-Kontext gebunden). Weil Module live abschaltbar sind, prüft jeder Patch `IXcModuleState.IsEnabled` (siehe docs/module-system.md). Direktes Harmony nur mit Begründung im Header.
-- Patches enthalten **keine Feature-Logik**; sie leiten an ein Adapter-Event weiter.
+- Prefer SiraUtil **Affinity** (bound to Zenject context). Because modules can be toggled off live, every patch checks `IXcModuleState.IsEnabled` (see `docs/module-system.md`). Direct Harmony only with a justification in the header.
+- Patches contain **no feature logic**; they forward to an adapter event.
 
-### 5.4 Vorlage: Adapter-Interface
+### 5.4 Template: Adapter Interface
 ```csharp
 namespace XC.Core.Api.Game
 {
@@ -204,9 +205,9 @@ namespace XC.Core.Api.Game
     }
 }
 ```
-`LevelRef`, `LevelStartOptions` und `LevelResult` sind **unsere** Typen.
+`LevelRef`, `LevelStartOptions`, and `LevelResult` are **our** types.
 
-### 5.5 Vorlage: XC-Modul
+### 5.5 Template: XC Module
 ```csharp
 namespace XC.Multiplayer
 {
@@ -230,9 +231,9 @@ namespace XC.Multiplayer
     }
 }
 ```
-(Siehe [`docs/module-system.md`](./docs/module-system.md) für die vollständige `IXcModuleBuilder`-API inkl. `AddMenuPage` und `SetStatusProvider`.)
+(See [`docs/module-system.md`](./docs/module-system.md) for the full `IXcModuleBuilder` API including `AddMenuPage` and `SetStatusProvider`.)
 
-### 5.6 Vorlage: Paket (in `XC.Protocol/Packets/`)
+### 5.6 Template: Packet (in `XC.Protocol/Packets/`)
 ```csharp
 namespace XC.Protocol.Packets.Lobby
 {
@@ -258,83 +259,83 @@ namespace XC.Protocol.Packets.Lobby
     }
 }
 ```
-- Neue Felder **nur anhängen** und `Version` erhöhen; `Read` versteht alle älteren Versionen.
-- Server prüft beim Lesen Limits (`MaxForbiddenMods`) und verwirft ungültige Pakete.
+- **Only append** new fields and increment `Version`; `Read` must handle all older versions.
+- The server enforces limits (`MaxForbiddenMods`) while reading and discards invalid packets.
 
 ### 5.7 Logging
-- Client: SiraUtil `SiraLog` (injiziert); Server: `ILogger<T>`.
-- `Error` = Feature kaputt · `Warn` = unerwartet, aber behandelt · `Info` = Lebenszyklus · `Debug` = Details.
-- Keine Logs pro Frame bzw. pro Posen-Paket. User-IDs gekürzt loggen.
+- Client: SiraUtil `SiraLog` (injected); server: `ILogger<T>`.
+- `Error` = broken feature · `Warn` = unexpected, but handled · `Info` = lifecycle · `Debug` = details.
+- Never log per frame or per pose packet. Log user IDs truncated.
 
-### 5.8 Fehlerbehandlung
-- Event-Handler, Paket-Handler und Modul-Start fangen Exceptions, loggen sie und deaktivieren **nur** das betroffene Feature/Modul.
-- Fehlt ein Spiel-Member (nach Update) → klare Meldung „XC.Multiplayer/Spectate disabled: target X not found".
-
----
-
-## 6. Abläufe (Checklisten)
-
-### 6.1 Neues Feature
-1. `docs/features/<name>.md`: Verhalten, Config, Pakete, Adapter, Server-Logik, Testschritte → von Erik freigeben lassen
-2. Pakete in `XC.Protocol` + Tests (§6.2)
-3. Server-Logik + Tests (FakeClient-Szenario wenn möglich)
-4. Adapter-Interfaces/Implementierung (`Game/…`), dann Feature-Ordner mit Installer, Config, UI
-5. Feature-Schalter in den Modul-Einstellungen
-6. `game-hooks.md`, `protocol.md`, `CHANGELOG.md` aktualisieren; Testschritte für Erik
-
-### 6.2 Neues Paket
-1. Klasse nach §5.6, Eintrag im `PacketId`-Enum (Nummern nie wiederverwenden)
-2. `docs/protocol.md`: Id, Version, Richtung, Kanal, Felder, Max-Größe
-3. Roundtrip-, Größen- und „alte Version lesen"-Test
-4. Handler im Server und Client registrieren
-
-### 6.3 Neue Spielversion (z. B. 1.44.1)
-1. `version-matrix.md`: Abhängigkeits-Versionen für die neue Spielversion (BeatMods prüfen)
-2. `Game/V1_44_1/` in XC.Core und jedem Modul anlegen (Start: Kopie von `V1_40_8/`)
-3. **Jeden** Eintrag in `game-hooks.md` gegen die neuen DLLs prüfen; `Verified:` ergänzen oder anpassen
-4. Manifeste (`gameVersion`, `dependsOn`) anpassen
-5. Komplette Testliste aller Module durchlaufen; Ergebnis in `version-matrix.md`
-6. Server und Protokoll bleiben unverändert (eigenes Protokoll!), außer ein Feature braucht neue Daten.
-
-### 6.4 Neues XC-Modul
-1. Neues Projekt `src/XC.<Name>/` (net472), BSIPA-Manifest mit `dependsOn: XC.Core`
-2. `IXcModule` implementieren (§5.5); nur `XC.Core.Api` verwenden
-3. `docs/module-system.md` (Modul-Liste) + eigene `docs/features/*.md`
-
-### 6.5 Abhängigkeit hinzufügen
-Nur nach Rückfrage bei Erik. Eintrag in Manifest/`.csproj` **und** `docs/version-matrix.md`.
+### 5.8 Error Handling
+- Event handlers, packet handlers, and module startup catch exceptions, log them, and disable **only** the affected feature/module.
+- Missing game member (after an update) → clear message: `"XC.Multiplayer/Spectate disabled: target X not found"`.
 
 ---
 
-## 7. Hinweise speziell für KI-Assistenten
-- **Kontext laden:** `AGENTS.md` → `PLAN.md` (aktuelle Phase) → `docs/features/<feature>.md` → `docs/game-hooks.md` / `docs/protocol.md`.
-- **Spiel-Signaturen nie erfinden.** Fehlt etwas in `game-hooks.md`, Erik konkret bitten (Klasse + Methode), es im Decompiler nachzusehen.
-- **Bestehende Struktur einhalten;** vor neuen Dateien prüfen, ob es Passendes gibt.
-- **Kleine Schritte**, jeweils mit kurzer Erklärung: welche Dateien, warum.
-- **Unsicherheit offen sagen** („nicht im Spiel getestet").
-- **Nichts außerhalb des Repos ändern** (Spielordner nur über den Build-Kopierschritt, Server nur nach Freigabe).
-- Erik spricht Deutsch: Erklärungen und Doku auf **Deutsch**, Code und Kommentare auf **Englisch**.
+## 6. Workflows (Checklists)
+
+### 6.1 New Feature
+1. `docs/features/<name>.md`: behavior, config, packets, adapter, server logic, test steps → get Erik's approval
+2. Packets in `XC.Protocol` + tests (§6.2)
+3. Server logic + tests (FakeClient scenario where possible)
+4. Adapter interfaces/implementation (`Game/…`), then feature folder with installer, config, UI
+5. Feature toggle in module settings
+6. Update `game-hooks.md`, `protocol.md`, `CHANGELOG.md`; write test steps for Erik
+
+### 6.2 New Packet
+1. Class following §5.6, entry in the `PacketId` enum (never reuse numbers)
+2. `docs/protocol.md`: Id, Version, direction, channel, fields, max size
+3. Roundtrip, size, and "read older version" tests
+4. Register handlers in server and client
+
+### 6.3 New Game Version (e.g., 1.44.1)
+1. `version-matrix.md`: dependency versions for the new game version (check BeatMods)
+2. Create `Game/V1_44_1/` in XC.Core and every module (starting from a copy of `V1_40_8/`)
+3. Verify **every** entry in `game-hooks.md` against the new DLLs; update `Verified:` or adjust hooks
+4. Update manifests (`gameVersion`, `dependsOn`)
+5. Run through the complete test checklist for all modules; record results in `version-matrix.md`
+6. Server and protocol remain unchanged (custom protocol!), unless a feature requires new data.
+
+### 6.4 New XC Module
+1. New project `src/XC.<Name>/` (net472), BSIPA manifest with `dependsOn: XC.Core`
+2. Implement `IXcModule` (§5.5); use only `XC.Core.Api`
+3. Update `docs/module-system.md` (module list) + add dedicated `docs/features/*.md`
+
+### 6.5 Adding a Dependency
+Only after checking with Erik. Add an entry in both the manifest/`.csproj` **and** `docs/version-matrix.md`.
+
+---
+
+## 7. Notes Specifically for AI Assistants
+- **Load context:** `AGENTS.md` → `PLAN.md` (current phase) → `docs/features/<feature>.md` → `docs/game-hooks.md` / `docs/protocol.md`.
+- **Never invent game signatures.** If something is missing from `game-hooks.md`, ask Erik specifically (class + method) to inspect it in the decompiler.
+- **Follow the existing structure;** before creating new files, check whether something suitable already exists.
+- **Small steps**, each with a brief explanation: which files, and why.
+- **State uncertainty openly** ("not tested in-game").
+- **Do not modify anything outside the repo** (the game folder only via the build copy step, the server only after approval).
+- **Language:** Code, comments, commits, and all repository documentation (`README.md`, `docs/`, `PLAN.md`, `CHANGELOG.md`) are written in **English**.
 
 ---
 
 ## 8. Git
-- Branches: `main` (läuft immer), `feature/<name>`, `port/<version>`
-- Commits: `<bereich>: <was>` – z. B. `server: reject ready when forbidden mods are enabled`
-- Ein Commit = ein logischer Schritt inkl. Doku. Nie: Spiel-DLLs, `.csproj.user`, Logs, Secrets/`.env`.
+- Branches: `main` (always runs), `feature/<name>`, `port/<version>`
+- Commits: `<scope>: <what>` – e.g., `server: reject ready when forbidden mods are enabled`
+- One commit = one logical step including documentation. Never commit: game DLLs, `.csproj.user`, logs, secrets/`.env`.
 
 ---
 
-## 9. Glossar
+## 9. Glossary
 
-| Begriff | Bedeutung |
+| Term | Meaning |
 |---|---|
-| **XC Core** | Unser Framework-Plugin: Modulsystem, Menü, gemeinsame Dienste |
-| **XC-Modul** | Eigenes Plugin (z. B. XC.Multiplayer), das sich bei XC Core registriert und an/aus schaltbar ist |
-| **BSIPA** | Mod-Loader für Beat Saber (PC) |
-| **SiraUtil / Zenject** | Dependency Injection + Patch-System (Affinity) |
-| **BSML** | UI-Framework (XML-Layouts `.bsml`) |
-| **Adapter** | Versionsspezifische Implementierung eines Interfaces aus `Game/Abstractions` |
-| **Serverzeit** | Gemeinsame Uhr aller Clients (ms), per Zeit-Sync ermittelt |
-| **Live-Replay** | Zuschauen durch lokales Abspielen der Map + Posen/Noten-Ereignisse des Zielspielers |
-| **FPFC** | Spiel ohne VR starten (Maus/Tastatur) |
-| **FakeClient** | Bot-Client zum Testen von Server und Lobby ohne echte Mitspieler |
+| **XC Core** | Our framework plugin: module system, menu, shared services |
+| **XC Module** | Standalone plugin (e.g., XC.Multiplayer) that registers with XC Core and can be toggled on/off |
+| **BSIPA** | Mod loader for Beat Saber (PC) |
+| **SiraUtil / Zenject** | Dependency injection + patch system (Affinity) |
+| **BSML** | UI framework (XML layouts `.bsml`) |
+| **Adapter** | Version-specific implementation of an interface from `Game/Abstractions` |
+| **Server time** | Shared clock across all clients (ms), determined via time sync |
+| **Live replay** | Spectating by playing the map locally + applying poses/note events from the target player |
+| **FPFC** | Launch the game without VR (mouse/keyboard) |
+| **FakeClient** | Bot client for testing the server and lobby without real players |

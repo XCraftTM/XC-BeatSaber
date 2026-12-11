@@ -1,41 +1,43 @@
-# Spiel-Berührungspunkte (Game Hooks)
+# Game Hooks
 
-> Geprüft am 25.11.2026 gegen **Beat Saber 1.40.8_7379** (Unity 2022.3.33f1) mit SiraUtil 3.2.1, BSML 1.12.5, SongCore 3.15.3, BSIPA 4.3.6.
-> Quelle: ILSpy-Dekompilat, nur lokal unter `/home/CodeProjects/tools/decompiled/1.40.8` (nie ins Repo, Regel 9).
-> Für `private`/`internal`-Felder und -Methoden nutzt XC gezielt `IPA.Utilities.FieldAccessor`, Reflection oder Affinity/Harmony; ein Assembly-Publicizer ist nicht nötig.
-> Spiel-Typen ohne Namespace-Angabe liegen im globalen Namespace.
+> Verified on 2026-11-25 against **Beat Saber 1.40.8_7379** (Unity 2022.3.33f1) with SiraUtil 3.2.1, BSML 1.12.5, SongCore 3.15.3, BSIPA 4.3.6.
+> Source: ILSpy decompilation, local only at `/home/CodeProjects/tools/decompiled/1.40.8` (never committed to the repo, Rule 9).
+> For `private`/`internal` fields and methods, XC selectively uses `IPA.Utilities.FieldAccessor`, reflection, or Affinity/Harmony; an assembly publicizer is not needed.
+> Game types without a namespace live in the global namespace.
 
-Spalte **Genutzt**: wo XC den Punkt verwendet. „–" = geprüft, aber noch nicht im Code.
+**Used in** column: where XC uses the hook. "–" = verified, not yet used in code.
 
-## H1 Menü & UI (BSML / HMUI)
-| Member | Assembly | Genutzt | Verified |
+<a id="h1"></a>
+## H1 Menu & UI (BSML / HMUI)
+| Member | Assembly | Used in | Verified |
 |---|---|---|---|
 | `BeatSaberMarkupLanguage.MenuButtons.MenuButton(string text, string hoverHint, Action onClick, bool interactable = true)` | BSML | `XC.Core/UI/XcMenuButton` | 1.40.8 |
-| `MenuButtons.RegisterButton(MenuButton)` / `UnregisterButton(MenuButton)`. Injizieren statt `MenuButtons.Instance` (wirft, solange der Menü-Container installiert wird) | BSML | `XcMenuButton` | 1.40.8 |
-| `BeatSaberUI.MainFlowCoordinator` (static), Extension `PresentFlowCoordinator(this FlowCoordinator, FlowCoordinator, Action = null, AnimationDirection = Horizontal, bool immediately = false, bool replaceTopViewController = false)`, `DismissFlowCoordinator(this FlowCoordinator, FlowCoordinator, Action = null, AnimationDirection = Horizontal, bool immediately = false)` | BSML | `XcMenuButton`, `XcFlowCoordinator` | 1.40.8 |
-| `HMUI.FlowCoordinator` (**BeatSaber.ViewSystem.dll**): `protected abstract void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)`, `protected virtual void BackButtonWasPressed(ViewController)`, `ProvideInitialViewControllers(...)`, `SetTitle(string, ...)`, `showBackButton`. ⚠️ HMUI-`DismissFlowCoordinator` hat Callback und Richtung in anderer Reihenfolge als die BSML-Extension | BeatSaber.ViewSystem | `XcFlowCoordinator` | 1.40.8 |
-| `BeatSaberMarkupLanguage.ViewControllers.BSMLAutomaticViewController`, `BeatSaberMarkupLanguage.Attributes.ViewDefinitionAttribute(string)`, `UIValue`, Makro `macro.for-each hosts='…'` | BSML | `ModuleListViewController` | 1.40.8 |
+| `MenuButtons.RegisterButton(MenuButton)` / `UnregisterButton(MenuButton)`. Inject instead of `MenuButtons.Instance` (throws while the Menu container is being installed) | BSML | `XcMenuButton` | 1.40.8 |
+| `BeatSaberUI.MainFlowCoordinator` (static), extensions `PresentFlowCoordinator(this FlowCoordinator, FlowCoordinator, Action = null, AnimationDirection = Horizontal, bool immediately = false, bool replaceTopViewController = false)`, `DismissFlowCoordinator(this FlowCoordinator, FlowCoordinator, Action = null, AnimationDirection = Horizontal, bool immediately = false)` | BSML | `XcMenuButton`, `XcFlowCoordinator` | 1.40.8 |
+| `HMUI.FlowCoordinator` (**BeatSaber.ViewSystem.dll**): `protected abstract void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)`, `protected virtual void BackButtonWasPressed(ViewController)`, `ProvideInitialViewControllers(...)`, `SetTitle(string, ...)`, `showBackButton`. ⚠️ HMUI's `DismissFlowCoordinator` takes the callback and direction in the opposite order from the BSML extension | BeatSaber.ViewSystem | `XcFlowCoordinator` | 1.40.8 |
+| `BeatSaberMarkupLanguage.ViewControllers.BSMLAutomaticViewController`, `BeatSaberMarkupLanguage.Attributes.ViewDefinitionAttribute(string)`, `UIValue`, macro `macro.for-each hosts='…'` | BSML | `ModuleListViewController` | 1.40.8 |
 
-## H1b Vanilla-Multiplayer-UI (wiederverwendet, `XC.Multiplayer/Game/V1_40_8/Ui`)
-Die Szenen-Instanzen werden aus dem Menü-Container aufgelöst (Fallback: `Resources.FindObjectsOfTypeAll`). Sie werden mit Vanilla-MP geteilt, das nie gleichzeitig aktiv ist.
-| Komponente | Genutzte API | Verified |
+<a id="h1b"></a>
+## H1b Vanilla Multiplayer UI (reused, `XC.Multiplayer/Game/V1_40_8/Ui`)
+Scene instances are resolved from the Menu container (fallback: `Resources.FindObjectsOfTypeAll`). They are shared with vanilla multiplayer, which is never active at the same time.
+| Component | API Used | Verified |
 |---|---|---|
-| `MultiplayerModeSelectionViewController` | `didFinishEvent(vc, MenuButton {QuickPlay, CreateServer, JoinWithCode, GameBrowser})`; private Felder `_maintenanceMessageText` (und nicht genutzte Vanilla-Hinweise) werden per `FieldAccessor` beim Öffnen ausgeblendet und beim Verlassen wieder eingeblendet | 1.40.8 |
-| `ServerCodeEntryViewController` | `didFinishEvent(bool join, string code)`; Bestätigen-Knopf heißt „Ok" | 1.40.8 |
-| `LobbySetupViewController` | `Setup(BeatmapLevelSelectionMask, isPartyOwner, allowSongSelection, allowModifierSelection, isManaged, isQuickStart)`, `SetLobbyState(MultiplayerLobbyState)`, `SetLobbyPlayerData(LobbyPlayerData)`, `SetStartGameEnabled(CannotStartGameReason)`, `SetPlayersMissingLevelText(string)`; Events `selectBeatmapEvent`, `selectModifiersEvent`, `startGameOrReadyEvent`, `cancelGameOrUnreadyEvent`. ⚠️ `allowSongSelection=false` blendet auch den gewählten Song aus → für Gäste `true` | 1.40.8 |
-| `ServerPlayerListViewController` | Affinity-Prefix überspringt `DidActivate`/`DidDeactivate` (liest sonst die getrennte Vanilla-Sitzung → NRE); Tabelle `_gameServerPlayersTableView.SetData(List<IConnectedPlayer>, ILobbyPlayersDataModel, hasKick, …)`, `kickPlayerEvent(string userId)`; `_invitePlayerButton` ausgeblendet | 1.40.8 |
-| `IConnectedPlayer` (BGNetCore), `ILobbyPlayersDataModel`, `LobbyPlayerData` (DataModels) | eigene Implementierungen `XcConnectedPlayer`, `XcLobbyPlayersDataModel` | 1.40.8 |
-| `LevelSelectionFlowCoordinator` | Unterklasse `XcLevelSelectionFlowCoordinator` (Overrides `enableCustomLevels`, `actionButtonText`, `ActionButtonWasPressed`, `BackButtonWasPressed`; `Setup(new State(LevelCategory.All, …))`). Nicht `MultiplayerLevelSelectionFlowCoordinator`: schließt sich ohne Vanilla-Sitzung sofort, keine Custom-Songs | 1.40.8 |
-| `SelectModifiersViewController` | `Setup(GameplayModifiers)`, `gameplayModifiers` (Übernahme beim Zurück-Knopf) | 1.40.8 |
-| `GameplaySetupViewController` | `Setup(false, false, true, false, PlayerSettingsPanelLayout.Multiplayer)` als linker Bildschirm | 1.40.8 |
-| `MultiplayerResultsViewController` | `Init(MultiplayerResultsData, BeatmapKey, true, true)`, `backToLobbyPressedEvent`, `backToMenuPressedEvent`. `MultiplayerResultsData` per `FormatterServices.GetUninitializedObject` + private Felder `_gameId`, `_localPlayerResultData`, `_otherPlayersData`, `_allPlayersSortedData` | 1.40.8 |
-| `SimpleDialogPromptViewController` | `Init(title, message, button1, [button2,] Action<int>)` (Verlassen bestätigen) | 1.40.8 |
-| FlowCoordinator | `ReplaceTopViewController(vc, cb, AnimationType, AnimationDirection)`, `Set{Left,Right,Bottom}ScreenViewController`, `TransitionDidFinish` (erneut abgleichen, weil Wechsel während Animationen ignoriert werden) | 1.40.8 |
+| `MultiplayerModeSelectionViewController` | `didFinishEvent(vc, MenuButton {QuickPlay, CreateServer, JoinWithCode, GameBrowser})`; private fields `_maintenanceMessageText` (and unused vanilla notices) are hidden via `FieldAccessor` on open and restored on leave | 1.40.8 |
+| `ServerCodeEntryViewController` | `didFinishEvent(bool join, string code)`; confirm button is labeled "Ok" | 1.40.8 |
+| `LobbySetupViewController` | `Setup(BeatmapLevelSelectionMask, isPartyOwner, allowSongSelection, allowModifierSelection, isManaged, isQuickStart)`, `SetLobbyState(MultiplayerLobbyState)`, `SetLobbyPlayerData(LobbyPlayerData)`, `SetStartGameEnabled(CannotStartGameReason)`, `SetPlayersMissingLevelText(string)`; events `selectBeatmapEvent`, `selectModifiersEvent`, `startGameOrReadyEvent`, `cancelGameOrUnreadyEvent`. ⚠️ `allowSongSelection=false` also hides the selected song → keep `true` for guests | 1.40.8 |
+| `ServerPlayerListViewController` | Affinity prefix skips `DidActivate`/`DidDeactivate` (otherwise reads the disconnected vanilla session → NRE); table `_gameServerPlayersTableView.SetData(List<IConnectedPlayer>, ILobbyPlayersDataModel, hasKick, …)`, `kickPlayerEvent(string userId)`; `_invitePlayerButton` hidden | 1.40.8 |
+| `IConnectedPlayer` (BGNetCore), `ILobbyPlayersDataModel`, `LobbyPlayerData` (DataModels) | custom implementations `XcConnectedPlayer`, `XcLobbyPlayersDataModel` | 1.40.8 |
+| `LevelSelectionFlowCoordinator` | subclass `XcLevelSelectionFlowCoordinator` (overrides `enableCustomLevels`, `actionButtonText`, `ActionButtonWasPressed`, `BackButtonWasPressed`; `Setup(new State(LevelCategory.All, …))`). Not `MultiplayerLevelSelectionFlowCoordinator`: closes immediately without a vanilla session, no custom songs | 1.40.8 |
+| `SelectModifiersViewController` | `Setup(GameplayModifiers)`, `gameplayModifiers` (applied when pressing Back) | 1.40.8 |
+| `GameplaySetupViewController` | `Setup(false, false, true, false, PlayerSettingsPanelLayout.Multiplayer)` as the left screen | 1.40.8 |
+| `MultiplayerResultsViewController` | `Init(MultiplayerResultsData, BeatmapKey, true, true)`, `backToLobbyPressedEvent`, `backToMenuPressedEvent`. `MultiplayerResultsData` created via `FormatterServices.GetUninitializedObject` + private fields `_gameId`, `_localPlayerResultData`, `_otherPlayersData`, `_allPlayersSortedData` | 1.40.8 |
+| `SimpleDialogPromptViewController` | `Init(title, message, button1, [button2,] Action<int>)` (confirm leave) | 1.40.8 |
+| FlowCoordinator | `ReplaceTopViewController(vc, cb, AnimationType, AnimationDirection)`, `Set{Left,Right,Bottom}ScreenViewController`, `TransitionDidFinish` (re-sync because transitions during animations are ignored) | 1.40.8 |
 
-Neue Referenzen: `BGNetCore`, `BGLib.Polyglot`, `Interactable`. ⚠️ `BGNetCore` hat ein globales `LevelInfo` (→ unser Typ heißt `InstalledLevel`).
+New references: `BGNetCore`, `BGLib.Polyglot`, `Interactable`. ⚠️ `BGNetCore` defines a global `LevelInfo` (→ our type is named `InstalledLevel`).
 
-## H2 Level starten (Solo)
-`MenuTransitionsHelper : MonoBehaviour` (Main.dll), im Menü-Container injizierbar.
+## H2 Starting a Level (Solo)
+`MenuTransitionsHelper : MonoBehaviour` (Main.dll), injectable in the Menu container.
 
 ```
 StartStandardLevel(string gameMode, in BeatmapKey beatmapKey, BeatmapLevel beatmapLevel,
@@ -49,111 +51,113 @@ StartStandardLevel(string gameMode, in BeatmapKey beatmapKey, BeatmapLevel beatm
     Action<StandardLevelScenesTransitionSetupDataSO, LevelCompletionResults> levelRestartedCallback,
     RecordingToolManager.SetupData? recordingToolData = null)
 ```
-Zweite Überladung: zusätzlich `IBeatmapLevelData beatmapLevelData` nach `beatmapLevel`; Restart-Callback dann `Action<LevelScenesTransitionSetupDataSO, LevelCompletionResults>`.
+Second overload: additionally takes `IBeatmapLevelData beatmapLevelData` after `beatmapLevel`; the restart callback is then `Action<LevelScenesTransitionSetupDataSO, LevelCompletionResults>`.
 
-So ruft das Spiel es selbst auf (`SinglePlayerLevelSelectionFlowCoordinator`): `gameMode = "Solo"`, `startPaused = false`, Farben aus `ColorSchemesSettings.GetOverrideColorScheme()` / `ShouldOverrideLightshowColors()` und `beatmapLevel.GetColorScheme(characteristic, difficulty)`, Back-Text `Localization.Get("BUTTON_MENU")`. `EnvironmentsListModel` ist im Menü injizierbar.
+How the game itself calls it (`SinglePlayerLevelSelectionFlowCoordinator`): `gameMode = "Solo"`, `startPaused = false`, colors from `ColorSchemesSettings.GetOverrideColorScheme()` / `ShouldOverrideLightshowColors()` and `beatmapLevel.GetColorScheme(characteristic, difficulty)`, back button text `Localization.Get("BUTTON_MENU")`. `EnvironmentsListModel` is injectable in the Menu container.
 
-| Typ | Details | Verified |
+| Type | Details | Verified |
 |---|---|---|
-| `PracticeSettings` (DataModels) | `PracticeSettings(float startSongTime, float songSpeedMul)`; Properties `startSongTime`, `songSpeedMul`, `startInAdvanceAndClearNotes` (Standard true); `const float kDelayBeforeStart = 1f` | 1.40.8 |
+| `PracticeSettings` (DataModels) | `PracticeSettings(float startSongTime, float songSpeedMul)`; properties `startSongTime`, `songSpeedMul`, `startInAdvanceAndClearNotes` (default true); `const float kDelayBeforeStart = 1f` | 1.40.8 |
 | `GameplayModifiers` (GameplayCore) | `GameplayModifiers(EnergyType energyType, bool noFailOn0Energy, bool instaFail, bool failOnSaberClash, EnabledObstacleType enabledObstacleType, bool noBombs, bool fastNotes, bool strictAngles, bool disappearingArrows, SongSpeed songSpeed, bool noArrows, bool ghostNotes, bool proMode, bool zenMode, bool smallCubes)`. Enums: `EnergyType {Bar, Battery}`, `EnabledObstacleType {All, FullHeightOnly, NoObstacles}`, `SongSpeed {Normal, Faster, Slower, SuperFast}` (×1 / 1.2 / 0.85 / 1.5) | 1.40.8 |
-| `PlayerDataModel.playerData` → `PlayerData.playerSpecificSettings`, `.overrideEnvironmentSettings`, `.colorSchemesSettings` | public Getter | 1.40.8 |
+| `PlayerDataModel.playerData` → `PlayerData.playerSpecificSettings`, `.overrideEnvironmentSettings`, `.colorSchemesSettings` | public getters | 1.40.8 |
 
-## H3 Level-Ende
-- Callback: `Action<StandardLevelScenesTransitionSetupDataSO, LevelCompletionResults>`. Kommt **nach** der Rückkehr ins Menü. Bei `levelEndAction == Restart` wird stattdessen der Restart-Callback gerufen.
-- `LevelCompletionResults` (GameplayCore), public readonly Felder: `levelEndStateType` (`Incomplete, Cleared, Failed`), `levelEndAction` (`None, Quit, Restart`), `modifiedScore`, `multipliedScore`, `maxCombo`, `missedCount`, `badCutsCount`, `goodCutsCount`, `energy`, `endSongTime`, `fullCombo`, `rank`, `invalidated`.
+## H3 Level Completion
+- Callback: `Action<StandardLevelScenesTransitionSetupDataSO, LevelCompletionResults>`. Fires **after** returning to the menu. When `levelEndAction == Restart`, the restart callback is invoked instead.
+- `LevelCompletionResults` (GameplayCore), public readonly fields: `levelEndStateType` (`Incomplete, Cleared, Failed`), `levelEndAction` (`None, Quit, Restart`), `modifiedScore`, `multipliedScore`, `maxCombo`, `missedCount`, `badCutsCount`, `goodCutsCount`, `energy`, `endSongTime`, `fullCombo`, `rank`, `invalidated`.
 
-## H4 Level-Daten
+<a id="h4-level-daten"></a>
+## H4 Level Data
 | Member | Assembly | Verified |
 |---|---|---|
-| `BeatmapLevelsModel.GetBeatmapLevel(string levelId) : BeatmapLevel?` (injiziert), `GetAllPacks()` → `BeatmapLevelPack.AllBeatmapLevels()`. ⚠️ `ostAndExtrasBeatmapLevelsRepository` bleibt leer. Besitz: `entitlements.GetLevelEntitlementStatusAsync(levelId, ct) == EntitlementStatus.Owned` (braucht Referenz AdditionalContentModel.Interfaces); DLC-Levels sind auch ohne Besitz geladen | DataModels | 1.40.8 |
+| `BeatmapLevelsModel.GetBeatmapLevel(string levelId) : BeatmapLevel?` (injected), `GetAllPacks()` → `BeatmapLevelPack.AllBeatmapLevels()`. ⚠️ `ostAndExtrasBeatmapLevelsRepository` stays empty. Ownership: `entitlements.GetLevelEntitlementStatusAsync(levelId, ct) == EntitlementStatus.Owned` (requires reference `AdditionalContentModel.Interfaces`); DLC levels are loaded even if not owned | DataModels | 1.40.8 |
 | `readonly struct BeatmapKey(string levelId, BeatmapCharacteristicSO beatmapCharacteristic, BeatmapDifficulty difficulty)` | DataModels | 1.40.8 |
-| `BeatmapCharacteristicCollection.GetBeatmapCharacteristicBySerializedName(string)` (injiziert); `BeatmapCharacteristicSO.serializedName` | DataModels | 1.40.8 |
-| `BeatmapDifficulty { Easy, Normal, Hard, Expert, ExpertPlus }` (gleiche Reihenfolge wie `XC.Protocol.Models.Difficulty`) | BeatmapCore | 1.40.8 |
-| `SongCore.Loader.GetLevelByHash(string hash)` (static, sucht `custom_level_` + Hash in Großbuchstaben), `GetLevelById(string)`, `Loader.Instance.RefreshSongs(bool fullRefresh = true)`, `static event Action<Loader, ConcurrentDictionary<string, BeatmapLevel>> SongsLoadedEvent`, `static bool AreSongsLoaded`. ⚠️ `CustomLevels` ist nach **Ordnerpfad** geschlüsselt, nicht nach Hash | SongCore | 1.40.8 |
+| `BeatmapCharacteristicCollection.GetBeatmapCharacteristicBySerializedName(string)` (injected); `BeatmapCharacteristicSO.serializedName` | DataModels | 1.40.8 |
+| `BeatmapDifficulty { Easy, Normal, Hard, Expert, ExpertPlus }` (same order as `XC.Protocol.Models.Difficulty`) | BeatmapCore | 1.40.8 |
+| `SongCore.Loader.GetLevelByHash(string hash)` (static, looks up `custom_level_` + uppercase hash), `GetLevelById(string)`, `Loader.Instance.RefreshSongs(bool fullRefresh = true)`, `static event Action<Loader, ConcurrentDictionary<string, BeatmapLevel>> SongsLoadedEvent`, `static bool AreSongsLoaded`. ⚠️ `CustomLevels` is keyed by **folder path**, not by hash | SongCore | 1.40.8 |
 
-| SongCore **Genutzt:** `Loader.Instance.RefreshSongs(fullRefresh: false)` + `SongsLoadedEvent` nach einem Download (`Game/V1_40_8/SongCoreLibrary`); Custom-Level-Ordner `<InstallPath>/Beat Saber_Data/CustomLevels` | SongCore | 3.15.3 |
+| SongCore **Used in:** `Loader.Instance.RefreshSongs(fullRefresh: false)` + `SongsLoadedEvent` after a download (`Game/V1_40_8/SongCoreLibrary`); custom levels folder `<InstallPath>/Beat Saber_Data/CustomLevels` | SongCore | 3.15.3 |
 
-## H5 Song-Zeit
+<a id="h5-song-zeit"></a>
+## H5 Song Time
 - `AudioTimeSyncController : MonoBehaviour, IAudioTimeSource`: `songTime`, `startSongTime`, `songTimeOffset`, `timeScale`, `songLength`, `state` (`Playing, Paused, Stopped`), `isReady`, `isAudioLoaded`, `StartSong(float startTimeOffset = 0f)`, `SeekTo(float)`, `Pause()`, `Resume()`, `event Action stateChangedEvent`.
-- Startablauf (`StandardLevelGameplayManager`, private `Start()`-Coroutine): wartet auf `GameSongController.waitUntilIsReadyToStartTheSong` (= Audio geladen), dann `GameSongController.StartSong()`, danach `public event Action levelDidStartEvent`.
-- **Genutzt (synchroner Start):** Affinity-Prefix auf `GameSongController.StartSong(float songTimeOffset)` hält den Aufruf an (`XC.Multiplayer/Game/V1_40_8/Patches/SongStartPatch`). Freigabe ruft `StartSong(offset + Verspätung)`; `AudioTimeSyncController.StartSong` spult per `SeekTo` vor. Solange gehalten, steht die Song-Zeit still.
+- Startup sequence (`StandardLevelGameplayManager`, private `Start()` coroutine): waits for `GameSongController.waitUntilIsReadyToStartTheSong` (= audio loaded), then `GameSongController.StartSong()`, then `public event Action levelDidStartEvent`.
+- **Used in (synchronized start):** Affinity prefix on `GameSongController.StartSong(float songTimeOffset)` holds the call (`XC.Multiplayer/Game/V1_40_8/Patches/SongStartPatch`). Release calls `StartSong(offset + delay)`; `AudioTimeSyncController.StartSong` seeks forward via `SeekTo`. While held, song time remains paused.
 
-## H5b Menü-Musik (#4)
-- `SongPreviewPlayer` (Main, im Menü injizierbar): `CrossfadeTo(AudioClip clip, float musicVolume, float startTime, float duration, Action onFadeOutCallback)`, `CrossfadeToDefault()`. Audio: `BeatmapLevel.previewMediaData.GetPreviewAudioClip()` (Task) + `BeatmapLevel.songTimeOffset`. **Genutzt:** `Game/V1_40_8/LobbyMusic`. Braucht Referenz `UnityEngine.AudioModule`. Verified 1.40.8.
+## H5b Menu Music (#4)
+- `SongPreviewPlayer` (Main, injectable in Menu): `CrossfadeTo(AudioClip clip, float musicVolume, float startTime, float duration, Action onFadeOutCallback)`, `CrossfadeToDefault()`. Audio: `BeatmapLevel.previewMediaData.GetPreviewAudioClip()` (Task) + `BeatmapLevel.songTimeOffset`. **Used in:** `Game/V1_40_8/LobbyMusic`. Requires reference `UnityEngine.AudioModule`. Verified 1.40.8.
 
-## H6 Live-Score (Main.dll, alles public)
+## H6 Live Score (Main.dll, all public)
 - `ScoreController : IScoreController`: `multipliedScore`, `modifiedScore`, `immediateMaxPossibleModifiedScore`, `event Action<int,int> scoreDidChangeEvent` (multiplied, modified).
-- `ComboController : IComboController`: `maxCombo`, `event Action<int> comboDidChangeEvent`, `comboBreakingEventHappenedEvent`. Kein Property für die aktuelle Combo → aus dem Event mitzählen.
+- `ComboController : IComboController`: `maxCombo`, `event Action<int> comboDidChangeEvent`, `comboBreakingEventHappenedEvent`. No property for current combo → track it from the event.
 - `RelativeScoreAndImmediateRankCounter`: `relativeScore` (0..1), `event Action relativeScoreOrImmediateRankDidChangeEvent`.
 - `GameEnergyCounter : IGameEnergyCounter`: `energy` (0..1), `event Action<float> gameEnergyDidChangeEvent`.
-- `BeatmapObjectManager`: `event Action<NoteController> noteWasMissedEvent`, `event NoteWasCutDelegate noteWasCutEvent` mit `delegate void NoteWasCutDelegate(NoteController, in NoteCutInfo)`.
+- `BeatmapObjectManager`: `event Action<NoteController> noteWasMissedEvent`, `event NoteWasCutDelegate noteWasCutEvent` with `delegate void NoteWasCutDelegate(NoteController, in NoteCutInfo)`.
 
-## H8 Posen (Phase 5)
-- Kopf: `Camera.main.transform`. Hände: `VRController` (HMLib) mit `node` (`XRNode.LeftHand/RightHand`, UnityEngine.XRModule), `position`, `rotation`; nur aktive Controller zählen (Menü und Level haben eigene). **Genutzt:** `Game/V1_40_8/PoseSource`. Darstellung mit `GameObject.CreatePrimitive` (Collider entfernt, UnityEngine.PhysicsModule) und Shader `Sprites/Default` (im Spiel vorhanden, glüht durch Bloom; `Custom/SimpleLit`/`Custom/Glowing`/`Unlit/Color` sind per `Shader.Find` nicht verfügbar). Verified 1.40.8.
+## H8 Poses (Phase 5)
+- Head: `Camera.main.transform`. Hands: `VRController` (HMLib) with `node` (`XRNode.LeftHand/RightHand`, UnityEngine.XRModule), `position`, `rotation`; only active controllers count (menu and level have their own). **Used in:** `Game/V1_40_8/PoseSource`. Rendered with `GameObject.CreatePrimitive` (collider removed, UnityEngine.PhysicsModule) and shader `Sprites/Default` (present in the game, glows via bloom; `Custom/SimpleLit`/`Custom/Glowing`/`Unlit/Color` are not available via `Shader.Find`). Verified 1.40.8.
 
-## H8a Original-Avatare
-- `BeatSaber.AvatarCore.AvatarSystemCollection` (im Menü-Container, wird in `MenuAvatarCapture` für Levels festgehalten): `anyAvatarCreated`, `GetMultiplayerAvatarsData(PlayerData.selectedAvatarSystemTypeId)`, `GetAvatarSystem(uint)`. `IAvatarSystem.InstantiateAvatar(AvatarDisplayContext.MultiplayerGameplay, 0, null)` → `Avatar` (`SetVisualDataProvider(new StaticAvatarVisualDataProvider(MultiplayerAvatarsData))`). Pose: `BeatSaber.BeatAvatarSDK.BeatAvatarPoseController.UpdateTransforms(headPos, lPos, rPos, headRot, lRot, rRot)` (lokal zur Avatar-Wurzel). Änderungen: `AvatarDataModel.didChangeAvatarDataEvent`. `MultiplayerAvatarsData(List<MultiplayerAvatarData(uint, byte[])>, IEnumerable<uint>)` (GameplayCore). Keine Vanilla-Sitzung nötig. **Genutzt:** `Game/V1_40_8/VanillaAvatars`. Verified 1.40.8.
+## H8a Vanilla Avatars
+- `BeatSaber.AvatarCore.AvatarSystemCollection` (in the Menu container, captured in `MenuAvatarCapture` for levels): `anyAvatarCreated`, `GetMultiplayerAvatarsData(PlayerData.selectedAvatarSystemTypeId)`, `GetAvatarSystem(uint)`. `IAvatarSystem.InstantiateAvatar(AvatarDisplayContext.MultiplayerGameplay, 0, null)` → `Avatar` (`SetVisualDataProvider(new StaticAvatarVisualDataProvider(MultiplayerAvatarsData))`). Pose: `BeatSaber.BeatAvatarSDK.BeatAvatarPoseController.UpdateTransforms(headPos, lPos, rPos, headRot, lRot, rRot)` (local to avatar root). Changes: `AvatarDataModel.didChangeAvatarDataEvent`. `MultiplayerAvatarsData(List<MultiplayerAvatarData(uint, byte[])>, IEnumerable<uint>)` (GameplayCore). No vanilla session needed. **Used in:** `Game/V1_40_8/VanillaAvatars`. Verified 1.40.8.
 
-## H8c Lobby-Erweiterungen (Browser, Quick Play, Countdown)
-- **Server-Browser:** `GameServerBrowserViewController` (in 1.40.8 nur noch serialisierte Felder ohne Logik): `_gameServersListTableView` (`GameServersListTableView.SetData(IEnumerable<INetworkPlayer>, bool)`, `joinButtonPressedEvent`), `_mainLoadingControl`/`_smallLoadingControl` (`LoadingControl.ShowLoading/ShowText/Hide`, `didPressRefreshButtonEvent`), `_createServerButton`, `_filterServersButton`, `_filterText`. Zeilen lesen `INetworkPlayer.userName`, `currentPartySize`, `configuration.maxPlayerCount`, `selectionMask` (`GameServerListTableCell.SetData`). Die Liste merkt sich die Auswahl per Referenz → Einträge aktualisieren statt ersetzen. Ein Text ohne Lokalisierung („!Not Defined!") wird ausgeblendet. **Genutzt:** `Ui/ServerBrowserPresenter`, `Ui/XcBrowserEntry`.
-- **Quick Play:** `JoinQuickPlayViewController.Setup(QuickPlaySetupData, MultiplayerModeSettings)`, `didFinishEvent(bool)`, `multiplayerModeSettings.quickPlayBeatmapDifficulty`; `_beatmapDifficultyDropdown.includeAllDifficulties` (vor dem ersten Zeigen setzen) und `_songPacksDropdown` (Zeile ausgeblendet). Modus-Knöpfe: `MultiplayerModeSelectionViewController.MenuButton.QuickPlay/GameBrowser`.
-- **Lobby-Zustände:** `LobbySetupViewController.SetLobbyState`: `GameStarting` = Host ohne Start, Unready nicht klickbar (Lobby-Countdown); `LobbyCountdown` = Unready möglich (Warten auf Downloads). `_startGameReadyButton` dient als Anker für die XC-Leiste.
-- **Spiel-Symbole** (BSML `#Name`): `ArcVisibilityIcon`, `RandomIcon`, `GlobalIcon`, `LockIcon` (in den Spiel-Assets gefunden).
-- **Addressables:** Gong `Assets/Audio/SFX/Multiplayer/MultiplayerLobbyGong.wav` (`Addressables.LoadAssetAsync<AudioClip>`, `Unity.Addressables`/`Unity.ResourceManager`). Das Prefab `Assets/Prefabs/Effects/MultiplayerIntroCountdown.prefab` hat in 1.40.8 keine eigene Logik mehr (Texte mit Skalierung/Alpha 0, gesteuert von einer Timeline der Multiplayer-Szene, die Stimme ist Teil der Szene) und bleibt allein unsichtbar; XC zeichnet „READY!/SET!/GO!" deshalb selbst (BSML-FloatingScreen, ein TextMeshPro mit Standardmaterial wird vom Bloom des Spiels verschluckt). **Genutzt:** `LobbySounds`, `IntroCountdown`. Verified 1.40.8.
+## H8c Lobby Extensions (Browser, Quick Play, Countdown)
+- **Server Browser:** `GameServerBrowserViewController` (in 1.40.8 only serialized fields remain, no logic): `_gameServersListTableView` (`GameServersListTableView.SetData(IEnumerable<INetworkPlayer>, bool)`, `joinButtonPressedEvent`), `_mainLoadingControl`/`_smallLoadingControl` (`LoadingControl.ShowLoading/ShowText/Hide`, `didPressRefreshButtonEvent`), `_createServerButton`, `_filterServersButton`, `_filterText`. Rows read `INetworkPlayer.userName`, `currentPartySize`, `configuration.maxPlayerCount`, `selectionMask` (`GameServerListTableCell.SetData`). The list tracks selection by reference → update entries in place instead of replacing them. An unlocalized text element ("!Not Defined!") is hidden. **Used in:** `Ui/ServerBrowserPresenter`, `Ui/XcBrowserEntry`.
+- **Quick Play:** `JoinQuickPlayViewController.Setup(QuickPlaySetupData, MultiplayerModeSettings)`, `didFinishEvent(bool)`, `multiplayerModeSettings.quickPlayBeatmapDifficulty`; `_beatmapDifficultyDropdown.includeAllDifficulties` (set before showing for the first time) and `_songPacksDropdown` (row hidden). Mode buttons: `MultiplayerModeSelectionViewController.MenuButton.QuickPlay/GameBrowser`.
+- **Lobby States:** `LobbySetupViewController.SetLobbyState`: `GameStarting` = host cannot start, unready not clickable (lobby countdown); `LobbyCountdown` = unready allowed (waiting for downloads). `_startGameReadyButton` serves as the anchor for the XC bar.
+- **Game Icons** (BSML `#Name`): `ArcVisibilityIcon`, `RandomIcon`, `GlobalIcon`, `LockIcon` (found in the game assets).
+- **Addressables:** Gong `Assets/Audio/SFX/Multiplayer/MultiplayerLobbyGong.wav` (`Addressables.LoadAssetAsync<AudioClip>`, `Unity.Addressables`/`Unity.ResourceManager`). The prefab `Assets/Prefabs/Effects/MultiplayerIntroCountdown.prefab` no longer has its own logic in 1.40.8 (texts have scale/alpha 0, driven by a Multiplayer scene timeline; the voice is part of the scene) and stays invisible on its own; therefore XC draws "READY!/SET!/GO!" itself (BSML FloatingScreen, since a TextMeshPro with the default material gets washed out by the game's bloom). **Used in:** `LobbySounds`, `IntroCountdown`. Verified 1.40.8.
 
-## H8d Hauptmenü, Pause, Rangliste, BetterSongSearch
-- **Online-Knopf:** `MainFlowCoordinator.HandleMainMenuViewControllerDidFinish(MainMenuViewController, MainMenuViewController.MenuButton)` (privat), `MenuButton.Multiplayer` = „Online“. Prefix öffnet XC Multiplayer über `IXcPages.OpenFromMainMenu`. **Genutzt:** `Patches/OnlineButtonPatch`.
-- **Pause:** `PauseController.Pause()` ist der einzige Einstieg (Pause-Knopf, Fokusverlust, Start pausiert). Prefix überspringt ihn in Multiplayer-Runden; „Menu" ruft `IReturnToMenuController.ReturnToMenu()`. **Genutzt:** `Patches/PausePatch`, `Gameplay/MultiplayerPauseMenu`.
-- **Rangliste:** `PlatformLeaderboardViewController.SetData(in BeatmapKey)` (rechter Bildschirm der Lobby, wie in der Solo-Auswahl). **Genutzt:** `Ui/XcLobbyFlowCoordinator.ShowRightScreen`.
-- **BetterSongSearch 0.8.1** (optional, Reflection + direktes Harmony, interne Typen): `BetterSongSearch.UI.Manager.ShowFlow(bool)` öffnet BSS auf dem jüngsten FlowCoordinator und kehrt dorthin zurück. In der XC-Lobby: Prefix auf `SelectedSongView.PlaySong(SongSearchSong)` (schließt BSS über `BSSFlowCoordinator.Close(bool, bool)`, meldet `SongSearchSong.GetCustomLevelIdString()`; bei frisch geladenen Songs läuft erst BSS' eigenes Neuladen, das `PlaySong` danach erneut aufruft), Postfix auf `SelectedSongView.SetIsDownloaded(bool, bool)` benennt `playButton` in „Select“ um. Vorauswahl im Song-Browser: `LevelSelectionFlowCoordinator.State(All, SongCore.Loader.CustomLevelsPack, BeatmapKey, level)`. **Genutzt:** `ModAdapters/BetterSongSearchAdapter`, `Ui/XcLevelSelectionFlowCoordinator.Open`. Verified 1.40.8.
+## H8d Main Menu, Pause, Leaderboard, BetterSongSearch
+- **Online button:** `MainFlowCoordinator.HandleMainMenuViewControllerDidFinish(MainMenuViewController, MainMenuViewController.MenuButton)` (private), `MenuButton.Multiplayer` = "Online". Prefix opens XC Multiplayer via `IXcPages.OpenFromMainMenu`. **Used in:** `Patches/OnlineButtonPatch`.
+- **Pause:** `PauseController.Pause()` is the sole entry point (pause button, focus loss, start paused). Prefix skips it during multiplayer rounds; "Menu" calls `IReturnToMenuController.ReturnToMenu()`. **Used in:** `Patches/PausePatch`, `Gameplay/MultiplayerPauseMenu`.
+- **Leaderboard:** `PlatformLeaderboardViewController.SetData(in BeatmapKey)` (right screen of the lobby, same as in solo selection). **Used in:** `Ui/XcLobbyFlowCoordinator.ShowRightScreen`.
+- **BetterSongSearch 0.8.1** (optional, reflection + direct Harmony, internal types): `BetterSongSearch.UI.Manager.ShowFlow(bool)` opens BSS on top of the most recent FlowCoordinator and returns to it. In the XC lobby: prefix on `SelectedSongView.PlaySong(SongSearchSong)` (closes BSS via `BSSFlowCoordinator.Close(bool, bool)`, reports `SongSearchSong.GetCustomLevelIdString()`; for freshly downloaded songs, BSS's own reload runs first and calls `PlaySong` again afterward), postfix on `SelectedSongView.SetIsDownloaded(bool, bool)` renames `playButton` to "Select". Pre-selection in the song browser: `LevelSelectionFlowCoordinator.State(All, SongCore.Loader.CustomLevelsPack, BeatmapKey, level)`. **Used in:** `ModAdapters/BetterSongSearchAdapter`, `Ui/XcLevelSelectionFlowCoordinator.Open`. Verified 1.40.8.
 
-## H8e Lobby-Karte, Schwierigkeit, Counters+
-- **Level-Daten ohne Laden:** `BeatmapLevel.GetDifficultyBeatmapData(BeatmapCharacteristicSO, BeatmapDifficulty)` → `BeatmapBasicData` (`notesCount`, `obstaclesCount`, `bombsCount`, `noteJumpMovementSpeed` (OST: 0 → `BeatmapDifficulty.DefaultNoteJumpMovementSpeed()`), `noteJumpStartBeatOffset`, `mappers`), `GetDifficulties(characteristic)`, `songDuration`, `beatsPerMinute`, `previewMediaData.GetCoverSpriteAsync()`. **Genutzt:** `LevelInfoSource`.
-- **Lobby-Anker:** `LobbySetupViewController._modifiersSelectionView` (`EditableModifiersSelectionView`) und `_startGameReadyButton`: XC-Elemente werden dazwischen bzw. darunter positioniert (eigene Objekte mit `LayoutElement.ignoreLayout`, das Original-Layout bleibt unberührt). Spielerliste: Zellen haben Rich Text aus, XC schaltet ihn nach `SetData` ein (Ping-Farbe).
-- **Segmente:** `HMUI.TextSegmentedControl` (Assembly `SegmentedControl.dll`, über BSML `text-segments`), `SetTexts`, `SelectCellWithNumber`.
-- **Counters+ 2.3.11** (für 1.40.0, Repo NuggoDEV/CountersPlus; optional): eigener Zähler über das Manifest-Feature `CountersPlus.CustomCounter` (`CounterLocation`, `ConfigDefaults`) und `CountersPlus.Counters.Custom.BasicCustomCounter` (`CounterInit`/`CounterDestroy`, `CanvasUtility.CreateTextFromSettings(Settings)`). Counters+ ist gegen net48 gebaut (`ResolveAssemblyReferenceIgnoreTargetFrameworkAttributeVersionMismatch`). Die Datei wird nur kompiliert, wenn `Plugins/Counters+.dll` beim Bauen vorhanden ist. **Genutzt:** `ModAdapters/CountersPlusLiveCounter`. Verified 1.40.8.
+## H8e Lobby Card, Difficulty, Counters+
+- **Level metadata without loading:** `BeatmapLevel.GetDifficultyBeatmapData(BeatmapCharacteristicSO, BeatmapDifficulty)` → `BeatmapBasicData` (`notesCount`, `obstaclesCount`, `bombsCount`, `noteJumpMovementSpeed` (OST: 0 → `BeatmapDifficulty.DefaultNoteJumpMovementSpeed()`), `noteJumpStartBeatOffset`, `mappers`), `GetDifficulties(characteristic)`, `songDuration`, `beatsPerMinute`, `previewMediaData.GetCoverSpriteAsync()`. **Used in:** `LevelInfoSource`.
+- **Lobby anchors:** `LobbySetupViewController._modifiersSelectionView` (`EditableModifiersSelectionView`) and `_startGameReadyButton`: XC elements are positioned between or below them (separate objects with `LayoutElement.ignoreLayout`, leaving the original layout untouched). Player list: cells have Rich Text disabled; XC enables it after `SetData` (for ping colors).
+- **Segments:** `HMUI.TextSegmentedControl` (assembly `SegmentedControl.dll`, via BSML `text-segments`), `SetTexts`, `SelectCellWithNumber`.
+- **Counters+ 2.3.11** (for 1.40.0, repo NuggoDEV/CountersPlus; optional): custom counter via the manifest feature `CountersPlus.CustomCounter` (`CounterLocation`, `ConfigDefaults`) and `CountersPlus.Counters.Custom.BasicCustomCounter` (`CounterInit`/`CounterDestroy`, `CanvasUtility.CreateTextFromSettings(Settings)`). Counters+ targets net48 (`ResolveAssemblyReferenceIgnoreTargetFrameworkAttributeVersionMismatch`). The file is only compiled if `Plugins/Counters+.dll` is present at build time. **Used in:** `ModAdapters/CountersPlusLiveCounter`. Verified 1.40.8.
 
-## H6b Noten-Ereignisse (#3 Stufe B)
-- `BeatmapObjectManager.noteWasCutEvent` (`NoteWasCutDelegate(NoteController, in NoteCutInfo)`, `NoteCutInfo.allIsOK`), `noteWasMissedEvent`, `noteWasSpawnedEvent`, `noteWasDespawnedEvent`; `NoteData.time` (Sekunden), `lineIndex`, `noteLineLayer`, `colorType`, `gameplayType` (Bomb). `NoteController.Dissolve(float)` lässt eine Note beim Zuschauer verschwinden. **Genutzt:** `NoteEventSource`, `NoteReplay`. Verified 1.40.8.
-- SongCore: Ordner eines Custom-Levels über `Loader.CustomLevelLoader._loadedBeatmapSaveData[levelId].customLevelFolderInfo.folderPath` (privat, FieldAccessor). **Genutzt:** `SongCoreLibrary.FolderOf` (Map-Weitergabe).
+## H6b Note Events (#3 Stage B)
+- `BeatmapObjectManager.noteWasCutEvent` (`NoteWasCutDelegate(NoteController, in NoteCutInfo)`, `NoteCutInfo.allIsOK`), `noteWasMissedEvent`, `noteWasSpawnedEvent`, `noteWasDespawnedEvent`; `NoteData.time` (seconds), `lineIndex`, `noteLineLayer`, `colorType`, `gameplayType` (Bomb). `NoteController.Dissolve(float)` makes a note vanish for the spectator. **Used in:** `NoteEventSource`, `NoteReplay`. Verified 1.40.8.
+- SongCore: folder of a custom level via `Loader.CustomLevelLoader._loadedBeatmapSaveData[levelId].customLevelFolderInfo.folderPath` (private, FieldAccessor). **Used in:** `SongCoreLibrary.FolderOf` (map sharing).
 
-## H6c Level auf den Bahnen der anderen
-- `IReadonlyBeatmapData.GetBeatmapDataItems<NoteData>(0)` / `<ObstacleData>(0)` (Noten, Bomben, Wände: `time`, `duration`, `lineIndex`, `lineLayer`, `width`, `height`), `NoteCutDirectionExtensions.RotationAngle` + `NoteData.cutDirectionAngleOffset`, `AudioTimeSyncController.songTime`, `ColorManager.ColorForType(ColorType)` / `obstaclesColor`. **Genutzt:** `LaneNoteSource`.
-- Noten-Modelle: das Original hat eigene Prefabs für andere Spieler (`MultiplayerConnectedPlayerInstaller._multiplayerGameNoteControllerPrefab` usw.), die aber nur in der Multiplayer-Szene existieren. XC kopiert deshalb beim ersten lokalen Sprung (`BeatmapObjectManager.noteDidStartJumpEvent`) Mesh, Materialien und Property-Block aller `MeshRenderer` unter `NoteController.noteTransform`; Pfeil/Punkt aus `ColorNoteVisuals._arrowMeshRenderers` / `_circleMeshRenderers` (privat), Farbe über `_Color`, `_Cutout` auf 0. Verified 1.40.8.
+## H6c Level on Other Players' Lanes
+- `IReadonlyBeatmapData.GetBeatmapDataItems<NoteData>(0)` / `<ObstacleData>(0)` (notes, bombs, walls: `time`, `duration`, `lineIndex`, `lineLayer`, `width`, `height`), `NoteCutDirectionExtensions.RotationAngle` + `NoteData.cutDirectionAngleOffset`, `AudioTimeSyncController.songTime`, `ColorManager.ColorForType(ColorType)` / `obstaclesColor`. **Used in:** `LaneNoteSource`.
+- Note models: the base game has dedicated prefabs for remote players (`MultiplayerConnectedPlayerInstaller._multiplayerGameNoteControllerPrefab`, etc.), but they only exist in the Multiplayer scene. Therefore XC copies the mesh, materials, and property block of all `MeshRenderer`s under `NoteController.noteTransform` on the first local note jump (`BeatmapObjectManager.noteDidStartJumpEvent`); arrow/dot from `ColorNoteVisuals._arrowMeshRenderers` / `_circleMeshRenderers` (private), color via `_Color`, `_Cutout` set to 0. Verified 1.40.8.
 
-## H8f Säbel der anderen
-- `SaberModelContainer._saberModelControllerPrefab` und `._saber` (privat) der lokalen Säbel; Instanz über den Level-`DiContainer` (`ColorManager` wird injiziert), `SaberModelController.InitColor(SaberType)`, Leuchtspur über `SaberModelController._saberTrail` (privat) → `SaberTrail.Setup(Color, IBladeMovementData)` mit eigenem `SaberMovementData.AddNewData(top, bottom, TimeHelper.time)` pro Frame; Klingenpunkte aus `Saber._saberBladeTopTransform` / `_saberBladeBottomTransform`. Säbel-Mods, die das Prefab ersetzen, gelten damit auch für die anderen. **Genutzt:** `SaberModels`. Zuschauer blenden nur Säbel unter einem `Saber` aus (`SpectatorView`). Verified 1.40.8.
-- Zufalls-Avatar für Spieler ohne Avatar-Daten: `IAvatarSystem.__GetRandomizedMultiplayerAvatarsData()` mit `UnityEngine.Random.InitState(Seed aus dem Namen)` (Zustand wird danach wiederhergestellt), damit alle Clients denselben sehen. **Genutzt:** `VanillaAvatars.CreateRandomLookAsync`.
+## H8f Other Players' Sabers
+- `SaberModelContainer._saberModelControllerPrefab` and `._saber` (private) of the local sabers; instantiated through the level `DiContainer` (`ColorManager` is injected), `SaberModelController.InitColor(SaberType)`, trail via `SaberModelController._saberTrail` (private) → `SaberTrail.Setup(Color, IBladeMovementData)` with a per-saber `SaberMovementData.AddNewData(top, bottom, TimeHelper.time)` each frame; blade endpoints from `Saber._saberBladeTopTransform` / `_saberBladeBottomTransform`. Saber mods that replace the prefab thus automatically apply to other players as well. **Used in:** `SaberModels`. Spectators only hide sabers parented under a `Saber` (`SpectatorView`). Verified 1.40.8.
+- Random avatar for players without avatar data: `IAvatarSystem.__GetRandomizedMultiplayerAvatarsData()` with `UnityEngine.Random.InitState(seed from name)` (restoring RNG state afterward) so all clients see the same look. **Used in:** `VanillaAvatars.CreateRandomLookAsync`.
 
-## H8b Zuschauen (#3)
-- Eigene Säbel ausblenden: `SaberModelController` (Main) → `gameObject.SetActive(false)` (Modell + Trail), die `Saber`-Logik bleibt aktiv. Noten weg über den Zen-Modus (`GameplayModifiers.zenMode`). **Genutzt:** `Game/V1_40_8/SpectatorView`. Verified 1.40.8.
+## H8b Spectating (#3)
+- Hide own sabers: `SaberModelController` (Main) → `gameObject.SetActive(false)` (model + trail), while `Saber` logic remains active. Notes hidden via Zen Mode (`GameplayModifiers.zenMode`). **Used in:** `Game/V1_40_8/SpectatorView`. Verified 1.40.8.
 
-## Fremd-Mods (Soft-Disable, #5)
-| Mod | Ziel | Art | Verified |
+## Third-Party Mods (Soft-Disable, #5)
+| Mod | Target | Method | Verified |
 |---|---|---|---|
-| IntroSkip 4.0.6 | `IntroSkip.Installers.IntroSkipGameInstaller.InstallBindings()` (internal) | Harmony-Prefix per Name (Affinity unmöglich ohne `typeof`), `XC.Multiplayer/Game/V1_40_8/ModAdapters/IntroSkipAdapter`. Fehlt der Typ, bleibt der Adapter aus und der Server blockiert wie gehabt | 1.40.8 |
+| IntroSkip 4.0.6 | `IntroSkip.Installers.IntroSkipGameInstaller.InstallBindings()` (internal) | Harmony prefix by name (Affinity impossible without `typeof`), `XC.Multiplayer/Game/V1_40_8/ModAdapters/IntroSkipAdapter`. If the type is missing, the adapter stays inactive and the server blocks as usual | 1.40.8 |
 
-## H9 Spieler-Identität
-- **Genutzt:** `XC.Multiplayer/Game/V1_40_8/PlatformUserSource` (hinter `IPlatformUserSource`, Name und Plattform-ID im Hello; `[InjectOptional]` im App-Container funktioniert).
+## H9 Player Identity
+- **Used in:** `XC.Multiplayer/Game/V1_40_8/PlatformUserSource` (behind `IPlatformUserSource`, sends name and platform ID in Hello; `[InjectOptional]` works in the App container).
 - `IPlatformUserModel` (**PlatformUserModel.dll**): `Task<UserInfo> GetUserInfo(CancellationToken)`. `UserInfo`: `platform` (`Test, Steam, Oculus, PS4, PS5`), `platformUserId`, `userName`.
 
 ## H10 Pause
-- `PauseController`: Events `didPauseEvent`, `didStartToResumeEvent`, `didResumeEvent`, `didReturnToMenuEvent`, `event Action<Action<bool>> canPauseEvent`.
+- `PauseController`: events `didPauseEvent`, `didStartToResumeEvent`, `didResumeEvent`, `didReturnToMenuEvent`, `event Action<Action<bool>> canPauseEvent`.
 - `IGamePause`: `isPaused`, `didPauseEvent`, `willResumeEvent`, `didResumeEvent`.
-- **Genutzt (`PausePatch`):** Prefix auf `PauseController.Pause()` ersetzt im Multiplayer den Körper ohne `IGamePause.Pause` (stoppt Song/Audio/Score) und ohne `BeatmapObjectManager.Hide/PauseAllBeatmapObjects`: setzt `_pauseChangedStateTime` und `_paused` (privat), `SaberManager.disableSabers = true`, `PauseMenuManager.ShowMenu()`. *Continue* läuft über die Original-Handler (`IGamePause.WillResume/Resume` sind dann No-ops, `didResumeEvent` feuert). Restart: `PauseMenuManager._restartButton` (privat) wird in einem Postfix auf `PauseMenuManager.Start` ausgeblendet, ein Prefix auf `PauseMenuManager.RestartButtonPressed` (privat, auch Taste R) blockiert. Verified 1.40.8.
-- Songzeit vs. Audio: `AudioTimeSyncController.songTime = Audiozeit − (songTimeOffset + _audioLatency)` (privat, Latenz-Kalibrierung aus den Einstellungen). **Genutzt:** `SongStartGate.DriftSec`.
+- **Used in (`PausePatch`):** Prefix on `PauseController.Pause()` replaces the body in multiplayer without `IGamePause.Pause` (which stops song/audio/score) and without `BeatmapObjectManager.Hide/PauseAllBeatmapObjects`: sets `_pauseChangedStateTime` and `_paused` (private), `SaberManager.disableSabers = true`, `PauseMenuManager.ShowMenu()`. *Continue* runs through the original handlers (`IGamePause.WillResume/Resume` are then no-ops, `didResumeEvent` fires). Restart: `PauseMenuManager._restartButton` (private) is hidden in a postfix on `PauseMenuManager.Start`, and a prefix on `PauseMenuManager.RestartButtonPressed` (private, also blocks the R key) blocks it. Verified 1.40.8.
+- Song time vs. audio: `AudioTimeSyncController.songTime = audioTime − (songTimeOffset + _audioLatency)` (private, audio latency calibration from settings). **Used in:** `SongStartGate.DriftSec`.
 
-## H11 Score-Upload (E4)
-- `SiraUtil.Submissions.Submission` (gebunden bei `Location.Player`): `Ticket DisableScoreSubmission(string source, string? subsource = null)`, `Remove(Ticket)`. Kein „Prolong"-API in 3.2.1.
+## H11 Score Submission (E4)
+- `SiraUtil.Submissions.Submission` (bound at `Location.Player`): `Ticket DisableScoreSubmission(string source, string? subsource = null)`, `Remove(Ticket)`. No "Prolong" API in 3.2.1.
 
-## Mod-Infrastruktur
-| Member | Assembly | Genutzt | Verified |
+## Mod Infrastructure
+| Member | Assembly | Used in | Verified |
 |---|---|---|---|
-| `[IPA.Plugin(RuntimeOptions.SingleStartInit)]`, `[IPA.Init]`, Logger `IPA.Logging.Logger` | IPA.Loader | `XC.Core/Plugin`, `XC.Sample/Plugin` | BSIPA 4.3.6 |
+| `[IPA.Plugin(RuntimeOptions.SingleStartInit)]`, `[IPA.Init]`, logger `IPA.Logging.Logger` | IPA.Loader | `XC.Core/Plugin`, `XC.Sample/Plugin` | BSIPA 4.3.6 |
 | `IPA.Loader.PluginManager.EnabledPlugins`, `PluginMetadata.Id`, `.Assembly`, `.HVersion` | IPA.Loader | `ModuleRegistry` | BSIPA 4.3.6 |
-| `IPA.Utilities.UnityGame.UserDataPath` | IPA.Loader | `Plugin` (Config-Pfad) | BSIPA 4.3.6 |
+| `IPA.Utilities.UnityGame.UserDataPath` | IPA.Loader | `Plugin` (config path) | BSIPA 4.3.6 |
 | `SiraUtil.Zenject.Zenjector`: `Install<T>(Location, params object[])`, `Install(Location, Action<DiContainer>)`, `UseLogger(Logger?)`. `Location`: `App, Menu, StandardPlayer, …, Player, Singleplayer` | SiraUtil | `XC.Core/Plugin`, `ModuleRegistry` | 3.2.1 |
-| `SiraUtil.Affinity`: `IAffinity`, `AffinityPatch(Type, string?, …)`, `AffinityPrefix`/`AffinityPostfix`. Patch-Klasse als `IAffinity` binden (`BindInterfacesTo<T>()`) | SiraUtil | `SongStartPatch`, `OnlineButtonPatch`, `ServerPlayerListPatch`, `PausePatch` | 3.2.1 |
+| `SiraUtil.Affinity`: `IAffinity`, `AffinityPatch(Type, string?, …)`, `AffinityPrefix`/`AffinityPostfix`. Bind patch class as `IAffinity` (`BindInterfacesTo<T>()`) | SiraUtil | `SongStartPatch`, `OnlineButtonPatch`, `ServerPlayerListPatch`, `PausePatch` | 3.2.1 |
 | `SiraUtil.Logging.SiraLog`: `Info/Warn/Error/Debug(object)` | SiraUtil | `XC.Multiplayer`, `XC.Sample` | 3.2.1 |
 | `Zenject.InstallerBase.InstallBindings()`, `DiContainer.Instantiate(Type)` | Zenject | `ModuleRegistry.RunInstaller` | 1.40.8 |

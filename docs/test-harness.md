@@ -1,90 +1,90 @@
-# Test-Harness (automatische Spieltests)
+# Test Harness (Automated In-Game Tests)
 
-> **Nur für die Entwicklung.** `XC.TestHarness.dll` niemals an Spieler ausliefern.
+> **Development only.** Never ship `XC.TestHarness.dll` to players.
 
-Damit lassen sich Spieltests ohne Menschen ausführen, z. B. durch Claude Code auf dem Homelab.
+This harness enables running in-game tests unattended, e.g., via Claude Code on the homelab.
 
-## Aufbau
+## Architecture
 ```
-tools/harness/xcharness.py  ──schreibt──►  <Spiel>/UserData/XC.TestHarness/commands/<id>.json
-         ▲                                              │  (Plugin pollt alle 100 ms, Unity-Hauptthread)
-         └──────────liest──────────  results/<id>.json ◄┘
-                                     screenshots/*.png, Logs/_latest.log
+tools/harness/xcharness.py  ──writes──►  <Game>/UserData/XC.TestHarness/commands/<id>.json
+         ▲                                              │  (Plugin polls every 100 ms, Unity main thread)
+         └──────────reads───────────  results/<id>.json ◄┘
+                                      screenshots/*.png, Logs/_latest.log
 ```
-- **Plugin** `tools/XC.TestHarness` (BSIPA, net472): führt Befehle aus und kennt die aktiven Zenject-Kontexte (`menu`, `gameplay`).
-- **Runner** `tools/harness/xcharness.py` (Python, nur Standardbibliothek): startet bei Bedarf Steam und das Spiel im Sealskin-Container, arbeitet Szenarien ab und legt Berichte unter `/home/CodeProjects/test-runs/<zeit>-<name>/` ab (`report.json`, `game.log`, Screenshots).
-- UI-Aktionen warten automatisch, bis keine Menü-Animation mehr läuft (Antwort `busy`, der Runner wiederholt). Ein Mensch kann während einer Animation nicht klicken, und HMUI ignoriert dann manche Aktionen.
-- Dateibasiert statt Netzwerk: Der Spielordner ist ein Volume des Containers, es wird kein Port gebraucht.
+- **Plugin** `tools/XC.TestHarness` (BSIPA, net472): executes commands and tracks active Zenject contexts (`menu`, `gameplay`).
+- **Runner** `tools/harness/xcharness.py` (Python, standard library only): starts Steam and the game in the Sealskin container if needed, executes scenarios, and writes reports to `/home/CodeProjects/test-runs/<timestamp>-<name>/` (`report.json`, `game.log`, screenshots).
+- UI actions automatically wait until no menu animation is running (response `busy`, runner retries). A human cannot click during an animation, and HMUI ignores certain actions while transitioning.
+- File-based instead of networked: the game folder is mounted as a container volume, so no port is needed.
 
-## Befehle (Plugin)
-| Aktion | Argumente | Ergebnis |
+## Commands (Plugin)
+| Action | Arguments | Result |
 |---|---|---|
-| `state` | – | `contexts`, aktive `flow`-Coordinators, sichtbare `buttons`, `toggles` (`label`, `on`), `texts`, `lastLevelResult` |
-| `click` | `text`, optional `index` | klickt den sichtbaren Button mit genau diesem Text (Groß/klein egal). Symbol-Knöpfe ohne Text heißen `hint:<Tooltip>`; `text` `hint:Anfang` trifft den Tooltip-Anfang |
-| `toggle` | `label`, `value` | setzt den sichtbaren Schalter, dessen Beschriftung mit `label` beginnt |
-| `screenshot` | `file`, optional `yaw`/`pitch` (Grad) | PNG unter `screenshots/` (Unity `ScreenCapture`); mit `yaw`/`pitch` wird die Kamera für ein Bild gedreht (Seitenblick auf Avatare und Bahnen) |
-| `log` | `text` | schreibt `[MARK] text` ins Spiel-Log |
-| `pause` | – | pausiert das laufende Level (`PauseController.Pause()`) |
-| `set-string` | `label`, `value` | füllt ein BSML-Textfeld wie über die Tastatur |
-| `select-cell` | `text` | wählt die Listenzeile, deren Text `text` enthält (scrollt in BSML-Listen dorthin) |
-| `set-input` | `value` | schreibt in das sichtbare Spiel-Eingabefeld (z. B. Original-Code-Eingabe) und löst die Änderung aus |
-| `select-level` | `levelId` | wählt ein Level im sichtbaren Original-Song-Browser |
-| `click-cell-button` | `text`, `field` | klickt in der sichtbaren Tabellenzeile mit `text` den Knopf im privaten Feld `field` (z. B. `_useBeatmapButton` der Original-Spielerliste) |
-| `avatar-look` | – | eigenes Avatar-Aussehen des Spiels als `hash:hex;…` (asynchron: erst `ready=false`, dann der Wert) |
-| `set-setting` | `label`, `value` | setzt eine BSML-Listen- oder Zahlen-Einstellung über ihre Beschriftung (`"Round robin"`, `"2"`) |
-| `select-segment` | `text` | wählt das Segment mit diesem Text (z. B. Schwierigkeits-Tabs) wie ein Klick |
-| `back` | – | drückt den Zurück-Knopf (Handler des aktiven FlowCoordinators) |
-| `start-level` | `levelId`, `characteristic` (Standard), `difficulty` (Normal), `startTimeSec`, `noFail` (true) | startet ein Solo-Level wie die Song-Auswahl (game-hooks H2); das Ergebnis landet in `state.lastLevelResult` |
+| `state` | – | `contexts`, active `flow` coordinators, visible `buttons`, `toggles` (`label`, `on`), `texts`, `lastLevelResult` |
+| `click` | `text`, optional `index` | clicks the visible button with this exact text (case-insensitive). Icon buttons without text are named `hint:<tooltip>`; `text` `hint:Prefix` matches the start of the tooltip |
+| `toggle` | `label`, `value` | sets the visible toggle whose label starts with `label` |
+| `screenshot` | `file`, optional `yaw`/`pitch` (degrees) | saves a PNG under `screenshots/` (Unity `ScreenCapture`); with `yaw`/`pitch`, rotates the camera for one frame (side view of avatars and lanes) |
+| `log` | `text` | writes `[MARK] text` to the game log |
+| `pause` | – | pauses the running level (`PauseController.Pause()`) |
+| `set-string` | `label`, `value` | fills a BSML text field as if typed via the keyboard |
+| `select-cell` | `text` | selects the list row whose text contains `text` (scrolls to it in BSML lists) |
+| `set-input` | `value` | writes into the visible native game input field (e.g., vanilla server code entry) and triggers the change event |
+| `select-level` | `levelId` | selects a level in the visible vanilla song browser |
+| `click-cell-button` | `text`, `field` | clicks the button in private field `field` inside the visible table row matching `text` (e.g., `_useBeatmapButton` in the vanilla player list) |
+| `avatar-look` | – | returns the local game avatar look as `hash:hex;…` (asynchronous: initially `ready=false`, then the value) |
+| `set-setting` | `label`, `value` | sets a BSML list or numeric setting by its label (`"Round robin"`, `"2"`) |
+| `select-segment` | `text` | selects the segment with this text (e.g., difficulty tabs) just like a click |
+| `back` | – | presses the Back button (invokes the active FlowCoordinator's handler) |
+| `start-level` | `levelId`, `characteristic` (Standard), `difficulty` (Normal), `startTimeSec`, `noFail` (true) | launches a solo level just like song selection (game-hooks H2); the result is stored in `state.lastLevelResult` |
 
-## Szenarien
-JSON-Dateien unter `tools/harness/scenarios/`. Schritte:
-| Schritt | Bedeutung |
+## Scenarios
+JSON files under `tools/harness/scenarios/`. Steps:
+| Step | Meaning |
 |---|---|
-| `{"do": "<aktion>", …args}` | Befehl ausführen (`name` = Beschriftung im Bericht) |
-| `{"expect": {…}, "timeout": s}` | `state` abfragen, bis alles passt: `context`, `buttons_contain`, `texts_contain`, `texts_match` (Regex), `texts_not_contain`, `flow_contains` (aktiver FlowCoordinator), `top_contains` (oberste Ansicht eines Flows), `toggle {label,on}`, `level_result {…}` |
-| `{"expect_log": "regex", "timeout": s}` | wartet auf eine Log-Zeile **nach** der letzten Markierung |
-| `{"mark_log": true}` | setzt die Log-Markierung auf „jetzt" |
-| `{"expect_no_errors": true}` | keine `ERROR`/`CRITICAL`-Einträge seit der Markierung, die XC betreffen (XC-Logquelle oder XC im Stacktrace); Fehler anderer Mods zählen nicht |
-| `{"capture": {"regex": "…(x)…", "var": "name"}}` | wartet auf einen sichtbaren Text (mit `"source": "log"`: auf eine Zeile im Spiel-Log, letzte gewinnt) und speichert Gruppe 1 als `${name}` |
-| `{"spawn_bots": {"room": "${code}", "count": 2, "song_sec": 60}}` | startet `XC.FakeClient`-Bots gegen den Dev-Server (`xc-server-dev`), Log `bots-<name>.log` |
-| `{"expect_bot_log": "regex"}` | wartet auf eine Zeile im Bot-Log |
-| `{"capture_bot_log": {"bots": "Host", "regex": "…(x)…", "var": "code"}}` | liest einen Wert aus dem Bot-Log (z. B. den Raum-Code, wenn ein Bot Host ist) |
-| `{"make_shared_test_map": {"key": "43a1f", "var": "hash", "zip_var": "zip"}}` | baut aus einer BeatSaver-Map eine mit neuem Hash (nicht auf BeatSaver) als Zip und entfernt ältere geteilte Kopien im Spiel; Mod-Anforderungen werden auf die erlaubten gekürzt (`"requirements": [...]` setzt sie explizit), jeder Lauf bekommt einen neuen Hash |
-| `{"download_map": {"key": "43a1f", "var": "mapzip"}}` | lädt ein BeatSaver-Zip für Bots (`--note-map`) |
-| `{"delete_custom_level": "43a1f"}` | löscht `CustomLevels/<key> (…)` im Testspiel (nur BeatSaver-Keys) |
-| `{"sleep": s}` / `{"restart": true}` | warten / Spiel neu starten |
-| `"optional": true` (an jedem Schritt) | Fehler wird als `SKIP` gemeldet statt abzubrechen (z. B. *Download*, wenn der Song schon da ist) |
+| `{"do": "<action>", …args}` | execute command (`name` = label in the report) |
+| `{"expect": {…}, "timeout": s}` | poll `state` until all conditions match: `context`, `buttons_contain`, `texts_contain`, `texts_match` (regex), `texts_not_contain`, `flow_contains` (active FlowCoordinator), `top_contains` (top view controller of a flow), `toggle {label,on}`, `level_result {…}` |
+| `{"expect_log": "regex", "timeout": s}` | waits for a log line **after** the last marker |
+| `{"mark_log": true}` | sets the log marker to "now" |
+| `{"expect_no_errors": true}` | asserts no `ERROR`/`CRITICAL` entries since the marker involving XC (XC log source or XC in stack trace); errors from other mods do not count |
+| `{"capture": {"regex": "…(x)…", "var": "name"}}` | waits for visible text (with `"source": "log"`: a line in the game log, last match wins) and saves capture group 1 as `${name}` |
+| `{"spawn_bots": {"room": "${code}", "count": 2, "song_sec": 60}}` | starts `XC.FakeClient` bots against the dev server (`xc-server-dev`), log `bots-<name>.log` |
+| `{"expect_bot_log": "regex"}` | waits for a line in the bot log |
+| `{"capture_bot_log": {"bots": "Host", "regex": "…(x)…", "var": "code"}}` | reads a value from the bot log (e.g., the room code when a bot is host) |
+| `{"make_shared_test_map": {"key": "43a1f", "var": "hash", "zip_var": "zip"}}` | builds a zip from a BeatSaver map with a brand-new hash (not on BeatSaver) and removes older shared copies in the game; mod requirements are trimmed to allowed ones (`"requirements": [...]` sets them explicitly), and every run gets a fresh hash |
+| `{"download_map": {"key": "43a1f", "var": "mapzip"}}` | downloads a BeatSaver zip for bots (`--note-map`) |
+| `{"delete_custom_level": "43a1f"}` | deletes `CustomLevels/<key> (…)` in the test game (BeatSaver keys only) |
+| `{"sleep": s}` / `{"restart": true}` | wait / restart the game |
+| `"optional": true` (on any step) | failures are reported as `SKIP` instead of aborting (e.g., *Download* when the song is already installed) |
 
-## Benutzen
+## Usage
 ```bash
-python3 tools/harness/xcharness.py run tools/harness/scenarios/*.json --restart   # komplette Regression (~5 min)
+python3 tools/harness/xcharness.py run tools/harness/scenarios/*.json --restart   # full regression (~5 min)
 python3 tools/harness/xcharness.py run tools/harness/scenarios/module-toggle.json --restart
 python3 tools/harness/xcharness.py cmd state
 python3 tools/harness/xcharness.py cmd click text=XC
 python3 tools/harness/xcharness.py restart
 python3 tools/harness/xcharness.py stop
 ```
-Voraussetzungen: Sealskin „Gaming Desktop" läuft, Steam ist darin angemeldet (der Runner startet Steam selbst, ein neuer QR-Login braucht aber einen Menschen). Spiel-Plugins werden per `dotnet build` direkt in den Spielordner des Containers gebaut (siehe AGENTS.md 4.2b).
+Prerequisites: Sealskin "Gaming Desktop" is running and Steam is signed in inside it (the runner starts Steam itself, though a fresh QR login requires a human). Game plugins are built directly into the container's game folder via `dotnet build` (see AGENTS.md 4.2b).
 
-## Szenarien-Übersicht
-| Datei | Prüft | Letzter Lauf |
+## Scenario Overview
+| File | Verifies | Last Run |
 |---|---|---|
-| `mp-rules.json` | #5: Bots melden IntroSkip, Host verbietet es → Bots markiert + nicht ready, Server verweigert Ready; Regel aufheben → Bots wieder ready | ✅ 25.11.2026 |
-| `mp-round.json` | Multiplayer-MVP: Raum erstellen, 2 Bots treten bei, Song wählen, alle bereit, Lobby-Countdown (Zurück gesperrt), READY/SET/GO im Level, synchroner Start (Song gehalten → freigegeben), Level verlassen, Ergebnisse, keine Fehler | ✅ 25.11.2026 |
-| `mp-jump-in.json` | #4 + #6: zwei Bots spielen schon, das Spiel tritt per Code bei, hört die Lobby-Musik an der Rundenposition und steigt mitten im Song ein (Practice-Start, Freigabe an der gemeinsamen Position) | ✅ 25.11.2026 |
-| `mp-avatars.json` | Phase 5: Bots senden Posen und das echte Avatar-Aussehen des Spiels; Original-Avatare erscheinen in Lobby und Level | ✅ 25.11.2026 |
-| `mp-spectate.json` | #3 Stufe A: Bots spielen, das Spiel tritt bei, schaut zu (Avatar vorne-links, keine Noten), schaltet mit *Next* auf den zweiten Spieler | ✅ 25.11.2026 |
-| `mp-introskip.json` | #5 Soft-Disable: Spiel mit installiertem IntroSkip, Host verbietet es → XC neutralisiert IntroSkip, Spieler nicht blockiert, IntroSkip im Level übersprungen | ✅ 25.11.2026 |
-| `mp-suggest.json` | Bot schlägt Song + No Fail vor, Host übernimmt beides über die Original-Spielerliste | ✅ 25.11.2026 |
-| `mp-join-download.json` | Phase 3: Bot ist Host mit echter BeatSaver-Map, Spiel tritt per Code bei, lädt die Map automatisch, spielt die Runde | ✅ 25.11.2026 |
-| `mp-lobby-ui.json` | Lobby-Leiste: Code verdeckt, zeigen, neuer Code, öffentlich; Bot tritt bei, Spiel verlässt den Raum und tritt über den Original-Server-Browser wieder bei | ✅ 25.11.2026 |
-| `mp-sync.json` | Sync mit anderen: Bots hosten Gloom (d7fa, Hard) und schlagen ihre Noten wirklich (Schwünge zur Notenzeit, Notenereignisse); das Spiel spielt mit, Drift wird gemessen, Bahnen mit Noten-Modellen, Seitenblick-Screenshots, Original-Pausenmenü ohne Restart bei laufendem Song | ✅ 25.11.2026 |
-| `mp-quickplay-pool.json` | Quick Play ohne Vorschlag: Server wählt einen Song aus seinem Pool, das Spiel lädt ihn von BeatSaver, Runde startet | ✅ 25.11.2026 |
-| `mp-quickplay.json` | Quick Play: Original-Auswahl (All), Bot tritt demselben Quick-Play-Raum bei und schlägt einen Song vor, alle bereit → Server wählt, wartet auf Maps, Countdown mit Gong, READY/SET/GO, synchroner Start | ✅ 25.11.2026 |
-| `mp-online-button.json` | Knopf „Online“ im Hauptmenü öffnet XC Multiplayer (XC-Einstellungen links), Zurück führt ins Hauptmenü | ✅ 25.11.2026 |
-| `mp-room-options.json` | Raumoptionen: reihum wählen, eigene Schwierigkeit in der Lobby (kein Schwierigkeitswechsel im Pausenmenü), 2-s-Countdown, Ergebnisse überspringen, danach ist Bot1 dran | ✅ 25.11.2026 |
-| `mp-map-share.json` | Map-Weitergabe: Bot-Host spielt eine Map, die es auf BeatSaver nicht gibt; Spiel fragt, Bot lädt hoch, Spiel lädt sie vom Server, prüft und spielt | ✅ 25.11.2026 |
-| `mp-spectate-replay.json` | Zuschauen Stufe B: Bots senden echte Notenereignisse der Map 43a1f, das Spiel schaut zu und spielt die Treffer nach | ✅ 25.11.2026 |
-| `mp-pause.json` | Pause in der Runde: Original-Pausenmenü ohne Restart, der Song läuft weiter; *Continue* schließt es, *Menu* verlässt das Level | ✅ 25.11.2026 |
-| `module-toggle.json` | XC-Menü, Live-An/Aus von XC.Sample, Solo-Level mit Modul aktiv, Verlassen per Pausenmenü, keine Fehler | ✅ 25.11.2026 |
-| `voice-chat.json` | Phase 12: `XC.Voice`-Einstellungen, Lobby-Code Auto-Connect über ENet (`xc_enet.dll`), Live-Opus-Dekodierung eines `VoiceBot`-Streams mit HUD-Anzeige, Mute-Sync, Live-Modul-Toggle Aus/An | ✅ 10.12.2026 |
+| `mp-rules.json` | #5: bots report IntroSkip, host forbids it → bots flagged + unready, server rejects Ready; lift rule → bots ready again | ✅ 2026-11-25 |
+| `mp-round.json` | Multiplayer MVP: create room, 2 bots join, pick song, all ready, lobby countdown (Back locked), READY/SET/GO in level, synchronized start (song held → released), exit level, results, zero errors | ✅ 2026-11-25 |
+| `mp-jump-in.json` | #4 + #6: two bots are already playing, game joins via code, hears lobby music at the round position, and jumps in mid-song (Practice start, released at the shared position) | ✅ 2026-11-25 |
+| `mp-avatars.json` | Phase 5: bots send poses and the game's real avatar look; vanilla avatars appear in lobby and level | ✅ 2026-11-25 |
+| `mp-spectate.json` | #3 Stage A: bots are playing, game joins, spectates (avatar front-left, no notes), switches to the second player via *Next* | ✅ 2026-11-25 |
+| `mp-introskip.json` | #5 soft-disable: game with IntroSkip installed, host forbids it → XC neutralizes IntroSkip, player is not blocked, IntroSkip is skipped in level | ✅ 2026-11-25 |
+| `mp-suggest.json` | Bot suggests song + No Fail, host adopts both via the vanilla player list | ✅ 2026-11-25 |
+| `mp-join-download.json` | Phase 3: bot hosts with a real BeatSaver map, game joins via code, downloads the map automatically, plays the round | ✅ 2026-11-25 |
+| `mp-lobby-ui.json` | Lobby bar: code hidden, reveal, reroll code, public; bot joins, game leaves room and rejoins via the vanilla server browser | ✅ 2026-11-25 |
+| `mp-sync.json` | Sync with others: bots host Gloom (d7fa, Hard) and actually hit their notes (swings timed to notes, note events); game plays along, drift is measured, lanes with note models, side-view screenshots, vanilla pause menu without Restart while song keeps playing | ✅ 2026-11-25 |
+| `mp-quickplay-pool.json` | Quick Play without suggestion: server picks a song from its pool, game downloads it from BeatSaver, round starts | ✅ 2026-11-25 |
+| `mp-quickplay.json` | Quick Play: vanilla selection (All), bot joins the same Quick Play room and suggests a song, all ready → server picks, waits for maps, countdown with gong, READY/SET/GO, synchronized start | ✅ 2026-11-25 |
+| `mp-online-button.json` | Main menu "Online" button opens XC Multiplayer (XC settings on the left), Back returns to main menu | ✅ 2026-11-25 |
+| `mp-room-options.json` | Room options: round-robin picking, per-player difficulty in lobby (no difficulty switch in pause menu), 2 s countdown, skip results, then Bot1's turn to pick | ✅ 2026-11-25 |
+| `mp-map-share.json` | Map sharing: bot host plays a map not on BeatSaver; game requests it, bot uploads it, game downloads it from the server, validates and plays it | ✅ 2026-11-25 |
+| `mp-spectate-replay.json` | Spectating Stage B: bots send real note events for map 43a1f, game spectates and replays the hits | ✅ 2026-11-25 |
+| `mp-pause.json` | In-round pause: vanilla pause menu without Restart while song continues; *Continue* closes it, *Menu* exits the level | ✅ 2026-11-25 |
+| `module-toggle.json` | XC menu, live toggle on/off of XC.Sample, solo level with module active, exit via pause menu, zero errors | ✅ 2026-11-25 |
+| `voice-chat.json` | Phase 12: `XC.Voice` settings, lobby-code auto-connect over ENet (`xc_enet.dll`), live Opus decoding of a `VoiceBot` stream with HUD indicator, mute sync, live module toggle off/on | ✅ 2026-12-10 |

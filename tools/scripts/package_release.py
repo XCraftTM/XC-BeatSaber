@@ -27,17 +27,17 @@ NATIVE_LIBS = [
     ("XC.Core", "xc_enet"),
 ]
 
-INSTALL_NOTE = """XC fuer Beat Saber 1.40.8 - Installation
-=========================================
-Voraussetzungen (BeatMods / BSManager): BSIPA 4.3.6, SiraUtil 3.2.1, BSML 1.12.5, SongCore 3.15.3.
+INSTALL_NOTE = """XC for Beat Saber 1.40.8 - Installation
+========================================
+Requirements (BeatMods / BSManager): BSIPA 4.3.6, SiraUtil 3.2.1, BSML 1.12.5, SongCore 3.15.3.
 
-1. Den Inhalt dieses Zips in den Beat-Saber-Ordner entpacken
-   (Plugins/ und Libs/ landen neben "Beat Saber.exe").
-2. Spiel starten: im Hauptmenue -> Mods -> XC -> Multiplayer (Zahnrad) -> Server-URL setzen
-   (alternativ in UserData/XC/XC.Multiplayer.json "ServerUrl", z. B. "https://xc.example.org").
-3. Optional fuer Voice Chat: Mods -> XC -> Voice Chat (Zahnrad) -> Lobby-Code & Server setzen
-   (oder Modus "Multiplayer only" / "Auto switch" waehlen).
-4. Zum Spielen im Hauptmenue einfach auf "Online" klicken (oder Mods -> XC -> Multiplayer).
+1. Extract the contents of this archive into your Beat Saber folder
+   (Plugins/ and Libs/ go next to "Beat Saber.exe").
+2. Launch Beat Saber: Main Menu -> Mods -> XC -> Multiplayer (gear icon) -> set Server URL
+   (or edit "ServerUrl" in UserData/XC/XC.Multiplayer.json, e.g. "https://xc.example.org").
+3. Optional for Voice Chat: Mods -> XC -> Voice Chat (gear icon) -> set Lobby Code & Server
+   (or choose "Multiplayer only" / "Auto switch" mode).
+4. To play, click "Online" in the main menu (or Mods -> XC -> Multiplayer).
 
 Version: {version}
 """

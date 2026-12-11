@@ -1,359 +1,359 @@
-# XC für Beat Saber – Projektplan (v2)
+# XC for Beat Saber – Project Plan (v2)
 
-> **Projekt:** Modulares Mod-Framework **XC Core** + erstes Modul **XC Multiplayer** mit **eigener Server-Infrastruktur**
-> **Zielversionen:** PC **1.40.8** & **1.44.1** (BSIPA) · Meta Quest **1.40.8** & **1.45.3** (Scotland2, C++)
-> **Stand:** 10.12.2026 – v0.1.0: PC 1.40.8 (XC.Core + XC.Multiplayer) und XC.Server laufen und sind per Harness (18 Szenarien) & 318 Unit-Tests geprüft. Code-Audit durchgeführt; nächste Schwerpunkte: Stabilisierung/Sicherheit, einheitlicher Transport (Option A / ENet), `XC.Voice`, PC 1.44.1, Quest 1.40.8 & 1.45.3.
-> **Begleitdatei:** [`AGENTS.md`](./AGENTS.md) – verbindliche Regeln für Code, Kommentare und Updates (Menschen *und* KIs)
-
----
-
-## 0. Kurzfassung
-
-**Was sich gegenüber v1 geändert hat:** Es wird **nicht** auf dem Vanilla-Multiplayer, MultiplayerCore oder BeatTogether aufgebaut. Stattdessen:
-
-1. **XC Core**: ein eigenes Framework im Spiel (eigener Menü-Button, Modul-Liste mit An/Aus-Schaltern, Einstellungen, Theme, Logging, Config, Netzwerk-Basis). Jedes Modul ist eine eigene DLL.
-2. **XC Multiplayer**: das erste Modul. Eigene Lobby, eigenes Netzwerkprotokoll, eigener Server.
-3. **XC Server**: eigener Server (.NET 10, Docker) auf deinem Rootserver.
-
-**Kernidee XC Multiplayer:** *Jeder spielt das Level lokal als normales Solo-Level, der Server synchronisiert.* Der Server bestimmt eine gemeinsame Startzeit, alle starten exakt dann. Während des Spiels fließen Scores, Posen (Kopf/Hände) und Noten-Ereignisse über den Server. Damit fällt das schwer moddbare Vanilla-MP komplett weg. Außerdem werden einige deiner Wunsch-Features **einfacher als in v1**: Einsteigen mitten im Song ist dann einfach „Level ab Sekunde X starten", und Zuschauen ist eine „Live-Wiederholung".
-
-**Deine Einschätzung zur Wartung bestätigen die Daten teilweise:** Der BeatTogether-Client wurde zuletzt im Oktober 2024 aktualisiert (für 1.37.5). MultiplayerCore hat seit Dezember 2025 nur einen Branch „Initial working update for 1.42.0". Der BeatTogether-Server war bis April 2026 aktiv. Gerade die Client-Seite hängt also stark an Vanilla-Interna und hinkt hinterher.
+> **Project:** Modular mod framework **XC Core** + first module **XC Multiplayer** with **dedicated server infrastructure**
+> **Target versions:** PC **1.40.8** & **1.44.1** (BSIPA) · Meta Quest **1.40.8** & **1.45.3** (Scotland2, C++)
+> **Status:** 2026-12-10 – v0.1.0: PC 1.40.8 (XC.Core + XC.Multiplayer) and XC.Server are running and verified via harness (18 scenarios) & 318 unit tests. Code audit completed; next focus areas: stabilization/security, unified transport (Option A / ENet), `XC.Voice`, PC 1.44.1, Quest 1.40.8 & 1.45.3.
+> **Companion file:** [`AGENTS.md`](./AGENTS.md) – binding rules for code, comments, and updates (humans *and* AI assistants)
 
 ---
 
-## 1. Entscheidungen
+## 0. Summary
 
-### Getroffen (von dir)
-- ✅ Eigene Infrastruktur (Client-Netzwerk + Server), kein Vanilla-MP / MultiplayerCore / BeatTogether
-- ✅ Modularer Aufbau mit XC-Branding; Module sind im Spiel an- und abschaltbar
-- ✅ Gut lesbarer, kommentierter, update-freundlicher Code + Doku für Menschen und KIs
-- ✅ **E8 – Zielversionen & Plattformen:** PC **1.40.8** + **1.44.1** sowie Meta Quest **1.40.8** + **1.45.3** mit Crossplay über denselben `XC.Server` (siehe [`docs/quest-architecture.md`](./docs/quest-architecture.md))
-- ✅ **E9 – Einheitlicher Crossplay-Transport (Option A):** Umstellung von LiteNetLib (C#-only) auf einen gemeinsamen C/C++-UDP-Transport (**ENet**) für Server, PC und Quest
-- ✅ **E10 – Voice Chat (`XC.Voice`):** Eigenständiges XC-Modul, nicht auf Multiplayer beschränkt: dauerhafter Voice-Channel per Code in den Einstellungen (verbindet automatisch beim Spielstart) **und** Option für klassisches Multiplayer-Only (siehe [`docs/features/voice-chat.md`](./docs/features/voice-chat.md))
+**What changed compared to v1:** We do **not** build on Vanilla Multiplayer, MultiplayerCore, or BeatTogether. Instead:
 
-### Offen (jeweils mit Empfehlung; ohne Rückmeldung gilt die Empfehlung)
+1. **XC Core**: a custom in-game framework (dedicated menu button, module list with on/off toggles, settings, theme, logging, config, networking base). Each module is its own DLL.
+2. **XC Multiplayer**: the first module. Custom lobby, custom network protocol, custom server.
+3. **XC Server**: dedicated server (.NET 10, Docker) on your root server.
 
-| # | Frage | Empfehlung |
+**Core idea of XC Multiplayer:** *Everyone plays the level locally as a regular solo level, and the server synchronizes them.* The server determines a shared start time, and everyone starts at that exact moment. During gameplay, scores, poses (head/hands), and note events flow through the server. This eliminates the hard-to-mod Vanilla MP completely. Moreover, several of your requested features become **simpler than in v1**: jumping in mid-song is simply "start level at second X", and spectating is a "live replay".
+
+**The data partially confirms your maintenance assessment:** The BeatTogether client was last updated in October 2024 (for 1.37.5). Since December 2025, MultiplayerCore only has a branch "Initial working update for 1.42.0". The BeatTogether server remained active through April 2026. The client side in particular is therefore heavily tied to Vanilla internals and lags behind.
+
+---
+
+## 1. Decisions
+
+### Decided (by you)
+- ✅ Custom infrastructure (client networking + server), no Vanilla MP / MultiplayerCore / BeatTogether
+- ✅ Modular design with XC branding; modules can be toggled on and off in-game
+- ✅ Clean, well-commented, update-friendly code + documentation for humans and AI assistants
+- ✅ **E8 – Target versions & platforms:** PC **1.40.8** + **1.44.1** as well as Meta Quest **1.40.8** + **1.45.3** with crossplay through the same `XC.Server` (see [`docs/quest-architecture.md`](./docs/quest-architecture.md))
+- ✅ **E9 – Unified crossplay transport (Option A):** Migration from LiteNetLib (C#-only) to a shared C/C++ UDP transport (**ENet**) for server, PC, and Quest
+- ✅ **E10 – Voice chat (`XC.Voice`):** Standalone XC module, not limited to multiplayer: persistent voice channel via code in settings (auto-connects on game launch) **and** an option for classic multiplayer-only mode (see [`docs/features/voice-chat.md`](./docs/features/voice-chat.md))
+
+### Open (each with a recommendation; without feedback, the recommendation applies)
+
+| # | Question | Recommendation |
 |---|---|---|
-| E1 | **Namen/IDs** | Framework `XC Core` (Plugin-ID `XC.Core`), Module `XC.<Name>` (z. B. `XC.Multiplayer`), Repo `XC-BeatSaber` |
-| E2 | **Ein Modul = eigene DLL?** | ✅ Ja. `XC.Core.dll` + `XC.Multiplayer.dll`. Freunde können Module weglassen, Module lassen sich einzeln updaten, und Fehler bleiben getrennt |
-| E3 | **Pause im Multiplayer** | Pause erlaubt. Danach springt man auf die synchrone Song-Position zurück (gleiche Technik wie #6 Einsteigen) |
-| E4 | **Ranglisten (BeatLeader/ScoreSaber)** | Weil Level als normale Solo-Level laufen, würden diese Mods Scores hochladen. Empfehlung: normales MP-Spiel → Upload **nur wenn Host es erlaubt**; Einsteigen/Pausen-Sprung (Practice) → **immer aus** |
-| E5 | **Server-Adresse** | Subdomain auf deinem Rootserver (z. B. `xc.<deine-domain>`): HTTPS für die API über deinen Reverse-Proxy, UDP-Port direkt freigegeben |
-| E6 | **Sprache** | Code + Kommentare Englisch, Doku Deutsch (wie v1) |
-| E7 | **Anmeldung** | MVP: Plattform-User-ID + Name, Zugang per Raum-Code (für Freunde ausreichend). Später: Steam-Ticket-Prüfung am Server |
+| E1 | **Names/IDs** | Framework `XC Core` (plugin ID `XC.Core`), modules `XC.<Name>` (e.g., `XC.Multiplayer`), repo `XC-BeatSaber` |
+| E2 | **One module = own DLL?** | ✅ Yes. `XC.Core.dll` + `XC.Multiplayer.dll`. Friends can omit modules, modules can be updated individually, and failures stay isolated |
+| E3 | **Pause in multiplayer** | Pausing allowed. Afterwards you jump back to the synchronized song position (same technique as #6 jump-in) |
+| E4 | **Leaderboards (BeatLeader/ScoreSaber)** | Because levels run as regular solo levels, those mods would upload scores. Recommendation: regular MP play → upload **only if allowed by host**; jump-in/pause resume (practice) → **always disabled** |
+| E5 | **Server address** | Subdomain on your root server (e.g., `xc.<your-domain>`): HTTPS for the API via your reverse proxy, UDP port exposed directly |
+| E6 | **Language** | Code, comments, commits, and all repository documentation (`README.md`, `docs/`, `PLAN.md`, `CHANGELOG.md`) are written in English |
+| E7 | **Authentication** | MVP: platform user ID + name, access via room code (sufficient for friends). Later: server-side Steam ticket verification |
 
 ---
 
-## 2. Recherche-Ergebnisse (relevant für v2)
+## 2. Research Findings (Relevant for v2)
 
-### 2.1 Was wir übernehmen bzw. lernen
-| Quelle | Erkenntnis |
+### 2.1 What We Adopt / Learn
+| Source | Takeaway |
 |---|---|
-| **ChatPlexSDK_BS** (MIT) | Gutes Vorbild für ein Modulsystem: Mods melden „Module" an, das SDK zeigt Einstellungen und An/Aus-Schalter. Außerdem gibt es versionsspezifische Helfer zum Starten von Leveln (`CP_SDK_BS.Game.LevelSelection/Levels`) und Level-Events über Patches auf `…ScenesTransitionSetupDataSO.Init`. **Nur als Inspiration**, keine Abhängigkeit |
-| **BeatTogether-Server** (MIT) | Bewährte Timing-Werte als Startpunkt: Song-Start = Serverzeit + 500 ms + Puffer, Ladezeit-Limits je 15 s, Ergebnis-Wartezeit 20 s (für uns zu lang → #2) |
-| **Vanilla-Protokoll** | Hat sich zwischen 1.40.8 und 1.42.0 geändert. Genau dieses Risiko entfällt mit eigenem Protokoll |
-| **IntroSkip** | Lädt sich nur in Solo-/Kampagnen-Leveln. Da wir Solo-Level nutzen, wäre es **aktiv** → Lobby-Regeln (#5) werden Pflicht |
-| **BeatLeader-Replays** (Format BSOR, offen) | Inspiration für „Zuschauen = Live-Replay" (Posen + Noten-Ereignisse) |
+| **ChatPlexSDK_BS** (MIT) | Good blueprint for a module system: mods register "modules", and the SDK displays settings and on/off toggles. Also provides version-specific helpers for launching levels (`CP_SDK_BS.Game.LevelSelection/Levels`) and level events via patches on `…ScenesTransitionSetupDataSO.Init`. **Inspiration only**, not a dependency |
+| **BeatTogether Server** (MIT) | Proven timing values as a starting point: song start = server time + 500 ms + buffer, 15 s load timeout each, 20 s results wait time (too long for us → #2) |
+| **Vanilla protocol** | Changed between 1.40.8 and 1.42.0. That exact risk disappears with our own protocol |
+| **IntroSkip** | Loads only in solo/campaign levels. Since we run solo levels, it would be **active** → lobby rules (#5) become mandatory |
+| **BeatLeader Replays** (BSOR format, open) | Inspiration for "spectating = live replay" (poses + note events) |
 
-### 2.2 Technische Fakten zum Spiel
-- Mods: `net472`, Unity. Die Netzwerk-Bibliothek **LiteNetLib liegt bereits im Spiel** (`Beat Saber_Data\Managed\LiteNetLib.dll`). Wenn wir eine eigene Kopie mit gleichem Namen mitliefern, gibt es Konflikte. Wenn wir die des Spiels nutzen, hängen wir an deren Version. **Lösung:** LiteNetLib (MIT) aus dem Quellcode unter eigenem Assembly-Namen bauen (`XC.LiteNetLib`) → unabhängig von Spiel-Updates.
-- Modding-Stack 1.40.8 (BeatMods): BSIPA 4.3.6, SiraUtil 3.2.1, BSML 1.12.5, SongCore 3.15.3, BeatSaverSharp 3.4.5.
-- Multiplayer+ (BS+) ist Closed Source und nutzt eigene Server → kein Code übernehmbar.
+### 2.2 Technical Facts About the Game
+- Mods: `net472`, Unity. The networking library **LiteNetLib is already shipped with the game** (`Beat Saber_Data\Managed\LiteNetLib.dll`). Shipping our own copy under the same name causes conflicts; using the game's copy ties us to its version. **Solution:** build LiteNetLib (MIT) from source under our own assembly name (`XC.LiteNetLib`) → independent of game updates.
+- Modding stack 1.40.8 (BeatMods): BSIPA 4.3.6, SiraUtil 3.2.1, BSML 1.12.5, SongCore 3.15.3, BeatSaverSharp 3.4.5.
+- Multiplayer+ (BS+) is closed source and uses its own servers → no reusable code.
 
-### 2.3 Warum der eigene Weg besser wartbar ist
-Vanilla-MP ist mit vielen Spiel-Klassen verwoben (Lobby-Controller, Spieler-Fassaden, Zuschauer-Spots, Paket-Serializer). XC Multiplayer braucht nur wenige, relativ stabile Berührungspunkte:
+### 2.3 Why Our Own Approach Is More Maintainable
+Vanilla MP is entangled with many game classes (lobby controllers, player facades, spectator spots, packet serializers). XC Multiplayer needs only a small set of relatively stable touchpoints:
 
-| Berührungspunkt | Wofür |
+| Touchpoint | Purpose |
 |---|---|
-| Menü-Button (BSML-API) | XC-Menü öffnen |
-| Level starten (Solo, mit Practice-Startzeit) | Gemeinsamer Start, Einsteigen, Pausen-Sprung |
-| Level-Daten (BeatmapLevel/BeatmapKey, SongCore) | Map-Auswahl, Hash, Download |
-| Song-Zeit (`AudioTimeSyncController`) | Synchronisation |
-| Score/Noten-Ereignisse (Score-Controller, BeatmapObjectManager) | Live-Scores, Zuschauen |
-| Controller-/Kopf-Posen | Avatare, Zuschauen |
-| Spieler-Daten/Einstellungen | Name, Höhe, Linkshänder, Farben |
+| Menu button (BSML API) | Open XC menu |
+| Launch level (solo, with practice start time) | Synchronized start, jump-in, pause resume |
+| Level data (`BeatmapLevel`/`BeatmapKey`, SongCore) | Map selection, hash, download |
+| Song time (`AudioTimeSyncController`) | Synchronization |
+| Score/note events (ScoreController, BeatmapObjectManager) | Live scores, spectating |
+| Controller/head poses | Avatars, spectating |
+| Player data/settings | Name, height, left-handed mode, colors |
 
-Diese Punkte liegen gebündelt in **Spiel-Adaptern pro Version** (siehe 3.6). Beim Port auf 1.44.1 wird nur dort angepasst.
+These touchpoints are consolidated inside **per-version game adapters** (see 3.6). Porting to 1.44.1 only touches that layer.
 
 ---
 
-## 3. Architektur
+## 3. Architecture
 
-### 3.1 Gesamtbild
+### 3.1 Big Picture
 
 ```
 ┌──────────────────────── Beat Saber (PC) ────────────────────────┐
-│  XC.Multiplayer.dll   (Modul)      XC.<Zukunft>.dll (Modul)    │
-│        │ nutzt nur öffentliche XC-Core-API                     │
-│  XC.Core.dll  ─ Modulsystem · Menü/UI/Theme · Config · Logging │
-│               ─ Netzwerk-Client (XC.LiteNetLib) · Zeit-Sync    │
-│               ─ Spiel-Adapter (V1_40_8)                        │
-│  BSIPA · SiraUtil · BSML · SongCore                            │
-└───────────────┬──────────────────────────────┬─────────────────┘
+│  XC.Multiplayer.dll   (module)     XC.<Future>.dll  (module)    │
+│        │ uses public XC Core API only                           │
+│  XC.Core.dll  ─ Module system · Menu/UI/Theme · Config · Logging│
+│               ─ Network client (XC.LiteNetLib) · Time sync      │
+│               ─ Game adapter (V1_40_8)                          │
+│  BSIPA · SiraUtil · BSML · SongCore                             │
+└───────────────┬──────────────────────────────┬──────────────────┘
                 │ HTTPS (REST)                 │ UDP (LiteNetLib)
-                │ Räume, Status, Version       │ Echtzeit: Lobby, Sync, Posen, Scores
-┌───────────────▼──────────────────────────────▼─────────────────┐
-│ XC.Server (.NET 10, Docker, Rootserver)                         │
-│  API · Raum-Verwaltung · Session/Relay · Zeitgeber · Regeln     │
+                │ Rooms, status, version       │ Real-time: lobby, sync, poses, scores
+┌───────────────▼──────────────────────────────▼──────────────────┐
+│ XC.Server (.NET 10, Docker, root server)                        │
+│  API · Room management · Session/Relay · Clock · Rules          │
 └─────────────────────────────────────────────────────────────────┘
-        XC.Protocol (netstandard2.0) ← von Client UND Server genutzt
+        XC.Protocol (netstandard2.0) ← shared by client AND server
 ```
 
 ### 3.2 XC Core (Framework)
-- **Modulsystem:** Jedes Modul ist ein eigenes BSIPA-Plugin, das sich bei XC Core registriert (`IXcModule`: Id, Name, Beschreibung, Version, Icon, Einstellungs-View, `Enable()`/`Disable()`).
-- **An/Aus im Spiel:** XC-Menü → Modul-Liste mit Schaltern. Module binden ihre Installer/Patches über XC Core. **Eine Änderung wirkt ab dem nächsten Szenenwechsel bzw. Menü-Neuaufbau.** Das ist bewusst so gewählt, weil es robuster ist als ein Hot-Unload mitten im Spiel. Abgeschaltete Module patchen nichts.
-- **Isolation:** Wirft ein Modul beim Start einen Fehler, wird nur dieses Modul deaktiviert und im XC-Menü als „Fehler" markiert.
-- **Gemeinsame Dienste:** Config (JSON pro Modul unter `UserData/XC/`), Logging (Präfix pro Modul), UI-Bausteine im **XC-Theme (Aqua)**, Netzwerk-Client, Zeit-Sync, Spiel-Adapter, Versions-/Update-Check (später evtl. über XC Conduit).
+- **Module system:** Each module is a standalone BSIPA plugin that registers with XC Core (`IXcModule`: Id, Name, Description, Version, Icon, settings view, `Enable()`/`Disable()`).
+- **In-game on/off:** XC menu → module list with toggles. Modules bind their installers/patches via XC Core. **Changes take effect on the next scene transition or menu rebuild.** This is deliberate because it is more robust than hot-unloading mid-game. Disabled modules apply no patches.
+- **Isolation:** If a module throws an error on startup, only that module is disabled and marked as "Error" in the XC menu.
+- **Shared services:** Config (JSON per module under `UserData/XC/`), logging (prefix per module), UI components in the **XC theme (Aqua)**, network client, time sync, game adapters, version/update check (possibly via XC Conduit later).
 
-### 3.3 XC Multiplayer – Ablauf
+### 3.3 XC Multiplayer – Flow
 
 ```
-Menü ─► XC ─► Multiplayer ─► Raum erstellen / Code eingeben
-   Lobby: Spielerliste · Map-Auswahl (Host) · Modifier · Regeln · Bereit
-   Host: Start/Force Start ─► Server: alle Maps vorhanden? ─► Startzeit T (Serverzeit)
-   Alle Clients: Level als Solo-Level laden, bei T synchron starten
-   Während des Spiels: Scores (≈2–5 Hz), Posen (≈30 Hz), Noten-Ereignisse ─► Server ─► andere
-   Ende: Ergebnisse ─► Server ─► Ergebnis-Screen ─► (konfigurierbar kurz) ─► Lobby
+Menu ─► XC ─► Multiplayer ─► Create room / enter code
+   Lobby: Player list · Map selection (host) · Modifiers · Rules · Ready
+   Host: Start/Force Start ─► Server: all maps present? ─► Start time T (server time)
+   All clients: load level as solo level, start synchronously at T
+   During gameplay: scores (≈2–5 Hz), poses (≈30 Hz), note events ─► Server ─► others
+   End: results ─► Server ─► Results screen ─► (configurably brief) ─► Lobby
 ```
 
-Kernbausteine:
-- **Zeit-Sync:** NTP-ähnlich (Ping/Pong, Median über mehrere Messungen) → jeder Client kennt `Serverzeit = lokale Zeit + Offset`. Das ist die Grundlage für alles Synchrone.
-- **Song-Verteilung:** Map-Hash → fehlt lokal → Download über die BeatSaver-API → SongCore lädt neu. OST/DLC: Besitz prüfen, sonst kein Start für diesen Spieler.
-- **Spieler-Einstellungen synchronisieren:** Modifier aus der Lobby werden beim Start erzwungen. Persönliche Einstellungen (NJS-Offset, Linkshänder, Höhe) werden mitgeschickt, weil Zuschauer sie brauchen.
-- **Ergebnisse:** eigener XC-Ergebnis-Screen (Rangfolge, Accuracy, Misses).
-- **Avatare:** MVP = einfache Köpfe/Säbel aus den Posen-Daten. Später optional Custom-Avatars-Integration.
+Core building blocks:
+- **Time sync:** NTP-like (ping/pong, median over multiple samples) → every client knows `ServerTime = localTime + offset`. This is the foundation for everything synchronized.
+- **Song distribution:** Map hash → missing locally → download via BeatSaver API → SongCore reloads. OST/DLC: verify ownership, otherwise block start for that player.
+- **Synchronize player settings:** Modifiers from the lobby are enforced on start. Personal settings (NJS offset, left-handed mode, height) are sent along because spectators need them.
+- **Results:** Custom XC results screen (ranking, accuracy, misses).
+- **Avatars:** MVP = simple heads/sabers rendered from pose data. Optional Custom Avatars integration later.
 
 ### 3.4 XC Server
-- **.NET 10**, ein Prozess, Docker-Image; ASP.NET Core Minimal API (HTTPS über deinen Reverse-Proxy) + LiteNetLib-UDP-Port.
-- **Server-autoritativ** für: Raum-Status, Host-Rechte, Ready/Start, Startzeit, Regeln, Ergebnis-Wartezeit. Clients senden Wünsche, der Server entscheidet.
-- **Relay** für Echtzeitdaten (Posen, Scores, Noten-Ereignisse). Zustand im Speicher, keine Datenbank im MVP.
-- Endpunkte (MVP): `GET /status` (Version, Protokoll), `POST /rooms`, `GET /rooms/{code}`; der Rest läuft über UDP.
+- **.NET 10**, single process, Docker image; ASP.NET Core Minimal API (HTTPS behind your reverse proxy) + LiteNetLib UDP port.
+- **Server-authoritative** for: room state, host permissions, ready/start, start time, rules, results wait time. Clients send requests; the server decides.
+- **Relay** for real-time data (poses, scores, note events). In-memory state, no database in MVP.
+- Endpoints (MVP): `GET /status` (version, protocol), `POST /rooms`, `GET /rooms/{code}`; everything else runs over UDP.
 
-### 3.5 Protokoll (XC.Protocol)
-- **Eine gemeinsame Bibliothek** für Client und Server (netstandard2.0) → keine Abweichungen zwischen Client und Server möglich.
-- Handshake: Protokollversion + Mod-Version + Modul-Fähigkeiten. Bei inkompatiblen Versionen kommt eine klare Meldung im Spiel statt eines stillen Fehlers.
-- Pakete versioniert (`byte Version`); neue Felder nur anhängen. Kanäle: *reliable ordered* (Lobby, Start, Ergebnisse), *unreliable sequenced* (Posen), *reliable* (Noten-Ereignisse).
-- Jedes Paket in `docs/protocol.md` dokumentiert und per Test abgesichert (Roundtrip, Größe).
+### 3.5 Protocol (XC.Protocol)
+- **One shared library** for client and server (`netstandard2.0`) → no drift possible between client and server.
+- Handshake: protocol version + mod version + module capabilities. Incompatible versions produce a clear in-game message instead of a silent failure.
+- Versioned packets (`byte Version`); only append new fields. Channels: *reliable ordered* (lobby, start, results), *unreliable sequenced* (poses), *reliable* (note events).
+- Every packet is documented in `docs/protocol.md` and covered by tests (roundtrip, size).
 
-### 3.6 Versions-Adapter (für spätere Updates)
-- Pro Projekt: `Game/Abstractions/` (Interfaces, versionsunabhängig) + `Game/V1_40_8/` (Implementierung, Patches).
-- Module und Features sehen **nur Interfaces**, z. B. `ILevelLauncher.StartLevel(LevelRef, StartOptions)`, `ISongClock`, `IPoseSource`, `INoteEventSource`.
-- Jeder Patch hat einen Header mit `Verified: 1.40.8`. `docs/game-hooks.md` listet alle Berührungspunkte → Port-Checkliste.
+### 3.6 Version Adapters (for Future Updates)
+- Per project: `Game/Abstractions/` (interfaces, version-independent) + `Game/V1_40_8/` (implementation, patches).
+- Modules and features see **only interfaces**, e.g. `ILevelLauncher.StartLevel(LevelRef, StartOptions)`, `ISongClock`, `IPoseSource`, `INoteEventSource`.
+- Every patch carries a header with `Verified: 1.40.8`. `docs/game-hooks.md` lists all touchpoints → port checklist.
 
 ---
 
-## 4. Deine Vorschläge – neu bewertet für die eigene Infrastruktur
+## 4. Your Proposals – Re-evaluated for Custom Infrastructure
 
-| # | Feature | Machbar? | Aufwand (v1 → v2) | Ansatz in v2 |
+| # | Feature | Feasible? | Effort (v1 → v2) | Approach in v2 |
 |---|---|---|---|---|
-| 1 | Force Start | ✅ | ●○○○○ → ●○○○○ | Host-Button → Server startet ohne Ready aller; Spieler ohne Map → Zuschauer/Lobby |
-| 2 | Schnell zurück zur Lobby | ✅ | ●●○○○ → ●○○○○ | Server-Regel „alle fertig → sofort Ergebnis", Wartezeit pro Raum einstellbar, eigener Ergebnis-Screen mit „Zur Lobby"-Button |
-| 3 | Zuschauen (hinter-rechts, Song synchron, umschalten) | ✅ | ●●●●○ → ●●●●○ | **Live-Replay:** Zuschauer lädt dieselbe Map lokal (ohne eigene Säbel/Score) mit den Einstellungen des Zielspielers; dessen Säbel/Kopf werden aus Posen gezeichnet, seine Treffer/Misses aus Noten-Ereignissen angewendet. Die eigene Position wird hinter-rechts versetzt |
-| 4 | Level-Musik in der Lobby, synchron | ✅ | ●●●○○ → ●●○○○ | Lobby ist eigenes UI: Song lokal laden, `Position = Serverzeit − Startzeit`, abspielen; Lautstärke/aus |
-| 5 | Mods wie IntroSkip für andere sperren | ⚠️ teilweise | ●●○○○ → ●●○○○ | Raum-Regeln + Mod-Liste im Handshake → **Server** verweigert „Bereit" bei verbotenen Mods; Soft-Disable-Adapter für bekannte Mods. **Kein echter Anti-Cheat** (manipulierte Clients können lügen) |
-| 6 | Mitten im Song einsteigen (Practice) | ✅ | ●●●●● → ●●○○○ | Level mit Practice-Startzeit = aktuelle synchrone Song-Zeit starten; andere sehen dich sofort (Posen/Scores laufen ganz normal). Score-Upload aus |
+| 1 | Force Start | ✅ | ●○○○○ → ●○○○○ | Host button → server starts without everyone ready; players missing the map → spectator/lobby |
+| 2 | Quick return to lobby | ✅ | ●●○○○ → ●○○○○ | Server rule "all finished → show results immediately", configurable wait time per room, custom results screen with "To Lobby" button |
+| 3 | Spectating (back-right, synced song, switch players) | ✅ | ●●●●○ → ●●●●○ | **Live replay:** spectator loads the same map locally (without own sabers/score) using the target player's settings; their sabers/head are drawn from poses, and their hits/misses are applied from note events. Spectator camera is offset back-right |
+| 4 | Level music in lobby, synced | ✅ | ●●●○○ → ●●○○○ | Lobby is our own UI: load song locally, `Position = ServerTime − StartTime`, play; volume/mute control |
+| 5 | Block mods like IntroSkip for others | ⚠️ partially | ●●○○○ → ●●○○○ | Room rules + mod list in handshake → **server** rejects "Ready" when forbidden mods are active; soft-disable adapters for known mods. **Not a true anti-cheat** (modified clients can lie) |
+| 6 | Jump in mid-song (Practice) | ✅ | ●●●●● → ●●○○○ | Start level with practice start time = current synchronized song time; others see you immediately (poses/scores run normally). Score upload disabled |
 
-### Details, die wichtig sind
-- **Zuschauen & Verzögerung:** Posen kommen mit Netzwerk-Latenz an. Der Zuschauer läuft deshalb absichtlich ~100–150 ms hinter der Echtzeit (Puffer + Interpolation), damit Säbel und Noten zusammenpassen.
-- **Zuschauen & Determinismus:** Noten-Positionen hängen von persönlichen Einstellungen ab (NJS/Reaktionszeit-Mods, Linkshänder-Modus, Spielerhöhe bei Wänden). Diese Werte werden beim Start mitgeschickt und vom Zuschauer übernommen. Bei Noodle/Chroma-Maps zuerst testen.
-- **#5 und Fairness:** Weil alle Solo-Level spielen, sind dort sämtliche Gameplay-Mods aktiv. Die Regel-Liste sollte gängige Kandidaten vorschlagen (IntroSkip, NJS-Fixer usw.) und vom Host anpassbar sein.
+### Important Details
+- **Spectating & latency:** Poses arrive with network latency. The spectator therefore intentionally runs ~100–150 ms behind real time (buffer + interpolation) so sabers and notes line up.
+- **Spectating & determinism:** Note positions depend on personal settings (NJS/reaction-time mods, left-handed mode, player height for walls). These values are sent at start and applied by the spectator. Test Noodle/Chroma maps first.
+- **#5 and fairness:** Because everyone plays solo levels, all gameplay mods are active there. The rule list should suggest common candidates (IntroSkip, NJS Fixer, etc.) and let the host customize it.
 
 ---
 
-## 5. Repository-Struktur
+## 5. Repository Structure
 
 ```
 XC-BeatSaber/
 ├─ AGENTS.md · CLAUDE.md · PLAN.md · README.md · CHANGELOG.md
 ├─ Directory.Build.props · .editorconfig · XC.sln
 ├─ docs/
-│  ├─ architecture.md          ← Schichten, Datenflüsse, Sequenzdiagramme
-│  ├─ module-system.md         ← wie man ein neues XC-Modul baut
-│  ├─ protocol.md              ← alle Pakete + REST-Endpunkte
-│  ├─ game-hooks.md            ← alle Spiel-Berührungspunkte (verifizierte Versionen)
-│  ├─ version-matrix.md        ← Spielversion ↔ Abhängigkeiten ↔ Adapter
-│  ├─ server-operations.md     ← Docker, Ports, Konfiguration, Updates
-│  ├─ updating-game-version.md ← Port-Checkliste
-│  └─ features/*.md            ← Spezifikation pro Feature
+│  ├─ architecture.md          ← layers, data flows, sequence diagrams
+│  ├─ module-system.md         ← how to build a new XC module
+│  ├─ protocol.md              ← all packets + REST endpoints
+│  ├─ game-hooks.md            ← all game touchpoints (verified versions)
+│  ├─ version-matrix.md        ← game version ↔ dependencies ↔ adapters
+│  ├─ server-operations.md     ← Docker, ports, configuration, updates
+│  ├─ updating-game-version.md ← port checklist
+│  └─ features/*.md            ← per-feature specifications
 ├─ src/
-│  ├─ XC.Protocol/             ← netstandard2.0, Pakete & Modelle (Client + Server)
-│  ├─ XC.Core/                 ← net472, Framework-Plugin
+│  ├─ XC.Protocol/             ← netstandard2.0, packets & models (client + server)
+│  ├─ XC.Core/                 ← net472, framework plugin
 │  │  ├─ Modules/ · UI/ · Config/ · Logging/ · Networking/ · Time/
 │  │  └─ Game/ { Abstractions/, V1_40_8/ }
-│  ├─ XC.Multiplayer/          ← net472, Modul-Plugin
+│  ├─ XC.Multiplayer/          ← net472, module plugin
 │  │  ├─ Lobby/ · Session/ · Gameplay/ · Results/ · Avatars/
 │  │  ├─ Features/ { ForceStart, QuickReturn, RoomRules, LobbyMusic, JumpIn, Spectate }
 │  │  └─ Game/ { Abstractions/, V1_40_8/ }
 │  └─ XC.Server/               ← .NET 10, Dockerfile
-├─ third_party/LiteNetLib/      ← MIT, gebaut als XC.LiteNetLib
+├─ third_party/LiteNetLib/      ← MIT, built as XC.LiteNetLib
 ├─ tests/
-│  ├─ XC.Protocol.Tests/       ← Roundtrip, Größen, Versionskompatibilität
-│  └─ XC.Server.Tests/         ← Raum-/Start-Logik, Zeit-Sync
+│  ├─ XC.Protocol.Tests/       ← roundtrip, sizes, version compatibility
+│  └─ XC.Server.Tests/         ← room/start logic, time sync
 └─ tools/
-   └─ XC.FakeClient/           ← Konsolen-Bot: tritt Räumen bei, wird bereit, sendet Scores/Posen
+   └─ XC.FakeClient/           ← console bot: joins rooms, readies up, sends scores/poses
 ```
 
-**`XC.FakeClient` ist wichtig:** Damit kannst du Multiplayer allein an einem PC testen (Bot-Mitspieler), und Claude Code kann Server-Abläufe ohne Spiel automatisch testen.
+**`XC.FakeClient` matters:** It lets you test multiplayer solo on a single PC (bot players), and lets Claude Code test server flows automatically without the game.
 
 ---
 
 ## 6. Roadmap
 
-### 6.1 Aktueller Stand (10.12.2026)
-| Bereich | Stand |
+### 6.1 Current Status (2026-12-10)
+| Area | Status |
 |---|---|
-| `XC.Protocol` | ✅ 55 Pakete (inkl. Voice 90–96), 28 Modelle, Serialisierung, Zeit-Sync-Schätzer, 254 Tests |
-| `XC.Server` | ✅ REST + ENet-UDP, Lobby (Host, Kick, Übergabe, Map, Ready, Song-Modi), Quick Play + Song-Pool, Runde (Laden, synchroner Start, Live-Scores, Note-Events, Ergebnisse), Force Start, sofort zurück, Map-Sharing, Voice-Chat-SFU (`VoiceChannelRegistry`), Rate-Limits, 115 Tests, Docker-Image |
-| `XC.FakeClient` | ✅ `idle` + `smoke` + `--note-map` + `--voice-code`/`--voice-tone` (Opus-Testbot) |
-| `XC.Core` (PC 1.40.8) | 🟢 läuft im Spiel (1.40.8, fpfc): Modulsystem (Auto-Discovery, Live-An/Aus, Fehler-Isolation), `IXcRoomContext`, XC-Menü mit Modul-Liste, Statuszeile und Einstellungsseiten pro Modul, JSON-Config, ENet-Netzwerk-Client |
-| `XC.Sample` | 🟡 baut, Beispielmodul |
-| `XC.Multiplayer` (PC 1.40.8) | 🟢 Läuft im Spiel (fpfc, Homelab) mit **UI aus den Original-Multiplayer-Bildschirmen**: Lobby im MP+-Stil, Server-Browser, Quick Play, Beitritt per Code, Song-Browser/BetterSongSearch, BeatSaver-Download mit Fortschritt, Map-Weitergabe, synchroner Start mit Countdown, Original-Pausemenü (Song läuft weiter), Live-Rangliste (auch als Counters+-Zähler), Ergebnisse, Einsteigen, echte Spiel-Avatare + echte Säbel mit Bahnen/Noten, Zuschauen mit Live-Replay, Song-Modi, Schwierigkeit/Modifier pro Spieler. **18 automatische Szenarien grün**, auch mit Fremd-Mods (BSP, BSS, Chroma, Noodle, ME, Counters+, BeatLeader, ScoreSaber). **In VR noch nicht getestet** |
-| `XC.Voice` (PC 1.40.8) | 🟢 **Läuft im Spiel (1.40.8, fpfc, `voice-chat` 31/31 grün)** – `LobbyCode` (Auto-Connect), `MultiplayerOnly`, `AutoSwitch`, `Concentus 2.2.3` Opus, Mikrofon-Capture + VAD, Jitter-Buffer + PLC, BSML-Einstellungen, HUD-Indikator. **VR-Mikrofon-Test noch offen** |
-| Quest (`1.40.8`, `1.45.3`) & PC `1.44.1` | 📋 Architektur in [`docs/quest-architecture.md`](./docs/quest-architecture.md) |
-| Deployment Rootserver | ⏳ wartet auf Stabilisierung (Phase 10) + Freigabe (Subdomain, UDP-Freigabe) |
+| `XC.Protocol` | ✅ 55 packets (incl. Voice 90–96), 28 models, serialization, time-sync estimator, 254 tests |
+| `XC.Server` | ✅ REST + ENet UDP, lobby (host, kick, transfer, map, ready, song modes), Quick Play + song pool, round (loading, synced start, live scores, note events, results), Force Start, instant return, map sharing, voice chat SFU (`VoiceChannelRegistry`), rate limits, 115 tests, Docker image |
+| `XC.FakeClient` | ✅ `idle` + `smoke` + `--note-map` + `--voice-code`/`--voice-tone` (Opus test bot) |
+| `XC.Core` (PC 1.40.8) | 🟢 Running in-game (1.40.8, fpfc): module system (auto-discovery, live on/off, fault isolation), `IXcRoomContext`, XC menu with module list, status line, and per-module settings views, JSON config, ENet network client |
+| `XC.Sample` | 🟡 Builds, sample module |
+| `XC.Multiplayer` (PC 1.40.8) | 🟢 Running in-game (fpfc, homelab) with **UI built from the original multiplayer screens**: MP+-style lobby, server browser, Quick Play, join by code, song browser/BetterSongSearch, BeatSaver download with progress, map sharing, synced start with countdown, original pause menu (song keeps running), live leaderboard (also as a Counters+ counter), results, jump-in, real game avatars + real sabers with lanes/notes, spectating with live replay, song modes, per-player difficulty/modifiers. **18 automated scenarios green**, including with third-party mods (BSP, BSS, Chroma, Noodle, ME, Counters+, BeatLeader, ScoreSaber). **Not yet tested in VR** |
+| `XC.Voice` (PC 1.40.8) | 🟢 **Running in-game (1.40.8, fpfc, `voice-chat` 31/31 green)** – `LobbyCode` (auto-connect), `MultiplayerOnly`, `AutoSwitch`, `Concentus 2.2.3` Opus, microphone capture + VAD, jitter buffer + PLC, BSML settings, HUD indicator. **VR microphone test still pending** |
+| Quest (`1.40.8`, `1.45.3`) & PC `1.44.1` | 📋 Architecture in [`docs/quest-architecture.md`](./docs/quest-architecture.md) |
+| Root server deployment | ⏳ Waiting for stabilization (Phase 10) + approval (subdomain, UDP port forwarding) |
 
-**Arbeitsweise:** Entwicklung und Tests auf dem Homelab. Beat Saber 1.40.8 liegt dort (DepotDownloader, QR-Login), `game-hooks.md` ist geprüft. Spiel-Tests macht Erik unter Windows (VR oder fpfc). Der Server zieht erst zum Schluss auf den Rootserver.
+**Workflow:** Development and testing on the homelab. Beat Saber 1.40.8 is installed there (DepotDownloader, QR login), and `game-hooks.md` is verified. Erik runs game tests on Windows (VR or fpfc). The server moves to the root server last.
 
 
-Ehrlich vorweg: Das ist ein großes Projekt. Das **erste echte Ziel ist das MVP (Phasen 0–4)**: zusammen eine Custom-Map synchron spielen, mit Live-Scores und Ergebnis. Alles danach baut darauf auf.
+To be upfront: this is a large project. The **first real milestone is the MVP (Phases 0–4)**: playing a custom map together in sync, with live scores and results. Everything else builds on top of that.
 
-### Phase 0 – Setup & Aufklärung
-- [ ] Entscheidungen E1–E7 bestätigen
-- [x] Beat Saber 1.40.8 + BSIPA, SiraUtil, BSML, SongCore (Homelab, zum Bauen)
-- [ ] Gaming-PC: Visual Studio 2022/Rider + BeatSaberModdingTools, .NET SDK (für net472-Builds und .NET 10), Git; Claude Code im Repo
-- [x] Spiel-DLLs mit ILSpy ansehen (nur lokal) → `docs/game-hooks.md` mit echten Signaturen gefüllt
-- [x] Prüfen: LiteNetLib aus Quellcode als `XC.LiteNetLib` für net472 bauen (baut auch unter Linux)
-- **Fertig, wenn:** Leeres Test-Plugin lädt im Spiel; `game-hooks.md` ist befüllt.
+### Phase 0 – Setup & Reconnaissance
+- [ ] Confirm decisions E1–E7
+- [x] Beat Saber 1.40.8 + BSIPA, SiraUtil, BSML, SongCore (homelab, for building)
+- [ ] Gaming PC: Visual Studio 2022/Rider + BeatSaberModdingTools, .NET SDK (for net472 builds and .NET 10), Git; Claude Code in the repo
+- [x] Inspect game DLLs with ILSpy (locally only) → populated `docs/game-hooks.md` with real signatures
+- [x] Verify: build LiteNetLib from source as `XC.LiteNetLib` for net472 (also builds on Linux)
+- **Done when:** Empty test plugin loads in-game; `game-hooks.md` is populated.
 
 ### Phase 1 – XC Core
-- [x] Plugin-Grundgerüst, Logging, Config, Modul-Registry (`IXcModule`) – baut, nicht im Spiel getestet
-- [x] XC-Menü-Button, Flow-Coordinator, Modul-Liste mit Schaltern, Aqua-Farben
-- [x] Einstellungsseiten pro Modul (`AddSettingsView`) + Statuszeile (`IXcModuleStatus`)
-- [x] Fehler-Isolation pro Modul (nicht im Spiel getestet)
-- [x] Beispielmodul `XC.Sample` (Vorlage + Test des Systems)
-- **Fertig, wenn:** Beispielmodul lässt sich im Spiel an-/abschalten; Doku `module-system.md` steht.
+- [x] Plugin skeleton, logging, config, module registry (`IXcModule`) – builds, not tested in-game
+- [x] XC menu button, FlowCoordinator, module list with toggles, Aqua theme colors
+- [x] Per-module settings pages (`AddSettingsView`) + status line (`IXcModuleStatus`)
+- [x] Per-module fault isolation (not tested in-game)
+- [x] Sample module `XC.Sample` (template + system test)
+- **Done when:** Sample module can be toggled on/off in-game; `module-system.md` documentation is in place.
 
-### Phase 2 – Protokoll, Server-Grundgerüst, Verbindung
-- [x] `XC.Protocol` mit Handshake, Ping/Pong, Fehlermeldungen + Tests
-- [x] `XC.Server`: REST `/status`, `/rooms`, UDP-Sessions, Docker-Image
-- [ ] Deployment auf Rootserver (nach Freigabe)
-- [x] Client: Verbindung, Zeit-Sync (`XcConnection`, spielunabhängig)
-- [x] Verbindungsstatus im XC-Menü (Statuszeile des Moduls)
-- [x] `XC.FakeClient` (verbinden, Raum betreten, Runde spielen)
-- **Fertig, wenn:** Spiel + FakeClient im selben Raum, Zeit-Offset stabil (Streuung < ~10 ms).
+### Phase 2 – Protocol, Server Skeleton, Connection
+- [x] `XC.Protocol` with handshake, ping/pong, error messages + tests
+- [x] `XC.Server`: REST `/status`, `/rooms`, UDP sessions, Docker image
+- [ ] Deployment to root server (after approval)
+- [x] Client: connection, time sync (`XcConnection`, game-independent)
+- [x] Connection status in XC menu (module status line)
+- [x] `XC.FakeClient` (connect, join room, play round)
+- **Done when:** Game + FakeClient are in the same room with stable time offset (jitter < ~10 ms).
 
 ### Phase 3 – Lobby
-- [x] Server: Raum erstellen/beitreten per Code, Spielerliste, Host-Rechte (Kick, Host übergeben)
-- [x] Client-UI dazu (XC-Menü → Multiplayer)
-- [x] Server: Map-Auswahl (Host) + Schwierigkeit/Modifier, Bereit-Status
-- [x] Client: Map-Auswahl-UI, Download fehlender Maps (BeatSaver) – automatisch getestet
-- **Fertig, wenn:** Zwei Spieler sehen dieselbe Lobby, fehlende Map wird automatisch geladen.
+- [x] Server: create/join room by code, player list, host permissions (kick, transfer host)
+- [x] Client UI for the above (XC menu → Multiplayer)
+- [x] Server: map selection (host) + difficulty/modifiers, ready status
+- [x] Client: map selection UI, download missing maps (BeatSaver) – automatically tested
+- **Done when:** Two players see the same lobby, and missing maps download automatically.
 
-### Phase 4 – Synchrones Spiel (MVP) + #1 Force Start + #2 Schnell zurück
-- [x] Server: Start-Ablauf: Laden → „bereit" melden → Startzeit vom Server
-- [x] Client: Level laden, synchron starten (Song wird bis zur Serverzeit gehalten, gemessen ~10 ms Frame-Raster, ausgeglichen)
-- [x] Live-Scores an Server/Lobby, Ergebnisse in der Lobby
-- [x] Live-Score-HUD im Level
-- [x] Eigener Ergebnis-Screen, Raum-Einstellungen (Ergebnis-Wartezeit, Upload)
-- [x] Server: Force Start, einstellbare Ergebnis-Wartezeit, „alle fertig → sofort weiter"
-- [x] Pause-Verhalten nach E3; Score-Upload nach E4
-- **Fertig, wenn:** 2+ Spieler starten mit < ~50 ms Versatz, sehen Live-Scores und kommen in < 5 s zurück in die Lobby. → **MVP erreicht**
+### Phase 4 – Synchronized Gameplay (MVP) + #1 Force Start + #2 Quick Return
+- [x] Server: start flow: load → report "ready" → start time from server
+- [x] Client: load level, start in sync (song is held until server time, measured ~10 ms frame cadence, compensated)
+- [x] Live scores to server/lobby, results in lobby
+- [x] Live score HUD inside the level
+- [x] Custom results screen, room settings (results wait time, score upload)
+- [x] Server: Force Start, configurable results wait time, "all finished → proceed immediately"
+- [x] Pause behavior per E3; score upload per E4
+- **Done when:** 2+ players start with < ~50 ms offset, see live scores, and return to the lobby in < 5 s. → **MVP reached**
 
-### Phase 5 – Avatare (Posen)
-- [x] Posen-Stream (Kopf + Hände, 84 Byte, 30 Hz), Interpolation – automatisch getestet (`mp-avatars`)
-- [x] Einfache Avatare in Lobby und im Spiel (Platzierung neben dir). Offen: echte Avatar-Modelle (Custom Avatars)
+### Phase 5 – Avatars (Poses)
+- [x] Pose stream (head + hands, 84 bytes, 30 Hz), interpolation – automatically tested (`mp-avatars`)
+- [x] Simple avatars in lobby and gameplay (positioned alongside you). Open: full avatar models (Custom Avatars)
 
-### Phase 6 – #5 Raum-Regeln
-- [x] Mod-Liste (`ClientMods`), Regel-Editor (Host), Server blockiert „Bereit", Anzeige in der Spielerliste – automatisch getestet (`mp-rules`)
-- [x] Erster Soft-Disable-Adapter (IntroSkip 4.0.6) – automatisch getestet (`mp-introskip`)
+### Phase 6 – #5 Room Rules
+- [x] Mod list (`ClientMods`), rule editor (host), server blocks "Ready", indicator in player list – automatically tested (`mp-rules`)
+- [x] First soft-disable adapter (IntroSkip 4.0.6) – automatically tested (`mp-introskip`)
 
-### Phase 7 – #6 Einsteigen + #4 Lobby-Musik
-- [x] „Einsteigen" während eines laufenden Levels (Practice ab synchroner Zeit), Score-Upload aus – automatisch getestet (`mp-jump-in`)
-- [x] Lobby-Musik synchron, Lautstärke/aus (`LobbyMusicVolume`) – automatisch getestet
+### Phase 7 – #6 Jump-In + #4 Lobby Music
+- [x] "Jump in" during an active level (practice from synced time), score upload disabled – automatically tested (`mp-jump-in`)
+- [x] Synced lobby music, volume/mute (`LobbyMusicVolume`) – automatically tested
 
-### Phase 8 – #3 Zuschauen (Live-Replay)
-- [x] Zuschauer-Modus Stufe A (eigene Säbel/Score aus, keine Noten, Avatar des Zielspielers) – automatisch getestet (`mp-spectate`)
-- [x] Stufe B: Noten-Ereignis-Stream (Live-Replay mit Noten) – automatisch getestet (`mp-spectate-replay`); mit Puffer-Verzögerung (0,75 s) und Level auf den Bahnen (echte Noten-Modelle, Wände)
-- [x] Positionierung hinter-rechts, Umschalten zwischen Spielern (*Previous*/*Next*)
-- [x] Tests mit Noodle/Chroma-Maps: 43a1f (Chroma + Noodle, v3) in Runde (`mp-map-share`) und beim Zuschauen mit Live-Replay (`mp-spectate-replay`) ohne Fehler; Maps mit Vivify werden bei der Weitergabe abgelehnt (lädt Asset-Bundles)
+### Phase 8 – #3 Spectating (Live Replay)
+- [x] Spectator mode Stage A (own sabers/score disabled, no notes, target player's avatar) – automatically tested (`mp-spectate`)
+- [x] Stage B: note event stream (live replay with notes) – automatically tested (`mp-spectate-replay`); with buffer delay (0.75 s) and level on the lanes (real note models, walls)
+- [x] Back-right positioning, switching between players (*Previous*/*Next*)
+- [x] Tests with Noodle/Chroma maps: 43a1f (Chroma + Noodle, v3) in a round (`mp-map-share`) and while spectating with live replay (`mp-spectate-replay`) with zero errors; maps requiring Vivify are rejected during map sharing (loads asset bundles)
 
-### Phase 9 – Polish & Release (privat für Freunde)
-- [x] README/Installation (Release-Zip mit Anleitung, `tools/scripts/package_release.py`), CHANGELOG, Versions-Matrix
-- [x] Kompatibilitätstests mit gängigen Mods (siehe version-matrix.md); Server-Betriebsdoku + `deploy/docker-compose.yml`
-- [ ] Test in VR durch Erik, Umzug auf den Rootserver
-- [ ] Optional: Verteilung über XC Conduit
+### Phase 9 – Polish & Release (Private for Friends)
+- [x] README/installation (release zip with instructions, `tools/scripts/package_release.py`), CHANGELOG, version matrix
+- [x] Compatibility tests with common mods (see `version-matrix.md`); server operations docs + `deploy/docker-compose.yml`
+- [ ] VR test by Erik, migration to the root server
+- [ ] Optional: distribution via XC Conduit
 
-### Ideen aus BeatUpRcelyte (Unlicense, Bericht vom 25.11.2026)
-- [x] Download-Fortschritt pro Spieler in der Spielerliste (Status + Prozent, unzuverlässig mit Sequenznummer, Endzustand zuverlässig)
-- [x] Map-Weitergabe zwischen Spielern (über den Server per HTTP statt Peer-to-Peer) für Maps, die nicht auf BeatSaver sind (Blöcke + SHA-256, Größenlimit, nur Mod-Requirements von einer Positivliste)
-- [x] Schwierigkeit/Modifier pro Spieler (Raumoption) (gewählt in der Lobby; kein Wechsel während des Levels, Entscheidung 25.11.2026)
-- [x] Weitere Song-Modi: Host, Abstimmung, reihum, zufälliger Spieler + Server-Song-Pool für Quick Play
-- [x] Posen/Scores an überlastete Verbindungen auslassen, wenn deren Reliable-Queue staut
-- [x] Wiederverbinden mit derselben User-ID ersetzt die alte Sitzung sofort
-- [x] Host-Option: Countdown-Länge, Ergebnisse überspringen · [x] Option „Noten der anderen ausblenden" (*Others' notes*)
+### Ideas from BeatUpRcelyte (Unlicense, report from 2026-11-25)
+- [x] Per-player download progress in the player list (status + percentage, unreliable with sequence number, final state reliable)
+- [x] Map sharing between players (via the server over HTTP instead of peer-to-peer) for maps not on BeatSaver (chunks + SHA-256, size limit, only allowlisted mod requirements)
+- [x] Per-player difficulty/modifiers (room option) (chosen in the lobby; no switching mid-level, decision 2026-11-25)
+- [x] Additional song modes: Host, Vote, Round-Robin, Random Player + server song pool for Quick Play
+- [x] Drop poses/scores to congested connections when their reliable queue backs up
+- [x] Reconnecting with the same user ID immediately replaces the old session
+- [x] Host options: countdown length, skip results · [x] Option to hide other players' notes (*Others' notes*)
 
-### Phase 10 – Stabilisierung, Sicherheit & Architektur-Hygiene (Audit 10.12.2026)
-- [x] Paket 1: Server-Korrektheit & Sicherheit (`RoundCoordinator` Quit/Failed-Timeout & Late-Joiner, `Room.RequestStart` Vote-Reihenfolge, `PUT /maps/{hash}` Auth/Limit/Kestrel-50-MB, `LevelRef.CustomLevelHash`-Validierung & Zip-Bomb-Schutz, `_reconnectHosts`-Leak & Host-Reclaim-Absicherung, `UdpTransport`-Loop)
-- [x] Paket 2: Client-Stabilität & Lifecycle-Leaks (`SpectatorControlsViewController`, `MultiplayerSession`-Disconnect/`RunServerTask`, `RoundGameplayController`-Gate-Freeze, `XC.Core` Live-Toggle/Isolation/`XcConnection.PingMs`, Vanilla-UI-Aufräumen, `Game/V1_40_8`-Adapter-Fixes)
-- [x] Paket 3: VR-Performance & Feinschliff (Zero-Alloc Float-Serialisierung, weniger Per-Frame-Allokationen, `Material`-Cleanup, `PerPlayerDifficulty` auf Bahnen, TMP-Rich-Text-Escaping)
-- [x] Paket 4: Layout & Architektur (Regel-2-Kapselung für Multi-Version, `XC.LiteNetLib`-Referenz bereinigen, `.gitignore`/`.dockerignore`/Docker-Hardening, Skript-Härtung)
-- [x] Paket 5: Doku-Konsolidierung (`docs/protocol.md`, `docs/game-hooks.md`, `AGENTS.md`, `docs/architecture.md`, `docs/version-matrix.md`, `CHANGELOG.md`)
+### Phase 10 – Stabilization, Security & Architecture Hygiene (Audit 2026-12-10)
+- [x] Package 1: Server correctness & security (`RoundCoordinator` quit/failed timeout & late-joiners, `Room.RequestStart` vote order, `PUT /maps/{hash}` auth/limit/Kestrel 50 MB, `LevelRef.CustomLevelHash` validation & zip-bomb protection, `_reconnectHosts` leak & host-reclaim hardening, `UdpTransport` loop)
+- [x] Package 2: Client stability & lifecycle leaks (`SpectatorControlsViewController`, `MultiplayerSession` disconnect/`RunServerTask`, `RoundGameplayController` gate freeze, `XC.Core` live toggle/isolation/`XcConnection.PingMs`, Vanilla UI cleanup, `Game/V1_40_8` adapter fixes)
+- [x] Package 3: VR performance & polish (zero-alloc float serialization, fewer per-frame allocations, `Material` cleanup, `PerPlayerDifficulty` on lanes, TMP rich-text escaping)
+- [x] Package 4: Layout & architecture (Rule 2 encapsulation for multi-version support, clean up `XC.LiteNetLib` reference, `.gitignore`/`.dockerignore`/Docker hardening, script hardening)
+- [x] Package 5: Documentation consolidation (`docs/protocol.md`, `docs/game-hooks.md`, `AGENTS.md`, `docs/architecture.md`, `docs/version-matrix.md`, `CHANGELOG.md`)
 
-### Phase 11 – Einheitlicher Crossplay-Transport (Option A: ENet)
-- [x] `ENet-CSharp 2.4.8` (Server/Tools) + `third_party/enet/ENet.cs` (`xc_enet.dll` in `Libs/Native/` gegen Kollision mit Beat Sabers eigenem `enet.dll`) + `third_party/enet/enet.h` (MIT, für Quest C++); `LiteNetLib` entfernt
-- [x] `XC.Server.Transport` und `XC.Core.Networking` auf ENet umgestellt (inkl. 4. Kanal `Voice` und `EnetRuntime` für BSIPA `Libs/Native/xc_enet.dll`)
-- [x] Alle Unit- & E2E-Tests (`XC.NoGame.slnf`, 369 Tests), `XC.sln` und In-Game-Vollszenario `mp-round` (57/57 Schritte) auf ENet grün
+### Phase 11 – Unified Crossplay Transport (Option A: ENet)
+- [x] `ENet-CSharp 2.4.8` (server/tools) + `third_party/enet/ENet.cs` (`xc_enet.dll` in `Libs/Native/` to avoid collision with Beat Saber's own `enet.dll`) + `third_party/enet/enet.h` (MIT, for Quest C++); `LiteNetLib` removed
+- [x] `XC.Server.Transport` and `XC.Core.Networking` migrated to ENet (incl. 4th channel `Voice` and `EnetRuntime` for BSIPA `Libs/Native/xc_enet.dll`)
+- [x] All unit & E2E tests (`XC.NoGame.slnf`, 369 tests), `XC.sln`, and full in-game scenario `mp-round` (57/57 steps) green on ENet
 
 ### Phase 12 – XC Voice Chat (`XC.Voice`, [`docs/features/voice-chat.md`](./docs/features/voice-chat.md))
-- [x] `IXcRoomContext` in `XC.Core.Api` + Anbindung in `XC.Multiplayer`
-- [x] Voice-Pakete (IDs 90–96, `RoomState` v5 `VoiceToken`) in `XC.Protocol` + Voice-SFU-Relay in `XC.Server` + Unit-/E2E-Tests & `XC.FakeClient` Opus-Testbot (`--voice-code`, `--voice-tone`)
-- [x] PC-Modul `src/XC.Voice/` (`Concentus 2.2.3` Opus, Mikrofon-Wahl + Resampling + VAD, Jitter-Buffer + PLC, Mute-Toggle, BSML-Einstellungen, HUD-Indikator, `LobbyCode`-Auto-Connect, `MultiplayerOnly` & `AutoSwitch`)
-- [x] In-Game-Harness-Szenario `voice-chat.json` (31/31 Schritte grün: Live-ENet-Connect, Live-Opus-Dekodierung, HUD-Sprecheranzeige, Mute-Sync, Live-Toggle Aus/An) *(VR-Mikrofon-Praxistest durch Erik noch offen)*
+- [x] `IXcRoomContext` in `XC.Core.Api` + integration in `XC.Multiplayer`
+- [x] Voice packets (IDs 90–96, `RoomState` v5 `VoiceToken`) in `XC.Protocol` + voice SFU relay in `XC.Server` + unit/E2E tests & `XC.FakeClient` Opus test bot (`--voice-code`, `--voice-tone`)
+- [x] PC module `src/XC.Voice/` (`Concentus 2.2.3` Opus, microphone selection + resampling + VAD, jitter buffer + PLC, mute toggle, BSML settings, HUD indicator, `LobbyCode` auto-connect, `MultiplayerOnly` & `AutoSwitch`)
+- [x] In-game harness scenario `voice-chat.json` (31/31 steps green: live ENet connect, live Opus decoding, HUD speaker indicator, mute sync, live toggle off/on) *(real-world VR microphone test by Erik still pending)*
 
-### Phase 13 – PC-Port Beat Saber 1.44.1
-- [ ] Multi-Version-Build (`-p:GameVersion=1.40.8|1.44.1`) + `Game/V1_44_1/`-Adapter
-- [ ] `docs/game-hooks.md` und `docs/version-matrix.md` für 1.44.1 verifizieren
+### Phase 13 – PC Port Beat Saber 1.44.1
+- [ ] Multi-version build (`-p:GameVersion=1.40.8|1.44.1`) + `Game/V1_44_1/` adapters
+- [ ] Verify `docs/game-hooks.md` and `docs/version-matrix.md` for 1.44.1
 
 ### Phase 14 – Meta Quest (`1.40.8` → `1.45.3`, [`docs/quest-architecture.md`](./docs/quest-architecture.md))
-- [ ] Goldene Protokoll-Testvektoren (`protocol/vectors/`) + `quest/xc-protocol` (C++20 + CTest)
-- [ ] `quest/xc-core` (Scotland2, ENet, Config, XC-Menü)
-- [ ] `quest/xc-voice` (Opus + Oboe/AudioRecord, Crossplay-Test Quest ↔ PC)
-- [ ] `quest/xc-multiplayer` für `1.40.8`, danach Port auf `1.45.3`
+- [ ] Golden protocol test vectors (`protocol/vectors/`) + `quest/xc-protocol` (C++20 + CTest)
+- [ ] `quest/xc-core` (Scotland2, ENet, config, XC menu)
+- [ ] `quest/xc-voice` (Opus + Oboe/AudioRecord, crossplay test Quest ↔ PC)
+- [ ] `quest/xc-multiplayer` for `1.40.8`, then port to `1.45.3`
 
-### Später
-- Steam-Ticket-Auth, Democracy-/Abstimmungs-Erweiterungen, Replays speichern (fällt aus dem Zuschauen fast gratis ab), optionales 3D-Spatial-Audio im Multiplayer.
-
----
-
-## 7. Arbeitsweise mit Claude Code
-1. Claude Code läuft **auf dem Gaming-PC** im Repo, weil Client-Builds die Spiel-DLLs brauchen (`BeatSaberDir` in `.csproj.user`, nicht im Git). Server und Protokoll lassen sich auch ohne Spiel bauen und testen.
-2. Pro Phase/Feature: **erst Spezifikation** (`docs/features/<x>.md`), du gibst frei, dann Code.
-3. Server-Logik wird mit Tests und dem FakeClient automatisch geprüft. Spiel-Tests machst du (VR oder `fpfc`), Logs aus `Logs\_latest.log` gehen an Claude Code.
-4. Kleine Commits, Doku immer im selben Commit.
+### Later
+- Steam ticket auth, democracy/voting extensions, saving replays (almost free to derive from spectating), optional 3D spatial audio in multiplayer.
 
 ---
 
-## 8. Risiken
+## 7. Working with Claude Code
+1. Claude Code runs **on the gaming PC** in the repo because client builds need the game DLLs (`BeatSaberDir` in `.csproj.user`, not tracked in Git). Server and protocol can also be built and tested without the game.
+2. Per phase/feature: **specification first** (`docs/features/<x>.md`), you approve, then code.
+3. Server logic is verified automatically with tests and FakeClient. You run game tests (VR or `fpfc`), and logs from `Logs\_latest.log` go back to Claude Code.
+4. Small commits, documentation always in the same commit.
 
-| Risiko | Gegenmaßnahme |
+---
+
+## 8. Risks
+
+| Risk | Mitigation |
 |---|---|
-| Großer Umfang (Lobby, UI, Avatare, Ergebnisse alles selbst) | Klarer MVP-Schnitt (Phase 4); Avatare/Zuschauen erst danach |
-| Synchroner Start ungenau (Ladezeiten, Audio-Latenz) | Server-Startzeit mit Puffer + Zeit-Sync; Messung im Log; Feinkorrektur über Song-Zeit |
-| Mods im Solo-Level verfälschen Fairness | Raum-Regeln (#5), Modifier-Erzwingung; klar als „Freundes-Fairness" kommunizieren |
-| Ranglisten-Uploads aus MP-Runden | E4: Upload steuerbar, bei Practice immer aus |
-| Zuschauen: Abweichungen bei Noodle/Chroma oder Spieler-Einstellungen | Einstellungen mitschicken; Fallback „nur Säbel/Score anzeigen" |
-| LiteNetLib-Konflikt mit Spiel-DLL | Eigener Assembly-Name `XC.LiteNetLib` |
-| Server-Sicherheit (offener UDP-Port) | Raum-Codes, Rate-Limits, Größenlimits, kein Vertrauen in Client-Daten für Server-Entscheidungen |
-| Spiel-Updates | Adapter-Schicht + `game-hooks.md` + Port-Checkliste |
+| Large scope (lobby, UI, avatars, results all built from scratch) | Clear MVP boundary (Phase 4); avatars/spectating come afterwards |
+| Inaccurate synchronized start (load times, audio latency) | Server start time with buffer + time sync; logged measurements; fine adjustment via song time |
+| Mods in solo levels affect fairness | Room rules (#5), modifier enforcement; communicate clearly as "friend-group fairness" |
+| Leaderboard uploads from MP rounds | E4: upload controllable, always off in practice |
+| Spectating: discrepancies with Noodle/Chroma or player settings | Send settings along; fallback to "show sabers/score only" |
+| LiteNetLib conflict with game DLL | Custom assembly name `XC.LiteNetLib` |
+| Server security (exposed UDP port) | Room codes, rate limits, size limits, never trust client data for server decisions |
+| Game updates | Adapter layer + `game-hooks.md` + port checklist |
 
 ---
 
-## 9. Quellen
+## 9. Sources
 - BeatSaberPlus / ChatPlexSDK_BS: https://github.com/hardcpp/BeatSaberPlus · https://github.com/hardcpp/ChatPlexSDK_BS/tree/master1.40.0-1.40.8
-- MultiplayerCore (Branch-Stand): https://github.com/Goobwabber/MultiplayerCore
+- MultiplayerCore (branch status): https://github.com/Goobwabber/MultiplayerCore
 - BeatTogether Client/Server: https://github.com/BeatTogether/BeatTogether · https://github.com/BeatTogether/BeatTogether.DedicatedServer
 - IntroSkip: https://github.com/Loloppe/Intro-Skip
 - LiteNetLib: https://github.com/RevenantX/LiteNetLib
-- BeatMods (Versionen 1.40.8): https://beatmods.com
+- BeatMods (1.40.8 versions): https://beatmods.com
 - BSMG Wiki – PC Mod Development: https://bsmg.wiki/modding/pc/setup.html
