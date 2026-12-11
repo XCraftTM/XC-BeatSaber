@@ -12,18 +12,20 @@ namespace XC.Voice.UI
 {
     /// <summary>
     /// Head-locked helmet-visor microphone HUD icon modeled after BeatSaberMultiplayerChat's HudVoiceIndicator.
-    /// Follows <see cref="Camera.main"/> at configurable viewport coordinates (default bottom-right) with smooth
-    /// color/opacity transitions between active (green MicOn) and muted / PTT-idle (red MicOff).
-    /// Pure non-interactive icon — never a floating menu or raycast blocker.
+    /// Follows <see cref="Camera.main"/> at configurable viewport coordinates (default bottom-right 0.68 / 0.30 / 0.50)
+    /// with smooth transitions: red MicOff when muted/PTT-idle, soft green MicOn when open/idle, and brighter +
+    /// slightly larger vivid green MicOn when speaking is detected.
     /// </summary>
     internal sealed class VoiceHudIndicator : XcModuleBehaviour<VoiceModule>, ITickable
     {
-        private const float IconWorldScale = 0.0005f;
-        private const float TransitionSpeed = 10f;
+        private const float BaseWorldScale = 0.0005f;
+        private const float SpeakingScaleMultiplier = 1.22f;
+        private const float TransitionSpeed = 12f;
 
         // Angled gently inward from the bottom-right corner toward the player's eyes.
         private static readonly Quaternion BaseRotation = Quaternion.Euler(12f, 15f, 0f);
-        private static readonly Color ColorActive = new Color(46f / 255f, 204f / 255f, 113f / 255f, 1f);
+        private static readonly Color ColorSpeaking = new Color(92f / 255f, 255f / 255f, 157f / 255f, 1f);
+        private static readonly Color ColorIdleOpen = new Color(39f / 255f, 174f / 255f, 96f / 255f, 1f);
         private static readonly Color ColorMuted = new Color(231f / 255f, 76f / 255f, 60f / 255f, 1f);
 
         private readonly VoiceSession _session;
@@ -32,6 +34,7 @@ namespace XC.Voice.UI
         private CanvasGroup? _canvasGroup;
         private Image? _iconImage;
         private Camera? _mainCamera;
+        private float _currentScale = BaseWorldScale;
 
         public VoiceHudIndicator(IXcModuleState<VoiceModule> state, VoiceSession session)
             : base(state)
@@ -115,7 +118,8 @@ namespace XC.Voice.UI
             _iconImage.sprite = VoiceSprites.MicOff ?? VoiceSprites.MicOn;
             _iconImage.color = ColorMuted;
 
-            _root.transform.localScale = new Vector3(IconWorldScale, IconWorldScale, IconWorldScale);
+            _currentScale = BaseWorldScale;
+            _root.transform.localScale = new Vector3(_currentScale, _currentScale, _currentScale);
             _mainCamera = Camera.main;
         }
 
@@ -143,7 +147,7 @@ namespace XC.Voice.UI
 
         private void UpdateVisualState()
         {
-            if (_canvasGroup == null || _iconImage == null)
+            if (_root == null || _canvasGroup == null || _iconImage == null)
             {
                 return;
             }
@@ -152,29 +156,37 @@ namespace XC.Voice.UI
             float targetOpacity;
             Color targetColor;
             Sprite? targetSprite;
+            float targetScale;
 
             if (_session.IsEffectivelyMuted)
             {
-                targetOpacity = maxOpacity * 0.5f;
+                targetOpacity = maxOpacity * 0.45f;
                 targetColor = ColorMuted;
                 targetSprite = VoiceSprites.MicOff;
+                targetScale = BaseWorldScale;
             }
             else if (_session.IsLocalSpeaking)
             {
-                targetOpacity = maxOpacity;
-                targetColor = ColorActive;
+                // Voice detected: brighter vivid green and slightly larger for instant VR feedback.
+                targetOpacity = Mathf.Min(1f, maxOpacity * 1.3f);
+                targetColor = ColorSpeaking;
                 targetSprite = VoiceSprites.MicOn;
+                targetScale = BaseWorldScale * SpeakingScaleMultiplier;
             }
             else
             {
-                targetOpacity = maxOpacity * 0.75f;
-                targetColor = ColorActive;
+                // Unmuted & listening (not currently speaking): softer green at base size.
+                targetOpacity = maxOpacity * 0.62f;
+                targetColor = ColorIdleOpen;
                 targetSprite = VoiceSprites.MicOn;
+                targetScale = BaseWorldScale;
             }
 
             float step = Mathf.Clamp01(Time.unscaledDeltaTime * TransitionSpeed);
             _canvasGroup.alpha = Mathf.Lerp(_canvasGroup.alpha, targetOpacity, step);
             _iconImage.color = Color.Lerp(_iconImage.color, targetColor, step);
+            _currentScale = Mathf.Lerp(_currentScale, targetScale, step);
+            _root.transform.localScale = new Vector3(_currentScale, _currentScale, _currentScale);
 
             if (targetSprite != null && _iconImage.sprite != targetSprite)
             {

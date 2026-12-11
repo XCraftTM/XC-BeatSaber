@@ -7,6 +7,7 @@ using BeatSaberMarkupLanguage.ViewControllers;
 using HMUI;
 using UnityEngine;
 using UnityEngine.UI;
+using XC.Core.Config;
 using XC.Voice.Audio;
 using XC.Voice.Config;
 using XC.Voice.Input;
@@ -191,14 +192,39 @@ namespace XC.Voice.UI
             }
         }
 
-        [UIValue("server-url")]
-        public string ServerUrl
+        [UIValue("protocol-options")]
+        public List<object> ProtocolOptions => ServerUrlParts.Protocols.Cast<object>().ToList();
+
+        [UIValue("server-protocol")]
+        public string ServerProtocol
         {
-            get => _session.Config.ServerUrl;
+            get => ServerUrlParts.Parse(_session.Config.ServerUrl).Protocol;
             set
             {
-                _session.Config.ServerUrl = (value ?? string.Empty).Trim();
-                _session.ApplyConfig();
+                (_, string host, string port) = ServerUrlParts.Parse(_session.Config.ServerUrl);
+                UpdateServerUrl(value, host, port);
+            }
+        }
+
+        [UIValue("server-host")]
+        public string ServerHost
+        {
+            get => ServerUrlParts.Parse(_session.Config.ServerUrl).Host;
+            set
+            {
+                (string protocol, _, string port) = ServerUrlParts.Parse(_session.Config.ServerUrl);
+                UpdateServerUrl(protocol, value, port);
+            }
+        }
+
+        [UIValue("server-port")]
+        public string ServerPort
+        {
+            get => ServerUrlParts.Parse(_session.Config.ServerUrl).Port;
+            set
+            {
+                (string protocol, string host, _) = ServerUrlParts.Parse(_session.Config.ServerUrl);
+                UpdateServerUrl(protocol, host, value);
             }
         }
 
@@ -350,6 +376,12 @@ namespace XC.Voice.UI
             base.DidDeactivate(removedFromHierarchy, screenSystemDisabling);
         }
 
+        private void UpdateServerUrl(string protocol, string host, string port)
+        {
+            _session.Config.ServerUrl = ServerUrlParts.Combine(protocol, host, port);
+            _session.ApplyConfig();
+        }
+
         private void OnSessionChanged() => RefreshBindings();
 
         private void FixScrollContentPadding()
@@ -400,7 +432,9 @@ namespace XC.Voice.UI
             NotifyPropertyChanged(nameof(KeybindControllerValue));
             NotifyPropertyChanged(nameof(VoiceModeValue));
             NotifyPropertyChanged(nameof(ChannelCode));
-            NotifyPropertyChanged(nameof(ServerUrl));
+            NotifyPropertyChanged(nameof(ServerProtocol));
+            NotifyPropertyChanged(nameof(ServerHost));
+            NotifyPropertyChanged(nameof(ServerPort));
             NotifyPropertyChanged(nameof(InputDevice));
             NotifyPropertyChanged(nameof(MasterVolume));
             NotifyPropertyChanged(nameof(MicGain));

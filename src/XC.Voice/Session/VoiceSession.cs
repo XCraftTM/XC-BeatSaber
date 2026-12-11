@@ -733,8 +733,8 @@ namespace XC.Voice.Session
             config.MicGain = Clamp(config.MicGain, VoiceConfig.MinMicGain, VoiceConfig.MaxMicGain);
             config.VadThreshold = Clamp(config.VadThreshold, VoiceConfig.MinVadThreshold, VoiceConfig.MaxVadThreshold);
             config.HudOpacity = Clamp(config.HudOpacity, 0f, 1f);
-            config.HudOffsetCamX = Clamp(config.HudOffsetCamX, 0.05f, 0.95f);
-            config.HudOffsetCamY = Clamp(config.HudOffsetCamY, 0.05f, 0.95f);
+            config.HudOffsetCamX = Clamp(config.HudOffsetCamX, 0f, 1f);
+            config.HudOffsetCamY = Clamp(config.HudOffsetCamY, 0f, 1f);
             config.HudOffsetCamZ = Clamp(config.HudOffsetCamZ, 0.30f, 1.20f);
             config.PerUserVolume ??= new Dictionary<string, float>();
         }

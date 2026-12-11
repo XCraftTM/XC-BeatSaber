@@ -1,14 +1,17 @@
 #nullable enable
+using System.Collections.Generic;
+using System.Linq;
 using BeatSaberMarkupLanguage.Attributes;
 using BeatSaberMarkupLanguage.ViewControllers;
+using XC.Core.Config;
 using XC.Multiplayer.Session;
 using Zenject;
 
 namespace XC.Multiplayer.UI
 {
     /// <summary>
-    /// XC Multiplayer settings, shown left of the multiplayer mode selection (where the
-    /// vanilla game has no panel). Every change is saved right away.
+    /// XC Multiplayer settings, shown left of the multiplayer mode selection or opened from
+    /// the XC Settings menu button inside a lobby. Every change is saved right away.
     /// </summary>
     [ViewDefinition("XC.Multiplayer.UI.MultiplayerSettingsView.bsml")]
     internal sealed class MultiplayerSettingsViewController : BSMLAutomaticViewController
@@ -48,15 +51,69 @@ namespace XC.Multiplayer.UI
             set => Change(() => _session.Config.LobbyMusicVolume = value / PercentPerUnit);
         }
 
-        [UIValue("server-url")]
-        public string ServerUrl
+        [UIValue("protocol-options")]
+        public List<object> ProtocolOptions => ServerUrlParts.Protocols.Cast<object>().ToList();
+
+        [UIValue("server-protocol")]
+        public string ServerProtocol
         {
-            get => _session.Config.ServerUrl;
-            set => Change(() => _session.Config.ServerUrl = value.Trim());
+            get => ServerUrlParts.Parse(_session.Config.ServerUrl).Protocol;
+            set
+            {
+                (_, string host, string port) = ServerUrlParts.Parse(_session.Config.ServerUrl);
+                UpdateServerUrl(value, host, port);
+            }
+        }
+
+        [UIValue("server-host")]
+        public string ServerHost
+        {
+            get => ServerUrlParts.Parse(_session.Config.ServerUrl).Host;
+            set
+            {
+                (string protocol, _, string port) = ServerUrlParts.Parse(_session.Config.ServerUrl);
+                UpdateServerUrl(protocol, value, port);
+            }
+        }
+
+        [UIValue("server-port")]
+        public string ServerPort
+        {
+            get => ServerUrlParts.Parse(_session.Config.ServerUrl).Port;
+            set
+            {
+                (string protocol, string host, _) = ServerUrlParts.Parse(_session.Config.ServerUrl);
+                UpdateServerUrl(protocol, host, value);
+            }
         }
 
         [UIAction("format-percent")]
         private string FormatPercent(int percent) => percent == 0 ? "Off" : $"{percent} %";
+
+        protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
+        {
+            base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
+            RefreshBindings();
+        }
+
+        private void UpdateServerUrl(string protocol, string host, string port)
+        {
+            Change(() => _session.Config.ServerUrl = ServerUrlParts.Combine(protocol, host, port));
+            NotifyPropertyChanged(nameof(ServerProtocol));
+            NotifyPropertyChanged(nameof(ServerHost));
+            NotifyPropertyChanged(nameof(ServerPort));
+        }
+
+        private void RefreshBindings()
+        {
+            NotifyPropertyChanged(nameof(ReplaceOnline));
+            NotifyPropertyChanged(nameof(ShowAvatars));
+            NotifyPropertyChanged(nameof(ShowNotes));
+            NotifyPropertyChanged(nameof(MusicVolume));
+            NotifyPropertyChanged(nameof(ServerProtocol));
+            NotifyPropertyChanged(nameof(ServerHost));
+            NotifyPropertyChanged(nameof(ServerPort));
+        }
 
         private void Change(System.Action change)
         {

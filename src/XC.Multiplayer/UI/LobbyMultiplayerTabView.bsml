@@ -1,16 +1,16 @@
 <!-- XC Multiplayer tab inside Beat Saber's left GameplaySetupViewController (MULTIPLAYER tab).
-     Transparent (no panel background, matching vanilla Player Options / Colors), full-height scrollable list
-     containing XC Settings + all room settings as direct children so ScrollableSettingsContainer lays out every row cleanly. -->
+     BSML setting prefabs require ~90 units of viewport width (98 incl. scrollbar); LobbyMultiplayerTab scales
+     the root cleanly to 0.80 so all labels and controls fit natively inside the ~78-wide left panel with zero clipping. -->
 <vertical xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
           xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
-          pad='0' spacing='0' child-control-height='true' child-expand-height='true' child-align='UpperCenter'
-          pref-width='92' pref-height='48'>
-  <scrollable-settings-container id='scroll-container' pref-width='92' pref-height='48'>
-    <!-- XC client settings row (always interactable for both host and guests) -->
+          pad='0' spacing='0' child-control-width='true' child-expand-width='true'
+          child-control-height='true' child-expand-height='true' child-align='UpperCenter'
+          pref-width='98' pref-height='68'>
+  <scrollable-settings-container id='scroll-container' pref-width='98' pref-height='68'>
+    <!-- XC client settings button (opens XC Multiplayer settings as a normal menu view) -->
     <horizontal id='xc-settings-row' pref-height='7.5' child-control-width='true' child-expand-width='true' child-align='MiddleCenter'>
-      <text text='XC Settings' font-size='3.8' align='MidlineLeft' word-wrapping='false' overflow-mode='Ellipsis' />
-      <button text='~mod-settings-label' on-click='toggle-mod-settings' pref-width='26' pref-height='6.5'
-              hover-hint='Switch right screen between Lobby and XC Multiplayer settings' />
+      <button text='XC Settings' on-click='open-mod-settings' pref-height='6.5' font-size='3.5'
+              hover-hint='Open XC Multiplayer settings' />
     </horizontal>
 
     <!-- Room settings (editable for host, read-only for guests) -->

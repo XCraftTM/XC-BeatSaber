@@ -63,10 +63,16 @@
       "mark_log": true
     },
     {
-      "name": "set dev server URL",
+      "name": "set dev server host",
       "do": "set-string",
-      "label": "Server",
-      "value": "http://xc-server-dev:5180"
+      "label": "Server host",
+      "value": "xc-server-dev"
+    },
+    {
+      "name": "set dev server port",
+      "do": "set-string",
+      "label": "Port",
+      "value": "5180"
     },
     {
       "name": "set shared voice lobby code",

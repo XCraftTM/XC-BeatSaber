@@ -6,6 +6,7 @@ using HMUI;
 using IPA.Utilities;
 using UnityEngine;
 using UnityEngine.UI;
+using VRUIControls;
 using XC.Multiplayer.Session;
 using Zenject;
 
@@ -17,11 +18,12 @@ namespace XC.Multiplayer.UI
     /// </summary>
     internal sealed class LobbyRightTabBar : ITickable
     {
-        private static readonly Vector2 OffsetFromBottom = new Vector2(0f, -2f);
+        private static readonly Vector2 OffsetFromBottom = new Vector2(0f, 0f);
         private static readonly Vector2 BarSize = new Vector2(64f, 8f);
 
         private readonly MultiplayerSession _session;
         private readonly LobbyControlsPanel _controls;
+        private readonly DiContainer _container;
 
         private GameObject? _root;
         private GameObject? _lobbyView;
@@ -31,10 +33,11 @@ namespace XC.Multiplayer.UI
         [UIComponent("tabs")]
         private TextSegmentedControl _tabs = null!;
 
-        public LobbyRightTabBar(MultiplayerSession session, LobbyControlsPanel controls)
+        public LobbyRightTabBar(MultiplayerSession session, LobbyControlsPanel controls, DiContainer container)
         {
             _session = session;
             _controls = controls;
+            _container = container;
         }
 
         [UIValue("tab-names")]
@@ -53,6 +56,7 @@ namespace XC.Multiplayer.UI
             }
 
             _root = new GameObject("XcLobbyRightTabs", typeof(RectTransform));
+            _root.layer = 5; // UI
             var rect = (RectTransform)_root.transform;
             rect.SetParent(rightScreen, false);
             rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0f);
@@ -60,6 +64,21 @@ namespace XC.Multiplayer.UI
             rect.anchoredPosition = OffsetFromBottom;
             rect.sizeDelta = BarSize;
             _root.AddComponent<LayoutElement>().ignoreLayout = true;
+
+            // RightScreen (HMUI.Screen) has no VRGraphicRaycaster of its own (only ViewControllers do).
+            // Give the tab bar its own Canvas + CurvedCanvasSettings + Zenject-injected VRGraphicRaycaster
+            // so VR laser pointers hover and click Lobby / Global reliably regardless of active right ViewController.
+            Canvas canvas = _root.AddComponent<Canvas>();
+            canvas.overrideSorting = true;
+            canvas.sortingOrder = 5;
+            CurvedCanvasSettings? parentCurve = rightScreen.GetComponentInParent<CurvedCanvasSettings>();
+            CurvedCanvasSettings curve = _root.AddComponent<CurvedCanvasSettings>();
+            if (parentCurve != null)
+            {
+                curve.SetRadius(parentCurve.radius);
+            }
+
+            _container.InstantiateComponent<VRGraphicRaycaster>(_root);
 
             BSMLParser.Instance.Parse(Utilities.GetResourceContent(typeof(LobbyRightTabBar).Assembly, "XC.Multiplayer.UI.LobbyRightTabBarView.bsml"), _root, this);
             ApplyTabStyle(tabTemplate);

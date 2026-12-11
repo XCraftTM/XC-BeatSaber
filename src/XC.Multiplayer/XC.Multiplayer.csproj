@@ -30,6 +30,7 @@
     <Reference Include="PlatformUserModel" HintPath="$(BeatSaberManaged)/PlatformUserModel.dll" Private="false" />
     <Reference Include="BGLib.UnityExtension" HintPath="$(BeatSaberManaged)/BGLib.UnityExtension.dll" Private="false" />
     <Reference Include="HMUI" HintPath="$(BeatSaberManaged)/HMUI.dll" Private="false" />
+    <Reference Include="VRUI" HintPath="$(BeatSaberManaged)/VRUI.dll" Private="false" />
     <!-- Optional: Counters+ (live ranking as a counter). Only used when installed. -->
     <Reference Include="Counters+" HintPath="$(BeatSaberDir)/Plugins/Counters+.dll" Private="false" Condition="Exists('$(BeatSaberDir)/Plugins/Counters+.dll')" />
     <Reference Include="SegmentedControl" HintPath="$(BeatSaberManaged)/SegmentedControl.dll" Private="false" />
@@ -47,6 +48,7 @@
     <Reference Include="Zenject-usage" HintPath="$(BeatSaberManaged)/Zenject-usage.dll" Private="false" />
     <Reference Include="UnityEngine" HintPath="$(BeatSaberManaged)/UnityEngine.dll" Private="false" />
     <Reference Include="UnityEngine.CoreModule" HintPath="$(BeatSaberManaged)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine.AnimationModule" HintPath="$(BeatSaberManaged)/UnityEngine.AnimationModule.dll" Private="false" />
     <Reference Include="UnityEngine.XRModule" HintPath="$(BeatSaberManaged)/UnityEngine.XRModule.dll" Private="false" />
     <Reference Include="UnityEngine.PhysicsModule" HintPath="$(BeatSaberManaged)/UnityEngine.PhysicsModule.dll" Private="false" />
     <Reference Include="UnityEngine.AudioModule" HintPath="$(BeatSaberManaged)/UnityEngine.AudioModule.dll" Private="false" />

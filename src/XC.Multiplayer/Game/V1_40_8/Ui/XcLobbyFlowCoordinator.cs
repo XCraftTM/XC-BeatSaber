@@ -210,7 +210,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 CommitModifiers();
             }
             else if (topViewController == _codeEntry || topViewController == _results || topViewController == _dialog
-                || topViewController == _quickPlay || (_browser != null && topViewController == _browser.View))
+                || topViewController == _quickPlay || topViewController == _settings
+                || (_browser != null && topViewController == _browser.View))
             {
                 DismissViewController(topViewController);
             }
@@ -267,6 +268,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
 
             _multiplayerTab.AttachTo(_gameplaySetup);
+            _multiplayerTab.ModSettingsRequested -= OpenModSettings;
+            _multiplayerTab.ModSettingsRequested += OpenModSettings;
             _songCard.AttachTo(_lobbySetup.rectTransform);
             _difficulties.Attach(_lobbySetup.rectTransform,
                 (UnityEngine.RectTransform)FieldAccessor<LobbySetupViewController, EditableModifiersSelectionView>.Get(_lobbySetup, "_modifiersSelectionView").transform,
@@ -415,15 +418,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 return;
             }
 
-            if (_controls.Right == RightPanel.ModSettings)
-            {
-                if (rightScreenViewController != _settings)
-                {
-                    _leaderboardLevel = string.Empty;
-                    SetRightScreenViewController(_settings, ViewController.AnimationType.None);
-                }
-            }
-            else if (_controls.Right == RightPanel.Settings)
+            if (_controls.Right == RightPanel.Settings)
             {
                 if (rightScreenViewController != _roomSettings)
                 {
@@ -923,10 +918,21 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private GameServerPlayersTableView PlayerTable() =>
             FieldAccessor<ServerPlayerListViewController, GameServerPlayersTableView>.Get(_playerList, "_gameServerPlayersTableView");
 
+        private void OpenModSettings()
+        {
+            if (isInTransition || topViewController == _settings)
+            {
+                return;
+            }
+
+            PresentViewController(_settings);
+        }
+
         private string TitleFor(ViewController viewController) =>
             viewController == _codeEntry ? "Join with code"
             : viewController == _modifiers ? "Modifiers"
             : viewController == _quickPlay ? "Quick Play"
+            : viewController == _settings ? $"{PageTitle} · SETTINGS"
             : _browser != null && viewController == _browser.View ? "Server Browser"
             // The vanilla results screen has its own "Results" header; repeating it in the
             // title bar showed it twice (reported in VR screenshot).

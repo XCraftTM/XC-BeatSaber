@@ -10,6 +10,7 @@ using SiraUtil.Logging;
 using UnityEngine;
 using XC.Multiplayer.Game.Abstractions;
 using XC.Protocol.Models;
+using Avatar = BeatSaber.AvatarCore.Avatar;
 
 namespace XC.Multiplayer.Game.V1_40_8
 {

@@ -1,19 +1,23 @@
 <vertical xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
           xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
           child-control-height='true' child-expand-height='false' child-align='UpperCenter'
-          pad='2' pref-width='88'>
-  <vertical bg='round-rect-panel' bg-color='#00000099' pad-left='4' pad-right='4' pad-top='3' pad-bottom='3'
-            spacing='1.2' pref-width='84' child-control-height='true' child-expand-height='false'>
-    <text text='XC settings' font-size='4.8' color='#00E5FF' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
-    <toggle-setting text='Online button' value='replace-online' apply-on-change='true'
+          pad='2' pref-width='92'>
+  <vertical bg='round-rect-panel' bg-color='#00000099' pad-left='4' pad-right='4' pad-top='2' pad-bottom='2'
+            spacing='0.8' pref-width='88' child-control-height='true' child-expand-height='false'>
+    <text text='XC settings' font-size='4.4' color='#00E5FF' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
+    <toggle-setting text='Online button' value='replace-online' apply-on-change='true' bind-value='true'
                     hover-hint='The main menu &quot;Online&quot; button opens XC Multiplayer' />
-    <toggle-setting text='Show players' value='show-avatars' apply-on-change='true'
+    <toggle-setting text='Show players' value='show-avatars' apply-on-change='true' bind-value='true'
                     hover-hint='Show the other players as avatars in lobby and level' />
-    <toggle-setting text='Others&apos; notes' value='show-notes' apply-on-change='true'
+    <toggle-setting text='Others&apos; notes' value='show-notes' apply-on-change='true' bind-value='true'
                     hover-hint='Lanes of the other players light up in note colours on their hits and red on misses' />
-    <slider-setting text='Lobby music' value='music-volume' min='0' max='100' increment='10' integer-only='true' formatter='format-percent' apply-on-change='true'
+    <slider-setting text='Lobby music' value='music-volume' min='0' max='100' increment='10' integer-only='true' formatter='format-percent' apply-on-change='true' bind-value='true'
                     hover-hint='Volume of the running song while you wait in the lobby (0 = off)' />
-    <string-setting text='Server' value='server-url' apply-on-change='true'
-                    hover-hint='XC server address (REST URL); takes effect on the next connect' />
+    <list-setting text='Protocol' value='server-protocol' options='protocol-options' apply-on-change='true' bind-value='true'
+                  hover-hint='HTTP or HTTPS for the XC server connection' />
+    <string-setting text='Server host' value='server-host' apply-on-change='true' bind-value='true'
+                    hover-hint='XC server IP or domain (e.g. 192.168.178.100 or xc.example.org)' />
+    <string-setting text='Port' value='server-port' apply-on-change='true' bind-value='true'
+                    hover-hint='XC server port (e.g. 5180; leave empty for default 80 / 443)' />
   </vertical>
 </vertical>

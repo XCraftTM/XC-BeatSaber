@@ -40,14 +40,12 @@ namespace XC.Multiplayer.UI
 
         private static readonly string[] BoundProperties =
         {
-            nameof(ModSettingsLabel),
             nameof(IsPublic), nameof(Layout), nameof(ResultsTimeout), nameof(AllowSubmission),
             nameof(ForbiddenMods), nameof(PickMode), nameof(PerPlayerDifficulty), nameof(PerPlayerModifiers),
             nameof(Countdown), nameof(SkipResults),
         };
 
         private readonly MultiplayerSession _session;
-        private readonly LobbyControlsPanel _controls;
 
         private MultiplayerSettingsPanelController? _panel;
         private GameObject? _root;
@@ -56,16 +54,15 @@ namespace XC.Multiplayer.UI
         [UIObject("xc-settings-row")]
         private GameObject? _xcSettingsRow = null;
 
-        public LobbyMultiplayerTab(MultiplayerSession session, LobbyControlsPanel controls)
+        public LobbyMultiplayerTab(MultiplayerSession session)
         {
             _session = session;
-            _controls = controls;
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
-        [UIValue("mod-settings-label")]
-        public string ModSettingsLabel => _controls.ShowsModSettings ? "Close" : "Open";
+        /// <summary>Raised when the player clicks the XC Settings button to open settings as a normal menu view.</summary>
+        public event Action? ModSettingsRequested;
 
         [UIValue("is-public")]
         public bool IsPublic
@@ -180,10 +177,15 @@ namespace XC.Multiplayer.UI
             _root = new GameObject("XcLobbyMultiplayerTab", typeof(RectTransform));
             var rect = (RectTransform)_root.transform;
             rect.SetParent(_panel.transform, false);
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = Vector2.zero;
-            rect.offsetMax = Vector2.zero;
+            // BSML setting rows are authored at 90 units (+8 scrollbar = 98). Scaling by 0.80 yields
+            // 78.4 x 54.4 visual units, anchored to the top of MultiplayerSettingsPanelController so
+            // the list starts right underneath the MULTIPLAYER tab bar with zero wasted top gap.
+            rect.anchorMin = new Vector2(0.5f, 1f);
+            rect.anchorMax = new Vector2(0.5f, 1f);
+            rect.pivot = new Vector2(0.5f, 1f);
+            rect.sizeDelta = new Vector2(98f, 68f);
+            rect.anchoredPosition = new Vector2(0f, -1f);
+            rect.localScale = new Vector3(0.80f, 0.80f, 1f);
             _root.AddComponent<LayoutElement>().ignoreLayout = true;
 
             BSMLParser.Instance.Parse(Utilities.GetResourceContent(typeof(LobbyMultiplayerTab).Assembly, "XC.Multiplayer.UI.LobbyMultiplayerTabView.bsml"), _root, this);
@@ -192,8 +194,7 @@ namespace XC.Multiplayer.UI
         }
 
         /// <summary>
-        /// Ensures every BSML setting row inside the ScrollView content stays strictly inside the
-        /// viewport width with clean left/right padding so no label letters are ever clipped.
+        /// Keeps the ScrollView content strictly within its 90-unit viewport with clean padding on both edges.
         /// </summary>
         private void FixScrollContentPadding(GameObject root)
         {
@@ -214,8 +215,10 @@ namespace XC.Multiplayer.UI
             {
                 vlg.childControlWidth = true;
                 vlg.childForceExpandWidth = true;
-                vlg.padding = new RectOffset(5, 3, 1, 2);
+                vlg.padding = new RectOffset(4, 4, 1, 2);
             }
+
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_scrollContent);
         }
 
         /// <summary>Replaces vanilla's multiplayer tab content while in an XC lobby; restores vanilla otherwise.</summary>
@@ -270,12 +273,8 @@ namespace XC.Multiplayer.UI
             }
         }
 
-        [UIAction("toggle-mod-settings")]
-        private void ToggleModSettings()
-        {
-            _controls.ToggleModSettings();
-            Refresh();
-        }
+        [UIAction("open-mod-settings")]
+        private void OpenModSettings() => ModSettingsRequested?.Invoke();
 
         [UIAction("format-seconds")]
         private string FormatSeconds(int seconds) => $"{seconds} s";

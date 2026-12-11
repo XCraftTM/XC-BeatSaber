@@ -209,14 +209,19 @@ namespace XC.Multiplayer.Gameplay
 
         private void OnResumed()
         {
-            // E3: pausing is allowed, but the player rejoins at the shared song position.
+            // E3: song and sabers kept running while the pause menu was open, so only resync
+            // if the audio actually drifted past the tolerance (avoids an unnecessary seek hiccup).
             if (!_released || _round?.StartTimeServerMs is not long startServerMs)
             {
                 return;
             }
 
-            _gate.Resync((_session.ServerTimeMs - startServerMs) / MillisecondsPerSecond);
-            _submissionBlocker.Block("paused during a multiplayer round");
+            float roundSec = (_session.ServerTimeMs - startServerMs) / MillisecondsPerSecond;
+            float? drift = _gate.DriftSec(roundSec);
+            if (!drift.HasValue || System.Math.Abs(drift.Value) > MaxDriftSec)
+            {
+                _gate.Resync(roundSec);
+            }
         }
     }
 }
