@@ -2,11 +2,13 @@
 using System;
 using System.Linq;
 using HMUI;
+using Zenject;
 
 namespace XC.Multiplayer.Game.V1_40_8.Ui
 {
     /// <summary>
-    /// The game's own song browser for the host (vanilla look, custom songs included).
+    /// The game's own song browser for the host (vanilla look, custom songs included),
+    /// showing the global leaderboard on the right screen for every selected song/difficulty.
     /// </summary>
     /// <remarks>
     /// Subclass of LevelSelectionFlowCoordinator instead of reusing
@@ -15,6 +17,9 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
     /// </remarks>
     internal sealed class XcLevelSelectionFlowCoordinator : LevelSelectionFlowCoordinator
     {
+        [Inject]
+        private PlatformLeaderboardViewController _leaderboard = null!;
+
         /// <summary>Raised with the chosen level (key + level) when the host presses "Select".</summary>
         public event Action<BeatmapKey, BeatmapLevel>? LevelChosen;
 
@@ -46,6 +51,51 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         }
 
         private const string CustomLevelPrefix = "custom_level_";
+
+        protected override void LevelSelectionFlowCoordinatorDidActivate(bool firstActivation, bool addedToHierarchy)
+        {
+            if (IsMainViewController(topViewController) && selectedBeatmapKey != default)
+            {
+                _leaderboard.SetData(selectedBeatmapKey);
+                SetRightScreenViewController(_leaderboard, ViewController.AnimationType.None);
+            }
+        }
+
+        protected override void LevelSelectionFlowCoordinatorTopViewControllerWillChange(ViewController oldViewController, ViewController newViewController, ViewController.AnimationType animationType)
+        {
+            if (IsMainViewController(newViewController))
+            {
+                showBackButton = showBackButtonForMainViewController;
+                SetLeftScreenViewController(null, animationType);
+                if (selectedBeatmapKey != default)
+                {
+                    _leaderboard.SetData(selectedBeatmapKey);
+                    SetRightScreenViewController(_leaderboard, animationType);
+                }
+                else
+                {
+                    SetRightScreenViewController(null, animationType);
+                }
+
+                SetBottomScreenViewController(null, animationType);
+                SetTitle(mainTitle, animationType);
+                return;
+            }
+
+            base.LevelSelectionFlowCoordinatorTopViewControllerWillChange(oldViewController, newViewController, animationType);
+        }
+
+        protected override void SelectionDidChange(BeatmapLevelPack pack, in BeatmapKey beatmapKey)
+        {
+            if (beatmapKey == default)
+            {
+                SetRightScreenViewController(null, ViewController.AnimationType.Out);
+                return;
+            }
+
+            _leaderboard.SetData(in beatmapKey);
+            SetRightScreenViewController(_leaderboard, ViewController.AnimationType.In);
+        }
 
         protected override void ActionButtonWasPressed() => LevelChosen?.Invoke(selectedBeatmapKey, selectedBeatmapLevel);
 

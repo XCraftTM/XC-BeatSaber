@@ -14,18 +14,23 @@ namespace XC.Multiplayer.UI
     /// <summary>
     /// Tab switcher ("Lobby" | "Global") anchored at the bottom of the active right lobby
     /// <see cref="ViewController"/> so Beat Saber's native <c>VRGraphicRaycaster</c> handles
-    /// all VR laser pointer hover, haptic, and click events cleanly.
+    /// all VR laser pointer hover, haptic, and click events cleanly. While hosted on
+    /// <see cref="PlatformLeaderboardViewController"/> inside the XC lobby, the leaderboard's
+    /// bottom <see cref="LevelStatsView"/> footer is temporarily hidden so the switcher sits
+    /// in that exact footer slot without clipping BeatLeader or vanilla stats.
     /// </summary>
     internal sealed class LobbyRightTabBar : ITickable
     {
         private static readonly Vector2 OffsetFromBottom = new Vector2(0f, 1.5f);
-        private static readonly Vector2 BarSize = new Vector2(64f, 8f);
+        private static readonly Vector2 BarSize = new Vector2(64f, 7.5f);
 
         private readonly MultiplayerSession _session;
         private readonly LobbyControlsPanel _controls;
 
         private GameObject? _root;
         private GameObject? _lobbyView;
+        private RectTransform? _leaderboardHost;
+        private GameObject? _leaderboardStatsFooter;
         private bool _visible;
         private bool _updatingSelection;
 
@@ -45,9 +50,12 @@ namespace XC.Multiplayer.UI
         /// Mounts the switcher once at the bottom of <paramref name="hostView"/>, styling it
         /// with the exact pill-tab prefabs from <paramref name="tabTemplate"/> (e.g. GameplaySetup's top tabs).
         /// </summary>
-        public void AttachTo(RectTransform hostView, GameObject lobbyView, TextSegmentedControl? tabTemplate)
+        public void AttachTo(RectTransform hostView, PlatformLeaderboardViewController leaderboard, GameObject lobbyView, TextSegmentedControl? tabTemplate)
         {
             _lobbyView = lobbyView;
+            _leaderboardHost = leaderboard.rectTransform;
+            LevelStatsView? statsView = FieldAccessor<PlatformLeaderboardViewController, LevelStatsView>.Get(leaderboard, "_levelStatsView");
+            _leaderboardStatsFooter = statsView != null ? statsView.gameObject : null;
             if (_root != null)
             {
                 SetHost(hostView);
@@ -63,6 +71,7 @@ namespace XC.Multiplayer.UI
             ApplyTabStyle(tabTemplate);
             _root.transform.SetAsLastSibling();
             _root.SetActive(false);
+            SyncLeaderboardFooter();
         }
 
         /// <summary>
@@ -90,6 +99,25 @@ namespace XC.Multiplayer.UI
             }
 
             rect.SetAsLastSibling();
+            SyncLeaderboardFooter();
+        }
+
+        private void SyncLeaderboardFooter()
+        {
+            if (_leaderboardStatsFooter == null)
+            {
+                return;
+            }
+
+            bool barOnLeaderboard = _root != null
+                && _root.activeSelf
+                && _leaderboardHost != null
+                && _root.transform.parent == _leaderboardHost;
+            bool wantFooter = !barOnLeaderboard;
+            if (_leaderboardStatsFooter.activeSelf != wantFooter)
+            {
+                _leaderboardStatsFooter.SetActive(wantFooter);
+            }
         }
 
         private void ApplyTabStyle(TextSegmentedControl? template)
@@ -168,6 +196,7 @@ namespace XC.Multiplayer.UI
                 _root.SetActive(visible && _lobbyView != null && _lobbyView.activeInHierarchy);
             }
 
+            SyncLeaderboardFooter();
             if (visible)
             {
                 Refresh();
@@ -222,6 +251,8 @@ namespace XC.Multiplayer.UI
             {
                 _root.SetActive(show);
             }
+
+            SyncLeaderboardFooter();
         }
 
         [UIAction("tab-selected")]
