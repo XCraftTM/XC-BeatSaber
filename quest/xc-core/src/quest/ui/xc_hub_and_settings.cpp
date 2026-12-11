@@ -6,46 +6,89 @@
 #include <cmath>
 #include <exception>
 #include <functional>
-#include <iomanip>
 #include <sstream>
 #include <string>
 #include <string_view>
 
+#include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
+#include "GlobalNamespace/BeatmapDifficulty.hpp"
+#include "GlobalNamespace/BeatmapKey.hpp"
+#include "GlobalNamespace/BeatmapLevel.hpp"
+#include "GlobalNamespace/BeatmapLevelPack.hpp"
+#include "GlobalNamespace/LevelSearchViewController.hpp"
+#include "GlobalNamespace/LevelSelectionFlowCoordinator.hpp"
+#include "GlobalNamespace/LevelSelectionNavigationController.hpp"
+#include "GlobalNamespace/MainFlowCoordinator.hpp"
+#include "GlobalNamespace/MultiplayerModeSelectionFlowCoordinator.hpp"
+#include "GlobalNamespace/MultiplayerModeSelectionViewController.hpp"
+#include "GlobalNamespace/PlatformLeaderboardViewController.hpp"
+#include "GlobalNamespace/PlayerDataModel.hpp"
+#include "GlobalNamespace/SearchFilterParamsViewController.hpp"
+#include "GlobalNamespace/SelectLevelCategoryViewController.hpp"
+#include "GlobalNamespace/SelectModifiersViewController.hpp"
+#include "GlobalNamespace/ServerCodeEntryViewController.hpp"
+#include "GlobalNamespace/SoloFreePlayFlowCoordinator.hpp"
 #include "HMUI/FlowCoordinator.hpp"
 #include "HMUI/ViewController.hpp"
+#include "System/Action_2.hpp"
+#include "System/Collections/Generic/IEnumerable_1.hpp"
+#include "System/Collections/Generic/IEnumerator_1.hpp"
+#include "System/Nullable_1.hpp"
 #include "TMPro/TextMeshProUGUI.hpp"
+#include "UnityEngine/Resources.hpp"
 #include "UnityEngine/UI/Button.hpp"
 #include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
 #include "bsml/shared/Helpers/creation.hpp"
 #include "bsml/shared/Helpers/getters.hpp"
+#include "custom-types/shared/delegate.hpp"
+#include "songcore/shared/SongCore.hpp"
+#include "songcore/shared/SongLoader/RuntimeSongLoader.hpp"
 
 #include "quest/multiplayer_bridge.hpp"
 #include "quest/ui/bsml_helpers.hpp"
 #include "quest/voice_bridge.hpp"
 #include "xc/core/runtime.hpp"
 
+DEFINE_TYPE(XCQuestUI, XcLevelSelectionFlowCoordinator);
 DEFINE_TYPE(XCQuestUI, XcModuleListViewController);
 DEFINE_TYPE(XCQuestUI, XcVoiceSettingsViewController);
 DEFINE_TYPE(XCQuestUI, XcMpSettingsViewController);
 DEFINE_TYPE(XCQuestUI, XcMainFlowCoordinator);
 
 namespace xc::quest::ui {
+
+void resetMultiplayerViewsHandles() noexcept;
+
 namespace {
 
+// --- Custom ViewControllers & FlowCoordinators (main-thread only!) ---
 SafePtrUnity<XCQuestUI::XcMainFlowCoordinator> gFlow;
+SafePtrUnity<XCQuestUI::XcLevelSelectionFlowCoordinator> gSongSelectFlow;
 SafePtrUnity<XCQuestUI::XcModuleListViewController> gHubVc;
 SafePtrUnity<XCQuestUI::XcVoiceSettingsViewController> gVoiceSettingsVc;
 SafePtrUnity<XCQuestUI::XcMpSettingsViewController> gMpSettingsVc;
-SafePtrUnity<XCQuestUI::XcMpHomeViewController> gMpHomeVc;
 SafePtrUnity<XCQuestUI::XcServerBrowserViewController> gServerBrowserVc;
 SafePtrUnity<XCQuestUI::XcRoomSettingsViewController> gRoomSettingsVc;
 SafePtrUnity<XCQuestUI::XcLobbyCenterViewController> gLobbyCenterVc;
 SafePtrUnity<XCQuestUI::XcPlayerListViewController> gPlayerListVc;
-SafePtrUnity<XCQuestUI::XcSongPickerViewController> gSongPickerVc;
+
+// --- Native Beat Saber 1.40.8 ViewControllers (resolved from scene, zero hooks!) ---
+SafePtrUnity<GlobalNamespace::MultiplayerModeSelectionViewController> gNativeModeSelect;
+SafePtrUnity<GlobalNamespace::ServerCodeEntryViewController> gNativeCodeEntry;
+SafePtrUnity<GlobalNamespace::SelectModifiersViewController> gNativeModifiers;
+SafePtrUnity<GlobalNamespace::PlatformLeaderboardViewController> gNativeLeaderboard;
+
+// Keep exact delegate handles so we unsubscribe cleanly on DidDeactivate!
+SafePtr<System::Action_2<UnityW<GlobalNamespace::MultiplayerModeSelectionViewController>,
+                         GlobalNamespace::MultiplayerModeSelectionViewController_MenuButton>> gModeSelectDelegate;
+SafePtr<System::Action_2<bool, StringW>> gCodeEntryDelegate;
+bool gNativeEventsSubscribed = false;
 
 XcPage gCurrentPage = XcPage::Hub;
 bool gFlowActive = false;
+bool gLobbyShowingLeaderboard = false;
+std::string gLastLeaderboardKey;
 std::chrono::steady_clock::time_point gLastPeriodicRefresh{};
 
 std::function<void()> gRetryIdentityCb;
@@ -56,9 +99,10 @@ std::function<void(std::function<void(std::string)>)> gEnetProbeCb;
 SafePtrUnity<TMPro::TextMeshProUGUI> gHubMpStatus;
 SafePtrUnity<TMPro::TextMeshProUGUI> gHubVoiceStatus;
 SafePtrUnity<TMPro::TextMeshProUGUI> gHubFooter;
-SafePtrUnity<UnityEngine::UI::Button> gHubMpToggleBtn;
-SafePtrUnity<UnityEngine::UI::Button> gHubVoiceToggleBtn;
 SafePtrUnity<UnityEngine::UI::Button> gHubMpOpenBtn;
+SafePtrUnity<BSML::ToggleSetting> gHubMpToggle;
+SafePtrUnity<BSML::ToggleSetting> gHubVoiceToggle;
+bool gHubSyncing = false;
 
 // --- Voice Settings cached widgets ---
 SafePtrUnity<TMPro::TextMeshProUGUI> gVoiceStatusLine;
@@ -76,55 +120,57 @@ SafePtrUnity<TMPro::TextMeshProUGUI> gMpSettingsEnetText;
 std::string gLastRestProbe = "REST /status: idle";
 std::string gLastEnetProbe = "ENet UDP: idle";
 
-// --- BSML XML Templates (exact PC XC card styling) ---
+// ============================================================================
+// BSML XML Templates (1:1 PC XC visual layout + translucent glass panels)
+// ============================================================================
 
+// Exact 1:1 PC ModuleListView.bsml (NO extra top header box, native toggles, no duplicate Settings btn!)
 constexpr std::string_view kModuleListBsml = R"xml(
 <vertical child-control-height='true' child-expand-height='false' child-align='UpperCenter'
-          vertical-fit='PreferredSize' pref-width='122' spacing='2.2' pad='2'>
+          vertical-fit='PreferredSize' pref-width='122' spacing='2.4' pad='2'>
 
-  <vertical bg='round-rect-panel' background-color='#000000B0' pad-left='4' pad-right='4' pad-top='1.5' pad-bottom='1.5'
-            spacing='0.3' pref-width='120' child-control-height='true' child-expand-height='false'>
-    <text text='XC Modules' font-size='4.8' color='#00E5FF' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
-    <text text='Crossplay Multiplayer &amp; Voice Chat for Beat Saber Quest 1.40.8' font-size='2.8' color='#CCCCCC' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
-  </vertical>
-
-  <!-- Multiplayer Module Card (PC ModuleListView.bsml 4-column parity) -->
-  <horizontal bg='round-rect-panel' background-color='#000000AA' pad-left='4' pad-right='4' pad-top='1.5' pad-bottom='1.5'
-              spacing='2.5' pref-width='120' pref-height='20' child-control-width='true' child-expand-width='false' child-align='MiddleLeft'>
-    <vertical pref-width='56' pref-height='17' child-control-width='true' child-expand-width='true'
+  <!-- Multiplayer Module Row -->
+  <horizontal bg='round-rect-panel' background-color='#000000' background-alpha='0.56'
+              pad-left='4' pad-right='4' pad-top='1.5' pad-bottom='1.5'
+              spacing='3' pref-width='120' pref-height='20'
+              child-control-width='true' child-expand-width='false' child-align='MiddleLeft'>
+    <vertical pref-width='52' pref-height='17' child-control-width='true' child-expand-width='true'
               child-control-height='true' child-expand-height='false' child-align='MiddleLeft' spacing='0.2'>
-      <text text='Multiplayer' font-size='4.4' pref-width='56' pref-height='5.5' align='Left' word-wrapping='false' overflow-mode='Ellipsis' />
-      <text text='Crossplay ENet multiplayer (PC + Quest)' font-size='2.8' color='#CCCCCC' pref-width='56' pref-height='4.5' align='Left' word-wrapping='false' overflow-mode='Ellipsis' />
-      <text tags='hub-mp-status' text='Ready' font-size='2.8' color='#7CE8FF' pref-width='56' pref-height='4.5' align='Left' word-wrapping='false' overflow-mode='Ellipsis' />
+      <text text='Multiplayer' font-size='4.4' pref-width='52' pref-height='5.8' align='Left' word-wrapping='false' overflow-mode='Ellipsis' />
+      <text text='Crossplay ENet multiplayer (PC &amp; Quest)' font-size='2.8' color='#CCCCCC' pref-width='52' pref-height='4.5' align='Left' word-wrapping='false' overflow-mode='Ellipsis' />
+      <text tags='hub-mp-status' text='Ready' font-size='2.8' color='#7CE8FF' pref-width='52' pref-height='4.5' align='Left' word-wrapping='false' overflow-mode='Ellipsis' />
     </vertical>
     <action-button tags='hub-mp-open' text='Open' pref-width='22' pref-height='8.5' hover-hint='Open XC Multiplayer' />
-    <icon-button tags='hub-mp-gear' icon='#SettingsIcon' pref-width='9' pref-height='8.5' hover-hint='XC Server &amp; Multiplayer settings' />
-    <button tags='hub-mp-toggle' text='ON' pref-width='16' pref-height='8.5' hover-hint='Enable or disable Multiplayer module' />
+    <icon-button tags='hub-mp-gear' icon='#SettingsIcon' pref-width='9' pref-height='8.5' hover-hint='XC Multiplayer &amp; Server settings' />
+    <horizontal tags='hub-mp-toggle-slot' pref-width='20' pref-height='8.5' child-align='MiddleCenter' />
   </horizontal>
 
-  <!-- Voice Chat Module Card -->
-  <horizontal bg='round-rect-panel' background-color='#000000AA' pad-left='4' pad-right='4' pad-top='1.5' pad-bottom='1.5'
-              spacing='2.5' pref-width='120' pref-height='20' child-control-width='true' child-expand-width='false' child-align='MiddleLeft'>
-    <vertical pref-width='56' pref-height='17' child-control-width='true' child-expand-width='true'
+  <!-- Voice Chat Module Row (exact PC layout: empty 22-unit spacer, gear icon, toggle switch) -->
+  <horizontal bg='round-rect-panel' background-color='#000000' background-alpha='0.56'
+              pad-left='4' pad-right='4' pad-top='1.5' pad-bottom='1.5'
+              spacing='3' pref-width='120' pref-height='20'
+              child-control-width='true' child-expand-width='false' child-align='MiddleLeft'>
+    <vertical pref-width='52' pref-height='17' child-control-width='true' child-expand-width='true'
               child-control-height='true' child-expand-height='false' child-align='MiddleLeft' spacing='0.2'>
-      <text text='Voice Chat' font-size='4.4' pref-width='56' pref-height='5.5' align='Left' word-wrapping='false' overflow-mode='Ellipsis' />
-      <text text='Standalone Opus voice chat (Lobby Code &amp; Multiplayer)' font-size='2.8' color='#CCCCCC' pref-width='56' pref-height='4.5' align='Left' word-wrapping='false' overflow-mode='Ellipsis' />
-      <text tags='hub-voice-status' text='Idle' font-size='2.8' color='#7CE8FF' pref-width='56' pref-height='4.5' align='Left' word-wrapping='false' overflow-mode='Ellipsis' />
+      <text text='Voice Chat' font-size='4.4' pref-width='52' pref-height='5.8' align='Left' word-wrapping='false' overflow-mode='Ellipsis' />
+      <text text='Standalone Opus voice chat (Lobby Code &amp; Multiplayer)' font-size='2.8' color='#CCCCCC' pref-width='52' pref-height='4.5' align='Left' word-wrapping='false' overflow-mode='Ellipsis' />
+      <text tags='hub-voice-status' text='Idle' font-size='2.8' color='#7CE8FF' pref-width='52' pref-height='4.5' align='Left' word-wrapping='false' overflow-mode='Ellipsis' />
     </vertical>
-    <button tags='hub-voice-open' text='Settings' pref-width='22' pref-height='8.5' hover-hint='Open Voice Chat settings' />
+    <horizontal pref-width='22' pref-height='8.5' />
     <icon-button tags='hub-voice-gear' icon='#SettingsIcon' pref-width='9' pref-height='8.5' hover-hint='Voice Chat settings' />
-    <button tags='hub-voice-toggle' text='ON' pref-width='16' pref-height='8.5' hover-hint='Enable or disable Voice Chat module' />
+    <horizontal tags='hub-voice-toggle-slot' pref-width='20' pref-height='8.5' child-align='MiddleCenter' />
   </horizontal>
 
   <text tags='hub-footer' text='XC v0.1.0' font-size='2.8' color='#9AA5AD' align='Center' pref-width='116' word-wrapping='false' overflow-mode='Ellipsis' />
 </vertical>
 )xml";
 
+// Exact 1:1 PC VoiceSettingsView.bsml (translucent glass cards + properly bounded scroll panel!)
 constexpr std::string_view kVoiceSettingsBsml = R"xml(
 <vertical child-control-height='true' child-expand-height='false' child-align='UpperCenter'
-          spacing='1.4' pad='1.5' pref-width='112'>
-  <!-- Live connection, peer status & activation summary (PC VoiceSettingsView.bsml parity) -->
-  <vertical bg='round-rect-panel' background-color='#000000B0' pad-left='4' pad-right='4' pad-top='1.5' pad-bottom='1.5'
+          spacing='1.5' pad='1.5' pref-width='112'>
+  <vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.58'
+            pad-left='4' pad-right='4' pad-top='1.5' pad-bottom='1.5'
             spacing='0.4' pref-width='106' vertical-fit='PreferredSize'
             child-control-width='true' child-expand-width='true' child-control-height='true' child-expand-height='false'>
     <text text='Voice Chat settings' font-size='4.2' color='#00E5FF' align='Center' pref-width='98' word-wrapping='false' overflow-mode='Ellipsis' />
@@ -133,15 +179,10 @@ constexpr std::string_view kVoiceSettingsBsml = R"xml(
     <text tags='voice-peers' text='' font-size='2.8' align='Center' pref-width='98' color='#CCCCCC' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
   </vertical>
 
-  <!-- Native BSML scrollable settings container -->
-  <horizontal bg='round-rect-panel' background-color='#00000088' pad='1' pref-width='106' pref-height='48' child-align='MiddleCenter'>
-    <scrollable-settings-container pref-width='104' pref-height='46'>
-      <vertical tags='voice-settings-host' child-control-width='true' child-expand-width='true'
-                child-control-height='true' child-expand-height='false' spacing='0.6' pad-left='2' pad-right='2' pref-width='94' />
-    </scrollable-settings-container>
-  </horizontal>
+  <!-- Bounded scroll panel (ScrollView attached directly via createBoundedScrollContent -> ZERO overlap!) -->
+  <vertical tags='voice-scroll-box' bg='round-rect-panel' background-color='#000000' background-alpha='0.52'
+            pref-width='106' pref-height='48' />
 
-  <!-- Quick action bar -->
   <horizontal spacing='2' child-expand-width='false' child-align='MiddleCenter' pref-height='8'>
     <button tags='voice-btn-mute' text='Mute Mic' pref-width='25' pref-height='7.5' />
     <action-button tags='voice-btn-perm' text='Grant Mic' pref-width='25' pref-height='7.5' />
@@ -151,26 +192,25 @@ constexpr std::string_view kVoiceSettingsBsml = R"xml(
 </vertical>
 )xml";
 
+// Exact 1:1 PC MultiplayerSettingsView.bsml (translucent glass cards + properly bounded scroll panel!)
 constexpr std::string_view kMpSettingsBsml = R"xml(
 <vertical child-control-height='true' child-expand-height='false' child-align='UpperCenter'
           spacing='1.5' pad='2' pref-width='96'>
-  <vertical bg='round-rect-panel' background-color='#000000A8' pad-left='3.5' pad-right='3.5' pad-top='1.8' pad-bottom='1.8'
+  <vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.58'
+            pad-left='3.5' pad-right='3.5' pad-top='1.6' pad-bottom='1.6'
             spacing='0.3' pref-width='92' child-control-height='true' child-expand-height='false'>
     <text text='XC Settings' font-size='4.4' color='#00E5FF' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
     <text text='Server URL syncs across Core, Multiplayer &amp; Voice' font-size='2.6' color='#CCCCCC' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
   </vertical>
 
-  <horizontal bg='round-rect-panel' background-color='#00000088' pad='1' pref-width='92' pref-height='42' child-align='MiddleCenter'>
-    <scrollable-settings-container pref-width='90' pref-height='40'>
-      <vertical tags='mpset-host' child-control-width='true' child-expand-width='true'
-                child-control-height='true' child-expand-height='false' spacing='0.6' pad-left='1.5' pad-right='1.5' pref-width='82' />
-    </scrollable-settings-container>
-  </horizontal>
+  <vertical tags='mpset-scroll-box' bg='round-rect-panel' background-color='#000000' background-alpha='0.52'
+            pref-width='92' pref-height='38' />
 
-  <vertical bg='round-rect-panel' background-color='#00000088' pad-left='3' pad-right='3' pad-top='1.2' pad-bottom='1.2'
+  <vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.52'
+            pad-left='3' pad-right='3' pad-top='1.2' pad-bottom='1.2'
             spacing='0.5' pref-width='92' child-control-height='true' child-expand-height='false'>
-    <text tags='mpset-rest-status' text='REST /status: idle' font-size='2.6' color='#CCCCCC' align='Center' pref-width='86' word-wrapping='false' overflow-mode='Ellipsis' />
-    <text tags='mpset-enet-status' text='ENet UDP: idle' font-size='2.6' color='#CCCCCC' align='Center' pref-width='86' word-wrapping='false' overflow-mode='Ellipsis' />
+    <text tags='mpset-rest-status' text='REST /status: idle' font-size='2.5' color='#CCCCCC' align='Center' pref-width='86' word-wrapping='false' overflow-mode='Ellipsis' />
+    <text tags='mpset-enet-status' text='ENet UDP: idle' font-size='2.5' color='#CCCCCC' align='Center' pref-width='86' word-wrapping='false' overflow-mode='Ellipsis' />
     <horizontal spacing='2' child-expand-width='false' child-align='MiddleCenter' pref-height='7.5'>
       <button tags='mpset-btn-rest' text='Test REST' pref-width='28' pref-height='7' />
       <button tags='mpset-btn-enet' text='Test ENet' pref-width='28' pref-height='7' />
@@ -178,6 +218,153 @@ constexpr std::string_view kMpSettingsBsml = R"xml(
   </vertical>
 </vertical>
 )xml";
+
+// ============================================================================
+// Native Beat Saber 1.40.8 View Resolution Helpers (1:1 PC VanillaViews.cs!)
+// ============================================================================
+
+template <typename T>
+T* findSceneObject() noexcept {
+    try {
+        if (auto* container = BSML::Helpers::GetDiContainer()) {
+            if (auto* resolved = container->TryResolve<T*>()) {
+                return resolved;
+            }
+        }
+        auto all = UnityEngine::Resources::FindObjectsOfTypeAll<T*>();
+        if (all) {
+            for (int i = 0; i < all.size(); ++i) {
+                if (all[i]) return all[i];
+            }
+        }
+    } catch (...) {
+    }
+    return nullptr;
+}
+
+void resolveNativeViews() noexcept {
+    try {
+        auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator();
+        if (mainFlow && mainFlow->_multiplayerModeSelectionFlowCoordinator) {
+            auto* mpFlow = mainFlow->_multiplayerModeSelectionFlowCoordinator.ptr();
+            if (!gNativeModeSelect.isAlive() && mpFlow->_multiplayerModeSelectionViewController) {
+                gNativeModeSelect = mpFlow->_multiplayerModeSelectionViewController.ptr();
+            }
+            if (!gNativeCodeEntry.isAlive() && mpFlow->_serverCodeEntryViewController) {
+                gNativeCodeEntry = mpFlow->_serverCodeEntryViewController.ptr();
+            }
+        }
+        if (!gNativeModeSelect.isAlive()) gNativeModeSelect = findSceneObject<GlobalNamespace::MultiplayerModeSelectionViewController>();
+        if (!gNativeCodeEntry.isAlive()) gNativeCodeEntry = findSceneObject<GlobalNamespace::ServerCodeEntryViewController>();
+        if (!gNativeModifiers.isAlive()) gNativeModifiers = findSceneObject<GlobalNamespace::SelectModifiersViewController>();
+        if (!gNativeLeaderboard.isAlive()) gNativeLeaderboard = findSceneObject<GlobalNamespace::PlatformLeaderboardViewController>();
+    } catch (const std::exception& e) {
+        UiLog.warn("resolveNativeViews exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void configureModeSelectionForXc(bool forXc) noexcept {
+    try {
+        if (!gNativeModeSelect.isAlive()) return;
+        auto* ms = gNativeModeSelect.ptr();
+        if (ms->_gameBrowserButton) {
+            ms->_gameBrowserButton->get_gameObject()->SetActive(true);
+            ms->_gameBrowserButton->set_interactable(true);
+        }
+        if (ms->_createServerButton) {
+            ms->_createServerButton->get_gameObject()->SetActive(true);
+            ms->_createServerButton->set_interactable(true);
+        }
+        if (ms->_joinWithCodeButton) {
+            ms->_joinWithCodeButton->get_gameObject()->SetActive(true);
+            ms->_joinWithCodeButton->set_interactable(true);
+        }
+        if (ms->_quickPlayButton) {
+            ms->_quickPlayButton->get_gameObject()->SetActive(true);
+            ms->_quickPlayButton->set_interactable(true);
+        }
+        if (ms->_maintenanceMessageText) {
+            ms->_maintenanceMessageText->get_gameObject()->SetActive(!forXc);
+        }
+        if (ms->_customServerEndPointText && forXc) {
+            auto cfg = xc::core::Runtime::instance().configSnapshot();
+            std::string user = MultiplayerBridge::instance().localUserName();
+            ms->_customServerEndPointText->get_gameObject()->SetActive(true);
+            ms->_customServerEndPointText->set_text("XC Server: " + cfg.serverUrl + "  ·  " + user);
+        }
+    } catch (...) {
+    }
+}
+
+void subscribeNativeDelegates(bool on) noexcept {
+    try {
+        if (on && gNativeEventsSubscribed) return;
+        if (!on && !gNativeEventsSubscribed) return;
+
+        if (on) {
+            resolveNativeViews();
+            if (gNativeModeSelect.isAlive()) {
+                auto* del = custom_types::MakeDelegate<
+                    System::Action_2<UnityW<GlobalNamespace::MultiplayerModeSelectionViewController>,
+                                     GlobalNamespace::MultiplayerModeSelectionViewController_MenuButton>*>(
+                    std::function<void(UnityW<GlobalNamespace::MultiplayerModeSelectionViewController>,
+                                       GlobalNamespace::MultiplayerModeSelectionViewController_MenuButton)>(
+                        [](UnityW<GlobalNamespace::MultiplayerModeSelectionViewController>,
+                           GlobalNamespace::MultiplayerModeSelectionViewController_MenuButton btn) {
+                            using MB = GlobalNamespace::MultiplayerModeSelectionViewController_MenuButton;
+                            try {
+                                if (btn == MB::CreateServer) {
+                                    MultiplayerBridge::instance().createRoom();
+                                } else if (btn == MB::JoinWithCode) {
+                                    navigateTo(XcPage::MpCodeEntry);
+                                } else if (btn == MB::QuickPlay) {
+                                    MultiplayerBridge::instance().quickPlay();
+                                } else if (btn == MB::GameBrowser) {
+                                    navigateTo(XcPage::MpBrowser);
+                                }
+                            } catch (const std::exception& e) {
+                                UiLog.error("ModeSelection callback exception: {}", e.what());
+                            } catch (...) {
+                            }
+                        }));
+                gModeSelectDelegate = del;
+                gNativeModeSelect->add_didFinishEvent(del);
+            }
+
+            if (gNativeCodeEntry.isAlive()) {
+                auto* del = custom_types::MakeDelegate<System::Action_2<bool, StringW>*>(
+                    std::function<void(bool, StringW)>([](bool join, StringW code) {
+                        try {
+                            std::string c = code ? static_cast<std::string>(code) : "";
+                            navigateTo(XcPage::MpHome);
+                            if (join && !c.empty()) {
+                                MultiplayerBridge::instance().joinRoom(c);
+                            }
+                        } catch (...) {
+                        }
+                    }));
+                gCodeEntryDelegate = del;
+                gNativeCodeEntry->add_didFinishEvent(del);
+            }
+            gNativeEventsSubscribed = true;
+        } else {
+            if (gNativeModeSelect.isAlive() && gModeSelectDelegate.isHandleValid() && gModeSelectDelegate.ptr()) {
+                gNativeModeSelect->remove_didFinishEvent(gModeSelectDelegate.ptr());
+            }
+            if (gNativeCodeEntry.isAlive() && gCodeEntryDelegate.isHandleValid() && gCodeEntryDelegate.ptr()) {
+                gNativeCodeEntry->remove_didFinishEvent(gCodeEntryDelegate.ptr());
+            }
+            configureModeSelectionForXc(false);
+            gModeSelectDelegate = nullptr;
+            gCodeEntryDelegate = nullptr;
+            gNativeEventsSubscribed = false;
+        }
+    } catch (const std::exception& e) {
+        UiLog.warn("subscribeNativeDelegates exception: {}", e.what());
+    } catch (...) {
+    }
+}
 
 std::string buildVoiceActivationHint(const xc::voice::VoiceConfig& cfg) {
     if (cfg.activationMode == xc::voice::VoiceActivationMode::VoiceActivity) {
@@ -194,19 +381,90 @@ std::string buildVoiceActivationHint(const xc::voice::VoiceConfig& cfg) {
 
 void ensureViewControllersCreated() noexcept {
     try {
+        resolveNativeViews();
         if (!gHubVc.isAlive()) gHubVc = BSML::Helpers::CreateViewController<XCQuestUI::XcModuleListViewController*>();
         if (!gVoiceSettingsVc.isAlive()) gVoiceSettingsVc = BSML::Helpers::CreateViewController<XCQuestUI::XcVoiceSettingsViewController*>();
         if (!gMpSettingsVc.isAlive()) gMpSettingsVc = BSML::Helpers::CreateViewController<XCQuestUI::XcMpSettingsViewController*>();
-        if (!gMpHomeVc.isAlive()) gMpHomeVc = BSML::Helpers::CreateViewController<XCQuestUI::XcMpHomeViewController*>();
         if (!gServerBrowserVc.isAlive()) gServerBrowserVc = BSML::Helpers::CreateViewController<XCQuestUI::XcServerBrowserViewController*>();
         if (!gRoomSettingsVc.isAlive()) gRoomSettingsVc = BSML::Helpers::CreateViewController<XCQuestUI::XcRoomSettingsViewController*>();
         if (!gLobbyCenterVc.isAlive()) gLobbyCenterVc = BSML::Helpers::CreateViewController<XCQuestUI::XcLobbyCenterViewController*>();
         if (!gPlayerListVc.isAlive()) gPlayerListVc = BSML::Helpers::CreateViewController<XCQuestUI::XcPlayerListViewController*>();
-        if (!gSongPickerVc.isAlive()) gSongPickerVc = BSML::Helpers::CreateViewController<XCQuestUI::XcSongPickerViewController*>();
     } catch (const std::exception& e) {
         UiLog.error("ensureViewControllersCreated exception: {}", e.what());
     } catch (...) {
     }
+}
+
+void ensureSongSelectionFlowCreated() noexcept {
+    try {
+        if (gSongSelectFlow.isAlive()) return;
+        auto* flow = BSML::Helpers::CreateFlowCoordinator<XCQuestUI::XcLevelSelectionFlowCoordinator*>();
+        if (!flow) return;
+
+        // 1. Inject Zenject fields on LevelSelectionFlowCoordinator.
+        if (auto* container = BSML::Helpers::GetDiContainer()) {
+            try {
+                container->Inject(flow);
+            } catch (const std::exception& e) {
+                UiLog.warn("DiContainer::Inject on XcLevelSelectionFlowCoordinator: {}", e.what());
+            } catch (...) {
+            }
+        }
+
+        // 2. Defensive fallback from Beat Saber's already-injected SoloFreePlayFlowCoordinator!
+        auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator();
+        if (mainFlow && mainFlow->_soloFreePlayFlowCoordinator) {
+            auto* solo = mainFlow->_soloFreePlayFlowCoordinator.ptr();
+            if (!flow->playerDataModel && solo->playerDataModel) {
+                flow->playerDataModel = solo->playerDataModel;
+            }
+            if (!flow->levelSelectionNavigationController && solo->levelSelectionNavigationController) {
+                flow->levelSelectionNavigationController = solo->levelSelectionNavigationController;
+            }
+            if (!flow->_searchFilterParamsViewController && solo->_searchFilterParamsViewController) {
+                flow->_searchFilterParamsViewController = solo->_searchFilterParamsViewController;
+            }
+            if (!flow->_levelSearchViewController && solo->_levelSearchViewController) {
+                flow->_levelSearchViewController = solo->_levelSearchViewController;
+            }
+        }
+
+        UiLog.info("XcLevelSelectionFlowCoordinator initialized (nav={}, pdm={}, search={})",
+                   flow->levelSelectionNavigationController != nullptr,
+                   flow->playerDataModel != nullptr,
+                   flow->_levelSearchViewController != nullptr);
+        gSongSelectFlow = flow;
+    } catch (const std::exception& e) {
+        UiLog.error("ensureSongSelectionFlowCreated exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void updateLeaderboardForSelection(const xc::multiplayer::RoomSnapshot& snap) noexcept {
+    try {
+        if (!gNativeLeaderboard.isAlive() || !snap.selection.has_value()) return;
+        const auto& lvl = snap.selection->level;
+        std::string keySig = lvl.levelId + "|" + lvl.characteristic + "|" + std::to_string(static_cast<int>(lvl.difficulty));
+        if (keySig == gLastLeaderboardKey) return;
+
+        auto* charSO = SongCore::API::Characteristics::GetCharacteristicBySerializedName(
+            lvl.characteristic.empty() ? "Standard" : lvl.characteristic);
+        if (!charSO) charSO = SongCore::API::Characteristics::GetCharacteristicBySerializedName("Standard");
+        if (!charSO) return;
+
+        GlobalNamespace::BeatmapDifficulty bd = static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(lvl.difficulty));
+        GlobalNamespace::BeatmapKey key(charSO, bd, lvl.levelId);
+        gNativeLeaderboard->SetData(byref(key));
+        gLastLeaderboardKey = keySig;
+    } catch (...) {
+    }
+}
+
+std::string buildLobbyTitle(const xc::multiplayer::RoomSnapshot& snap) {
+    if (!snap.inRoom) return "<color=#00E5FF>XC</color> Multiplayer";
+    const char* phase = snap.phase == xc::protocol::RoomPhase::Playing ? "Playing"
+                        : (snap.phase == xc::protocol::RoomPhase::Loading ? "Loading" : "Lobby");
+    return "<color=#00E5FF>XC</color> Multiplayer · " + snap.roomCode + " · " + phase;
 }
 
 void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool initial) noexcept {
@@ -217,7 +475,9 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
     HMUI::ViewController* center = nullptr;
     HMUI::ViewController* left = nullptr;
     HMUI::ViewController* right = nullptr;
-    const char* title = "XC";
+    std::string title = "XC";
+
+    auto snap = MultiplayerBridge::instance().roomSnapshot();
 
     switch (page) {
         case XcPage::Hub:
@@ -229,24 +489,48 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
             center = gVoiceSettingsVc.ptr();
             break;
         case XcPage::MpSettings:
-            title = "XC SETTINGS";
+            title = "<color=#00E5FF>XC</color> SETTINGS";
             center = gMpSettingsVc.ptr();
             break;
         case XcPage::MpHome:
-            title = "XC MULTIPLAYER";
-            center = gMpHomeVc.ptr();
+            title = "<color=#00E5FF>XC</color> Multiplayer";
+            configureModeSelectionForXc(true);
+            center = gNativeModeSelect.isAlive() ? static_cast<HMUI::ViewController*>(gNativeModeSelect.ptr())
+                                                 : static_cast<HMUI::ViewController*>(gServerBrowserVc.ptr());
             left = gMpSettingsVc.ptr();
-            right = gServerBrowserVc.ptr();
+            right = nullptr;
+            break;
+        case XcPage::MpCodeEntry:
+            title = "Join with code";
+            center = gNativeCodeEntry.isAlive() ? static_cast<HMUI::ViewController*>(gNativeCodeEntry.ptr())
+                                                : static_cast<HMUI::ViewController*>(gNativeModeSelect.ptr());
+            break;
+        case XcPage::MpBrowser:
+            title = "Server Browser";
+            center = gServerBrowserVc.ptr();
             break;
         case XcPage::MpLobby:
-            title = "XC LOBBY";
+            title = buildLobbyTitle(snap);
             center = gLobbyCenterVc.ptr();
             left = gRoomSettingsVc.ptr();
-            right = gPlayerListVc.ptr();
+            if (gLobbyShowingLeaderboard && gNativeLeaderboard.isAlive() && snap.selection.has_value()) {
+                updateLeaderboardForSelection(snap);
+                right = gNativeLeaderboard.ptr();
+            } else {
+                gLobbyShowingLeaderboard = false;
+                right = gPlayerListVc.ptr();
+            }
             break;
-        case XcPage::SongPicker:
-            title = "SELECT SONG";
-            center = gSongPickerVc.ptr();
+        case XcPage::MpModifiers:
+            title = "Modifiers";
+            if (gNativeModifiers.isAlive()) {
+                auto flags = snap.selection.has_value() ? snap.selection->modifiers : xc::protocol::ModifierFlags::None;
+                auto speed = snap.selection.has_value() ? snap.selection->songSpeed : xc::protocol::SongSpeed::Normal;
+                gNativeModifiers->Setup(toGameModifiers(flags, speed));
+                center = gNativeModifiers.ptr();
+            } else {
+                center = gLobbyCenterVc.ptr();
+            }
             break;
     }
 
@@ -269,6 +553,37 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
     }
 }
 
+void commitNativeModifiers() noexcept {
+    try {
+        if (!gNativeModifiers.isAlive()) return;
+        auto snap = MultiplayerBridge::instance().roomSnapshot();
+        if (!snap.inRoom || !snap.selection.has_value()) return;
+        auto* gm = gNativeModifiers->get_gameplayModifiers();
+        if (!gm) return;
+        auto [flags, speed] = fromGameModifiers(gm);
+        auto updated = *snap.selection;
+        updated.modifiers = flags;
+        updated.songSpeed = speed;
+        MultiplayerBridge::instance().selectLevel(updated);
+    } catch (const std::exception& e) {
+        UiLog.error("commitNativeModifiers exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void dismissSongSelector() noexcept {
+    try {
+        if (gFlow.isAlive() && gSongSelectFlow.isAlive()) {
+            gFlow->DismissFlowCoordinator(gSongSelectFlow.ptr(),
+                                          HMUI::ViewController_AnimationDirection::Horizontal,
+                                          nullptr, false);
+        }
+    } catch (const std::exception& e) {
+        UiLog.error("dismissSongSelector exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
 }  // namespace
 
 void applyServerUrlEverywhere(const std::string& url) noexcept {
@@ -277,6 +592,9 @@ void applyServerUrlEverywhere(const std::string& url) noexcept {
         xc::core::Runtime::instance().updateServerUrl(url);
         VoiceBridge::instance().updateServerUrl(url);
         MultiplayerBridge::instance().updateServerUrl(url);
+        if (gCurrentPage == XcPage::MpHome) {
+            configureModeSelectionForXc(true);
+        }
         refreshActiveViews();
     } catch (...) {
     }
@@ -303,22 +621,101 @@ void navigateTo(XcPage page) noexcept {
     }
 }
 
+void openNativeSongSelector() noexcept {
+    try {
+        if (!gFlow.isAlive() || !gFlowActive) return;
+        ensureSongSelectionFlowCreated();
+        if (!gSongSelectFlow.isAlive() || !gSongSelectFlow->levelSelectionNavigationController) {
+            UiLog.error("Cannot open native SongCore browser: LevelSelectionNavigationController missing");
+            return;
+        }
+
+        // Preselect currently chosen song (if any) exactly like PC XcLevelSelectionFlowCoordinator.Open()!
+        auto snap = MultiplayerBridge::instance().roomSnapshot();
+        GlobalNamespace::BeatmapLevel* preselected = nullptr;
+        GlobalNamespace::BeatmapLevelPack* pack = nullptr;
+        GlobalNamespace::BeatmapKey key{};
+        if (snap.selection.has_value()) {
+            preselected = MultiplayerBridge::instance().findLevel(snap.selection->level.levelId);
+            if (preselected) {
+                if (snap.selection->level.levelId.rfind("custom_level_", 0) == 0) {
+                    if (auto* loader = SongCore::SongLoader::RuntimeSongLoader::get_instance()) {
+                        pack = loader->get_CustomLevelPack();
+                    }
+                }
+                auto* charSO = SongCore::API::Characteristics::GetCharacteristicBySerializedName(
+                    snap.selection->level.characteristic.empty() ? "Standard" : snap.selection->level.characteristic);
+                if (!charSO) charSO = SongCore::API::Characteristics::GetCharacteristicBySerializedName("Standard");
+                if (charSO) {
+                    key = GlobalNamespace::BeatmapKey(
+                        charSO,
+                        static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(snap.selection->level.difficulty)),
+                        preselected->levelID);
+                }
+            }
+        }
+
+        System::Nullable_1<GlobalNamespace::SelectLevelCategoryViewController_LevelCategory> cat;
+        cat.hasValue = true;
+        cat.value = GlobalNamespace::SelectLevelCategoryViewController_LevelCategory::All;
+        auto* state = GlobalNamespace::LevelSelectionFlowCoordinator_State::New_ctor(
+            cat, pack, byref(key), preselected);
+        gSongSelectFlow->Setup(state);
+
+        gFlow->PresentFlowCoordinator(gSongSelectFlow.ptr(), nullptr,
+                                      HMUI::ViewController_AnimationDirection::Horizontal, false, false);
+    } catch (const std::exception& e) {
+        UiLog.error("openNativeSongSelector exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void toggleLobbyRightLeaderboard() noexcept {
+    try {
+        if (!gFlow.isAlive() || !gFlowActive || gCurrentPage != XcPage::MpLobby) return;
+        auto snap = MultiplayerBridge::instance().roomSnapshot();
+        if (!gLobbyShowingLeaderboard && gNativeLeaderboard.isAlive() && snap.selection.has_value()) {
+            gLobbyShowingLeaderboard = true;
+            gLastLeaderboardKey.clear();
+            updateLeaderboardForSelection(snap);
+            gFlow->SetRightScreenViewController(gNativeLeaderboard.ptr(), HMUI::ViewController_AnimationType::None);
+        } else {
+            gLobbyShowingLeaderboard = false;
+            gFlow->SetRightScreenViewController(gPlayerListVc.ptr(), HMUI::ViewController_AnimationType::None);
+        }
+        refreshActiveViews();
+    } catch (...) {
+    }
+}
+
+bool isShowingLobbyLeaderboard() noexcept {
+    return gLobbyShowingLeaderboard;
+}
+
 void refreshActiveViews() noexcept {
     try {
         if (!gFlow.isAlive() || !gFlowActive) return;
 
-        // Auto-transition MpHome <-> MpLobby when room membership changes!
         auto snap = MultiplayerBridge::instance().roomSnapshot();
-        if (gCurrentPage == XcPage::MpHome && snap.inRoom) {
+        if ((gCurrentPage == XcPage::MpHome || gCurrentPage == XcPage::MpCodeEntry || gCurrentPage == XcPage::MpBrowser) &&
+            snap.inRoom) {
+            gLobbyShowingLeaderboard = false;
             applyPageLayout(gFlow.ptr(), XcPage::MpLobby, false);
-        } else if ((gCurrentPage == XcPage::MpLobby || gCurrentPage == XcPage::SongPicker) && !snap.inRoom) {
+        } else if ((gCurrentPage == XcPage::MpLobby || gCurrentPage == XcPage::MpModifiers) && !snap.inRoom) {
+            gLobbyShowingLeaderboard = false;
             applyPageLayout(gFlow.ptr(), XcPage::MpHome, false);
+        }
+
+        if (gCurrentPage == XcPage::MpLobby) {
+            gFlow->SetTitle(buildLobbyTitle(snap), HMUI::ViewController_AnimationType::None);
+            if (gLobbyShowingLeaderboard) {
+                updateLeaderboardForSelection(snap);
+            }
         }
 
         if (gHubVc.isAlive() && gHubVc->get_isActiveAndEnabled()) gHubVc->RefreshContent();
         if (gVoiceSettingsVc.isAlive() && gVoiceSettingsVc->get_isActiveAndEnabled()) gVoiceSettingsVc->RefreshStatus();
         if (gMpSettingsVc.isAlive() && gMpSettingsVc->get_isActiveAndEnabled()) gMpSettingsVc->RefreshStatus();
-        if (gMpHomeVc.isAlive() && gMpHomeVc->get_isActiveAndEnabled()) gMpHomeVc->RefreshContent();
         if (gRoomSettingsVc.isAlive() && gRoomSettingsVc->get_isActiveAndEnabled()) gRoomSettingsVc->RefreshContent();
         if (gLobbyCenterVc.isAlive() && gLobbyCenterVc->get_isActiveAndEnabled()) gLobbyCenterVc->RefreshContent();
         if (gPlayerListVc.isAlive() && gPlayerListVc->get_isActiveAndEnabled()) gPlayerListVc->RefreshContent();
@@ -336,29 +733,35 @@ void tickUiMainThread() noexcept {
     refreshActiveViews();
 }
 
-void resetMultiplayerViewsHandles() noexcept;
-
 void resetAllUiHandles() noexcept {
+    subscribeNativeDelegates(false);
     resetMultiplayerViewsHandles();
     gFlowActive = false;
+    gLobbyShowingLeaderboard = false;
+    gLastLeaderboardKey.clear();
     gCurrentPage = XcPage::Hub;
+
     gFlow = nullptr;
+    gSongSelectFlow = nullptr;
     gHubVc = nullptr;
     gVoiceSettingsVc = nullptr;
     gMpSettingsVc = nullptr;
-    gMpHomeVc = nullptr;
     gServerBrowserVc = nullptr;
     gRoomSettingsVc = nullptr;
     gLobbyCenterVc = nullptr;
     gPlayerListVc = nullptr;
-    gSongPickerVc = nullptr;
+
+    gNativeModeSelect = nullptr;
+    gNativeCodeEntry = nullptr;
+    gNativeModifiers = nullptr;
+    gNativeLeaderboard = nullptr;
 
     gHubMpStatus = nullptr;
     gHubVoiceStatus = nullptr;
     gHubFooter = nullptr;
-    gHubMpToggleBtn = nullptr;
-    gHubVoiceToggleBtn = nullptr;
     gHubMpOpenBtn = nullptr;
+    gHubMpToggle = nullptr;
+    gHubVoiceToggle = nullptr;
 
     gVoiceStatusLine = nullptr;
     gVoiceActivationHint = nullptr;
@@ -375,17 +778,145 @@ void resetAllUiHandles() noexcept {
 }  // namespace xc::quest::ui
 
 // ============================================================================
+// XcLevelSelectionFlowCoordinator (1:1 port of PC XcLevelSelectionFlowCoordinator.cs!)
+// ============================================================================
+
+bool XCQuestUI::XcLevelSelectionFlowCoordinator::get_showBackButtonForMainViewController() {
+    return true;
+}
+
+bool XCQuestUI::XcLevelSelectionFlowCoordinator::get_hidePracticeButton() {
+    return true;
+}
+
+bool XCQuestUI::XcLevelSelectionFlowCoordinator::get_enableCustomLevels() {
+    return true;
+}
+
+StringW XCQuestUI::XcLevelSelectionFlowCoordinator::get_actionButtonText() {
+    return "SELECT";
+}
+
+StringW XCQuestUI::XcLevelSelectionFlowCoordinator::get_mainTitle() {
+    return "Select Song";
+}
+
+void XCQuestUI::XcLevelSelectionFlowCoordinator::LevelSelectionFlowCoordinatorDidActivate(bool /*firstActivation*/,
+                                                                                          bool /*addedToHierarchy*/) {
+    try {
+        using namespace xc::quest::ui;
+        resolveNativeViews();
+        auto key = this->get_selectedBeatmapKey();
+        if (this->IsMainViewController(this->get_topViewController().ptr()) && key.IsValid() && gNativeLeaderboard.isAlive()) {
+            gNativeLeaderboard->SetData(byref(key));
+            this->SetRightScreenViewController(gNativeLeaderboard.ptr(), HMUI::ViewController_AnimationType::None);
+        }
+    } catch (...) {
+    }
+}
+
+void XCQuestUI::XcLevelSelectionFlowCoordinator::LevelSelectionFlowCoordinatorTopViewControllerWillChange(
+    HMUI::ViewController* oldViewController,
+    HMUI::ViewController* newViewController,
+    HMUI::ViewController_AnimationType animationType) {
+    try {
+        using namespace xc::quest::ui;
+        if (this->IsMainViewController(newViewController)) {
+            this->set_showBackButton(true);
+            this->SetLeftScreenViewController(nullptr, animationType);
+            auto key = this->get_selectedBeatmapKey();
+            if (key.IsValid() && gNativeLeaderboard.isAlive()) {
+                gNativeLeaderboard->SetData(byref(key));
+                this->SetRightScreenViewController(gNativeLeaderboard.ptr(), animationType);
+            } else {
+                this->SetRightScreenViewController(nullptr, animationType);
+            }
+            this->SetBottomScreenViewController(nullptr, animationType);
+            this->SetTitle(this->get_mainTitle(), animationType);
+            return;
+        }
+        GlobalNamespace::LevelSelectionFlowCoordinator::LevelSelectionFlowCoordinatorTopViewControllerWillChange(
+            oldViewController, newViewController, animationType);
+    } catch (...) {
+    }
+}
+
+void XCQuestUI::XcLevelSelectionFlowCoordinator::SelectionDidChange(GlobalNamespace::BeatmapLevelPack* /*pack*/,
+                                                                    ByRef<GlobalNamespace::BeatmapKey> beatmapKey) {
+    try {
+        using namespace xc::quest::ui;
+        if (!beatmapKey->IsValid() || !gNativeLeaderboard.isAlive()) {
+            this->SetRightScreenViewController(nullptr, HMUI::ViewController_AnimationType::Out);
+            return;
+        }
+        gNativeLeaderboard->SetData(beatmapKey);
+        this->SetRightScreenViewController(gNativeLeaderboard.ptr(), HMUI::ViewController_AnimationType::In);
+    } catch (...) {
+    }
+}
+
+void XCQuestUI::XcLevelSelectionFlowCoordinator::ActionButtonWasPressed() {
+    try {
+        using namespace xc::quest::ui;
+        auto key = this->get_selectedBeatmapKey();
+        auto* level = this->get_selectedBeatmapLevel();
+        if (key.IsValid() && level) {
+            auto snap = xc::quest::MultiplayerBridge::instance().roomSnapshot();
+            xc::protocol::LevelSelection sel;
+            sel.level.levelId = key.levelId ? static_cast<std::string>(key.levelId) : "";
+            sel.level.characteristic = (key.beatmapCharacteristic && key.beatmapCharacteristic->serializedName)
+                                           ? static_cast<std::string>(key.beatmapCharacteristic->serializedName)
+                                           : "Standard";
+            sel.level.difficulty = static_cast<xc::protocol::Difficulty>(static_cast<int>(key.difficulty));
+            sel.songName = level->songName ? static_cast<std::string>(level->songName) : sel.level.levelId;
+            sel.songAuthor = level->songAuthorName ? static_cast<std::string>(level->songAuthorName) : "";
+            if (level->allMappers && level->allMappers.size() > 0 && level->allMappers[0]) {
+                sel.mapper = static_cast<std::string>(level->allMappers[0]);
+            }
+            if (snap.selection.has_value()) {
+                sel.modifiers = snap.selection->modifiers;
+                sel.songSpeed = snap.selection->songSpeed;
+            }
+            UiLog.info("Native SongCore level chosen: {} [{} / {}]",
+                       sel.songName, sel.level.characteristic, static_cast<int>(sel.level.difficulty));
+            xc::quest::MultiplayerBridge::instance().selectLevel(sel);
+        }
+        dismissSongSelector();
+    } catch (const std::exception& e) {
+        xc::quest::ui::UiLog.error("XcLevelSelectionFlowCoordinator::ActionButtonWasPressed exception: {}", e.what());
+        xc::quest::ui::dismissSongSelector();
+    } catch (...) {
+        xc::quest::ui::dismissSongSelector();
+    }
+}
+
+void XCQuestUI::XcLevelSelectionFlowCoordinator::BackButtonWasPressed(HMUI::ViewController* topViewController) {
+    try {
+        if (this->get_isInRootViewController()) {
+            xc::quest::ui::dismissSongSelector();
+            return;
+        }
+        GlobalNamespace::LevelSelectionFlowCoordinator::BackButtonWasPressed(topViewController);
+    } catch (...) {
+        xc::quest::ui::dismissSongSelector();
+    }
+}
+
+// ============================================================================
 // XcMainFlowCoordinator
 // ============================================================================
 
 void XCQuestUI::XcMainFlowCoordinator::DidActivate(bool firstActivation,
-                                                   bool /*addedToHierarchy*/,
+                                                   bool addedToHierarchy,
                                                    bool /*screenSystemEnabling*/) {
     try {
         using namespace xc::quest::ui;
         gFlow = this;
         gFlowActive = true;
 
+        if (addedToHierarchy) {
+            subscribeNativeDelegates(true);
+        }
         if (gRetryIdentityCb) {
             gRetryIdentityCb();
         }
@@ -396,11 +927,7 @@ void XCQuestUI::XcMainFlowCoordinator::DidActivate(bool firstActivation,
 
         auto snap = xc::quest::MultiplayerBridge::instance().roomSnapshot();
         XcPage startPage = snap.inRoom ? XcPage::MpLobby : XcPage::Hub;
-        if (firstActivation) {
-            applyPageLayout(this, startPage, true);
-        } else {
-            applyPageLayout(this, startPage, false);
-        }
+        applyPageLayout(this, startPage, firstActivation);
         refreshActiveViews();
     } catch (const std::exception& e) {
         xc::quest::ui::UiLog.error("XcMainFlowCoordinator::DidActivate exception: {}", e.what());
@@ -408,17 +935,25 @@ void XCQuestUI::XcMainFlowCoordinator::DidActivate(bool firstActivation,
     }
 }
 
-void XCQuestUI::XcMainFlowCoordinator::DidDeactivate(bool /*removedFromHierarchy*/,
+void XCQuestUI::XcMainFlowCoordinator::DidDeactivate(bool removedFromHierarchy,
                                                      bool /*screenSystemDisabling*/) {
     xc::quest::ui::gFlowActive = false;
+    if (removedFromHierarchy) {
+        xc::quest::ui::subscribeNativeDelegates(false);
+    }
 }
 
 void XCQuestUI::XcMainFlowCoordinator::BackButtonWasPressed(HMUI::ViewController* /*topViewController*/) {
     try {
         using namespace xc::quest::ui;
         switch (gCurrentPage) {
-            case XcPage::SongPicker:
+            case XcPage::MpModifiers:
+                commitNativeModifiers();
                 navigateTo(XcPage::MpLobby);
+                return;
+            case XcPage::MpCodeEntry:
+            case XcPage::MpBrowser:
+                navigateTo(XcPage::MpHome);
                 return;
             case XcPage::MpLobby:
                 xc::quest::MultiplayerBridge::instance().leaveRoom();
@@ -448,14 +983,14 @@ void XCQuestUI::XcMainFlowCoordinator::BackButtonWasPressed(HMUI::ViewController
 }
 
 // ============================================================================
-// XcModuleListViewController (PC ModuleListView.bsml 1:1 parity)
+// XcModuleListViewController (Exact 1:1 PC ModuleListView.bsml!)
 // ============================================================================
 
 void XCQuestUI::XcModuleListViewController::DidActivate(bool firstActivation, bool, bool) {
     try {
         using namespace xc::quest::ui;
         if (firstActivation) {
-            auto parser = parseBsml(kModuleListBsml, this->get_transform());
+            auto parser = parseBsml(kModuleListBsml, this->get_transform(), nullptr, 0.56f);
             gHubMpStatus = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "hub-mp-status");
             gHubVoiceStatus = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "hub-voice-status");
             gHubFooter = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "hub-footer");
@@ -467,23 +1002,31 @@ void XCQuestUI::XcModuleListViewController::DidActivate(bool firstActivation, bo
             bindButton(parser, "hub-mp-gear", []() {
                 navigateTo(XcPage::MpSettings);
             });
-            gHubMpToggleBtn = bindButton(parser, "hub-mp-toggle", []() {
-                bool next = !xc::quest::MultiplayerBridge::instance().isEnabled();
-                xc::core::Runtime::instance().setModuleEnabled("XC.Multiplayer", next);
-                refreshActiveViews();
-            });
-
-            bindButton(parser, "hub-voice-open", []() {
-                navigateTo(XcPage::VoiceSettings);
-            });
             bindButton(parser, "hub-voice-gear", []() {
                 navigateTo(XcPage::VoiceSettings);
             });
-            gHubVoiceToggleBtn = bindButton(parser, "hub-voice-toggle", []() {
-                bool next = !xc::quest::VoiceBridge::instance().isEnabled();
-                xc::core::Runtime::instance().setModuleEnabled("XC.Voice", next);
-                refreshActiveViews();
-            });
+
+            // Native Beat Saber toggle switches (matching PC ModuleListView.bsml!)
+            if (auto* mpSlot = findTagged(parser, "hub-mp-toggle-slot")) {
+                gHubMpToggle = BSML::Lite::CreateToggle(
+                    mpSlot->get_transform(), "", xc::quest::MultiplayerBridge::instance().isEnabled(),
+                    [](bool en) {
+                        if (gHubSyncing) return;
+                        xc::core::Runtime::instance().setModuleEnabled("XC.Multiplayer", en);
+                        refreshActiveViews();
+                    });
+                fixSettingRow(gHubMpToggle.ptr(), mpSlot->get_transform().ptr(), 8.0f, 18.0f);
+            }
+            if (auto* vSlot = findTagged(parser, "hub-voice-toggle-slot")) {
+                gHubVoiceToggle = BSML::Lite::CreateToggle(
+                    vSlot->get_transform(), "", xc::quest::VoiceBridge::instance().isEnabled(),
+                    [](bool en) {
+                        if (gHubSyncing) return;
+                        xc::core::Runtime::instance().setModuleEnabled("XC.Voice", en);
+                        refreshActiveViews();
+                    });
+                fixSettingRow(gHubVoiceToggle.ptr(), vSlot->get_transform().ptr(), 8.0f, 18.0f);
+            }
         }
         RefreshContent();
     } catch (const std::exception& e) {
@@ -506,33 +1049,33 @@ void XCQuestUI::XcModuleListViewController::RefreshContent() {
         if (gHubVoiceStatus.isAlive()) {
             gHubVoiceStatus->set_text(xc::quest::VoiceBridge::instance().statusSummary());
         }
-        if (gHubMpToggleBtn.isAlive()) {
-            setButtonText(gHubMpToggleBtn.ptr(), mpOn ? "<color=#55FF99>ON</color>" : "<color=#FF7777>OFF</color>");
-        }
         if (gHubMpOpenBtn.isAlive()) {
             gHubMpOpenBtn->set_interactable(mpOn);
         }
-        if (gHubVoiceToggleBtn.isAlive()) {
-            setButtonText(gHubVoiceToggleBtn.ptr(), voiceOn ? "<color=#55FF99>ON</color>" : "<color=#FF7777>OFF</color>");
-        }
+        gHubSyncing = true;
+        if (gHubMpToggle.isAlive()) gHubMpToggle->set_Value(mpOn);
+        if (gHubVoiceToggle.isAlive()) gHubVoiceToggle->set_Value(voiceOn);
+        gHubSyncing = false;
+
         if (gHubFooter.isAlive()) {
             auto coreCfg = xc::core::Runtime::instance().configSnapshot();
             std::string user = xc::quest::MultiplayerBridge::instance().localUserName();
             gHubFooter->set_text("XC v" VERSION " (Quest 1.40.8)  ·  Player: " + user + "  ·  " + coreCfg.serverUrl);
         }
     } catch (...) {
+        xc::quest::ui::gHubSyncing = false;
     }
 }
 
 // ============================================================================
-// XcVoiceSettingsViewController (PC VoiceSettingsView.bsml 1:1 parity)
+// XcVoiceSettingsViewController (1:1 PC VoiceSettingsView.bsml, ZERO overlap!)
 // ============================================================================
 
 void XCQuestUI::XcVoiceSettingsViewController::DidActivate(bool firstActivation, bool, bool) {
     try {
         using namespace xc::quest::ui;
         if (firstActivation) {
-            auto parser = parseBsml(kVoiceSettingsBsml, this->get_transform());
+            auto parser = parseBsml(kVoiceSettingsBsml, this->get_transform(), nullptr, 0.56f);
             gVoiceStatusLine = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "voice-status");
             gVoiceActivationHint = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "voice-hint");
             gVoicePeersLine = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "voice-peers");
@@ -562,169 +1105,180 @@ void XCQuestUI::XcVoiceSettingsViewController::DidActivate(bool firstActivation,
                 refreshActiveViews();
             });
 
-            auto* hostObj = findTagged(parser, "voice-settings-host");
-            if (hostObj) {
-                auto parent = hostObj->get_transform();
-                auto cfg = xc::quest::VoiceBridge::instance().configSnapshot();
-                auto snap = xc::quest::VoiceBridge::instance().statusSnapshot();
+            if (auto* scrollBox = findTagged(parser, "voice-scroll-box")) {
+                auto* content = createBoundedScrollContent(scrollBox->get_transform().ptr(), 92.0f, 1.4f);
+                if (content) {
+                    auto cfg = xc::quest::VoiceBridge::instance().configSnapshot();
+                    auto snap = xc::quest::VoiceBridge::instance().statusSnapshot();
+                    constexpr float kRowH = 7.6f;
+                    constexpr float kRowW = 90.0f;
 
-                gVoiceMuteToggle = BSML::Lite::CreateToggle(parent, "Mute microphone", snap.isMuted, [](bool muted) {
-                    if (gVoiceUpdatingUi) return;
-                    xc::quest::VoiceBridge::instance().setMuted(muted);
-                    refreshActiveViews();
-                });
-
-                static std::array<std::string_view, 3> kActivationOpts{"VoiceActivity", "Hold", "Toggle"};
-                BSML::Lite::CreateDropdown(parent, "Activation mode", xc::voice::toString(cfg.activationMode), kActivationOpts,
-                    [](StringW val) {
-                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                        if (xc::voice::parseVoiceActivationMode(static_cast<std::string>(val), c.activationMode)) {
-                            xc::quest::VoiceBridge::instance().saveConfig(c);
-                            refreshActiveViews();
-                        }
-                    });
-
-                static std::array<std::string_view, 4> kKeybindOpts{"PrimaryButton", "SecondaryButton", "Trigger", "StickPress"};
-                BSML::Lite::CreateDropdown(parent, "Activation button", xc::voice::toString(cfg.keybind), kKeybindOpts,
-                    [](StringW val) {
-                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                        if (xc::voice::parseVoiceKeybind(static_cast<std::string>(val), c.keybind)) {
-                            xc::quest::VoiceBridge::instance().saveConfig(c);
-                            refreshActiveViews();
-                        }
-                    });
-
-                static std::array<std::string_view, 3> kCtrlOpts{"Either", "Left", "Right"};
-                BSML::Lite::CreateDropdown(parent, "Activation controller", xc::voice::toString(cfg.keybindController), kCtrlOpts,
-                    [](StringW val) {
-                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                        if (xc::voice::parseVoiceKeybindController(static_cast<std::string>(val), c.keybindController)) {
-                            xc::quest::VoiceBridge::instance().saveConfig(c);
-                            refreshActiveViews();
-                        }
-                    });
-
-                static std::array<std::string_view, 3> kVoiceModes{"LobbyCode", "MultiplayerOnly", "AutoSwitch"};
-                BSML::Lite::CreateDropdown(parent, "Voice mode", xc::voice::toString(cfg.mode), kVoiceModes,
-                    [](StringW val) {
-                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                        if (xc::voice::parseVoiceMode(static_cast<std::string>(val), c.mode)) {
-                            xc::quest::VoiceBridge::instance().saveConfig(c);
-                            refreshActiveViews();
-                        }
-                    });
-
-                BSML::Lite::CreateStringSetting(parent, "Lobby code", cfg.channelCode, [](StringW val) {
-                    auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                    c.channelCode = static_cast<std::string>(val);
-                    xc::quest::VoiceBridge::instance().saveConfig(c);
-                    refreshActiveViews();
-                });
-
-                // Split Protocol / Host / Port (exact PC UX!)
-                auto parts = splitServerUrl(cfg.serverUrl);
-                static std::array<std::string_view, 2> kProtoOpts{"https", "http"};
-                BSML::Lite::CreateDropdown(parent, "Protocol", parts.protocol, kProtoOpts, [](StringW val) {
-                    auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                    auto p = splitServerUrl(c.serverUrl);
-                    p.protocol = static_cast<std::string>(val);
-                    applyServerUrlEverywhere(combineServerUrl(p));
-                });
-                BSML::Lite::CreateStringSetting(parent, "Server host", parts.host, [](StringW val) {
-                    auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                    auto p = splitServerUrl(c.serverUrl);
-                    p.host = static_cast<std::string>(val);
-                    applyServerUrlEverywhere(combineServerUrl(p));
-                });
-                BSML::Lite::CreateStringSetting(parent, "Port (blank = default)", parts.port, [](StringW val) {
-                    auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                    auto p = splitServerUrl(c.serverUrl);
-                    p.port = static_cast<std::string>(val);
-                    applyServerUrlEverywhere(combineServerUrl(p));
-                });
-
-                auto* volSlider = BSML::Lite::CreateSliderSetting(
-                    parent, "Master volume", 5.0f, std::round(cfg.masterVolume * 100.0f), 0.0f, 200.0f, 0.25f,
-                    [](float v) {
-                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                        c.masterVolume = v / 100.0f;
-                        xc::quest::VoiceBridge::instance().saveConfig(c);
-                    });
-                if (volSlider) {
-                    volSlider->isInt = true;
-                    volSlider->formatter = [](float v) -> StringW { return std::to_string(static_cast<int>(std::round(v))) + "%"; };
-                }
-
-                auto* gainSlider = BSML::Lite::CreateSliderSetting(
-                    parent, "Mic gain", 10.0f, std::round(cfg.micGain * 100.0f), 20.0f, 300.0f, 0.25f,
-                    [](float v) {
-                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                        c.micGain = v / 100.0f;
-                        xc::quest::VoiceBridge::instance().saveConfig(c);
-                    });
-                if (gainSlider) {
-                    gainSlider->isInt = true;
-                    gainSlider->formatter = [](float v) -> StringW { return std::to_string(static_cast<int>(std::round(v))) + "%"; };
-                }
-
-                auto* vadSlider = BSML::Lite::CreateSliderSetting(
-                    parent, "Noise gate", 2.0f, std::round(cfg.vadThreshold * 100.0f), 0.0f, 100.0f, 0.25f,
-                    [](float v) {
-                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                        c.vadThreshold = v / 100.0f;
-                        xc::quest::VoiceBridge::instance().saveConfig(c);
+                    gVoiceMuteToggle = BSML::Lite::CreateToggle(content, "Mute microphone", snap.isMuted, [](bool muted) {
+                        if (gVoiceUpdatingUi) return;
+                        xc::quest::VoiceBridge::instance().setMuted(muted);
                         refreshActiveViews();
                     });
-                if (vadSlider) {
-                    vadSlider->isInt = true;
-                    vadSlider->formatter = [](float v) -> StringW { return std::to_string(static_cast<int>(std::round(v))) + "%"; };
+                    fixSettingRow(gVoiceMuteToggle.ptr(), content, kRowH, kRowW);
+
+                    static std::array<std::string_view, 3> kActivationOpts{"VoiceActivity", "Hold", "Toggle"};
+                    fixSettingRow(BSML::Lite::CreateDropdown(content, "Activation mode", xc::voice::toString(cfg.activationMode), kActivationOpts,
+                        [](StringW val) {
+                            auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                            if (xc::voice::parseVoiceActivationMode(static_cast<std::string>(val), c.activationMode)) {
+                                xc::quest::VoiceBridge::instance().saveConfig(c);
+                                refreshActiveViews();
+                            }
+                        }), content, kRowH, kRowW);
+
+                    static std::array<std::string_view, 4> kKeybindOpts{"PrimaryButton", "SecondaryButton", "Trigger", "StickPress"};
+                    fixSettingRow(BSML::Lite::CreateDropdown(content, "Activation button", xc::voice::toString(cfg.keybind), kKeybindOpts,
+                        [](StringW val) {
+                            auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                            if (xc::voice::parseVoiceKeybind(static_cast<std::string>(val), c.keybind)) {
+                                xc::quest::VoiceBridge::instance().saveConfig(c);
+                                refreshActiveViews();
+                            }
+                        }), content, kRowH, kRowW);
+
+                    static std::array<std::string_view, 3> kCtrlOpts{"Either", "Left", "Right"};
+                    fixSettingRow(BSML::Lite::CreateDropdown(content, "Activation controller", xc::voice::toString(cfg.keybindController), kCtrlOpts,
+                        [](StringW val) {
+                            auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                            if (xc::voice::parseVoiceKeybindController(static_cast<std::string>(val), c.keybindController)) {
+                                xc::quest::VoiceBridge::instance().saveConfig(c);
+                                refreshActiveViews();
+                            }
+                        }), content, kRowH, kRowW);
+
+                    static std::array<std::string_view, 3> kVoiceModes{"LobbyCode", "MultiplayerOnly", "AutoSwitch"};
+                    fixSettingRow(BSML::Lite::CreateDropdown(content, "Voice mode", xc::voice::toString(cfg.mode), kVoiceModes,
+                        [](StringW val) {
+                            auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                            if (xc::voice::parseVoiceMode(static_cast<std::string>(val), c.mode)) {
+                                xc::quest::VoiceBridge::instance().saveConfig(c);
+                                refreshActiveViews();
+                            }
+                        }), content, kRowH, kRowW);
+
+                    fixSettingRow(BSML::Lite::CreateStringSetting(content, "Lobby code", cfg.channelCode, [](StringW val) {
+                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                        c.channelCode = static_cast<std::string>(val);
+                        xc::quest::VoiceBridge::instance().saveConfig(c);
+                        refreshActiveViews();
+                    }), content, kRowH, kRowW);
+
+                    auto parts = splitServerUrl(cfg.serverUrl);
+                    static std::array<std::string_view, 2> kProtoOpts{"https", "http"};
+                    fixSettingRow(BSML::Lite::CreateDropdown(content, "Protocol", parts.protocol, kProtoOpts, [](StringW val) {
+                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                        auto p = splitServerUrl(c.serverUrl);
+                        p.protocol = static_cast<std::string>(val);
+                        applyServerUrlEverywhere(combineServerUrl(p));
+                    }), content, kRowH, kRowW);
+
+                    fixSettingRow(BSML::Lite::CreateStringSetting(content, "Server host", parts.host, [](StringW val) {
+                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                        auto p = splitServerUrl(c.serverUrl);
+                        p.host = static_cast<std::string>(val);
+                        applyServerUrlEverywhere(combineServerUrl(p));
+                    }), content, kRowH, kRowW);
+
+                    fixSettingRow(BSML::Lite::CreateStringSetting(content, "Port (blank = default)", parts.port, [](StringW val) {
+                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                        auto p = splitServerUrl(c.serverUrl);
+                        p.port = static_cast<std::string>(val);
+                        applyServerUrlEverywhere(combineServerUrl(p));
+                    }), content, kRowH, kRowW);
+
+                    auto* volSlider = BSML::Lite::CreateSliderSetting(
+                        content, "Master volume", 5.0f, std::round(cfg.masterVolume * 100.0f), 0.0f, 200.0f, 0.25f,
+                        [](float v) {
+                            auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                            c.masterVolume = v / 100.0f;
+                            xc::quest::VoiceBridge::instance().saveConfig(c);
+                        });
+                    if (volSlider) {
+                        volSlider->isInt = true;
+                        volSlider->formatter = [](float v) -> StringW { return std::to_string(static_cast<int>(std::round(v))) + "%"; };
+                    }
+                    fixSettingRow(volSlider, content, kRowH, kRowW);
+
+                    auto* gainSlider = BSML::Lite::CreateSliderSetting(
+                        content, "Mic gain", 10.0f, std::round(cfg.micGain * 100.0f), 20.0f, 300.0f, 0.25f,
+                        [](float v) {
+                            auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                            c.micGain = v / 100.0f;
+                            xc::quest::VoiceBridge::instance().saveConfig(c);
+                        });
+                    if (gainSlider) {
+                        gainSlider->isInt = true;
+                        gainSlider->formatter = [](float v) -> StringW { return std::to_string(static_cast<int>(std::round(v))) + "%"; };
+                    }
+                    fixSettingRow(gainSlider, content, kRowH, kRowW);
+
+                    auto* vadSlider = BSML::Lite::CreateSliderSetting(
+                        content, "Noise gate", 2.0f, std::round(cfg.vadThreshold * 100.0f), 0.0f, 100.0f, 0.25f,
+                        [](float v) {
+                            auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                            c.vadThreshold = v / 100.0f;
+                            xc::quest::VoiceBridge::instance().saveConfig(c);
+                            refreshActiveViews();
+                        });
+                    if (vadSlider) {
+                        vadSlider->isInt = true;
+                        vadSlider->formatter = [](float v) -> StringW { return std::to_string(static_cast<int>(std::round(v))) + "%"; };
+                    }
+                    fixSettingRow(vadSlider, content, kRowH, kRowW);
+
+                    fixSettingRow(BSML::Lite::CreateToggle(content, "Start muted", cfg.startMuted, [](bool v) {
+                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                        c.startMuted = v;
+                        xc::quest::VoiceBridge::instance().saveConfig(c);
+                    }), content, kRowH, kRowW);
+
+                    fixSettingRow(BSML::Lite::CreateToggle(content, "HUD indicator", cfg.showHudIndicator, [](bool v) {
+                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                        c.showHudIndicator = v;
+                        xc::quest::VoiceBridge::instance().saveConfig(c);
+                    }), content, kRowH, kRowW);
+
+                    auto* opSlider = BSML::Lite::CreateSliderSetting(
+                        content, "HUD opacity", 5.0f, std::round(cfg.hudOpacity * 100.0f), 10.0f, 100.0f, 0.25f,
+                        [](float v) {
+                            auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                            c.hudOpacity = v / 100.0f;
+                            xc::quest::VoiceBridge::instance().saveConfig(c);
+                        });
+                    if (opSlider) {
+                        opSlider->isInt = true;
+                        opSlider->formatter = [](float v) -> StringW { return std::to_string(static_cast<int>(std::round(v))) + "%"; };
+                    }
+                    fixSettingRow(opSlider, content, kRowH, kRowW);
+
+                    fixSettingRow(BSML::Lite::CreateSliderSetting(
+                        content, "HUD offset X", 0.02f, cfg.hudOffsetCamX, 0.0f, 1.0f, 0.25f,
+                        [](float v) {
+                            auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                            c.hudOffsetCamX = v;
+                            xc::quest::VoiceBridge::instance().saveConfig(c);
+                        }), content, kRowH, kRowW);
+
+                    fixSettingRow(BSML::Lite::CreateSliderSetting(
+                        content, "HUD offset Y", 0.02f, cfg.hudOffsetCamY, 0.0f, 1.0f, 0.25f,
+                        [](float v) {
+                            auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                            c.hudOffsetCamY = v;
+                            xc::quest::VoiceBridge::instance().saveConfig(c);
+                        }), content, kRowH, kRowW);
+
+                    fixSettingRow(BSML::Lite::CreateSliderSetting(
+                        content, "HUD offset Z", 0.05f, cfg.hudOffsetCamZ, 0.30f, 1.20f, 0.25f,
+                        [](float v) {
+                            auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                            c.hudOffsetCamZ = v;
+                            xc::quest::VoiceBridge::instance().saveConfig(c);
+                        }), content, kRowH, kRowW);
                 }
-
-                BSML::Lite::CreateToggle(parent, "Start muted", cfg.startMuted, [](bool v) {
-                    auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                    c.startMuted = v;
-                    xc::quest::VoiceBridge::instance().saveConfig(c);
-                });
-
-                BSML::Lite::CreateToggle(parent, "HUD indicator", cfg.showHudIndicator, [](bool v) {
-                    auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                    c.showHudIndicator = v;
-                    xc::quest::VoiceBridge::instance().saveConfig(c);
-                });
-
-                auto* opSlider = BSML::Lite::CreateSliderSetting(
-                    parent, "HUD opacity", 5.0f, std::round(cfg.hudOpacity * 100.0f), 10.0f, 100.0f, 0.25f,
-                    [](float v) {
-                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                        c.hudOpacity = v / 100.0f;
-                        xc::quest::VoiceBridge::instance().saveConfig(c);
-                    });
-                if (opSlider) {
-                    opSlider->isInt = true;
-                    opSlider->formatter = [](float v) -> StringW { return std::to_string(static_cast<int>(std::round(v))) + "%"; };
-                }
-
-                BSML::Lite::CreateSliderSetting(
-                    parent, "HUD offset X", 0.02f, cfg.hudOffsetCamX, 0.0f, 1.0f, 0.25f,
-                    [](float v) {
-                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                        c.hudOffsetCamX = v;
-                        xc::quest::VoiceBridge::instance().saveConfig(c);
-                    });
-                BSML::Lite::CreateSliderSetting(
-                    parent, "HUD offset Y", 0.02f, cfg.hudOffsetCamY, 0.0f, 1.0f, 0.25f,
-                    [](float v) {
-                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                        c.hudOffsetCamY = v;
-                        xc::quest::VoiceBridge::instance().saveConfig(c);
-                    });
-                BSML::Lite::CreateSliderSetting(
-                    parent, "HUD offset Z", 0.05f, cfg.hudOffsetCamZ, 0.30f, 1.20f, 0.25f,
-                    [](float v) {
-                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                        c.hudOffsetCamZ = v;
-                        xc::quest::VoiceBridge::instance().saveConfig(c);
-                    });
             }
         }
         RefreshStatus();
@@ -788,14 +1342,14 @@ void XCQuestUI::XcVoiceSettingsViewController::RefreshStatus() {
 }
 
 // ============================================================================
-// XcMpSettingsViewController (PC MultiplayerSettingsView.bsml parity)
+// XcMpSettingsViewController (1:1 PC MultiplayerSettingsView.bsml, ZERO overlap!)
 // ============================================================================
 
 void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bool, bool) {
     try {
         using namespace xc::quest::ui;
         if (firstActivation) {
-            auto parser = parseBsml(kMpSettingsBsml, this->get_transform());
+            auto parser = parseBsml(kMpSettingsBsml, this->get_transform(), nullptr, 0.56f);
             gMpSettingsRestText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "mpset-rest-status");
             gMpSettingsEnetText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "mpset-enet-status");
 
@@ -820,37 +1374,40 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
                 }
             });
 
-            auto* hostObj = findTagged(parser, "mpset-host");
-            if (hostObj) {
-                auto parent = hostObj->get_transform();
-                auto coreCfg = xc::core::Runtime::instance().configSnapshot();
-                auto mpCfg = xc::quest::MultiplayerBridge::instance().configSnapshot();
-                auto parts = splitServerUrl(coreCfg.serverUrl);
+            if (auto* scrollBox = findTagged(parser, "mpset-scroll-box")) {
+                auto* content = createBoundedScrollContent(scrollBox->get_transform().ptr(), 82.0f, 1.4f);
+                if (content) {
+                    auto coreCfg = xc::core::Runtime::instance().configSnapshot();
+                    auto mpCfg = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                    auto parts = splitServerUrl(coreCfg.serverUrl);
+                    constexpr float kRowH = 7.6f;
+                    constexpr float kRowW = 80.0f;
 
-                BSML::Lite::CreateToggle(parent, "Show players (Avatars)", mpCfg.showAvatars, [](bool v) {
-                    auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
-                    c.showAvatars = v;
-                    xc::quest::MultiplayerBridge::instance().saveConfig(c);
-                });
+                    fixSettingRow(BSML::Lite::CreateToggle(content, "Show players (Avatars)", mpCfg.showAvatars, [](bool v) {
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        c.showAvatars = v;
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                    }), content, kRowH, kRowW);
 
-                static std::array<std::string_view, 2> kProtoOpts{"https", "http"};
-                BSML::Lite::CreateDropdown(parent, "Protocol", parts.protocol, kProtoOpts, [](StringW val) {
-                    auto p = splitServerUrl(xc::core::Runtime::instance().configSnapshot().serverUrl);
-                    p.protocol = static_cast<std::string>(val);
-                    applyServerUrlEverywhere(combineServerUrl(p));
-                });
+                    static std::array<std::string_view, 2> kProtoOpts{"https", "http"};
+                    fixSettingRow(BSML::Lite::CreateDropdown(content, "Protocol", parts.protocol, kProtoOpts, [](StringW val) {
+                        auto p = splitServerUrl(xc::core::Runtime::instance().configSnapshot().serverUrl);
+                        p.protocol = static_cast<std::string>(val);
+                        applyServerUrlEverywhere(combineServerUrl(p));
+                    }), content, kRowH, kRowW);
 
-                BSML::Lite::CreateStringSetting(parent, "Server host", parts.host, [](StringW val) {
-                    auto p = splitServerUrl(xc::core::Runtime::instance().configSnapshot().serverUrl);
-                    p.host = static_cast<std::string>(val);
-                    applyServerUrlEverywhere(combineServerUrl(p));
-                });
+                    fixSettingRow(BSML::Lite::CreateStringSetting(content, "Server host", parts.host, [](StringW val) {
+                        auto p = splitServerUrl(xc::core::Runtime::instance().configSnapshot().serverUrl);
+                        p.host = static_cast<std::string>(val);
+                        applyServerUrlEverywhere(combineServerUrl(p));
+                    }), content, kRowH, kRowW);
 
-                BSML::Lite::CreateStringSetting(parent, "Port (blank = default)", parts.port, [](StringW val) {
-                    auto p = splitServerUrl(xc::core::Runtime::instance().configSnapshot().serverUrl);
-                    p.port = static_cast<std::string>(val);
-                    applyServerUrlEverywhere(combineServerUrl(p));
-                });
+                    fixSettingRow(BSML::Lite::CreateStringSetting(content, "Port (blank = default)", parts.port, [](StringW val) {
+                        auto p = splitServerUrl(xc::core::Runtime::instance().configSnapshot().serverUrl);
+                        p.port = static_cast<std::string>(val);
+                        applyServerUrlEverywhere(combineServerUrl(p));
+                    }), content, kRowH, kRowW);
+                }
             }
         }
         RefreshStatus();

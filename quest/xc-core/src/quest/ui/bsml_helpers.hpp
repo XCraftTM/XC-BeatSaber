@@ -4,35 +4,72 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "GlobalNamespace/GameplayModifiers.hpp"
 #include "HMUI/CurvedTextMeshPro.hpp"
 #include "HMUI/ImageView.hpp"
+#include "HMUI/ScrollView.hpp"
 #include "TMPro/TextMeshProUGUI.hpp"
+#include "UnityEngine/Color.hpp"
+#include "UnityEngine/Component.hpp"
 #include "UnityEngine/Events/UnityAction.hpp"
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/Object.hpp"
+#include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/Transform.hpp"
 #include "UnityEngine/UI/Button.hpp"
+#include "UnityEngine/UI/ContentSizeFitter.hpp"
+#include "UnityEngine/UI/LayoutElement.hpp"
+#include "UnityEngine/UI/VerticalLayoutGroup.hpp"
+#include "UnityEngine/Vector2.hpp"
 #include "bsml/shared/BSML.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
+#include "bsml/shared/BSML/Components/Backgroundable.hpp"
 #include "bsml/shared/BSML/Parsing/BSMLParser.hpp"
 #include "custom-types/shared/delegate.hpp"
 #include "paper2_scotland2/shared/logger.hpp"
 
 #include "xc/core/config.hpp"
 #include "xc/core/runtime.hpp"
+#include "xc/protocol/models.hpp"
 
 namespace xc::quest::ui {
 
 inline constexpr auto UiLog = Paper::ConstLoggerContext("XC.UI");
 
+/// Converts every BSML::Backgroundable under `root` from opaque black into Beat Saber's
+/// translucent dark-glass look (matching PC `#00000099`..`#000000B8` panels).
+inline void applyGlassBackgrounds(UnityEngine::Transform* root,
+                                  float alpha = 0.56f,
+                                  UnityEngine::Color tint = UnityEngine::Color(0.03f, 0.05f, 0.09f, 0.56f)) noexcept {
+    try {
+        if (!root) return;
+        tint.a = alpha;
+        auto bgs = root->GetComponentsInChildren<BSML::Backgroundable*>(true);
+        if (!bgs) return;
+        for (int i = 0; i < bgs.size(); ++i) {
+            auto* bg = bgs[i];
+            if (!bg || !bg->background) continue;
+            bg->background->set_color(tint);
+            bg->background->set_gradient(false);
+        }
+    } catch (...) {
+    }
+}
+
 inline std::shared_ptr<BSML::BSMLParser> parseBsml(std::string_view xml,
                                                    UnityEngine::Transform* parent,
-                                                   System::Object* host = nullptr) noexcept {
+                                                   System::Object* host = nullptr,
+                                                   float glassAlpha = 0.56f) noexcept {
     try {
         if (!parent) return nullptr;
-        return BSML::parse_and_construct(xml, parent, host);
+        auto parser = BSML::parse_and_construct(xml, parent, host);
+        if (glassAlpha > 0.0f) {
+            applyGlassBackgrounds(parent, glassAlpha);
+        }
+        return parser;
     } catch (const std::exception& e) {
         UiLog.error("BSML parse_and_construct exception: {}", e.what());
         return nullptr;
@@ -124,6 +161,97 @@ inline void clearChildren(UnityEngine::Transform* parent) noexcept {
     }
 }
 
+/// Creates a properly anchored, edge-to-edge BSML ScrollView inside `panelBox`
+/// (ZERO negative-margin bleed, ZERO crushed height!) and returns the inner
+/// `VerticalLayoutGroup` content Transform to add settings or cards into.
+inline UnityEngine::Transform* createBoundedScrollContent(UnityEngine::Transform* panelBox,
+                                                          float contentWidth,
+                                                          float spacing = 1.2f) noexcept {
+    try {
+        if (!panelBox) return nullptr;
+        auto* contentGo = BSML::Lite::CreateScrollView(panelBox);
+        if (!contentGo) return nullptr;
+
+        // Walk up to the direct child of `panelBox` (the BSMLScrollView root) and stretch it
+        // cleanly inside `panelBox` with neat padding so nothing bleeds outside the card.
+        auto scrollRoot = contentGo->get_transform();
+        while (scrollRoot && scrollRoot->get_parent() && scrollRoot->get_parent().ptr() != panelBox) {
+            scrollRoot = scrollRoot->get_parent();
+        }
+        if (scrollRoot) {
+            if (auto* rt = scrollRoot->GetComponent<UnityEngine::RectTransform*>()) {
+                rt->set_anchorMin(UnityEngine::Vector2(0.0f, 0.0f));
+                rt->set_anchorMax(UnityEngine::Vector2(1.0f, 1.0f));
+                rt->set_offsetMin(UnityEngine::Vector2(2.0f, 2.0f));
+                rt->set_offsetMax(UnityEngine::Vector2(-2.0f, -2.0f));
+                rt->set_anchoredPosition(UnityEngine::Vector2(0.0f, 0.0f));
+            }
+            if (auto* le = scrollRoot->GetComponent<UnityEngine::UI::LayoutElement*>()) {
+                le->set_ignoreLayout(false);
+            }
+        }
+
+        // Configure the inner Content VerticalLayoutGroup + ContentSizeFitter cleanly.
+        auto* vlg = contentGo->GetComponent<UnityEngine::UI::VerticalLayoutGroup*>();
+        if (vlg) {
+            vlg->set_spacing(spacing);
+            vlg->set_childControlWidth(true);
+            vlg->set_childForceExpandWidth(true);
+            vlg->set_childControlHeight(true);
+            vlg->set_childForceExpandHeight(false);
+        }
+        auto* csf = contentGo->GetComponent<UnityEngine::UI::ContentSizeFitter*>();
+        if (!csf) csf = contentGo->AddComponent<UnityEngine::UI::ContentSizeFitter*>();
+        if (csf) {
+            csf->set_verticalFit(UnityEngine::UI::ContentSizeFitter_FitMode::PreferredSize);
+        }
+        if (auto* crt = contentGo->GetComponent<UnityEngine::RectTransform*>()) {
+            crt->set_sizeDelta(UnityEngine::Vector2(contentWidth, 0.0f));
+        }
+
+        return contentGo->get_transform().ptr();
+    } catch (const std::exception& e) {
+        UiLog.error("createBoundedScrollContent exception: {}", e.what());
+        return nullptr;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+/// Guarantees every BSML::Lite setting row added to `listContent` has an explicit
+/// `LayoutElement` height + `RectTransform` sizeDelta on its direct row container so
+/// VerticalLayoutGroup NEVER crushes rows to height 0 (fixes all overlapping settings!).
+inline void fixSettingRow(UnityEngine::Component* widget,
+                          UnityEngine::Transform* listContent,
+                          float rowHeight = 7.6f,
+                          float rowWidth = 84.0f) noexcept {
+    try {
+        if (!widget || !listContent) return;
+        auto row = widget->get_transform();
+        while (row && row->get_parent() && row->get_parent().ptr() != listContent) {
+            row = row->get_parent();
+        }
+        if (!row) return;
+        auto go = row->get_gameObject();
+        if (!go) return;
+
+        auto* le = go->GetComponent<UnityEngine::UI::LayoutElement*>();
+        if (!le) le = go->AddComponent<UnityEngine::UI::LayoutElement*>();
+        if (le) {
+            le->set_minHeight(rowHeight);
+            le->set_preferredHeight(rowHeight);
+            le->set_flexibleHeight(0.0f);
+            le->set_minWidth(rowWidth);
+            le->set_preferredWidth(rowWidth);
+            le->set_flexibleWidth(1.0f);
+        }
+        if (auto* rt = go->GetComponent<UnityEngine::RectTransform*>()) {
+            rt->set_sizeDelta(UnityEngine::Vector2(rowWidth, rowHeight));
+        }
+    } catch (...) {
+    }
+}
+
 inline std::string escapeXml(std::string_view input) {
     std::string out;
     out.reserve(input.size() + 8);
@@ -172,6 +300,76 @@ inline std::string combineServerUrl(const ServerUrlParts& p) {
         return proto + "://" + host + ":" + port;
     }
     return proto + "://" + host;
+}
+
+inline GlobalNamespace::GameplayModifiers* toGameModifiers(xc::protocol::ModifierFlags flags,
+                                                           xc::protocol::SongSpeed speed) noexcept {
+    using GM = GlobalNamespace::GameplayModifiers;
+    using Energy = GlobalNamespace::GameplayModifiers_EnergyType;
+    using Obs = GlobalNamespace::GameplayModifiers_EnabledObstacleType;
+    using Speed = GlobalNamespace::GameplayModifiers_SongSpeed;
+
+    auto has = [flags](xc::protocol::ModifierFlags bit) {
+        return (static_cast<uint32_t>(flags) & static_cast<uint32_t>(bit)) != 0;
+    };
+
+    Energy energyType = has(xc::protocol::ModifierFlags::BatteryEnergy) ? Energy::Battery : Energy::Bar;
+    Obs obsType = has(xc::protocol::ModifierFlags::NoWalls) ? Obs::NoObstacles : Obs::All;
+    Speed gmSpeed = Speed::Normal;
+    switch (speed) {
+        case xc::protocol::SongSpeed::Slower: gmSpeed = Speed::Slower; break;
+        case xc::protocol::SongSpeed::Faster: gmSpeed = Speed::Faster; break;
+        case xc::protocol::SongSpeed::SuperFast: gmSpeed = Speed::SuperFast; break;
+        case xc::protocol::SongSpeed::Normal:
+        default: gmSpeed = Speed::Normal; break;
+    }
+
+    return GM::New_ctor(
+        energyType,
+        has(xc::protocol::ModifierFlags::NoFail),
+        has(xc::protocol::ModifierFlags::InstaFail),
+        false,
+        obsType,
+        has(xc::protocol::ModifierFlags::NoBombs),
+        false,
+        has(xc::protocol::ModifierFlags::StrictAngles),
+        has(xc::protocol::ModifierFlags::DisappearingArrows),
+        gmSpeed,
+        has(xc::protocol::ModifierFlags::NoArrows),
+        has(xc::protocol::ModifierFlags::GhostNotes),
+        has(xc::protocol::ModifierFlags::ProMode),
+        has(xc::protocol::ModifierFlags::ZenMode),
+        has(xc::protocol::ModifierFlags::SmallNotes));
+}
+
+inline std::pair<xc::protocol::ModifierFlags, xc::protocol::SongSpeed> fromGameModifiers(
+    GlobalNamespace::GameplayModifiers* gm) noexcept {
+    using MF = xc::protocol::ModifierFlags;
+    uint32_t bits = 0;
+    xc::protocol::SongSpeed speed = xc::protocol::SongSpeed::Normal;
+    if (!gm) return {MF::None, speed};
+
+    auto add = [&bits](MF f) { bits |= static_cast<uint32_t>(f); };
+    if (gm->get_energyType() == GlobalNamespace::GameplayModifiers_EnergyType::Battery) add(MF::BatteryEnergy);
+    if (gm->get_noFailOn0Energy()) add(MF::NoFail);
+    if (gm->get_instaFail()) add(MF::InstaFail);
+    if (gm->get_enabledObstacleType() == GlobalNamespace::GameplayModifiers_EnabledObstacleType::NoObstacles) add(MF::NoWalls);
+    if (gm->get_noBombs()) add(MF::NoBombs);
+    if (gm->get_strictAngles()) add(MF::StrictAngles);
+    if (gm->get_disappearingArrows()) add(MF::DisappearingArrows);
+    if (gm->get_noArrows()) add(MF::NoArrows);
+    if (gm->get_ghostNotes()) add(MF::GhostNotes);
+    if (gm->get_proMode()) add(MF::ProMode);
+    if (gm->get_zenMode()) add(MF::ZenMode);
+    if (gm->get_smallCubes()) add(MF::SmallNotes);
+
+    switch (gm->get_songSpeed()) {
+        case GlobalNamespace::GameplayModifiers_SongSpeed::Slower: speed = xc::protocol::SongSpeed::Slower; break;
+        case GlobalNamespace::GameplayModifiers_SongSpeed::Faster: speed = xc::protocol::SongSpeed::Faster; break;
+        case GlobalNamespace::GameplayModifiers_SongSpeed::SuperFast: speed = xc::protocol::SongSpeed::SuperFast; break;
+        default: speed = xc::protocol::SongSpeed::Normal; break;
+    }
+    return {static_cast<MF>(bits), speed};
 }
 
 }  // namespace xc::quest::ui
