@@ -134,10 +134,34 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 isReady = room.LocalPlayer?.IsReady == true,
                 isInLobby = true,
             };
-            if (room.Selection != null && ToBeatmapKey(room.Selection.Level) is BeatmapKey key)
+
+            if (room.IsHost)
             {
-                data.SetBeatmapKey(key);
-                data.SetGameplayModifiers(ModifierMapper.ToGame(room.Selection.Modifiers, room.Selection.SongSpeed));
+                if (room.Selection != null && ToBeatmapKey(room.Selection.Level) is BeatmapKey key)
+                {
+                    data.SetBeatmapKey(key);
+                    data.SetGameplayModifiers(ModifierMapper.ToGame(room.Selection.Modifiers, room.Selection.SongSpeed));
+                }
+            }
+            else
+            {
+                // Non-host lower pickers represent the player's OWN suggestion (not the host's selection,
+                // which is already displayed on the floating SongCard above). Leaving beatmapKey unset
+                // makes Beat Saber show "No Beatmap Selected" and hide X until the player picks a suggestion.
+                room.Suggestions.TryGetValue(room.LocalPlayerId, out Suggestion? ownSug);
+                if (ownSug?.Level != null && ToBeatmapKey(ownSug.Level.Level) is BeatmapKey sugKey)
+                {
+                    data.SetBeatmapKey(sugKey);
+                }
+
+                if (room.Settings.PerPlayerModifiers && room.Options.TryGetValue(room.LocalPlayerId, out PlayerOptions? ownOpts) && ownOpts.HasModifiers)
+                {
+                    data.SetGameplayModifiers(ModifierMapper.ToGame(ownOpts.Modifiers, room.Selection?.SongSpeed ?? SongSpeed.Normal));
+                }
+                else if (ownSug != null && ownSug.HasModifiers)
+                {
+                    data.SetGameplayModifiers(ModifierMapper.ToGame(ownSug.Modifiers, ownSug.SongSpeed));
+                }
             }
 
             return data;
@@ -226,8 +250,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _playersModel.Set(room.LocalPlayerId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 room.HostPlayerId.ToString(System.Globalization.CultureInfo.InvariantCulture), data);
             GameServerPlayersTableView table = FieldAccessor<ServerPlayerListViewController, GameServerPlayersTableView>.Get(_playerList, "_gameServerPlayersTableView");
-            bool hostInLobby = room.IsHost && room.Phase == RoomPhase.Lobby;
-            table.SetData(players, _playersModel, room.IsHost, hostInLobby, true, true);
+            bool inLobby = room.Phase == RoomPhase.Lobby && room.StartStage == StartStage.None;
+            table.SetData(players, _playersModel, room.IsHost, inLobby, true, true);
 
             // When a player picked or suggested a map that is not installed locally yet, Beat Saber's
             // GameServerPlayerTableCell leaves _suggestedLevelText blank because BeatmapLevelsModel
@@ -271,8 +295,10 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         /// </summary>
         private void ApplyFallbackLevelBarIfMissing(RoomModel room)
         {
-            LevelSelection? selection = room.Selection;
-            if (selection == null)
+            LevelSelection? barSelection = room.IsHost
+                ? room.Selection
+                : (room.Suggestions.TryGetValue(room.LocalPlayerId, out Suggestion? ownSug) ? ownSug.Level : null);
+            if (barSelection == null)
             {
                 _fallbackLevelId = null;
                 return;
@@ -286,13 +312,13 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
 
             BeatmapLevelsModel? levelsModel = FieldAccessor<LevelBar, BeatmapLevelsModel>.Get(levelBar, "_beatmapLevelsModel");
-            if (levelsModel != null && levelsModel.GetBeatmapLevel(selection.Level.LevelId) != null)
+            if (levelsModel != null && levelsModel.GetBeatmapLevel(barSelection.Level.LevelId) != null)
             {
                 _fallbackLevelId = null;
                 return;
             }
 
-            _fallbackLevelId = selection.Level.LevelId;
+            _fallbackLevelId = barSelection.Level.LevelId;
 
             CancellationTokenSource? cts = FieldAccessor<LevelBar, CancellationTokenSource>.Get(levelBar, "_cancellationTokenSource");
             cts?.Cancel();
@@ -306,7 +332,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             levelBar.hide = false;
 
             Sprite? defaultArt = FieldAccessor<LevelBar, Sprite>.Get(levelBar, "_defaultArtworkImage");
-            bool coverCached = XC.Multiplayer.Lobby.BeatSaverCoverCache.TryGetCached(selection.Level.LevelId, out Sprite? cachedCover);
+            bool coverCached = XC.Multiplayer.Lobby.BeatSaverCoverCache.TryGetCached(barSelection.Level.LevelId, out Sprite? cachedCover);
             Sprite? displayArt = cachedCover ?? defaultArt;
             ImageView? artwork = FieldAccessor<LevelBar, ImageView>.Get(levelBar, "_songArtworkImageView");
             if (artwork != null && displayArt != null)
@@ -323,9 +349,9 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 }
             }
 
-            if (!coverCached && selection.Level.CustomLevelHash != null)
+            if (!coverCached && barSelection.Level.CustomLevelHash != null)
             {
-                _ = LoadFallbackLevelBarCoverAsync(selection.Level.LevelId, levelBar);
+                _ = LoadFallbackLevelBarCoverAsync(barSelection.Level.LevelId, levelBar);
             }
 
             GameObject? singleLine = FieldAccessor<LevelBar, GameObject>.Get(levelBar, "_singleLineSongInfoContainer");
@@ -340,16 +366,24 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 multiLine.SetActive(false);
             }
 
-            string title = !string.IsNullOrEmpty(selection.SongName) ? selection.SongName : selection.Level.LevelId;
-            string status = (room.LocalPlayer?.MapAvailability ?? MapAvailability.Unknown) switch
+            string title = !string.IsNullOrEmpty(barSelection.SongName) ? barSelection.SongName : barSelection.Level.LevelId;
+            string status;
+            if (!room.IsHost)
             {
-                MapAvailability.Downloading => $"Downloading {(room.DownloadPercent.TryGetValue(room.LocalPlayerId, out int pct) ? pct : 0)}%",
-                MapAvailability.NeedsDownload => "Downloads on start",
-                MapAvailability.MissingMods => "Missing mods",
-                MapAvailability.Unavailable => "Not installed",
-                _ => "Not installed",
-            };
-            string subLine = string.IsNullOrEmpty(selection.SongAuthor) ? status : $"{selection.SongAuthor}  ·  {status}";
+                status = "Suggested";
+            }
+            else
+            {
+                status = (room.LocalPlayer?.MapAvailability ?? MapAvailability.Unknown) switch
+                {
+                    MapAvailability.Downloading => $"Downloading {(room.DownloadPercent.TryGetValue(room.LocalPlayerId, out int pct) ? pct : 0)}%",
+                    MapAvailability.NeedsDownload => "Downloads on start",
+                    MapAvailability.MissingMods => "Missing mods",
+                    MapAvailability.Unavailable => "Not installed",
+                    _ => "Not installed",
+                };
+            }
+            string subLine = string.IsNullOrEmpty(barSelection.SongAuthor) ? status : $"{barSelection.SongAuthor}  ·  {status}";
 
             TextMeshProUGUI? songNameText = FieldAccessor<LevelBar, TextMeshProUGUI>.Get(levelBar, "_songNameText");
             TextMeshProUGUI? authorNameText = FieldAccessor<LevelBar, TextMeshProUGUI>.Get(levelBar, "_authorNameText");
@@ -368,13 +402,13 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 TextMeshProUGUI? diffText = FieldAccessor<LevelBar, TextMeshProUGUI>.Get(levelBar, "_difficultyText");
                 if (diffText != null)
                 {
-                    diffText.text = ((BeatmapDifficulty)(int)selection.Level.Difficulty).Name();
+                    diffText.text = ((BeatmapDifficulty)(int)barSelection.Level.Difficulty).Name();
                 }
 
                 ImageView? charIcon = FieldAccessor<LevelBar, ImageView>.Get(levelBar, "_characteristicIconImageView");
                 if (charIcon != null)
                 {
-                    BeatmapCharacteristicSO? charSo = _characteristics.GetBeatmapCharacteristicBySerializedName(selection.Level.Characteristic);
+                    BeatmapCharacteristicSO? charSo = _characteristics.GetBeatmapCharacteristicBySerializedName(barSelection.Level.Characteristic);
                     charIcon.sprite = charSo != null ? charSo.icon : null;
                 }
             }

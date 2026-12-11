@@ -113,10 +113,9 @@ namespace XC.Multiplayer.Avatars
             {
                 notes.Add(events);   // their notes fly down the lane
             }
-            else
-            {
-                lane.Pulse(PlayerLane.ColorFor(events[events.Count - 1]));
-            }
+
+            // Always pulse the lane rails on the latest note hit/miss so cuts & misses pop visually.
+            lane.Pulse(PlayerLane.ColorFor(events[events.Count - 1]));
         }
 
         protected override void OnModuleDisabled()
@@ -172,9 +171,11 @@ namespace XC.Multiplayer.Avatars
                 (Vector3 position, Quaternion rotation) = Anchor(room, playerId, slot);
                 avatar.SetAnchor(position, rotation);
                 UpdateLane(room, playerId, avatar, slot >= 0);
-                // Levels: shown ReplayDelaySec behind, in step with their lane notes / the spectator's level.
+                // Live side-by-side play uses real-time poses (no artificial 0.75s lag!).
+                // ReplayDelaySec is applied only to the spectated player while spectating.
                 PlayerPose pose = sample.Pose;
-                if (_inLevel && room.TryGetDelayedPose(playerId, _session.Config.ReplayDelaySec, Time.unscaledTime, out PlayerPose delayed))
+                bool isSpectateTarget = _inLevel && _session.Round?.IsSpectating == true && playerId == _session.Round.SpectateTargetId;
+                if (isSpectateTarget && room.TryGetDelayedPose(playerId, _session.Config.ReplayDelaySec, Time.unscaledTime, out PlayerPose delayed))
                 {
                     pose = delayed;
                 }
@@ -304,8 +305,10 @@ namespace XC.Multiplayer.Avatars
             notes.SetVisible(wanted);
             if (wanted)
             {
-                // A spectator's level already runs ReplayDelaySec behind.
-                float delay = _session.Round?.IsSpectating == true ? 0f : _session.Config.ReplayDelaySec;
+                // Side-by-side play uses a small 100 ms network buffer so remote blocks match live
+                // swings & cuts closely; spectators already run delayed by ReplayDelaySec.
+                const float LiveLaneBufferSec = 0.10f;
+                float delay = _session.Round?.IsSpectating == true ? 0f : LiveLaneBufferSec;
                 bool hadModels = notes.UsesGameModels;
                 notes.Update(_laneSource!.SongTime - delay);
                 if (!hadModels && notes.UsesGameModels)

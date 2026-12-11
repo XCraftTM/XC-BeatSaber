@@ -16,7 +16,7 @@ namespace XC.Multiplayer.Gameplay
     /// </summary>
     internal sealed class NoteEventStreamer : XcModuleBehaviour<MultiplayerModule>, ITickable
     {
-        private const float SendIntervalSec = 0.1f;
+        private const float SendIntervalSec = 0.035f;
 
         private readonly MultiplayerSession _session;
         private readonly INoteEventSource _source;

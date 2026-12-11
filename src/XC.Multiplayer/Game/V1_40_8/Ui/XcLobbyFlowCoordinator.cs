@@ -245,7 +245,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _songCard.AttachTo(_lobbySetup.rectTransform);
             _difficulties.Attach(_lobbySetup.rectTransform,
                 (UnityEngine.RectTransform)FieldAccessor<LobbySetupViewController, EditableModifiersSelectionView>.Get(_lobbySetup, "_modifiersSelectionView").transform,
-                FieldAccessor<LobbySetupViewController, Button>.Get(_lobbySetup, "_startGameReadyButton").GetComponent<UnityEngine.RectTransform>());
+                FieldAccessor<LobbySetupViewController, Button>.Get(_lobbySetup, "_startGameReadyButton").GetComponent<UnityEngine.RectTransform>(),
+                FieldAccessor<LobbySetupViewController, Button>.Get(_lobbySetup, "_cancelGameUnreadyButton").GetComponent<UnityEngine.RectTransform>());
         }
 
         private void Subscribe(bool on)
@@ -259,6 +260,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _codeEntry.didFinishEvent += OnCodeEntered;
                 _lobbySetup.selectBeatmapEvent += OpenLevelSelection;
                 _lobbySetup.selectModifiersEvent += OpenModifiers;
+                _lobbySetup.clearSuggestedBeatmapEvent += OnClearSuggestedBeatmap;
+                _lobbySetup.clearSuggestedModifiersEvent += OnClearSuggestedModifiers;
                 _lobbySetup.startGameOrReadyEvent += OnStartOrReady;
                 _lobbySetup.cancelGameOrUnreadyEvent += OnUnready;
                 _results.backToLobbyPressedEvent += OnResultsBackToLobby;
@@ -287,6 +290,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _codeEntry.didFinishEvent -= OnCodeEntered;
                 _lobbySetup.selectBeatmapEvent -= OpenLevelSelection;
                 _lobbySetup.selectModifiersEvent -= OpenModifiers;
+                _lobbySetup.clearSuggestedBeatmapEvent -= OnClearSuggestedBeatmap;
+                _lobbySetup.clearSuggestedModifiersEvent -= OnClearSuggestedModifiers;
                 _lobbySetup.startGameOrReadyEvent -= OnStartOrReady;
                 _lobbySetup.cancelGameOrUnreadyEvent -= OnUnready;
                 _results.backToLobbyPressedEvent -= OnResultsBackToLobby;
@@ -666,47 +671,125 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             CloseLevelSelection();
         }
 
-        /// <summary>Host pressed "use" on a player's suggested level.</summary>
+        /// <summary>Player pressed "use" on another player's song in the right player list.</summary>
         private void UseSuggestedLevel(BeatmapKey key)
         {
             RoomModel? room = _session.Room;
-            if (room?.IsHost != true)
+            if (room == null || room.Phase != RoomPhase.Lobby || room.StartStage != StartStage.None)
             {
                 return;
             }
 
-            // The suggestion carries the display texts, even if the host lacks the map (it downloads).
+            // Look up network metadata from suggestions or the room's active selection (works even if not installed locally).
             string characteristic = key.beatmapCharacteristic != null ? key.beatmapCharacteristic.serializedName : string.Empty;
-            LevelSelection? suggested = room.Suggestions.Values.Select(s => s.Level)
+            LevelSelection? matched = room.Suggestions.Values.Select(s => s.Level)
                 .FirstOrDefault(l => l != null && l.Level.LevelId == key.levelId
                     && (int)l.Level.Difficulty == (int)key.difficulty
                     && (characteristic.Length == 0 || string.Equals(l.Level.Characteristic, characteristic, StringComparison.Ordinal)));
-            if (suggested != null)
+            if (matched == null && room.Selection != null
+                && room.Selection.Level.LevelId == key.levelId
+                && (int)room.Selection.Level.Difficulty == (int)key.difficulty
+                && (characteristic.Length == 0 || string.Equals(room.Selection.Level.Characteristic, characteristic, StringComparison.Ordinal)))
             {
-                _session.SelectLevel(new LevelSelection
+                matched = room.Selection;
+            }
+
+            if (matched == null && !string.IsNullOrEmpty(key.levelId))
+            {
+                BeatmapLevel? local = _catalog.Find(key.levelId);
+                if (local != null)
                 {
-                    Level = suggested.Level,
-                    SongName = suggested.SongName,
-                    SongAuthor = suggested.SongAuthor,
-                    Mapper = suggested.Mapper,
-                    Modifiers = room.Selection?.Modifiers ?? ModifierFlags.None,
-                    SongSpeed = room.Selection?.SongSpeed ?? SongSpeed.Normal,
-                    RequiredCapabilities = _levels.RequiredCapabilities(suggested.Level).ToList(),
-                });
+                    matched = ToSelection(key, local, room.Selection);
+                }
+            }
+
+            if (matched == null)
+            {
+                return;
+            }
+
+            var chosen = new LevelSelection
+            {
+                Level = matched.Level,
+                SongName = matched.SongName,
+                SongAuthor = matched.SongAuthor,
+                Mapper = matched.Mapper,
+                Modifiers = room.Selection?.Modifiers ?? ModifierFlags.None,
+                SongSpeed = room.Selection?.SongSpeed ?? SongSpeed.Normal,
+                RequiredCapabilities = matched.RequiredCapabilities.Count > 0
+                    ? matched.RequiredCapabilities.ToList()
+                    : _levels.RequiredCapabilities(matched.Level).ToList(),
+            };
+
+            if (room.CanPick)
+            {
+                _session.SelectLevel(chosen);
+            }
+            else
+            {
+                Suggestion own = OwnSuggestion(room);
+                _session.Suggest(new Suggestion { Level = chosen, HasModifiers = own.HasModifiers, Modifiers = own.Modifiers, SongSpeed = own.SongSpeed });
             }
         }
 
-        /// <summary>Host pressed "use" on a player's suggested modifiers.</summary>
+        /// <summary>Player pressed "use" on another player's modifiers in the right player list.</summary>
         private void UseSuggestedModifiers(GameplayModifiers modifiers)
         {
-            LevelSelection? selection = _session.Room?.Selection;
-            if (_session.Room?.IsHost != true || selection == null)
+            RoomModel? room = _session.Room;
+            if (room == null || room.Phase != RoomPhase.Lobby || room.StartStage != StartStage.None)
             {
                 return;
             }
 
             (ModifierFlags flags, SongSpeed speed) = ModifierMapper.FromGame(modifiers);
-            _session.SelectLevel(WithModifiers(selection, flags, speed));
+            if (room.IsHost && room.Selection != null)
+            {
+                _session.SelectLevel(WithModifiers(room.Selection, flags, speed));
+            }
+            else if (!room.IsHost && room.Settings.PerPlayerModifiers && room.Selection != null)
+            {
+                PlayerOptions own = room.Options.TryGetValue(room.LocalPlayerId, out PlayerOptions? o) ? o : new PlayerOptions();
+                _session.SetOwnOptions(new PlayerOptions { HasDifficulty = own.HasDifficulty, Difficulty = own.Difficulty, HasModifiers = true, Modifiers = flags });
+            }
+            else if (!room.IsHost)
+            {
+                Suggestion own = OwnSuggestion(room);
+                _session.Suggest(new Suggestion { Level = own.Level, HasModifiers = true, Modifiers = flags, SongSpeed = speed });
+            }
+        }
+
+        /// <summary>Non-host pressed the X button on the lower beatmap picker to clear their suggested song.</summary>
+        private void OnClearSuggestedBeatmap()
+        {
+            RoomModel? room = _session.Room;
+            if (room == null || room.IsHost || room.Phase != RoomPhase.Lobby || room.StartStage != StartStage.None)
+            {
+                return;
+            }
+
+            Suggestion own = OwnSuggestion(room);
+            _session.Suggest(new Suggestion { Level = null, HasModifiers = own.HasModifiers, Modifiers = own.Modifiers, SongSpeed = own.SongSpeed });
+        }
+
+        /// <summary>Non-host pressed the X button on the lower modifiers picker to clear their suggested modifiers.</summary>
+        private void OnClearSuggestedModifiers()
+        {
+            RoomModel? room = _session.Room;
+            if (room == null || room.IsHost || room.Phase != RoomPhase.Lobby || room.StartStage != StartStage.None)
+            {
+                return;
+            }
+
+            if (room.Settings.PerPlayerModifiers)
+            {
+                PlayerOptions own = room.Options.TryGetValue(room.LocalPlayerId, out PlayerOptions? o) ? o : new PlayerOptions();
+                _session.SetOwnOptions(new PlayerOptions { HasDifficulty = own.HasDifficulty, Difficulty = own.Difficulty, HasModifiers = false, Modifiers = ModifierFlags.None });
+            }
+            else
+            {
+                Suggestion own = OwnSuggestion(room);
+                _session.Suggest(new Suggestion { Level = own.Level, HasModifiers = false, Modifiers = ModifierFlags.None, SongSpeed = SongSpeed.Normal });
+            }
         }
 
         private Suggestion OwnSuggestion(RoomModel room) =>

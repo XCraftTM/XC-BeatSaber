@@ -27,6 +27,8 @@ namespace XC.Multiplayer.UI
         private GameObject? _root;
         private RectTransform? _above;
         private RectTransform? _below;
+        private RectTransform? _belowFallback;
+        private float? _lastAnchoredY;
         private CanvasGroup? _group;
         private List<Difficulty> _shown = new List<Difficulty>();
         private string _shownKey = string.Empty;
@@ -50,7 +52,7 @@ namespace XC.Multiplayer.UI
         /// Builds the tabs inside <paramref name="lobbyView"/>, centred in the gap between the
         /// modifier bar (<paramref name="above"/>) and the Start button (<paramref name="below"/>).
         /// </summary>
-        public void Attach(RectTransform lobbyView, RectTransform above, RectTransform below)
+        public void Attach(RectTransform lobbyView, RectTransform above, RectTransform below, RectTransform? belowFallback = null)
         {
             if (_root != null)
             {
@@ -59,6 +61,7 @@ namespace XC.Multiplayer.UI
 
             _above = above;
             _below = below;
+            _belowFallback = belowFallback;
             _root = new GameObject("XcDifficultyPicker", typeof(RectTransform));
             var rect = (RectTransform)_root.transform;
             rect.SetParent(lobbyView, false);
@@ -115,10 +118,24 @@ namespace XC.Multiplayer.UI
 
             var parent = (RectTransform)_root.transform.parent;
             float top = parent.InverseTransformPoint(_above.TransformPoint(new Vector3(0f, _above.rect.yMin, 0f))).y;
-            float bottom = _below.gameObject.activeInHierarchy
-                ? parent.InverseTransformPoint(_below.TransformPoint(new Vector3(0f, _below.rect.yMax, 0f))).y
-                : top - 2f * HeightUnits;
-            _root.transform.localPosition = new Vector3(0f, (top + bottom) / 2f, 0f);
+            RectTransform? activeBelow = _below.gameObject.activeInHierarchy
+                ? _below
+                : (_belowFallback != null && _belowFallback.gameObject.activeInHierarchy ? _belowFallback : null);
+            if (activeBelow != null)
+            {
+                float bottom = parent.InverseTransformPoint(activeBelow.TransformPoint(new Vector3(0f, activeBelow.rect.yMax, 0f))).y;
+                float y = (top + bottom) / 2f;
+                _lastAnchoredY = y;
+                _root.transform.localPosition = new Vector3(0f, y, 0f);
+            }
+            else if (_lastAnchoredY.HasValue)
+            {
+                _root.transform.localPosition = new Vector3(0f, _lastAnchoredY.Value, 0f);
+            }
+            else
+            {
+                _root.transform.localPosition = new Vector3(0f, top - HeightUnits, 0f);
+            }
         }
 
         /// <summary>Hides the picker (e.g. when leaving the XC lobby).</summary>

@@ -99,6 +99,8 @@ SafePtr<System::Action_2<UnityW<GlobalNamespace::MultiplayerModeSelectionViewCon
 SafePtr<System::Action_2<bool, StringW>> gCodeEntryDelegate;
 SafePtr<System::Action> gLobbySelectBeatmapDel;
 SafePtr<System::Action> gLobbySelectModsDel;
+SafePtr<System::Action> gLobbyClearBeatmapDel;
+SafePtr<System::Action> gLobbyClearModsDel;
 SafePtr<System::Action> gLobbyStartReadyDel;
 SafePtr<System::Action> gLobbyCancelUnreadyDel;
 bool gNativeEventsSubscribed = false;
@@ -401,6 +403,48 @@ void subscribeNativeDelegates(bool on) noexcept {
                             navigateTo(XcPage::MpModifiers);
                         }
                     }));
+                auto* clearBeatmapDel = custom_types::MakeDelegate<System::Action*>(
+                    std::function<void()>([]() {
+                        auto snap = MultiplayerBridge::instance().roomSnapshot();
+                        if (!snap.inRoom || snap.isHost() ||
+                            snap.phase != xc::protocol::RoomPhase::Lobby ||
+                            snap.startStage != xc::protocol::StartStage::None) {
+                            return;
+                        }
+                        xc::protocol::Suggestion sug;
+                        if (auto it = snap.suggestions.find(snap.localPlayerId); it != snap.suggestions.end()) {
+                            sug = it->second;
+                        }
+                        sug.level.reset();
+                        MultiplayerBridge::instance().suggest(sug);
+                    }));
+                auto* clearModsDel = custom_types::MakeDelegate<System::Action*>(
+                    std::function<void()>([]() {
+                        auto snap = MultiplayerBridge::instance().roomSnapshot();
+                        if (!snap.inRoom || snap.isHost() ||
+                            snap.phase != xc::protocol::RoomPhase::Lobby ||
+                            snap.startStage != xc::protocol::StartStage::None) {
+                            return;
+                        }
+                        if (snap.settings.perPlayerModifiers) {
+                            xc::protocol::PlayerOptions opts;
+                            if (auto it = snap.playerOptions.find(snap.localPlayerId); it != snap.playerOptions.end()) {
+                                opts = it->second;
+                            }
+                            opts.hasModifiers = false;
+                            opts.modifiers = xc::protocol::ModifierFlags::None;
+                            MultiplayerBridge::instance().setPlayerOptions(opts);
+                        } else {
+                            xc::protocol::Suggestion sug;
+                            if (auto it = snap.suggestions.find(snap.localPlayerId); it != snap.suggestions.end()) {
+                                sug = it->second;
+                            }
+                            sug.hasModifiers = false;
+                            sug.modifiers = xc::protocol::ModifierFlags::None;
+                            sug.songSpeed = xc::protocol::SongSpeed::Normal;
+                            MultiplayerBridge::instance().suggest(sug);
+                        }
+                    }));
                 auto* startReadyDel = custom_types::MakeDelegate<System::Action*>(
                     std::function<void()>([]() {
                         auto snap = MultiplayerBridge::instance().roomSnapshot();
@@ -428,10 +472,14 @@ void subscribeNativeDelegates(bool on) noexcept {
                     }));
                 gLobbySelectBeatmapDel = beatmapDel;
                 gLobbySelectModsDel = modsDel;
+                gLobbyClearBeatmapDel = clearBeatmapDel;
+                gLobbyClearModsDel = clearModsDel;
                 gLobbyStartReadyDel = startReadyDel;
                 gLobbyCancelUnreadyDel = cancelUnreadyDel;
                 gNativeLobbySetup->add_selectBeatmapEvent(beatmapDel);
                 gNativeLobbySetup->add_selectModifiersEvent(modsDel);
+                gNativeLobbySetup->add_clearSuggestedBeatmapEvent(clearBeatmapDel);
+                gNativeLobbySetup->add_clearSuggestedModifiersEvent(clearModsDel);
                 gNativeLobbySetup->add_startGameOrReadyEvent(startReadyDel);
                 gNativeLobbySetup->add_cancelGameOrUnreadyEvent(cancelUnreadyDel);
             }
@@ -448,6 +496,10 @@ void subscribeNativeDelegates(bool on) noexcept {
                     gNativeLobbySetup->remove_selectBeatmapEvent(gLobbySelectBeatmapDel.ptr());
                 if (gLobbySelectModsDel.isHandleValid() && gLobbySelectModsDel.ptr())
                     gNativeLobbySetup->remove_selectModifiersEvent(gLobbySelectModsDel.ptr());
+                if (gLobbyClearBeatmapDel.isHandleValid() && gLobbyClearBeatmapDel.ptr())
+                    gNativeLobbySetup->remove_clearSuggestedBeatmapEvent(gLobbyClearBeatmapDel.ptr());
+                if (gLobbyClearModsDel.isHandleValid() && gLobbyClearModsDel.ptr())
+                    gNativeLobbySetup->remove_clearSuggestedModifiersEvent(gLobbyClearModsDel.ptr());
                 if (gLobbyStartReadyDel.isHandleValid() && gLobbyStartReadyDel.ptr())
                     gNativeLobbySetup->remove_startGameOrReadyEvent(gLobbyStartReadyDel.ptr());
                 if (gLobbyCancelUnreadyDel.isHandleValid() && gLobbyCancelUnreadyDel.ptr())
@@ -459,6 +511,8 @@ void subscribeNativeDelegates(bool on) noexcept {
             gCodeEntryDelegate = nullptr;
             gLobbySelectBeatmapDel = nullptr;
             gLobbySelectModsDel = nullptr;
+            gLobbyClearBeatmapDel = nullptr;
+            gLobbyClearModsDel = nullptr;
             gLobbyStartReadyDel = nullptr;
             gLobbyCancelUnreadyDel = nullptr;
             gNativeEventsSubscribed = false;
@@ -705,12 +759,26 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
             case XcPage::MpModifiers:
                 title = "Modifiers";
                 if (gNativeModifiers.isAlive()) {
-                    auto flags = snap.selection.has_value()
-                        ? snap.selection->modifiers
-                        : MultiplayerBridge::instance().rememberedModifiers();
-                    auto speed = snap.selection.has_value()
-                        ? snap.selection->songSpeed
-                        : MultiplayerBridge::instance().rememberedSongSpeed();
+                    auto flags = xc::protocol::ModifierFlags::None;
+                    auto speed = xc::protocol::SongSpeed::Normal;
+                    if (snap.isHost()) {
+                        flags = snap.selection.has_value()
+                                    ? snap.selection->modifiers
+                                    : MultiplayerBridge::instance().rememberedModifiers();
+                        speed = snap.selection.has_value()
+                                    ? snap.selection->songSpeed
+                                    : MultiplayerBridge::instance().rememberedSongSpeed();
+                    } else if (snap.settings.perPlayerModifiers) {
+                        if (auto oit = snap.playerOptions.find(snap.localPlayerId);
+                            oit != snap.playerOptions.end() && oit->second.hasModifiers) {
+                            flags = oit->second.modifiers;
+                        }
+                        if (snap.selection.has_value()) speed = snap.selection->songSpeed;
+                    } else if (auto sit = snap.suggestions.find(snap.localPlayerId);
+                               sit != snap.suggestions.end() && sit->second.hasModifiers) {
+                        flags = sit->second.modifiers;
+                        speed = sit->second.songSpeed;
+                    }
                     gNativeModifiers->Setup(toGameModifiers(flags, speed));
                     center = gNativeModifiers.ptr();
                 } else {

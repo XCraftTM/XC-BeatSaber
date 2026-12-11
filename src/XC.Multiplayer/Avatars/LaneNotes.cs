@@ -30,7 +30,7 @@ namespace XC.Multiplayer.Avatars
 
         // No event this long after the note's time: treat it as unknown and hide it.
         private const float UnknownAfterSec = 0.5f;
-        private const float TimeMatchSec = 0.011f;
+        private const float TimeMatchSec = 0.05f;
 
         // Glow knobs (the game's bloom uses alpha).
         private const float FallbackGlow = 0.5f;

@@ -516,7 +516,9 @@ bool MultiplayerSession::sendNoteEvents(const std::vector<xc::protocol::NoteEven
 }
 
 bool MultiplayerSession::sendLevelFinished(const xc::protocol::PlayerResult& result) noexcept {
-    if (resultSentForCurrentRound_) {
+    if (resultSentForCurrentRound_ || !state_.inRoom ||
+        (state_.phase != xc::protocol::RoomPhase::Playing &&
+         state_.phase != xc::protocol::RoomPhase::Loading)) {
         return false;
     }
     xc::protocol::LevelFinishedPacket pkt;

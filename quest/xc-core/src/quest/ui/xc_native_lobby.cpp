@@ -769,14 +769,15 @@ void NativeLobbyUi::subscribePlayerTableEvents(bool on) noexcept {
                 std::function<void(GlobalNamespace::BeatmapKey)>([](GlobalNamespace::BeatmapKey key) {
                     try {
                         auto snap = MultiplayerBridge::instance().roomSnapshot();
-                        if (!snap.inRoom || !snap.isHost() || !key.IsValid()) return;
+                        if (!snap.inRoom || snap.phase != xc::protocol::RoomPhase::Lobby ||
+                            snap.startStage != xc::protocol::StartStage::None || !key.IsValid()) return;
                         std::string lid = key.levelId ? static_cast<std::string>(key.levelId) : "";
                         std::string ch = (key.beatmapCharacteristic && key.beatmapCharacteristic->serializedName)
                                              ? static_cast<std::string>(key.beatmapCharacteristic->serializedName)
                                              : "Standard";
                         auto diff = static_cast<xc::protocol::Difficulty>(static_cast<int>(key.difficulty));
 
-                        // Prefer network suggestion metadata (works even if host does not own map yet!)
+                        // Prefer network suggestion/selection metadata (works even if map is not installed locally yet!)
                         xc::protocol::LevelSelection chosen;
                         bool foundMeta = false;
                         for (const auto& [pid, sug] : snap.suggestions) {
@@ -787,6 +788,13 @@ void NativeLobbyUi::subscribePlayerTableEvents(bool on) noexcept {
                                 foundMeta = true;
                                 break;
                             }
+                        }
+                        if (!foundMeta && snap.selection.has_value() &&
+                            snap.selection->level.levelId == lid &&
+                            snap.selection->level.difficulty == diff &&
+                            (ch.empty() || snap.selection->level.characteristic == ch)) {
+                            chosen = *snap.selection;
+                            foundMeta = true;
                         }
                         if (!foundMeta) {
                             chosen.level.levelId = lid;
@@ -808,7 +816,16 @@ void NativeLobbyUi::subscribePlayerTableEvents(bool on) noexcept {
                         chosen.songSpeed = snap.selection.has_value()
                                                ? snap.selection->songSpeed
                                                : MultiplayerBridge::instance().rememberedSongSpeed();
-                        MultiplayerBridge::instance().selectLevel(chosen);
+                        if (snap.isHost()) {
+                            MultiplayerBridge::instance().selectLevel(chosen);
+                        } else {
+                            xc::protocol::Suggestion sug;
+                            if (auto it = snap.suggestions.find(snap.localPlayerId); it != snap.suggestions.end()) {
+                                sug = it->second;
+                            }
+                            sug.level = chosen;
+                            MultiplayerBridge::instance().suggest(sug);
+                        }
                     } catch (const std::exception& e) {
                         UiLog.warn("selectSuggestedLevelEvent exception: {}", e.what());
                     } catch (...) {
@@ -818,13 +835,33 @@ void NativeLobbyUi::subscribePlayerTableEvents(bool on) noexcept {
                 std::function<void(GlobalNamespace::GameplayModifiers*)>([](GlobalNamespace::GameplayModifiers* gm) {
                     try {
                         auto snap = MultiplayerBridge::instance().roomSnapshot();
-                        if (!snap.inRoom || !snap.isHost() || !snap.selection.has_value() || !gm) return;
+                        if (!snap.inRoom || snap.phase != xc::protocol::RoomPhase::Lobby ||
+                            snap.startStage != xc::protocol::StartStage::None || !gm) return;
                         auto [flags, speed] = fromGameModifiers(gm);
-                        auto updated = *snap.selection;
-                        updated.modifiers = flags;
-                        updated.songSpeed = speed;
-                        MultiplayerBridge::instance().setRememberedModifiers(flags, speed);
-                        MultiplayerBridge::instance().selectLevel(updated);
+                        if (snap.isHost() && snap.selection.has_value()) {
+                            auto updated = *snap.selection;
+                            updated.modifiers = flags;
+                            updated.songSpeed = speed;
+                            MultiplayerBridge::instance().setRememberedModifiers(flags, speed);
+                            MultiplayerBridge::instance().selectLevel(updated);
+                        } else if (!snap.isHost() && snap.settings.perPlayerModifiers && snap.selection.has_value()) {
+                            xc::protocol::PlayerOptions opts;
+                            if (auto it = snap.playerOptions.find(snap.localPlayerId); it != snap.playerOptions.end()) {
+                                opts = it->second;
+                            }
+                            opts.hasModifiers = true;
+                            opts.modifiers = flags;
+                            MultiplayerBridge::instance().setPlayerOptions(opts);
+                        } else if (!snap.isHost()) {
+                            xc::protocol::Suggestion sug;
+                            if (auto it = snap.suggestions.find(snap.localPlayerId); it != snap.suggestions.end()) {
+                                sug = it->second;
+                            }
+                            sug.hasModifiers = true;
+                            sug.modifiers = flags;
+                            sug.songSpeed = speed;
+                            MultiplayerBridge::instance().suggest(sug);
+                        }
                     } catch (...) {
                     }
                 }));
@@ -956,18 +993,33 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
     try {
         if (!gLobbySetup.isAlive()) return;
 
-        GlobalNamespace::BeatmapLevel* selectedLocalLvl =
-            snap.selection.has_value()
-                ? MultiplayerBridge::instance().findLevel(snap.selection->level.levelId)
+        // For Host, the center lower picker displays the room's selected song.
+        // For Non-Host (Guest), it displays ONLY the guest's own suggestion (so guests never see
+        // the host's song duplicated in their suggestion picker, and X clears their suggestion!).
+        std::optional<xc::protocol::LevelSelection> barSelection;
+        std::optional<xc::protocol::Suggestion> ownSuggestion;
+        if (auto sit = snap.suggestions.find(snap.localPlayerId); sit != snap.suggestions.end()) {
+            ownSuggestion = sit->second;
+        }
+        if (snap.isHost()) {
+            barSelection = snap.selection;
+        } else if (ownSuggestion.has_value() && ownSuggestion->level.has_value()) {
+            barSelection = ownSuggestion->level;
+        }
+
+        GlobalNamespace::BeatmapLevel* barLocalLvl =
+            barSelection.has_value()
+                ? MultiplayerBridge::instance().findLevel(barSelection->level.levelId)
                 : nullptr;
-        auto selectedPreview =
-            (snap.selection.has_value() && selectedLocalLvl == nullptr)
-                ? MultiplayerBridge::instance().cachedPreview(snap.selection->level.levelId)
+        auto barPreview =
+            (barSelection.has_value() && barLocalLvl == nullptr)
+                ? MultiplayerBridge::instance().cachedPreview(barSelection->level.levelId)
                 : std::nullopt;
 
         std::ostringstream sig;
         sig << snap.inRoom << "|" << snap.isHost() << "|" << static_cast<int>(snap.phase) << "|"
-            << static_cast<int>(snap.startStage) << "|" << static_cast<int>(snap.kind) << "|";
+            << static_cast<int>(snap.startStage) << "|" << static_cast<int>(snap.kind) << "|"
+            << snap.settings.perPlayerModifiers << "|";
         if (const auto* lp = snap.localPlayer()) {
             sig << lp->isReady << "|" << static_cast<int>(lp->mapAvailability) << "|";
             if (lp->mapAvailability == xc::protocol::MapAvailability::Downloading) {
@@ -976,13 +1028,22 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
             }
         }
         if (snap.selection.has_value()) {
-            sig << snap.selection->level.levelId << "|" << snap.selection->level.characteristic << "|"
-                << static_cast<int>(snap.selection->level.difficulty) << "|"
-                << snap.selection->songName << "|" << snap.selection->songAuthor << "|"
-                << static_cast<uint32_t>(snap.selection->modifiers) << "|"
-                << static_cast<int>(snap.selection->songSpeed) << "|loc:"
-                << (selectedLocalLvl != nullptr ? 1 : 0) << "|prv:"
-                << (selectedPreview.has_value() && selectedPreview->coverSprite != nullptr ? 1 : 0) << "|";
+            sig << "rs:" << snap.selection->level.levelId << "|" << static_cast<uint32_t>(snap.selection->modifiers)
+                << "|" << static_cast<int>(snap.selection->songSpeed) << "|";
+        }
+        if (barSelection.has_value()) {
+            sig << "bs:" << barSelection->level.levelId << "|" << barSelection->level.characteristic << "|"
+                << static_cast<int>(barSelection->level.difficulty) << "|"
+                << barSelection->songName << "|" << barSelection->songAuthor << "|loc:"
+                << (barLocalLvl != nullptr ? 1 : 0) << "|prv:"
+                << (barPreview.has_value() && barPreview->coverSprite != nullptr ? 1 : 0) << "|";
+        }
+        if (ownSuggestion.has_value()) {
+            sig << "os:" << ownSuggestion->hasModifiers << "|" << static_cast<uint32_t>(ownSuggestion->modifiers)
+                << "|" << static_cast<int>(ownSuggestion->songSpeed) << "|";
+        }
+        if (auto oit = snap.playerOptions.find(snap.localPlayerId); oit != snap.playerOptions.end()) {
+            sig << "po:" << oit->second.hasModifiers << "|" << static_cast<uint32_t>(oit->second.modifiers) << "|";
         }
         for (const auto& p : snap.players) {
             sig << p.info.playerId << ":" << static_cast<int>(p.mapAvailability) << ";";
@@ -1044,13 +1105,13 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
             lpd->set_isReady(snap.localPlayer() && snap.localPlayer()->isReady);
             lpd->set_isInLobby(true);
 
-            if (snap.selection.has_value()) {
-                const auto& sel = *snap.selection;
+            if (barSelection.has_value()) {
+                const auto& sel = *barSelection;
                 auto* charSO = findBeatmapCharacteristic(sel.level.characteristic);
                 if (charSO) {
                     StringW resolvedId =
-                        (selectedLocalLvl && selectedLocalLvl->levelID)
-                            ? selectedLocalLvl->levelID
+                        (barLocalLvl && barLocalLvl->levelID)
+                            ? barLocalLvl->levelID
                             : StringW(sel.level.levelId);
                     GlobalNamespace::BeatmapKey key(
                         charSO,
@@ -1058,12 +1119,24 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
                         resolvedId);
                     lpd->SetBeatmapKey(byref(key));
                 }
-                lpd->SetGameplayModifiers(toGameModifiers(sel.modifiers, sel.songSpeed));
+            }
+
+            if (snap.isHost()) {
+                if (snap.selection.has_value()) {
+                    lpd->SetGameplayModifiers(toGameModifiers(snap.selection->modifiers, snap.selection->songSpeed));
+                } else {
+                    lpd->SetGameplayModifiers(toGameModifiers(
+                        MultiplayerBridge::instance().rememberedModifiers(),
+                        MultiplayerBridge::instance().rememberedSongSpeed()));
+                }
             } else {
-                // Keep remembered modifiers visible even before selecting a song!
-                lpd->SetGameplayModifiers(toGameModifiers(
-                    MultiplayerBridge::instance().rememberedModifiers(),
-                    MultiplayerBridge::instance().rememberedSongSpeed()));
+                auto optIt = snap.playerOptions.find(snap.localPlayerId);
+                if (snap.settings.perPlayerModifiers && optIt != snap.playerOptions.end() && optIt->second.hasModifiers) {
+                    auto spd = snap.selection.has_value() ? snap.selection->songSpeed : xc::protocol::SongSpeed::Normal;
+                    lpd->SetGameplayModifiers(toGameModifiers(optIt->second.modifiers, spd));
+                } else if (ownSuggestion.has_value() && ownSuggestion->hasModifiers) {
+                    lpd->SetGameplayModifiers(toGameModifiers(ownSuggestion->modifiers, ownSuggestion->songSpeed));
+                }
             }
             gLobbySetup->SetLobbyPlayerData(lpd->i___GlobalNamespace__ILobbyPlayerData());
         }
@@ -1144,8 +1217,16 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
 
 void NativeLobbyUi::applyFallbackLevelBarIfMissing(const xc::multiplayer::RoomSnapshot& snap) noexcept {
     try {
-        if (!gLobbySetup.isAlive() || !snap.selection.has_value()) return;
-        const auto& sel = *snap.selection;
+        if (!gLobbySetup.isAlive()) return;
+        std::optional<xc::protocol::LevelSelection> barSelection;
+        if (snap.isHost()) {
+            barSelection = snap.selection;
+        } else if (auto sit = snap.suggestions.find(snap.localPlayerId);
+                   sit != snap.suggestions.end() && sit->second.level.has_value()) {
+            barSelection = sit->second.level;
+        }
+        if (!barSelection.has_value()) return;
+        const auto& sel = *barSelection;
         auto* bsv = safePtr(gLobbySetup->_beatmapSelectionView);
         if (!bsv) return;
         auto* levelBar = safePtr(bsv->_levelBar);
@@ -1208,7 +1289,9 @@ void NativeLobbyUi::applyFallbackLevelBarIfMissing(const xc::multiplayer::RoomSn
                                 ? ((preview && !preview->songName.empty()) ? preview->songName : sel.level.levelId)
                                 : sel.songName;
         std::string status = "Not installed";
-        if (const auto* lp = snap.localPlayer()) {
+        if (!snap.isHost()) {
+            status = "Suggested";
+        } else if (const auto* lp = snap.localPlayer()) {
             switch (lp->mapAvailability) {
                 case xc::protocol::MapAvailability::Downloading: {
                     auto it = snap.downloadPercent.find(snap.localPlayerId);
@@ -1455,12 +1538,13 @@ void NativeLobbyUi::refreshPlayerList(const xc::multiplayer::RoomSnapshot& snap)
             invBtn->get_gameObject()->SetActive(false);
         }
 
-        const bool hostInLobby = snap.isHost() && snap.phase == xc::protocol::RoomPhase::Lobby;
+        const bool inLobby = snap.phase == xc::protocol::RoomPhase::Lobby &&
+                             snap.startStage == xc::protocol::StartStage::None;
         table->SetData(
             players,
             model->i___GlobalNamespace__ILobbyPlayersDataModel(),
             snap.isHost(),
-            hostInLobby,
+            inLobby,
             true,
             true,
             true);

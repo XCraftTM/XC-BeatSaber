@@ -28,6 +28,7 @@
 #include "GlobalNamespace/BeatmapKey.hpp"
 #include "GlobalNamespace/BeatmapLevel.hpp"
 #include "GlobalNamespace/BeatmapLevelsModel.hpp"
+#include "GlobalNamespace/BeatmapObjectManager.hpp"
 #include "GlobalNamespace/ColorScheme.hpp"
 #include "GlobalNamespace/ColorSchemesSettings.hpp"
 #include "GlobalNamespace/ComboController.hpp"
@@ -40,6 +41,9 @@
 #include "GlobalNamespace/MenuTransitionsHelper.hpp"
 #include "GlobalNamespace/MultiplayerIntroCountdown.hpp"
 #include "GlobalNamespace/MultiplayerOffsetPositionByLocalPlayerPosition.hpp"
+#include "GlobalNamespace/NoteController.hpp"
+#include "GlobalNamespace/NoteCutInfo.hpp"
+#include "GlobalNamespace/NoteData.hpp"
 #include "GlobalNamespace/OverrideEnvironmentSettings.hpp"
 #include "GlobalNamespace/PauseController.hpp"
 #include "GlobalNamespace/PauseMenuManager.hpp"
@@ -65,6 +69,8 @@
 #include "UnityEngine/AddressableAssets/Addressables.hpp"
 #include "UnityEngine/AudioClip.hpp"
 #include "UnityEngine/AudioSource.hpp"
+#include "UnityEngine/Camera.hpp"
+#include "UnityEngine/Collider.hpp"
 #include "UnityEngine/Color.hpp"
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/ImageConversion.hpp"
@@ -78,6 +84,7 @@
 #include "UnityEngine/ResourceManagement/AsyncOperations/AsyncOperationHandle_1.hpp"
 #include "UnityEngine/ResourceManagement/AsyncOperations/AsyncOperationStatus.hpp"
 #include "UnityEngine/Resources.hpp"
+#include "UnityEngine/Shader.hpp"
 #include "UnityEngine/Sprite.hpp"
 #include "UnityEngine/Texture2D.hpp"
 #include "UnityEngine/TextureFormat.hpp"
@@ -211,6 +218,7 @@ bool gWaitingForStart = false;
 bool gSongHeld = false;
 bool gSongStarted = false;
 bool gLoadedReported = false;
+bool gForcedReturnToLobby = false;
 bool gSabersDisabledByPause = false;
 float gHeldStartOffsetSec = 0.0f;
 float gLevelStartSongTime = 0.0f;
@@ -228,6 +236,11 @@ SafePtrUnity<GlobalNamespace::ScoreController> gScoreController;
 SafePtrUnity<GlobalNamespace::ComboController> gComboController;
 SafePtrUnity<GlobalNamespace::GameEnergyCounter> gEnergyCounter;
 SafePtrUnity<GlobalNamespace::PlayerTransforms> gPlayerTransforms;
+SafePtr<GlobalNamespace::BeatmapObjectManager> gBeatmapObjectManager;
+SafePtr<GlobalNamespace::BeatmapObjectManager_NoteWasCutDelegate> gNoteWasCutDel;
+SafePtr<System::Action_1<UnityW<GlobalNamespace::NoteController>>> gNoteWasMissedDel;
+std::vector<xc::protocol::NoteEvent> gPendingNoteEvents;
+int64_t gLastNoteEventsSendMs = 0;
 
 // Waiting banner ("WAITING FOR PLAYERS...")
 SafePtrUnity<UnityEngine::GameObject> gWaitingScreenRoot;
@@ -276,9 +289,17 @@ struct RemoteAvatarObjects {
     SafePtrUnity<UnityEngine::Transform> leftHand;
     SafePtrUnity<UnityEngine::Transform> rightHand;
     SafePtrUnity<TMPro::TextMeshPro> nameTag;
+    SafePtrUnity<UnityEngine::Material> laneMat;
+    SafePtrUnity<UnityEngine::GameObject> hitFlashObj;
+    SafePtrUnity<UnityEngine::Material> hitFlashMat;
+    int64_t laneFlashUntilMs = 0;
+    UnityEngine::Color laneFlashColor{0.0f, 0.55f, 0.8f, 0.35f};
+    int64_t hitFlashUntilMs = 0;
+    bool hasPose = false;
 };
 std::unordered_map<int32_t, RemoteAvatarObjects> gRemoteAvatars;
 std::unordered_map<int32_t, xc::protocol::PlayerPose> gLatestPoses;
+std::unordered_map<int32_t, std::vector<xc::protocol::NoteEvent>> gIncomingNoteEvents;
 
 int64_t gLastScoreSendMs = 0;
 int64_t gLastPoseSendMs = 0;
@@ -429,21 +450,52 @@ void destroyObjectSafe(SafePtrUnity<UnityEngine::GameObject>& obj) noexcept {
     }
 }
 
+UnityEngine::Material* createAvatarMaterial(UnityEngine::Color color) noexcept {
+    try {
+        static constexpr std::array<const char*, 5> kShaders{
+            "Custom/SimpleLit", "Custom/Glowing", "Unlit/Color", "Sprites/Default", "UI/Default"};
+        for (const char* name : kShaders) {
+            if (auto shader = UnityEngine::Shader::Find(name)) {
+                auto* mat = UnityEngine::Material::New_ctor(shader.ptr());
+                if (mat) {
+                    mat->set_color(color);
+                    return mat;
+                }
+            }
+        }
+        if (auto* fallback = BSML::Helpers::GetUINoGlowMat()) {
+            auto* mat = UnityEngine::Material::New_ctor(fallback);
+            if (mat) {
+                mat->set_color(color);
+                return mat;
+            }
+        }
+    } catch (...) {
+    }
+    return nullptr;
+}
+
 UnityEngine::GameObject* createColoredPrimitive(UnityEngine::PrimitiveType type,
                                                 UnityEngine::Transform* parent,
                                                 UnityEngine::Vector3 localScale,
-                                                UnityEngine::Color color) noexcept {
+                                                UnityEngine::Color color,
+                                                UnityEngine::Vector3 localPos = UnityEngine::Vector3(0.0f, 0.0f, 0.0f),
+                                                UnityEngine::Material* sharedMat = nullptr) noexcept {
     try {
         auto go = UnityEngine::GameObject::CreatePrimitive(type);
         if (!go) return nullptr;
+        if (auto* col = go->GetComponent<UnityEngine::Collider*>()) {
+            UnityEngine::Object::Destroy(col);
+        }
         go->get_transform()->SetParent(parent, false);
+        go->get_transform()->set_localPosition(localPos);
         go->get_transform()->set_localScale(localScale);
         auto* renderer = go->GetComponent<UnityEngine::MeshRenderer*>();
         if (renderer) {
-            if (auto* mat = BSML::Helpers::GetUINoGlowMat()) {
-                auto* instMat = UnityEngine::Material::New_ctor(mat);
-                instMat->set_color(color);
-                renderer->set_material(instMat);
+            if (sharedMat) {
+                renderer->set_sharedMaterial(sharedMat);
+            } else if (auto* instMat = createAvatarMaterial(color)) {
+                renderer->set_sharedMaterial(instMat);
             }
         }
         return go.ptr();
@@ -701,6 +753,14 @@ void MultiplayerBridge::registerModule(const std::string& configDir) noexcept {
         };
         cbs.onPlayerPose = [](const xc::protocol::PlayerPosePacket& pkt) {
             gLatestPoses[pkt.playerId] = pkt.pose;
+        };
+        cbs.onPlayerNoteEvents = [](const xc::protocol::PlayerNoteEventsPacket& pkt) {
+            if (!gInGameplay || pkt.events.empty()) return;
+            auto& q = gIncomingNoteEvents[pkt.playerId];
+            q.insert(q.end(), pkt.events.begin(), pkt.events.end());
+            if (q.size() > 64) {
+                q.erase(q.begin(), q.begin() + static_cast<std::ptrdiff_t>(q.size() - 32));
+            }
         };
         cbs.onResults = [](const xc::protocol::ResultsPacket&) {
             MultiplayerBridge::instance().onResults();
@@ -1300,6 +1360,7 @@ void MultiplayerBridge::onRoomStateChanged() noexcept {
     // If Host stopped the round while we are still playing, cleanly exit back to lobby!
     if (gInGameplay && snap.inRoom && snap.phase == xc::protocol::RoomPhase::Lobby) {
         MLog.info("Room returned to Lobby during gameplay -> returning cleanly to lobby");
+        gForcedReturnToLobby = true;
         bool usedReturnCtrl = false;
         if (gReturnToMenu.isAlive()) {
             try {
@@ -2265,6 +2326,7 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
         gSongHeld = false;
         gSongStarted = false;
         gLoadedReported = false;
+        gForcedReturnToLobby = false;
         gSabersDisabledByPause = false;
         gHeldStartOffsetSec = 0.0f;
         gLevelStartSongTime = 0.0f;
@@ -2288,6 +2350,52 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
                         gComboController = container->TryResolve<GlobalNamespace::ComboController*>();
                         gEnergyCounter = container->TryResolve<GlobalNamespace::GameEnergyCounter*>();
                         gPlayerTransforms = container->TryResolve<GlobalNamespace::PlayerTransforms*>();
+                        gBeatmapObjectManager = container->TryResolve<GlobalNamespace::BeatmapObjectManager*>();
+                    }
+                    if (gBeatmapObjectManager.isHandleValid() && gBeatmapObjectManager.ptr()) {
+                        auto* cutDel = custom_types::MakeDelegate<GlobalNamespace::BeatmapObjectManager_NoteWasCutDelegate*>(
+                            std::function<void(GlobalNamespace::NoteController*, ByRef<GlobalNamespace::NoteCutInfo>)>(
+                                [](GlobalNamespace::NoteController* ctrl, ByRef<GlobalNamespace::NoteCutInfo> info) {
+                                    try {
+                                        if (!gInGameplay || !ctrl) return;
+                                        auto* data = ctrl->get_noteData();
+                                        if (!data) return;
+                                        xc::protocol::NoteEvent ev;
+                                        ev.noteTimeSec = data->get_time();
+                                        ev.lineIndex = static_cast<uint8_t>(std::clamp(data->get_lineIndex(), 0, 255));
+                                        ev.lineLayer = static_cast<uint8_t>(std::clamp(static_cast<int>(data->get_noteLineLayer()), 0, 255));
+                                        const bool isBomb = (data->get_gameplayType() == GlobalNamespace::NoteData_GameplayType::Bomb);
+                                        ev.color = isBomb ? static_cast<uint8_t>(255)
+                                                          : static_cast<uint8_t>(std::clamp(static_cast<int>(data->get_colorType()), 0, 255));
+                                        ev.result = isBomb ? xc::protocol::NoteResult::BombHit
+                                                           : (info->get_allIsOK() ? xc::protocol::NoteResult::GoodCut
+                                                                                  : xc::protocol::NoteResult::BadCut);
+                                        gPendingNoteEvents.push_back(ev);
+                                    } catch (...) {
+                                    }
+                                }));
+                        auto* missDel = custom_types::MakeDelegate<System::Action_1<UnityW<GlobalNamespace::NoteController>>*>(
+                            std::function<void(UnityW<GlobalNamespace::NoteController>)>(
+                                [](UnityW<GlobalNamespace::NoteController> ctrlW) {
+                                    try {
+                                        auto* ctrl = xc::quest::ui::safePtr(ctrlW);
+                                        if (!gInGameplay || !ctrl) return;
+                                        auto* data = ctrl->get_noteData();
+                                        if (!data || data->get_gameplayType() == GlobalNamespace::NoteData_GameplayType::Bomb) return;
+                                        xc::protocol::NoteEvent ev;
+                                        ev.noteTimeSec = data->get_time();
+                                        ev.lineIndex = static_cast<uint8_t>(std::clamp(data->get_lineIndex(), 0, 255));
+                                        ev.lineLayer = static_cast<uint8_t>(std::clamp(static_cast<int>(data->get_noteLineLayer()), 0, 255));
+                                        ev.color = static_cast<uint8_t>(std::clamp(static_cast<int>(data->get_colorType()), 0, 255));
+                                        ev.result = xc::protocol::NoteResult::Miss;
+                                        gPendingNoteEvents.push_back(ev);
+                                    } catch (...) {
+                                    }
+                                }));
+                        gNoteWasCutDel = cutDel;
+                        gNoteWasMissedDel = missDel;
+                        gBeatmapObjectManager->add_noteWasCutEvent(cutDel);
+                        gBeatmapObjectManager->add_noteWasMissedEvent(missDel);
                     }
                     if (!gSaberManager.isAlive()) {
                         gSaberManager = UnityEngine::Object::FindObjectOfType<GlobalNamespace::SaberManager*>();
@@ -2367,8 +2475,15 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
                             pr.endReason = xc::protocol::LevelEndReason::Quit;
                         }
 
+                        const bool wasForcedReturn = gForcedReturnToLobby;
+                        gForcedReturnToLobby = false;
+
                         if (gSabersDisabledByPause && gSaberManager.isAlive()) {
                             gSaberManager->set_disableSabers(false);
+                        }
+                        if (gMpSession && !gPendingNoteEvents.empty()) {
+                            gMpSession->sendNoteEvents(gPendingNoteEvents);
+                            gPendingNoteEvents.clear();
                         }
                         MultiplayerBridge::instance().cleanupGameplayObjects();
                         gInGameplay = false;
@@ -2378,8 +2493,13 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
                         gLoadedReported = false;
                         gSabersDisabledByPause = false;
 
-                        if (gMpSession) {
-                            gMpSession->sendLevelFinished(pr);
+                        if (gMpSession && !wasForcedReturn) {
+                            auto curSnap = gMpSession->snapshot();
+                            if (curSnap.inRoom &&
+                                (curSnap.phase == xc::protocol::RoomPhase::Playing ||
+                                 curSnap.phase == xc::protocol::RoomPhase::Loading)) {
+                                gMpSession->sendLevelFinished(pr);
+                            }
                         }
                         MultiplayerBridge::instance().notifyUiChanged();
                     } catch (const std::exception& e) {
@@ -2448,6 +2568,7 @@ void MultiplayerBridge::onResults() noexcept {
     if (gInGameplay && gReturnToMenu.isAlive()) {
         try {
             MLog.info("Received Results packet during gameplay -> returning to lobby");
+            gForcedReturnToLobby = true;
             gReturnToMenu->ReturnToMenu();
         } catch (...) {
         }
@@ -2456,6 +2577,23 @@ void MultiplayerBridge::onResults() noexcept {
 }
 
 void MultiplayerBridge::cleanupGameplayObjects() noexcept {
+    try {
+        if (gBeatmapObjectManager.isHandleValid() && gBeatmapObjectManager.ptr()) {
+            if (gNoteWasCutDel.isHandleValid() && gNoteWasCutDel.ptr()) {
+                gBeatmapObjectManager->remove_noteWasCutEvent(gNoteWasCutDel.ptr());
+            }
+            if (gNoteWasMissedDel.isHandleValid() && gNoteWasMissedDel.ptr()) {
+                gBeatmapObjectManager->remove_noteWasMissedEvent(gNoteWasMissedDel.ptr());
+            }
+        }
+    } catch (...) {
+    }
+    gBeatmapObjectManager = nullptr;
+    gNoteWasCutDel = nullptr;
+    gNoteWasMissedDel = nullptr;
+    gPendingNoteEvents.clear();
+    gIncomingNoteEvents.clear();
+
     hideWaitingBanner();
     destroyCountdownAnim();
     destroyObjectSafe(gLiveHudRoot);
@@ -2467,6 +2605,9 @@ void MultiplayerBridge::cleanupGameplayObjects() noexcept {
         av.leftHand = nullptr;
         av.rightHand = nullptr;
         av.nameTag = nullptr;
+        av.laneMat = nullptr;
+        av.hitFlashObj = nullptr;
+        av.hitFlashMat = nullptr;
     }
     gRemoteAvatars.clear();
     gLatestPoses.clear();
@@ -2548,6 +2689,15 @@ void MultiplayerBridge::updateLiveLeaderboardHud() noexcept {
 void MultiplayerBridge::updateRemoteAvatars() noexcept {
     if (!gMpSession || !gMpSession->config().showAvatars) return;
     auto snap = gMpSession->snapshot();
+    const int64_t nowMs = xc::multiplayer::MultiplayerSession::nowMonoMs();
+    const float dt = std::clamp(UnityEngine::Time::get_deltaTime(), 0.0f, 0.1f);
+    const float lerpAlpha = 1.0f - std::exp(-28.0f * dt);
+    auto mainCam = UnityEngine::Camera::get_main();
+
+    static const UnityEngine::Color kLaneIdleColor(0.0f, 0.55f, 0.8f, 0.28f);
+    static const UnityEngine::Color kLeftHitColor(0.95f, 0.20f, 0.25f, 0.70f);
+    static const UnityEngine::Color kRightHitColor(0.18f, 0.48f, 1.0f, 0.70f);
+    static const UnityEngine::Color kMissColor(1.0f, 0.08f, 0.08f, 0.85f);
 
     int slotIdx = 0;
     for (const auto& p : snap.players) {
@@ -2565,14 +2715,56 @@ void MultiplayerBridge::updateRemoteAvatars() noexcept {
             root->get_transform()->set_position(UnityEngine::Vector3(laneX, 0.0f, laneZ));
 
             auto* head = createColoredPrimitive(UnityEngine::PrimitiveType::Cube, root->get_transform(),
-                                                UnityEngine::Vector3(0.24f, 0.24f, 0.24f),
-                                                UnityEngine::Color(0.25f, 0.85f, 0.95f, 1.0f));
-            auto* left = createColoredPrimitive(UnityEngine::PrimitiveType::Cube, root->get_transform(),
-                                                UnityEngine::Vector3(0.03f, 0.03f, 0.95f),
-                                                UnityEngine::Color(0.95f, 0.20f, 0.25f, 1.0f));
-            auto* right = createColoredPrimitive(UnityEngine::PrimitiveType::Cube, root->get_transform(),
-                                                 UnityEngine::Vector3(0.03f, 0.03f, 0.95f),
-                                                 UnityEngine::Color(0.20f, 0.45f, 0.98f, 1.0f));
+                                                UnityEngine::Vector3(0.22f, 0.22f, 0.22f),
+                                                UnityEngine::Color(0.15f, 0.85f, 0.98f, 0.75f));
+
+            // Proper hand pivots with saber handle + 1.0m blade extending forward along +Z!
+            auto* leftPivot = UnityEngine::GameObject::New_ctor("LeftHand");
+            if (leftPivot) {
+                leftPivot->get_transform()->SetParent(root->get_transform(), false);
+                createColoredPrimitive(UnityEngine::PrimitiveType::Cube, leftPivot->get_transform(),
+                                       UnityEngine::Vector3(0.042f, 0.042f, 0.16f),
+                                       UnityEngine::Color(0.18f, 0.18f, 0.22f, 1.0f),
+                                       UnityEngine::Vector3(0.0f, 0.0f, -0.02f));
+                createColoredPrimitive(UnityEngine::PrimitiveType::Cube, leftPivot->get_transform(),
+                                       UnityEngine::Vector3(0.032f, 0.032f, 1.00f),
+                                       UnityEngine::Color(0.95f, 0.16f, 0.20f, 0.95f),
+                                       UnityEngine::Vector3(0.0f, 0.0f, 0.50f));
+            }
+            auto* rightPivot = UnityEngine::GameObject::New_ctor("RightHand");
+            if (rightPivot) {
+                rightPivot->get_transform()->SetParent(root->get_transform(), false);
+                createColoredPrimitive(UnityEngine::PrimitiveType::Cube, rightPivot->get_transform(),
+                                       UnityEngine::Vector3(0.042f, 0.042f, 0.16f),
+                                       UnityEngine::Color(0.18f, 0.18f, 0.22f, 1.0f),
+                                       UnityEngine::Vector3(0.0f, 0.0f, -0.02f));
+                createColoredPrimitive(UnityEngine::PrimitiveType::Cube, rightPivot->get_transform(),
+                                       UnityEngine::Vector3(0.032f, 0.032f, 1.00f),
+                                       UnityEngine::Color(0.16f, 0.45f, 1.00f, 0.95f),
+                                       UnityEngine::Vector3(0.0f, 0.0f, 0.50f));
+            }
+
+            // Player lane rails + live block-cut flash cube (matches PC PlayerLane visually!)
+            if (snap.settings.layout == xc::protocol::PlayerLayout::Lanes) {
+                auto* laneMat = createAvatarMaterial(kLaneIdleColor);
+                if (laneMat) {
+                    av.laneMat = laneMat;
+                    createColoredPrimitive(UnityEngine::PrimitiveType::Cube, root->get_transform(),
+                                           UnityEngine::Vector3(0.06f, 0.02f, 14.0f), kLaneIdleColor,
+                                           UnityEngine::Vector3(-1.2f, 0.01f, 7.5f), laneMat);
+                    createColoredPrimitive(UnityEngine::PrimitiveType::Cube, root->get_transform(),
+                                           UnityEngine::Vector3(0.06f, 0.02f, 14.0f), kLaneIdleColor,
+                                           UnityEngine::Vector3(1.2f, 0.01f, 7.5f), laneMat);
+                }
+                auto* flashMat = createAvatarMaterial(kRightHitColor);
+                if (auto* flashCube = createColoredPrimitive(UnityEngine::PrimitiveType::Cube, root->get_transform(),
+                                                             UnityEngine::Vector3(0.36f, 0.36f, 0.36f), kRightHitColor,
+                                                             UnityEngine::Vector3(0.0f, 1.0f, 0.9f), flashMat)) {
+                    flashCube->SetActive(false);
+                    av.hitFlashObj = flashCube;
+                    av.hitFlashMat = flashMat;
+                }
+            }
 
             auto* tagObj = UnityEngine::GameObject::New_ctor("NameTag");
             if (tagObj) {
@@ -2589,26 +2781,81 @@ void MultiplayerBridge::updateRemoteAvatars() noexcept {
 
             av.root = root;
             if (head) av.head = head->get_transform();
-            if (left) av.leftHand = left->get_transform();
-            if (right) av.rightHand = right->get_transform();
+            if (leftPivot) av.leftHand = leftPivot->get_transform();
+            if (rightPivot) av.rightHand = rightPivot->get_transform();
         }
         ++slotIdx;
 
+        // Smooth live pose update (0s artificial delay)
         auto poseIt = gLatestPoses.find(p.info.playerId);
         if (poseIt != gLatestPoses.end()) {
             const auto& pose = poseIt->second;
-            if (av.head.isAlive()) {
-                av.head->set_localPosition(UnityEngine::Vector3(pose.head[0], pose.head[1], pose.head[2]));
-                av.head->set_localRotation(UnityEngine::Quaternion(pose.head[3], pose.head[4], pose.head[5], pose.head[6]));
+            auto applyTransform = [&av, lerpAlpha](SafePtrUnity<UnityEngine::Transform>& tr, const std::array<float, 7>& arr) {
+                if (!tr.isAlive()) return;
+                UnityEngine::Vector3 pos(arr[0], arr[1], arr[2]);
+                UnityEngine::Quaternion rot(arr[3], arr[4], arr[5], arr[6]);
+                if (!av.hasPose) {
+                    tr->set_localPosition(pos);
+                    tr->set_localRotation(rot);
+                } else {
+                    tr->set_localPosition(UnityEngine::Vector3::Lerp(tr->get_localPosition(), pos, lerpAlpha));
+                    tr->set_localRotation(UnityEngine::Quaternion::Slerp(tr->get_localRotation(), rot, lerpAlpha));
+                }
+            };
+            applyTransform(av.head, pose.head);
+            applyTransform(av.leftHand, pose.leftHand);
+            applyTransform(av.rightHand, pose.rightHand);
+            av.hasPose = true;
+
+            if (av.nameTag.isAlive() && av.head.isAlive()) {
+                auto headWorld = av.head->get_position();
+                av.nameTag->get_transform()->set_position(
+                    UnityEngine::Vector3(headWorld.x, headWorld.y + 0.42f, headWorld.z));
+                if (mainCam) {
+                    auto camPos = mainCam->get_transform()->get_position();
+                    auto tagPos = av.nameTag->get_transform()->get_position();
+                    UnityEngine::Vector3 dir(tagPos.x - camPos.x, tagPos.y - camPos.y, tagPos.z - camPos.z);
+                    if (dir.x * dir.x + dir.y * dir.y + dir.z * dir.z > 0.0001f) {
+                        av.nameTag->get_transform()->set_rotation(UnityEngine::Quaternion::LookRotation(dir));
+                    }
+                }
             }
-            if (av.leftHand.isAlive()) {
-                av.leftHand->set_localPosition(UnityEngine::Vector3(pose.leftHand[0], pose.leftHand[1], pose.leftHand[2]));
-                av.leftHand->set_localRotation(UnityEngine::Quaternion(pose.leftHand[3], pose.leftHand[4], pose.leftHand[5], pose.leftHand[6]));
+        }
+
+        // Apply remote player note cut / miss events to their lane & hit indicator!
+        if (auto evIt = gIncomingNoteEvents.find(p.info.playerId); evIt != gIncomingNoteEvents.end() && !evIt->second.empty()) {
+            const auto& lastEv = evIt->second.back();
+            UnityEngine::Color c = kMissColor;
+            if (lastEv.result == xc::protocol::NoteResult::GoodCut) {
+                c = (lastEv.color == 0) ? kLeftHitColor : kRightHitColor;
             }
-            if (av.rightHand.isAlive()) {
-                av.rightHand->set_localPosition(UnityEngine::Vector3(pose.rightHand[0], pose.rightHand[1], pose.rightHand[2]));
-                av.rightHand->set_localRotation(UnityEngine::Quaternion(pose.rightHand[3], pose.rightHand[4], pose.rightHand[5], pose.rightHand[6]));
+            av.laneFlashColor = c;
+            av.laneFlashUntilMs = nowMs + 320;
+            if (av.hitFlashObj.isAlive() && av.hitFlashMat.isAlive()) {
+                float x = (static_cast<float>(std::clamp<int>(lastEv.lineIndex, 0, 3)) - 1.5f) * 0.6f;
+                float y = 0.55f + static_cast<float>(std::clamp<int>(lastEv.lineLayer, 0, 2)) * 0.55f;
+                av.hitFlashObj->get_transform()->set_localPosition(UnityEngine::Vector3(x, y, 0.9f));
+                av.hitFlashObj->get_transform()->set_localScale(
+                    lastEv.result == xc::protocol::NoteResult::GoodCut
+                        ? UnityEngine::Vector3(0.32f, 0.32f, 0.32f)
+                        : UnityEngine::Vector3(0.42f, 0.42f, 0.42f));
+                av.hitFlashMat->set_color(c);
+                av.hitFlashObj->SetActive(true);
+                av.hitFlashUntilMs = nowMs + 160;
             }
+            evIt->second.clear();
+        }
+
+        if (av.laneMat.isAlive()) {
+            if (nowMs < av.laneFlashUntilMs) {
+                float t = static_cast<float>(av.laneFlashUntilMs - nowMs) / 320.0f;
+                av.laneMat->set_color(UnityEngine::Color::Lerp(kLaneIdleColor, av.laneFlashColor, std::clamp(t, 0.0f, 1.0f)));
+            } else {
+                av.laneMat->set_color(kLaneIdleColor);
+            }
+        }
+        if (av.hitFlashObj.isAlive() && av.hitFlashObj->get_activeSelf() && nowMs >= av.hitFlashUntilMs) {
+            av.hitFlashObj->SetActive(false);
         }
     }
 }
@@ -2692,6 +2939,12 @@ void MultiplayerBridge::tickGameplay() noexcept {
         gMpSession->sendScore(s);
     }
 
+    if (!gPendingNoteEvents.empty() && (nowMs - gLastNoteEventsSendMs) >= 35) {
+        gLastNoteEventsSendMs = nowMs;
+        gMpSession->sendNoteEvents(gPendingNoteEvents);
+        gPendingNoteEvents.clear();
+    }
+
     int poseIntervalMs = std::max(25, 1000 / std::max(1, gMpSession->config().poseSendRateHz));
     if (gPlayerTransforms.isAlive() && (nowMs - gLastPoseSendMs) >= poseIntervalMs) {
         gLastPoseSendMs = nowMs;
@@ -2701,11 +2954,11 @@ void MultiplayerBridge::tickGameplay() noexcept {
         pose.head = {hp.x, hp.y, hp.z, hr.x, hr.y, hr.z, hr.w};
 
         auto lp = gPlayerTransforms->leftHandPseudoLocalPos;
-        auto lr = gPlayerTransforms->_leftHandPseudoLocalRot;
+        auto lr = gPlayerTransforms->leftHandPseudoLocalRot;
         pose.leftHand = {lp.x, lp.y, lp.z, lr.x, lr.y, lr.z, lr.w};
 
         auto rp = gPlayerTransforms->rightHandPseudoLocalPos;
-        auto rr = gPlayerTransforms->_rightHandPseudoLocalRot;
+        auto rr = gPlayerTransforms->rightHandPseudoLocalRot;
         pose.rightHand = {rp.x, rp.y, rp.z, rr.x, rr.y, rr.z, rr.w};
 
         gMpSession->sendPose(pose);

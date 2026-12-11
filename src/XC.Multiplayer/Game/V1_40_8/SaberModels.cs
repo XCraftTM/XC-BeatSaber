@@ -56,10 +56,24 @@ namespace XC.Multiplayer.Game.V1_40_8
                     throw new InvalidOperationException("Saber prefab has no SaberModelController.");
                 }
 
+                model.gameObject.SetActive(true);
                 model.transform.SetParent(holder, false);
                 model.transform.localPosition = Vector3.zero;
                 model.transform.localRotation = Quaternion.identity;
                 model.InitColor(left ? SaberType.SaberA : SaberType.SaberB);
+
+                // Custom saber mods (e.g. CustomSabersLite / SiraUtil) may replace the prefab with a
+                // shell that only populates meshes inside SaberModelController.Init(parent, saber).
+                // Never hide RemoteAvatar's glowing fallback sabers behind an empty/invisible shell!
+                if (!HasVisibleMesh(model.gameObject))
+                {
+                    UnityEngine.Object.Destroy(holderObject);
+                    holderObject = null;
+                    _log.Warn($"Instantiated saber prefab '{_prefab?.name}' has no visible meshes; keeping glowing fallback saber.");
+                    _prefab = null;
+                    return null;
+                }
+
                 return new RemoteSaber(holder, model, left ? SaberType.SaberA : SaberType.SaberB, _container.TryResolve<ColorManager>(), _bottomLocal, _topLocal);
             }
             catch (Exception ex)
@@ -77,19 +91,37 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         private bool Find()
         {
-            if (_searched)
+            if (_prefab != null)
             {
-                return _prefab != null;
+                return true;
             }
 
-            _searched = true;
-            SaberModelContainer? container = Resources.FindObjectsOfTypeAll<SaberModelContainer>().FirstOrDefault(c => c.gameObject.scene.IsValid());
-            if (container == null)
+            if (_searched)
             {
                 return false;
             }
 
-            _prefab = FieldAccessor<SaberModelContainer, SaberModelController>.Get(container, "_saberModelControllerPrefab");
+            SaberModelContainer? container = Resources.FindObjectsOfTypeAll<SaberModelContainer>().FirstOrDefault(c => c.gameObject.scene.IsValid());
+            if (container == null)
+            {
+                // Gameplay scene may not have spawned SaberModelContainer yet; allow retry on next tick.
+                return false;
+            }
+
+            _searched = true;
+            SaberModelController? candidate = FieldAccessor<SaberModelContainer, SaberModelController>.Get(container, "_saberModelControllerPrefab");
+            if (candidate != null && HasMeshAsset(candidate.gameObject))
+            {
+                _prefab = candidate;
+            }
+            else
+            {
+                // If a custom saber mod swapped _saberModelControllerPrefab to an empty SiraUtil shell,
+                // prefer the built-in Beat Saber BasicSaberModel prefab which always has real meshes.
+                _prefab = Resources.FindObjectsOfTypeAll<SaberModelController>()
+                    .FirstOrDefault(c => c != null && !c.gameObject.scene.IsValid() && HasMeshAsset(c.gameObject));
+            }
+
             Saber saber = FieldAccessor<SaberModelContainer, Saber>.Get(container, "_saber");
             if (saber != null)
             {
@@ -110,9 +142,17 @@ namespace XC.Multiplayer.Game.V1_40_8
                 }
             }
 
-            _log.Info($"Saber model for other players: {(_prefab != null ? _prefab.name : "none")}.");
+            _log.Info($"Saber model for other players: {(_prefab != null ? _prefab.name : "fallback glowing bars")}.");
             return _prefab != null;
         }
+
+        private static bool HasMeshAsset(GameObject go) =>
+            go.GetComponentsInChildren<MeshFilter>(true).Any(mf => mf != null && mf.sharedMesh != null);
+
+        private static bool HasVisibleMesh(GameObject go) =>
+            go.GetComponentsInChildren<MeshFilter>(false).Any(mf =>
+                mf != null && mf.sharedMesh != null &&
+                mf.GetComponent<Renderer>() is Renderer r && r.enabled);
 
         private sealed class RemoteSaber : IRemoteSaber
         {

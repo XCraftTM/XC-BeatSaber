@@ -19,7 +19,8 @@ namespace XC.Multiplayer.Avatars
         private const float HeadSizeMetres = 0.22f;
         private const float SaberLengthMetres = 1.0f;
         private const float SaberThicknessMetres = 0.035f;
-        private const float SmoothingPerSecond = 15f;
+        private const float SmoothingPerSecond = 28f;
+        private const float SaberRetryWindowSec = 2.5f;
         private static readonly Vector3 NameOffset = new Vector3(0f, 0.5f, 0f);   // above the game avatar's hair
         private static readonly Vector2 NameScreenSize = new Vector2(46f, 8f);
 
@@ -79,26 +80,38 @@ namespace XC.Multiplayer.Avatars
             }
         }
 
-        /// <summary>Levels: the game's saber models instead of the bars (tried once).</summary>
+        /// <summary>Levels: the game's saber models instead of the bars (retries briefly during scene init).</summary>
         public void AttachSabers(Game.Abstractions.ISaberModels sabers)
         {
-            if (_sabersRequested)
+            if (HasGameSabers)
             {
                 return;
             }
 
-            _sabersRequested = true;
-            _leftSaber = sabers.Create(true, _left);
-            _rightSaber = sabers.Create(false, _right);
-            if (_leftSaber != null)
+            if (_sabersRequested && Time.unscaledTime - CreatedTime > SaberRetryWindowSec)
             {
-                _left.GetChild(0).gameObject.SetActive(false);
+                return;
             }
 
-            if (_rightSaber != null)
+            if (_leftSaber == null)
             {
-                _right.GetChild(0).gameObject.SetActive(false);
+                _leftSaber = sabers.Create(true, _left);
+                if (_leftSaber != null)
+                {
+                    _left.GetChild(0).gameObject.SetActive(false);
+                }
             }
+
+            if (_rightSaber == null)
+            {
+                _rightSaber = sabers.Create(false, _right);
+                if (_rightSaber != null)
+                {
+                    _right.GetChild(0).gameObject.SetActive(false);
+                }
+            }
+
+            _sabersRequested = true;
         }
 
         /// <summary>True once the game's saber models are shown.</summary>
