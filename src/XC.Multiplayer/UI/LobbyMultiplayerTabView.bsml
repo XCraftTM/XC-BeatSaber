@@ -5,8 +5,8 @@
           xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
           pad='0' spacing='0' child-control-width='true' child-expand-width='true'
           child-control-height='true' child-expand-height='true' child-align='UpperCenter'
-          pref-width='98' pref-height='68'>
-  <scrollable-settings-container id='scroll-container' pref-width='98' pref-height='68'>
+          pref-width='98' pref-height='80'>
+  <scrollable-settings-container id='scroll-container' pref-width='98' pref-height='80'>
     <!-- XC client settings button (opens XC Multiplayer settings as a normal menu view) -->
     <horizontal id='xc-settings-row' pref-height='7.5' child-control-width='true' child-expand-width='true' child-align='MiddleCenter'>
       <button text='XC Settings' on-click='open-mod-settings' pref-height='6.5' font-size='3.5'

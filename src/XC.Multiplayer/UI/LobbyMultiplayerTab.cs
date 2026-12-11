@@ -178,13 +178,14 @@ namespace XC.Multiplayer.UI
             var rect = (RectTransform)_root.transform;
             rect.SetParent(_panel.transform, false);
             // BSML setting rows are authored at 90 units (+8 scrollbar = 98). Scaling by 0.80 yields
-            // 78.4 x 54.4 visual units, anchored to the top of MultiplayerSettingsPanelController so
-            // the list starts right underneath the MULTIPLAYER tab bar with zero wasted top gap.
+            // 78.4 x 64.0 visual units. MultiplayerSettingsPanelController sits ~9 units below the
+            // MULTIPLAYER tab bar, so shifting up to y = +8.5 reclaims that wasted top space while
+            // keeping the exact same bottom edge (showing ~2 more settings without scrolling).
             rect.anchorMin = new Vector2(0.5f, 1f);
             rect.anchorMax = new Vector2(0.5f, 1f);
             rect.pivot = new Vector2(0.5f, 1f);
-            rect.sizeDelta = new Vector2(98f, 68f);
-            rect.anchoredPosition = new Vector2(0f, -1f);
+            rect.sizeDelta = new Vector2(98f, 80f);
+            rect.anchoredPosition = new Vector2(0f, 8.5f);
             rect.localScale = new Vector3(0.80f, 0.80f, 1f);
             _root.AddComponent<LayoutElement>().ignoreLayout = true;
 
