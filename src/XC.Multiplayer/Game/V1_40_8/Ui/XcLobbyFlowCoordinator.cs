@@ -59,6 +59,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private SimpleDialogPromptViewController _dialog = null!;
         private ResultsPacket? _pendingResults;
         private SessionStatus _lastStatus;
+        private bool _syncPending;
 
         [Inject]
         public void Construct(MultiplayerSession session, VanillaViews views, LobbyPresenter presenter, VanillaUiGuard guard,
@@ -253,7 +254,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             {
                 _session.Changed += SyncScreens;
                 _session.ResultsReceived += OnResults;
-                _session.LevelEnded += ShowPendingResults;
+                _session.LevelEnded += OnLevelEnded;
                 _modeSelection.didFinishEvent += OnModeSelected;
                 _codeEntry.didFinishEvent += OnCodeEntered;
                 _lobbySetup.selectBeatmapEvent += OpenLevelSelection;
@@ -281,7 +282,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             {
                 _session.Changed -= SyncScreens;
                 _session.ResultsReceived -= OnResults;
-                _session.LevelEnded -= ShowPendingResults;
+                _session.LevelEnded -= OnLevelEnded;
                 _modeSelection.didFinishEvent -= OnModeSelected;
                 _codeEntry.didFinishEvent -= OnCodeEntered;
                 _lobbySetup.selectBeatmapEvent -= OpenLevelSelection;
@@ -307,9 +308,36 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
         }
 
+        private void Update()
+        {
+            if (_syncPending && !_session.IsInLevel && isActivated && gameObject.activeInHierarchy
+                && (topViewController == null || topViewController.gameObject.activeInHierarchy))
+            {
+                SyncScreens();
+            }
+        }
+
+        private void OnLevelEnded()
+        {
+            _presenter.Invalidate();
+            SyncScreens();
+        }
+
         /// <summary>Puts the root screen (mode selection / status / lobby) in line with the session.</summary>
         private void SyncScreens()
         {
+            // While a gameplay scene is active, the menu screens are inactive; calling
+            // ReplaceTopViewController / SetLeftScreenViewController then fails to start Unity
+            // coroutines and leaves the FlowCoordinator stuck in a broken transition state.
+            // Defer until the menu scene is active again (Update / OnLevelEnded).
+            if (_session.IsInLevel || !isActivated || !gameObject.activeInHierarchy
+                || (topViewController != null && !topViewController.gameObject.activeInHierarchy))
+            {
+                _syncPending = true;
+                return;
+            }
+
+            _syncPending = false;
             SessionStatus previous = _lastStatus;
             _lastStatus = _session.Status;
             ViewController wanted = RootForStatus();

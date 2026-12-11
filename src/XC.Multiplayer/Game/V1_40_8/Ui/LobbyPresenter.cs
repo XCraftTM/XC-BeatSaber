@@ -65,6 +65,14 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
             _lobby.SetLobbyState(LobbyStateFor(room));
             _lobby.SetLobbyPlayerData(LocalPlayerData(room));
+            // Hide vanilla's misleading "Spectator Mode Enabled. You can change this in the Multiplayer
+            // menu on the left side." banner; XC replaces the left multiplayer tab with room settings.
+            UnityEngine.GameObject? spectatorWarning = FieldAccessor<LobbySetupViewController, UnityEngine.GameObject>.Get(_lobby, "_spectatorWarningTextWrapper");
+            if (spectatorWarning != null)
+            {
+                spectatorWarning.SetActive(false);
+            }
+
             _lobby.SetStartGameEnabled(room.Phase != RoomPhase.Lobby ? CannotStartGameReason.AllPlayersNotInLobby
                 : room.Selection == null && !room.IsQuickPlay ? CannotStartGameReason.NoSongSelected
                 : CannotStartGameReason.None);
