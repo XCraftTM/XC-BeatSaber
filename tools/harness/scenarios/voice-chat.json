@@ -96,13 +96,9 @@
       "timeout": 10
     },
     {
-      "name": "HUD shows Mute button and VoiceTestVoice speaking (Opus decoded live)",
+      "name": "head-locked HUD shows VoiceTestVoice speaking (Opus decoded live)",
       "expect": {
-        "texts_match": "Voice · (ON|MIC)",
-        "texts_contain": [
-          "VoiceTestVoice",
-          "Mute"
-        ]
+        "texts_contain": "VoiceTestVoice"
       },
       "timeout": 10
     },
@@ -111,9 +107,10 @@
       "file": "voice-settings-connected"
     },
     {
-      "name": "mute microphone directly via Floating HUD Mute button",
-      "do": "click",
-      "text": "Mute"
+      "name": "mute microphone in settings",
+      "do": "toggle",
+      "label": "Mute microphone",
+      "value": true
     },
     {
       "name": "VoiceBot receives mute broadcast",
@@ -122,19 +119,21 @@
       "timeout": 10
     },
     {
-      "name": "HUD updates to MUTED and Unmute button",
+      "name": "status updates to Muted",
       "expect": {
-        "texts_contain": [
-          "Voice · MUTED",
-          "Unmute"
-        ]
+        "texts_contain": "Muted"
       },
       "timeout": 5
     },
     {
-      "name": "unmute microphone via Floating HUD Unmute button",
-      "do": "click",
-      "text": "Unmute"
+      "do": "screenshot",
+      "file": "voice-hud-muted"
+    },
+    {
+      "name": "unmute microphone",
+      "do": "toggle",
+      "label": "Mute microphone",
+      "value": false
     },
     {
       "name": "back to XC module list",

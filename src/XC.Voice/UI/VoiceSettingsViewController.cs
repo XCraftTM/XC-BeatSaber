@@ -273,6 +273,60 @@ namespace XC.Voice.UI
             }
         }
 
+        [UIValue("hud-opacity")]
+        public int HudOpacity
+        {
+            get => (int)(_session.Config.HudOpacity * PercentPerUnit + 0.5f);
+            set
+            {
+                _session.Config.HudOpacity = value / PercentPerUnit;
+                _session.ApplyConfig();
+            }
+        }
+
+        [UIValue("hud-offset-x")]
+        public float HudOffsetX
+        {
+            get => _session.Config.HudOffsetCamX;
+            set
+            {
+                _session.Config.HudOffsetCamX = value;
+                _session.ApplyConfig();
+            }
+        }
+
+        [UIValue("hud-offset-y")]
+        public float HudOffsetY
+        {
+            get => _session.Config.HudOffsetCamY;
+            set
+            {
+                _session.Config.HudOffsetCamY = value;
+                _session.ApplyConfig();
+            }
+        }
+
+        [UIValue("hud-offset-z")]
+        public float HudOffsetZ
+        {
+            get => _session.Config.HudOffsetCamZ;
+            set
+            {
+                _session.Config.HudOffsetCamZ = value;
+                _session.ApplyConfig();
+            }
+        }
+
+        [UIAction("reset-hud")]
+        private void OnResetHud()
+        {
+            _session.Config.HudOpacity = VoiceConfig.DefaultHudOpacity;
+            _session.Config.HudOffsetCamX = VoiceConfig.DefaultHudOffsetCamX;
+            _session.Config.HudOffsetCamY = VoiceConfig.DefaultHudOffsetCamY;
+            _session.Config.HudOffsetCamZ = VoiceConfig.DefaultHudOffsetCamZ;
+            _session.ApplyConfig();
+        }
+
         [UIAction("format-percent")]
         private string FormatPercent(int percent) => percent == 0 ? "Off" : $"{percent} %";
 
@@ -351,6 +405,10 @@ namespace XC.Voice.UI
             NotifyPropertyChanged(nameof(VadThreshold));
             NotifyPropertyChanged(nameof(StartMuted));
             NotifyPropertyChanged(nameof(ShowHud));
+            NotifyPropertyChanged(nameof(HudOpacity));
+            NotifyPropertyChanged(nameof(HudOffsetX));
+            NotifyPropertyChanged(nameof(HudOffsetY));
+            NotifyPropertyChanged(nameof(HudOffsetZ));
         }
     }
 }

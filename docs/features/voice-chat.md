@@ -49,7 +49,11 @@ JSON-Config unter `UserData/XC/XC.Voice.json`:
 | `MicGain` | `float` | `1.0` | Mikrofon-Verstärkung (0.2–3.0) |
 | `VadThreshold` | `float` | `0.02` | Sprachaktivierungs-Schwellwert (Noise Gate gegen Atem-/Raumgeräusche) |
 | `StartMuted` | `bool` | `false` | Gemutet starten |
-| `ShowHudIndicator` | `bool` | `true` | Kompaktes Floating-Voice-HUD (im Menü mit Mute-Button, im Song nur Anzeige) |
+| `ShowHudIndicator` | `bool` | `true` | Kamera-gekoppeltes Helm-Overlay-Mikrofon-Icon im Sichtfeld (Menü & Gameplay) |
+| `HudOpacity` | `float` | `0.75` | Maximale Deckkraft des Mikrofon-HUD-Icons (0.0–1.0) |
+| `HudOffsetCamX` | `float` | `0.30` | Horizontale Visier-Position im Viewport (0.05 links bis 0.95 rechts) |
+| `HudOffsetCamY` | `float` | `0.40` | Vertikale Visier-Position im Viewport (0.05 unten bis 0.95 oben) |
+| `HudOffsetCamZ` | `float` | `0.50` | Abstand vor der Kamera in Metern (0.30–1.20) |
 | `ActivationMode` | `VoiceActivationMode` | `VoiceActivity` | `VoiceActivity` (Noise Gate), `Hold` (Push-to-Talk) oder `Toggle` (Mute/Unmute per Tastendruck) |
 | `Keybind` | `VoiceKeybind` | `PrimaryButton` | VR-Controller-Taste (`PrimaryButton`, `SecondaryButton`, `Trigger`, `StickPress`, `KeyboardV`; Desktop-`V` funktioniert immer) |
 | `KeybindController` | `VoiceKeybindController` | `Either` | Welcher VR-Controller auslöst (`Either`, `Left`, `Right`) |
@@ -57,8 +61,8 @@ JSON-Config unter `UserData/XC/XC.Voice.json`:
 
 **Bedienung:**
 - XC-Menü → `Voice Chat` → Statuszeile (z. B. `Connected · Lobby · 2 user(s) · 24 ms` oder `PTT` / `Muted`) + Zahnrad-Einstellungen.
-- **Floating HUD** (rechts oben, sobald verbunden): zeigt Live-Status (`ON` / `MIC` / `PTT` / `TALKING` / `MUTED`), aktive Sprecher und im Menü/Lobby einen direkten **Mute/Unmute**-Button; im Gameplay rein passiv ohne Raycast-Blockade.
-- **Push-to-Talk / Push-to-Toggle** (orientiert an `BeatSaberMultiplayerChat`): VR-Controller-Eingabe per `UnityEngine.XR.InputDevices` + Desktop-Fallback `V`, mit Live-Erklärtext in den Einstellungen.
+- **Helm-Overlay-HUD** (orientiert an `BeatSaberMultiplayerChat/UI/Hud/HudVoiceIndicator.cs`): folgt `Camera.main` als leichtes, nicht-interaktives Mikrofon-Icon (`MicOn.png` grün / `MicOff.png` rot mit weichem Fade, Google Material Design Icons / Apache 2.0) + dezente Sprecher-Namen darunter, konfigurierbar über Opacity, Offset X/Y/Z und Reset-Button.
+- **Push-to-Talk / Push-to-Toggle**: VR-Controller-Eingabe per `UnityEngine.XR.InputDevices` + Desktop-Fallback `V`, mit Live-Erklärtext in den Einstellungen.
 
 ---
 

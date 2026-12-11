@@ -54,8 +54,27 @@
       <toggle-setting text='Start muted' value='start-muted' apply-on-change='true' bind-value='true'
                       hover-hint='Start Beat Saber with your microphone muted' />
 
-      <toggle-setting text='Floating HUD' value='show-hud' apply-on-change='true' bind-value='true'
-                      hover-hint='Show the floating voice HUD with Mute button in menu and speaker overlay in gameplay' />
+      <toggle-setting text='HUD indicator' value='show-hud' apply-on-change='true' bind-value='true'
+                      hover-hint='Show the head-locked microphone icon in your field of view (menu and gameplay)' />
+
+      <slider-setting text='HUD opacity' value='hud-opacity' min='10' max='100' increment='5' integer-only='true'
+                      formatter='format-percent' apply-on-change='true' bind-value='true'
+                      hover-hint='Maximum opacity of the microphone HUD icon' />
+
+      <slider-setting text='HUD offset X' value='hud-offset-x' min='0.05' max='0.95' increment='0.02'
+                      apply-on-change='true' bind-value='true'
+                      hover-hint='Horizontal visor position (0.05 left to 0.95 right, default 0.30)' />
+
+      <slider-setting text='HUD offset Y' value='hud-offset-y' min='0.05' max='0.95' increment='0.02'
+                      apply-on-change='true' bind-value='true'
+                      hover-hint='Vertical visor position (0.05 bottom to 0.95 top, default 0.40)' />
+
+      <slider-setting text='HUD offset Z' value='hud-offset-z' min='0.30' max='1.20' increment='0.05'
+                      apply-on-change='true' bind-value='true'
+                      hover-hint='Distance in front of your eyes in meters (default 0.50)' />
+
+      <button text='Reset HUD position' on-click='reset-hud' pref-width='46' pref-height='7' font-size='3.2'
+              hover-hint='Reset HUD opacity and visor offsets back to defaults' />
     </scrollable-settings-container>
   </horizontal>
 </vertical>

@@ -10,6 +10,7 @@
   <ItemGroup>
     <EmbeddedResource Include="manifest.json" />
     <EmbeddedResource Include="UI/**/*.bsml" />
+    <EmbeddedResource Include="Assets/*.png" />
   </ItemGroup>
 
   <ItemGroup>
@@ -33,6 +34,7 @@
     <Reference Include="UnityEngine.AudioModule" HintPath="$(BeatSaberManaged)/UnityEngine.AudioModule.dll" Private="false" />
     <Reference Include="UnityEngine.XRModule" HintPath="$(BeatSaberManaged)/UnityEngine.XRModule.dll" Private="false" />
     <Reference Include="UnityEngine.InputLegacyModule" HintPath="$(BeatSaberManaged)/UnityEngine.InputLegacyModule.dll" Private="false" />
+    <Reference Include="UnityEngine.ImageConversionModule" HintPath="$(BeatSaberManaged)/UnityEngine.ImageConversionModule.dll" Private="false" />
     <Reference Include="UnityEngine.UI" HintPath="$(BeatSaberManaged)/UnityEngine.UI.dll" Private="false" />
     <Reference Include="UnityEngine.UIModule" HintPath="$(BeatSaberManaged)/UnityEngine.UIModule.dll" Private="false" />
     <Reference Include="Unity.TextMeshPro" HintPath="$(BeatSaberManaged)/Unity.TextMeshPro.dll" Private="false" />
