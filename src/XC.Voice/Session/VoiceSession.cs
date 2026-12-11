@@ -727,7 +727,7 @@ namespace XC.Voice.Session
                 config.ChannelCode = config.ChannelCode.Substring(0, VoiceChannelKey.MaxCodeLength);
             }
 
-            config.ServerUrl = string.IsNullOrWhiteSpace(config.ServerUrl) ? "http://127.0.0.1:5180" : config.ServerUrl.Trim();
+            config.ServerUrl = string.IsNullOrWhiteSpace(config.ServerUrl) ? XC.Core.Config.CoreConfig.DefaultServerUrl : config.ServerUrl.Trim();
             config.InputDevice = config.InputDevice ?? string.Empty;
             config.MasterVolume = Clamp(config.MasterVolume, VoiceConfig.MinMasterVolume, VoiceConfig.MaxMasterVolume);
             config.MicGain = Clamp(config.MicGain, VoiceConfig.MinMicGain, VoiceConfig.MaxMicGain);

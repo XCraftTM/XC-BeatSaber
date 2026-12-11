@@ -33,8 +33,9 @@ Requirements (BeatMods / BSManager): BSIPA 4.3.6, SiraUtil 3.2.1, BSML 1.12.5, S
 
 1. Extract the contents of this archive into your Beat Saber folder
    (Plugins/ and Libs/ go next to "Beat Saber.exe").
-2. Launch Beat Saber: Main Menu -> Mods -> XC -> Multiplayer (gear icon) -> set Server URL
-   (or edit "ServerUrl" in UserData/XC/XC.Multiplayer.json, e.g. "https://xc.example.org").
+2. Launch Beat Saber: XC connects to https://xcbsmp.xcrafttm.dev by default.
+   To use a custom server, open Main Menu -> Mods -> XC -> Multiplayer (gear icon)
+   (or edit "ServerUrl" in UserData/XC/XC.Multiplayer.json).
 3. Optional for Voice Chat: Mods -> XC -> Voice Chat (gear icon) -> set Lobby Code & Server
    (or choose "Multiplayer only" / "Auto switch" mode).
 4. To play, click "Online" in the main menu (or Mods -> XC -> Multiplayer).

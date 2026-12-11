@@ -37,7 +37,7 @@
                     hover-hint='HTTP or HTTPS for the XC server connection' />
 
       <string-setting text='Server host' value='server-host' apply-on-change='true' bind-value='true'
-                      hover-hint='XC server IP or domain (e.g. 192.168.178.100 or xc.example.org)' />
+                      hover-hint='XC server domain or IP (e.g. xcbsmp.xcrafttm.dev)' />
 
       <string-setting text='Port' value='server-port' apply-on-change='true' bind-value='true'
                       hover-hint='XC server port (e.g. 5180; leave empty for default 80 / 443)' />

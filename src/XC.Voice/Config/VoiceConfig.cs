@@ -1,5 +1,6 @@
 #nullable enable
 using System.Collections.Generic;
+using XC.Core.Config;
 
 namespace XC.Voice.Config
 {
@@ -25,7 +26,7 @@ namespace XC.Voice.Config
         public string ChannelCode { get; set; } = string.Empty;
 
         /// <summary>XC server REST base URL (same server as XC.Multiplayer).</summary>
-        public string ServerUrl { get; set; } = "http://127.0.0.1:5180";
+        public string ServerUrl { get; set; } = CoreConfig.DefaultServerUrl;
 
         /// <summary>Microphone device name (empty = system default).</summary>
         public string InputDevice { get; set; } = string.Empty;

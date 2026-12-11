@@ -5,7 +5,7 @@ using System.Text;
 namespace XC.Core.Config
 {
     /// <summary>
-    /// Splits and recombines REST server URLs (e.g. <c>http://192.168.178.100:5180</c>) into
+    /// Splits and recombines REST server URLs (e.g. <c>https://xcbsmp.xcrafttm.dev</c> or <c>http://127.0.0.1:5180</c>) into
     /// Protocol (<c>http</c> / <c>https</c>), Host, and Port so VR users can edit each part cleanly
     /// while keeping the single <c>ServerUrl</c> field in JSON configs backwards-compatible.
     /// </summary>
@@ -26,7 +26,7 @@ namespace XC.Core.Config
             string trimmed = (rawUrl ?? string.Empty).Trim();
             if (trimmed.Length == 0)
             {
-                return (Http, "127.0.0.1", "5180");
+                return Parse(CoreConfig.DefaultServerUrl);
             }
 
             if (Uri.TryCreate(trimmed, UriKind.Absolute, out Uri? uri)
@@ -39,7 +39,7 @@ namespace XC.Core.Config
                 return (protocol, host, port);
             }
 
-            // Handle partial strings without scheme (e.g. "192.168.178.100:5180").
+            // Handle partial strings without scheme (e.g. "xcbsmp.xcrafttm.dev" or "127.0.0.1:5180").
             if (Uri.TryCreate(Http + "://" + trimmed, UriKind.Absolute, out Uri? fallback))
             {
                 string port = HasExplicitPort(Http + "://" + trimmed, fallback) ? fallback.Port.ToString() : string.Empty;
@@ -88,7 +88,7 @@ namespace XC.Core.Config
             cleanHost = cleanHost.TrimEnd('/');
             if (cleanHost.Length == 0)
             {
-                cleanHost = "127.0.0.1";
+                return CoreConfig.DefaultServerUrl;
             }
 
             return cleanPort.Length > 0

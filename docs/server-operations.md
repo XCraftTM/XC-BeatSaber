@@ -73,4 +73,4 @@ For the smoke test, the UDP port must be reachable externally. If `/status` repo
 ## Updating
 `git pull` → `docker build …` → `docker rm -f xc-server` → `docker run …` (active rooms are dropped).
 
-> **Deployment to the root server has not happened yet.** Per AGENTS.md §7, only deploy after explicit approval from Erik.
+> **Default public server:** `https://xcbsmp.xcrafttm.dev` (deployed via GHCR + Portainer + Nginx Proxy Manager; verified with `/status` and `XC.FakeClient --scenario smoke --bots 3`).
