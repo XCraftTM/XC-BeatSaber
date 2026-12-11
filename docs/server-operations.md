@@ -9,7 +9,7 @@
 On the root server (as of 2026-11-25), 5180/tcp and 7650/udp are free.
 
 ## Portainer / GHCR (recommended for the root server)
-The GitHub Actions workflow `.github/workflows/server-image.yml` automatically builds `ghcr.io/xcrafttm/xc-server:latest` (publicly pullable without login). Simply paste [`deploy/stack.yml`](../deploy/stack.yml) into Portainer as a Stack (if Nginx Proxy Manager runs in the Docker bridge network, set `XC_HTTP_BIND=172.17.0.1` or attach the proxy network).
+The GitHub Actions workflow `.github/workflows/server-image.yml` automatically builds `ghcr.io/xcrafttm/xc-server:latest` (publicly pullable without login). Simply paste [`deploy/stack.yml`](../deploy/stack.yml) into Portainer as a Stack—no extra environment variables are required. If Nginx Proxy Manager runs in Docker bridge mode and cannot reach `127.0.0.1`, change `127.0.0.1:5180:5180/tcp` to `172.17.0.1:5180:5180/tcp` or attach NPM's Docker network.
 
 ## Configuration
 `src/XC.Server/appsettings.json`, section `XcServer`. Every setting can be overridden via environment variables, e.g., `XcServer__UdpPort=7650`.
