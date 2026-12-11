@@ -316,10 +316,11 @@ To be upfront: this is a large project. The **first real milestone is the MVP (P
 - [ ] Verify `docs/game-hooks.md` and `docs/version-matrix.md` for 1.44.1
 
 ### Phase 14 – Meta Quest (`1.40.8` → `1.45.3`, [`docs/quest-architecture.md`](./docs/quest-architecture.md))
-- [ ] Golden protocol test vectors (`protocol/vectors/`) + `quest/xc-protocol` (C++20 + CTest)
-- [ ] `quest/xc-core` (Scotland2, ENet, config, XC menu)
-- [ ] `quest/xc-voice` (Opus + Oboe/AudioRecord, crossplay test Quest ↔ PC)
-- [ ] `quest/xc-multiplayer` for `1.40.8`, then port to `1.45.3`
+- [x] Golden protocol test vectors (`protocol/vectors/vectors.bin`, 122 vectors) + `quest/xc-protocol` (C++20, no-throw, 4,839 assertions + 20,000 fuzz frames under ASan+UBSan & `-fno-exceptions`)
+- [x] `quest/xc-core` (Scotland2 unified `libxc-core.so` with zero game hooks, `RoomContext`, ENet, BSML XC Hub, verified on Meta Quest 3 `1.40.8_7379`)
+- [x] `quest/xc-voice` (Opus 1.5.2 NEON + Android AAudio API 29, lock-free SPSC ring buffers, RMS VAD + PTT/Toggle + Visor HUD, live ASan+UBSan E2E verified against `https://xcbsmp.xcrafttm.dev`)
+- [x] `quest/xc-multiplayer` for Quest `1.40.8` (full session + BeatSaver/MapShare streaming downloads + Zip-Slip-safe `libzip` extractor + SongCore + BSML Lobby/SongPicker/ServerBrowser + `MenuTransitionsHelper` synchronized gameplay + 3D `READY · SET · GO` + Live Scores + Avatars; live ASan+UBSan E2E 137/137 pass)
+- [ ] Quest `1.45.3` adapter port (`game/v1_45_3/`) & full VR playtest on Quest 3
 
 ### Later
 - Steam ticket auth, democracy/voting extensions, saving replays (almost free to derive from spectating), optional 3D spatial audio in multiplayer.

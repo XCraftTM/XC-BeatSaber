@@ -92,11 +92,14 @@ std::vector<ModuleSnapshot> ModuleRegistry::snapshot() const noexcept {
         std::lock_guard<std::mutex> lock(mutex_);
         out.reserve(entries_.size());
         for (const auto& e : entries_) {
+            std::string status;
+            try { status = e.module->statusText(); } catch (...) {}
             out.push_back(ModuleSnapshot{
                 e.module->id(),
                 e.module->displayName(),
                 e.module->version(),
                 e.module->description(),
+                std::move(status),
                 e.enabled,
                 e.faulted,
                 e.lastError,

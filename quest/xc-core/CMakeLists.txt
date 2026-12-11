@@ -1,4 +1,6 @@
 include(qpm_defines.cmake)
+# Beat Saber 1.40.8 on Meta Quest has minSdk=29; API 29 provides native AAudio for XC.Voice.
+set(ANDROID_PLATFORM 29)
 
 cmake_minimum_required(VERSION 3.22)
 project(${COMPILE_ID} LANGUAGES C CXX)
@@ -28,8 +30,20 @@ add_compile_definitions(
     CORDL_RUNTIME_FIELD_NULL_CHECKS
 )
 
+# Static protocol, voice (Opus + AAudio), and multiplayer (Session + REST + Zip) libraries
+# linked into a single libxc-core.so to avoid cross-.so c++_static ABI/allocator hazards.
 set(XC_PROTOCOL_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../xc-protocol ${CMAKE_CURRENT_BINARY_DIR}/xc-protocol)
+
+set(XC_VOICE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../xc-voice ${CMAKE_CURRENT_BINARY_DIR}/xc-voice)
+
+set(XC_MULTIPLAYER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(XC_MULTIPLAYER_USE_LIBZIP ON CACHE BOOL "" FORCE)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../xc-multiplayer ${CMAKE_CURRENT_BINARY_DIR}/xc-multiplayer)
+
+# Expose Quest libzip headers to xc_multiplayer so zip_extractor.cpp uses libzip.so natively.
+target_include_directories(xc_multiplayer PRIVATE ${EXTERN_DIR}/includes/zip/shared)
 
 add_library(
     ${COMPILE_ID}
@@ -40,7 +54,11 @@ add_library(
     ${SOURCE_DIR}/core/enet_impl.c
     ${SOURCE_DIR}/core/enet_client.cpp
     ${SOURCE_DIR}/core/module.cpp
+    ${SOURCE_DIR}/core/room_context.cpp
     ${SOURCE_DIR}/core/runtime.cpp
+    ${SOURCE_DIR}/quest/web_utils_http.cpp
+    ${SOURCE_DIR}/quest/voice_bridge.cpp
+    ${SOURCE_DIR}/quest/multiplayer_bridge.cpp
 )
 
 target_compile_options(${COMPILE_ID} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${XC_CXX_FLAGS}>)
@@ -53,7 +71,14 @@ target_include_directories(${COMPILE_ID}
         ${SHARED_DIR}
 )
 
-target_link_libraries(${COMPILE_ID} PRIVATE xc::protocol -llog -lz)
+target_link_libraries(${COMPILE_ID} PRIVATE
+    xc::protocol
+    xc::voice
+    xc::multiplayer
+    -llog
+    -lz
+    -laaudio
+)
 
 include(extern.cmake)
 

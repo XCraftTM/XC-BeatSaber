@@ -24,6 +24,9 @@ if [[ "$RESTART" == "--restart" ]]; then
     "$ADB" -s "$TARGET" shell am force-stop com.beatgames.beatsaber
     sleep 1
     "$ADB" -s "$TARGET" shell am start -n com.beatgames.beatsaber/com.unity3d.player.UnityPlayerActivity >/dev/null 2>&1
+    sleep 1
+    "$ADB" -s "$TARGET" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+    "$ADB" -s "$TARGET" shell am broadcast -a com.oculus.vrpowermanager.prox_close >/dev/null 2>&1 || true
     echo "Deployed and restarted Beat Saber on $TARGET."
 else
     echo "Deployed libxc-core.so to $TARGET (mods)."

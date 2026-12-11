@@ -20,6 +20,9 @@ public:
     virtual std::string version() const = 0;
     virtual std::string description() const = 0;
 
+    /// Short status line shown in the XC Hub (e.g. "Connected · 2 peers · 18 ms").
+    virtual std::string statusText() const { return {}; }
+
     /// Called on the Unity main thread when the module is enabled.
     virtual void onEnable() = 0;
 
@@ -32,6 +35,7 @@ struct XC_CORE_API ModuleSnapshot {
     std::string displayName;
     std::string version;
     std::string description;
+    std::string statusText;
     bool enabled = false;
     bool faulted = false;
     std::string lastError;

@@ -1,0 +1,755 @@
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "xc/core/room_context.hpp"
+#include "xc/multiplayer/http_transport.hpp"
+#include "xc/multiplayer/multiplayer_config.hpp"
+#include "xc/multiplayer/multiplayer_session.hpp"
+#include "xc/multiplayer/rest_client.hpp"
+#include "xc/multiplayer/zip_extractor.hpp"
+
+using namespace xc::multiplayer;
+using namespace xc::protocol;
+
+namespace {
+
+int gPassed = 0;
+int gFailed = 0;
+
+#define CHECK(cond, msg)                                                                        \
+    do {                                                                                        \
+        if (cond) {                                                                             \
+            ++gPassed;                                                                          \
+        } else {                                                                                \
+            ++gFailed;                                                                          \
+            std::cerr << "[FAIL] " << __FILE__ << ":" << __LINE__ << " (" << (msg) << ")\n";   \
+        }                                                                                       \
+    } while (0)
+
+std::filesystem::path makeTempTestRoot(const std::string& name) {
+    auto p = std::filesystem::temp_directory_path() /
+             ("xc_mp_test_" + name + "_" +
+              std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(p);
+    return p;
+}
+
+// Helper to craft a raw stored ZIP archive containing arbitrary entry names (including malicious Zip-Slip paths!).
+bool writeRawStoredZip(const std::filesystem::path& zipPath,
+                       const std::vector<std::pair<std::string, std::string>>& entries) {
+    auto writeU16 = [](std::ostream& o, uint16_t v) {
+        uint8_t b[2] = {static_cast<uint8_t>(v & 0xFFu), static_cast<uint8_t>((v >> 8) & 0xFFu)};
+        o.write(reinterpret_cast<const char*>(b), 2);
+    };
+    auto writeU32 = [](std::ostream& o, uint32_t v) {
+        uint8_t b[4] = {
+            static_cast<uint8_t>(v & 0xFFu),
+            static_cast<uint8_t>((v >> 8) & 0xFFu),
+            static_cast<uint8_t>((v >> 16) & 0xFFu),
+            static_cast<uint8_t>((v >> 24) & 0xFFu),
+        };
+        o.write(reinterpret_cast<const char*>(b), 4);
+    };
+    auto calcCrc = [](const std::string& data) -> uint32_t {
+        uint32_t c = 0xFFFFFFFFu;
+        for (unsigned char ch : data) {
+            c ^= ch;
+            for (int k = 0; k < 8; ++k) {
+                c = (c & 1u) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+            }
+        }
+        return ~c;
+    };
+
+    std::ofstream out(zipPath, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) return false;
+
+    struct Meta {
+        std::string name;
+        uint32_t crc;
+        uint32_t size;
+        uint32_t offset;
+    };
+    std::vector<Meta> metas;
+    metas.reserve(entries.size());
+
+    for (const auto& [name, content] : entries) {
+        Meta m;
+        m.name = name;
+        m.crc = calcCrc(content);
+        m.size = static_cast<uint32_t>(content.size());
+        m.offset = static_cast<uint32_t>(out.tellp());
+
+        writeU32(out, 0x04034B50u);
+        writeU16(out, 20);
+        writeU16(out, 0);
+        writeU16(out, 0);  // stored
+        writeU16(out, 0);
+        writeU16(out, 0);
+        writeU32(out, m.crc);
+        writeU32(out, m.size);
+        writeU32(out, m.size);
+        writeU16(out, static_cast<uint16_t>(name.size()));
+        writeU16(out, 0);
+        out.write(name.data(), static_cast<std::streamsize>(name.size()));
+        out.write(content.data(), static_cast<std::streamsize>(content.size()));
+        metas.push_back(std::move(m));
+    }
+
+    uint32_t cdStart = static_cast<uint32_t>(out.tellp());
+    for (const auto& m : metas) {
+        writeU32(out, 0x02014B50u);
+        writeU16(out, 20);
+        writeU16(out, 20);
+        writeU16(out, 0);
+        writeU16(out, 0);
+        writeU16(out, 0);
+        writeU16(out, 0);
+        writeU32(out, m.crc);
+        writeU32(out, m.size);
+        writeU32(out, m.size);
+        writeU16(out, static_cast<uint16_t>(m.name.size()));
+        writeU16(out, 0);
+        writeU16(out, 0);
+        writeU16(out, 0);
+        writeU16(out, 0);
+        writeU32(out, 0);
+        writeU32(out, m.offset);
+        out.write(m.name.data(), static_cast<std::streamsize>(m.name.size()));
+    }
+    uint32_t cdSize = static_cast<uint32_t>(out.tellp()) - cdStart;
+
+    writeU32(out, 0x06054B50u);
+    writeU16(out, 0);
+    writeU16(out, 0);
+    writeU16(out, static_cast<uint16_t>(metas.size()));
+    writeU16(out, static_cast<uint16_t>(metas.size()));
+    writeU32(out, cdSize);
+    writeU32(out, cdStart);
+    writeU16(out, 0);
+    out.flush();
+    return out.good();
+}
+
+void testMultiplayerConfig() {
+    std::cout << "=== Test 1: MultiplayerConfig save/load + corrupt fallback ===\n";
+    auto root = makeTempTestRoot("config");
+    auto cfgPath = (root / "XC.Multiplayer.json").string();
+
+    // Missing file -> defaults
+    MultiplayerConfig def = loadMultiplayerConfig(cfgPath);
+    CHECK(def.serverUrl == xc::core::kDefaultServerUrl, "default serverUrl");
+    CHECK(def.scoreSendRateHz == 4, "default scoreSendRateHz");
+    CHECK(std::fabs(def.jumpInLoadBufferSec - 6.0f) < 0.001f, "default jumpInLoadBufferSec");
+    CHECK(std::fabs(def.replayDelaySec - 0.75f) < 0.001f, "default replayDelaySec");
+    CHECK(std::fabs(def.lobbyMusicVolume - 0.8f) < 0.001f, "default lobbyMusicVolume");
+    CHECK(def.poseSendRateHz == 30, "default poseSendRateHz");
+    CHECK(def.showAvatars == true, "default showAvatars");
+    CHECK(def.showOtherPlayersNotes == true, "default showOtherPlayersNotes");
+    CHECK(def.replaceOnlineButton == true, "default replaceOnlineButton");
+    CHECK(def.quickPlayDifficulties == 0, "default quickPlayDifficulties");
+
+    // Save custom values and reload
+    MultiplayerConfig custom;
+    custom.serverUrl = "https://example.xcrafttm.dev:8443";
+    custom.scoreSendRateHz = 8;
+    custom.jumpInLoadBufferSec = 4.5f;
+    custom.replayDelaySec = 1.25f;
+    custom.lobbyMusicVolume = 0.35f;
+    custom.poseSendRateHz = 45;
+    custom.showAvatars = false;
+    custom.showOtherPlayersNotes = false;
+    custom.replaceOnlineButton = false;
+    custom.quickPlayDifficulties = 0x15;
+
+    CHECK(saveMultiplayerConfig(cfgPath, custom), "saveMultiplayerConfig succeeded");
+    CHECK(!std::filesystem::exists(cfgPath + ".tmp"), "atomic save left no .tmp file");
+
+    MultiplayerConfig loaded = loadMultiplayerConfig(cfgPath);
+    CHECK(loaded.serverUrl == custom.serverUrl, "loaded serverUrl matches");
+    CHECK(loaded.scoreSendRateHz == 8, "loaded scoreSendRateHz matches");
+    CHECK(std::fabs(loaded.jumpInLoadBufferSec - 4.5f) < 0.01f, "loaded jumpInLoadBufferSec matches");
+    CHECK(std::fabs(loaded.replayDelaySec - 1.25f) < 0.01f, "loaded replayDelaySec matches");
+    CHECK(std::fabs(loaded.lobbyMusicVolume - 0.35f) < 0.01f, "loaded lobbyMusicVolume matches");
+    CHECK(loaded.poseSendRateHz == 45, "loaded poseSendRateHz matches");
+    CHECK(loaded.showAvatars == false, "loaded showAvatars matches");
+    CHECK(loaded.showOtherPlayersNotes == false, "loaded showOtherPlayersNotes matches");
+    CHECK(loaded.replaceOnlineButton == false, "loaded replaceOnlineButton matches");
+    CHECK(loaded.quickPlayDifficulties == 0x15, "loaded quickPlayDifficulties matches");
+
+    // Corrupt JSON -> safe fallback to defaults
+    {
+        std::ofstream corrupt(cfgPath, std::ios::binary | std::ios::trunc);
+        corrupt << "{ \"ServerUrl\": \"https://bad\", \"ScoreSendRateHz\": [broken";
+    }
+    MultiplayerConfig fallback = loadMultiplayerConfig(cfgPath);
+    CHECK(fallback.serverUrl == xc::core::kDefaultServerUrl, "corrupt fallback serverUrl");
+    CHECK(fallback.scoreSendRateHz == 4, "corrupt fallback scoreSendRateHz");
+    CHECK(fallback.showAvatars == true, "corrupt fallback showAvatars");
+
+    // Sanitize clamping
+    MultiplayerConfig insane;
+    insane.serverUrl = "ftp://not-valid";
+    insane.scoreSendRateHz = 9999;
+    insane.poseSendRateHz = -5;
+    insane.lobbyMusicVolume = 5.0f;
+    insane.quickPlayDifficulties = 0xFF;
+    insane.sanitize();
+    CHECK(insane.serverUrl == xc::core::kDefaultServerUrl, "sanitize bad scheme -> default");
+    CHECK(insane.scoreSendRateHz == 20, "sanitize clamps scoreSendRateHz");
+    CHECK(insane.poseSendRateHz == 5, "sanitize clamps poseSendRateHz");
+    CHECK(std::fabs(insane.lobbyMusicVolume - 1.0f) < 0.001f, "sanitize clamps lobbyMusicVolume");
+    CHECK(insane.quickPlayDifficulties == 0x1F, "sanitize masks quickPlayDifficulties");
+
+    std::filesystem::remove_all(root);
+}
+
+void testRestJsonParsers() {
+    std::cout << "=== Test 2: RestClient JSON parsers ===\n";
+
+    // /status
+    {
+        auto res = RestClient::parseStatusJson(
+            R"({"name":"XC.Server","version":"0.1.0","protocolVersion":1,"udpPort":7650,"rooms":3,"players":12})");
+        CHECK(res.ok, "/status parses cleanly");
+        CHECK(res.value.name == "XC.Server", "/status name");
+        CHECK(res.value.version == "0.1.0", "/status version");
+        CHECK(res.value.protocolVersion == 1, "/status protocolVersion");
+        CHECK(res.value.udpPort == 7650, "/status udpPort");
+        CHECK(res.value.rooms == 3, "/status rooms");
+        CHECK(res.value.players == 12, "/status players");
+
+        auto bad = RestClient::parseStatusJson(R"({"name":"broken"})");
+        CHECK(!bad.ok, "/status rejects missing required fields");
+    }
+
+    // POST /rooms
+    {
+        auto res = RestClient::parseCreateRoomJson(
+            R"({"code":"AB3CD","hostKey":"secret-key-999","udpPort":7650})");
+        CHECK(res.ok, "POST /rooms parses cleanly");
+        CHECK(res.value.code == "AB3CD", "POST /rooms code");
+        CHECK(res.value.hostKey == "secret-key-999", "POST /rooms hostKey");
+        CHECK(res.value.udpPort == 7650, "POST /rooms udpPort");
+
+        auto bad = RestClient::parseCreateRoomJson(R"({"code":"AB3CD","udpPort":7650})");
+        CHECK(!bad.ok, "POST /rooms rejects missing hostKey");
+    }
+
+    // POST /quickplay
+    {
+        auto res = RestClient::parseQuickPlayJson(R"({"code":"QP7XY","udpPort":7650})");
+        CHECK(res.ok, "POST /quickplay parses cleanly");
+        CHECK(res.value.code == "QP7XY", "POST /quickplay code");
+        CHECK(res.value.udpPort == 7650, "POST /quickplay udpPort");
+    }
+
+    // GET /rooms
+    {
+        auto res = RestClient::parsePublicRoomsJson(
+            R"([
+                {"code":"R1234","name":"Friday Lobby","kind":"Custom","playerCount":2,"maxPlayers":10,"phase":"Lobby","songName":null,"difficulties":31},
+                {"code":"QP999","name":"QuickPlay","kind":"QuickPlay","playerCount":4,"maxPlayers":6,"phase":"Playing","songName":"Reality Check","difficulties":24}
+            ])");
+        CHECK(res.ok, "GET /rooms parses cleanly");
+        CHECK(res.value.size() == 2, "GET /rooms count == 2");
+        if (res.value.size() == 2) {
+            CHECK(res.value[0].code == "R1234", "room 0 code");
+            CHECK(!res.value[0].isQuickPlay, "room 0 is custom");
+            CHECK(res.value[0].songName.empty(), "room 0 null songName -> empty");
+            CHECK(res.value[1].code == "QP999", "room 1 code");
+            CHECK(res.value[1].isQuickPlay, "room 1 is QuickPlay");
+            CHECK(res.value[1].playerCount == 4 && res.value[1].maxPlayers == 6, "room 1 counts");
+            CHECK(res.value[1].songName == "Reality Check", "room 1 songName");
+            CHECK(res.value[1].difficulties == (DifficultyMask::Expert | DifficultyMask::ExpertPlus),
+                  "room 1 difficulties mask");
+        }
+
+        auto empty = RestClient::parsePublicRoomsJson("[]");
+        CHECK(empty.ok && empty.value.empty(), "GET /rooms empty array");
+    }
+
+    // BeatSaver /maps/hash/{hash}
+    {
+        const std::string targetHash = "0123456789abcdef0123456789abcdef01234567";
+        const std::string json =
+            R"({
+                "id": "25f",
+                "name": "Test Song",
+                "metadata": {
+                    "songName": "Test: Song / *Name*",
+                    "songAuthorName": "Artist",
+                    "levelAuthorName": "Mapper"
+                },
+                "versions": [
+                    {"hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "downloadURL": "https://cdn.example/old.zip"},
+                    {"hash": "0123456789ABCDEF0123456789ABCDEF01234567", "downloadURL": "https://cdn.example/new.zip"}
+                ]
+            })";
+        auto res = RestClient::parseBeatSaverMapJson(json, targetHash);
+        CHECK(res.ok, "BeatSaver JSON parses cleanly");
+        CHECK(res.value.id == "25f", "BeatSaver id");
+        CHECK(res.value.songName == "Test: Song / *Name*", "BeatSaver songName");
+        CHECK(res.value.levelAuthorName == "Mapper", "BeatSaver mapper");
+        CHECK(res.value.downloadUrl == "https://cdn.example/new.zip", "BeatSaver matched version URL");
+
+        std::string folder = RestClient::buildBeatSaverFolderName(res.value);
+        CHECK(folder.find('/') == std::string::npos && folder.find(':') == std::string::npos &&
+                  folder.find('*') == std::string::npos,
+              "BeatSaver folder name sanitized");
+
+        auto mismatch = RestClient::parseBeatSaverMapJson(json, "ffffffffffffffffffffffffffffffffffffffff");
+        CHECK(!mismatch.ok, "BeatSaver rejects unmatched hash");
+    }
+
+    CHECK(RestClient::urlEncode("a b+c/d") == "a%20b%2Bc%2Fd", "urlEncode encodes special chars");
+}
+
+void testZipSlipAndArchives() {
+    std::cout << "=== Test 3: Zip-Slip protection & ZIP archive streaming ===\n";
+
+    // Path sanitization unit checks
+    CHECK(!isSafeZipEntryPath("../evil"), "reject ../evil");
+    CHECK(!isSafeZipEntryPath("/etc/passwd"), "reject /etc/passwd");
+    CHECK(!isSafeZipEntryPath("a/../../b"), "reject a/../../b");
+    CHECK(!isSafeZipEntryPath("..\\evil.dat"), "reject backslash traversal");
+    CHECK(!isSafeZipEntryPath("sub\\file.dat"), "reject backslash separator");
+    CHECK(!isSafeZipEntryPath("C:/Windows/win.ini"), "reject Windows drive letter");
+    CHECK(!isSafeZipEntryPath("C:evil.dat"), "reject Windows drive relative");
+    CHECK(!isSafeZipEntryPath("./Info.dat"), "reject dot segment");
+    CHECK(!isSafeZipEntryPath("a//b.dat"), "reject double slash");
+    CHECK(!isSafeZipEntryPath(""), "reject empty path");
+    CHECK(!isSafeZipEntryPath("Info.dat/"), "reject trailing slash");
+    CHECK(isSafeZipEntryPath("Info.dat"), "allow normal Info.dat");
+    CHECK(isSafeZipEntryPath("StandardExpertPlus.dat", true), "allow flat file in flatOnly");
+    CHECK(isSafeZipEntryPath("sub/Standard.dat", false), "allow nested path when not flatOnly");
+    CHECK(!isSafeZipEntryPath("sub/Standard.dat", true), "reject nested path when flatOnly");
+
+    auto root = makeTempTestRoot("zip");
+
+    // 1. Create a valid Beat Saber map directory, pack via createMapZip, extract via extractZipToDirectory
+    auto mapSrcDir = root / "map_src";
+    std::filesystem::create_directories(mapSrcDir);
+    {
+        std::ofstream f(mapSrcDir / "Info.dat");
+        f << R"({"_version":"2.0.0","_songName":"XC Test","_customData":{"_requirements":["Chroma"]}})";
+    }
+    {
+        std::ofstream f(mapSrcDir / "Expert.dat");
+        f << R"({"_notes":[{"_time":1.0}]})";
+    }
+    {
+        // Disallowed file should be skipped by createMapZip
+        std::ofstream f(mapSrcDir / "evil.dll");
+        f << "MZ_NOT_ALLOWED";
+    }
+
+    auto createdZip = root / "shared_map.zip";
+    auto packRes = createMapZip(mapSrcDir.string(), createdZip.string());
+    CHECK(packRes.ok, "createMapZip succeeded");
+    CHECK(packRes.filesProcessed == 2, "createMapZip packed only allowed map files (skipped evil.dll)");
+
+    auto extractDir = root / "extracted_good";
+    ZipExtractOptions sharedOpts;
+    sharedOpts.enforceSharedMapRules = true;
+    auto extRes = extractZipToDirectory(createdZip.string(), extractDir.string(), sharedOpts);
+    CHECK(extRes.ok, "extractZipToDirectory succeeded with shared map rules");
+    CHECK(extRes.filesProcessed == 2, "extracted 2 files");
+    CHECK(std::filesystem::exists(extractDir / "Info.dat"), "Info.dat exists");
+    CHECK(std::filesystem::exists(extractDir / "Expert.dat"), "Expert.dat exists");
+    CHECK(!std::filesystem::exists(extractDir / "evil.dll"), "evil.dll not present");
+
+    // 2. Crafted Zip-Slip archive must be rejected and leave nothing behind
+    auto evilZip = root / "zipslip.zip";
+    CHECK(writeRawStoredZip(evilZip, {{"../escaped.txt", "pwned"}, {"Info.dat", "{}"}}),
+          "wrote crafted Zip-Slip archive");
+    auto evilDest = root / "evil_dest";
+    auto evilRes = extractZipToDirectory(evilZip.string(), evilDest.string());
+    CHECK(!evilRes.ok, "Zip-Slip archive rejected");
+    CHECK(!std::filesystem::exists(root / "escaped.txt"), "Zip-Slip did NOT escape destination");
+    CHECK(!std::filesystem::exists(evilDest), "failed extraction left no destination directory");
+
+    // 3. Too many entries (>256) rejected
+    auto manyZip = root / "too_many.zip";
+    std::vector<std::pair<std::string, std::string>> manyEntries;
+    manyEntries.reserve(260);
+    for (int i = 0; i < 260; ++i) {
+        manyEntries.emplace_back("file_" + std::to_string(i) + ".dat", "x");
+    }
+    CHECK(writeRawStoredZip(manyZip, manyEntries), "wrote 260-entry archive");
+    auto manyRes = extractZipToDirectory(manyZip.string(), (root / "many_dest").string());
+    CHECK(!manyRes.ok, "archive with >256 entries rejected");
+
+    // 4. Uncompressed size limit exceeded rejected
+    auto bigZip = root / "too_big.zip";
+    CHECK(writeRawStoredZip(bigZip, {{"Info.dat", std::string(2048, 'A')}}), "wrote 2KB archive");
+    ZipExtractOptions tinyLimit;
+    tinyLimit.maxTotalUncompressedBytes = 1024;
+    auto bigRes = extractZipToDirectory(bigZip.string(), (root / "big_dest").string(), tinyLimit);
+    CHECK(!bigRes.ok, "archive exceeding maxTotalUncompressedBytes rejected");
+
+    // 5. Shared map with disallowed requirement (e.g. Vivify) rejected
+    auto badReqZip = root / "bad_req.zip";
+    CHECK(writeRawStoredZip(badReqZip, {
+        {"Info.dat", R"({"_customData":{"_requirements":["Vivify"]}})"}}),
+        "wrote Vivify-required archive");
+    auto badReqRes = extractZipToDirectory(badReqZip.string(), (root / "bad_req_dest").string(), sharedOpts);
+    CHECK(!badReqRes.ok, "shared map requiring disallowed mod Vivify rejected");
+
+    std::filesystem::remove_all(root);
+}
+
+bool waitUntil(const std::function<bool()>& pred,
+               const std::function<void()>& pump,
+               int timeoutMs = 15000) {
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (std::chrono::steady_clock::now() < deadline) {
+        pump();
+        if (pred()) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+    }
+    return pred();
+}
+
+void testLiveE2EAgainstProductionServer() {
+    std::cout << "=== Test 4: LIVE E2E against https://xcbsmp.xcrafttm.dev ===\n";
+
+    auto transport = createDefaultHttpTransport();
+    CHECK(transport != nullptr, "default Linux curl HTTP transport created");
+    if (!transport) return;
+
+    MultiplayerConfig cfg;
+    cfg.serverUrl = xc::core::kDefaultServerUrl;  // https://xcbsmp.xcrafttm.dev
+
+    xc::core::RoomContext hostRoomCtx;
+    xc::core::RoomContext guestRoomCtx;
+
+    MultiplayerSession host(cfg, transport, &hostRoomCtx);
+    MultiplayerSession guest(cfg, transport, &guestRoomCtx);
+
+    const std::string suffix = std::to_string(
+        std::chrono::steady_clock::now().time_since_epoch().count() % 1000000);
+
+    PlayerIdentity hostId;
+    hostId.userId = "quest-e2e-host-" + suffix;
+    hostId.userName = "QuestHost";
+    hostId.platform = Platform::Oculus;
+    hostId.modVersion = "0.1.0";
+    hostId.installedModIds = {"XC.Core", "XC.Multiplayer"};
+    host.setIdentity(hostId);
+
+    PlayerIdentity guestId;
+    guestId.userId = "quest-e2e-guest-" + suffix;
+    guestId.userName = "QuestGuest";
+    guestId.platform = Platform::Oculus;
+    guestId.modVersion = "0.1.0";
+    guestId.installedModIds = {"XC.Core", "XC.Multiplayer"};
+    guest.setIdentity(guestId);
+
+    bool hostGotLoadLevel = false;
+    bool guestGotLoadLevel = false;
+    bool hostGotLevelStart = false;
+    bool guestGotLevelStart = false;
+    int64_t hostLocalStartMs = 0;
+    int64_t guestLocalStartMs = 0;
+    bool hostGotGuestScore = false;
+    bool guestGotHostScore = false;
+    bool hostGotGuestPose = false;
+    bool guestGotHostPose = false;
+    bool hostGotGuestNotes = false;
+    bool hostGotResults = false;
+    bool guestGotResults = false;
+    ResultsPacket hostResults;
+    ResultsPacket guestResults;
+
+    SessionCallbacks hostCb;
+    hostCb.onLoadLevel = [&](const LoadLevelPacket& pkt) {
+        hostGotLoadLevel = true;
+        std::cout << "  [Host] LoadLevel: " << pkt.selection.songName
+                  << " (" << pkt.participantIds.size() << " participants)\n";
+    };
+    hostCb.onLevelStart = [&](const LevelStartPacket& pkt, int64_t localStartMs) {
+        hostGotLevelStart = true;
+        hostLocalStartMs = localStartMs;
+        std::cout << "  [Host] LevelStart: serverMs=" << pkt.startTimeServerMs
+                  << " localStartMs=" << localStartMs << "\n";
+    };
+    hostCb.onPlayerScore = [&](const PlayerScorePacket& pkt) {
+        if (pkt.score.score == 42000) hostGotGuestScore = true;
+    };
+    hostCb.onPlayerPose = [&](const PlayerPosePacket& pkt) {
+        if (std::fabs(pkt.pose.head[1] - 1.65f) < 0.01f) hostGotGuestPose = true;
+    };
+    hostCb.onPlayerNoteEvents = [&](const PlayerNoteEventsPacket& pkt) {
+        if (!pkt.events.empty() && pkt.events[0].result == NoteResult::GoodCut) {
+            hostGotGuestNotes = true;
+        }
+    };
+    hostCb.onResults = [&](const ResultsPacket& pkt) {
+        hostGotResults = true;
+        hostResults = pkt;
+    };
+    hostCb.onError = [](const std::string& err) {
+        std::cerr << "  [Host Error] " << err << "\n";
+    };
+    host.setCallbacks(std::move(hostCb));
+
+    SessionCallbacks guestCb;
+    guestCb.onLoadLevel = [&](const LoadLevelPacket& pkt) {
+        guestGotLoadLevel = true;
+        std::cout << "  [Guest] LoadLevel: " << pkt.selection.songName
+                  << " (" << pkt.participantIds.size() << " participants)\n";
+    };
+    guestCb.onLevelStart = [&](const LevelStartPacket& pkt, int64_t localStartMs) {
+        guestGotLevelStart = true;
+        guestLocalStartMs = localStartMs;
+        std::cout << "  [Guest] LevelStart: serverMs=" << pkt.startTimeServerMs
+                  << " localStartMs=" << localStartMs << "\n";
+    };
+    guestCb.onPlayerScore = [&](const PlayerScorePacket& pkt) {
+        if (pkt.score.score == 55000) guestGotHostScore = true;
+    };
+    guestCb.onPlayerPose = [&](const PlayerPosePacket& pkt) {
+        if (std::fabs(pkt.pose.head[1] - 1.75f) < 0.01f) guestGotHostPose = true;
+    };
+    guestCb.onResults = [&](const ResultsPacket& pkt) {
+        guestGotResults = true;
+        guestResults = pkt;
+    };
+    guestCb.onError = [](const std::string& err) {
+        std::cerr << "  [Guest Error] " << err << "\n";
+    };
+    guest.setCallbacks(std::move(guestCb));
+
+    auto pumpBoth = [&]() {
+        host.tick();
+        guest.tick();
+    };
+
+    // 1. Host creates room via POST /rooms & joins over ENet UDP 7650
+    CHECK(host.createRoom(), "host.createRoom() started");
+    bool hostJoined = waitUntil([&]() { return host.snapshot().inRoom; }, pumpBoth, 15000);
+    CHECK(hostJoined, "host entered room over live ENet UDP 7650");
+    if (!hostJoined) {
+        std::cerr << "Host failed to join room: " << host.snapshot().lastError << "\n";
+        return;
+    }
+
+    RoomSnapshot hostSnap = host.snapshot();
+    std::cout << "  [Host] Room " << hostSnap.roomCode
+              << " playerId=" << hostSnap.localPlayerId
+              << " isHost=" << hostSnap.isHost()
+              << " voiceTokenLen=" << hostSnap.voiceToken.size() << "\n";
+    CHECK(!hostSnap.roomCode.empty(), "host got non-empty roomCode");
+    CHECK(hostSnap.isHost(), "host is room host");
+    CHECK(!hostSnap.voiceToken.empty(), "host received voiceToken in RoomState v5+");
+
+    // Verify RoomContext synced automatically!
+    xc::core::RoomContextState ctxSnap = hostRoomCtx.snapshot();
+    CHECK(ctxSnap.inRoom, "RoomContext.inRoom == true");
+    CHECK(ctxSnap.roomCode == hostSnap.roomCode, "RoomContext.roomCode matches room");
+    CHECK(ctxSnap.voiceToken == hostSnap.voiceToken && !ctxSnap.voiceToken.empty(),
+          "RoomContext.voiceToken matches room voiceToken");
+
+    // 2. Guest joins the same room
+    CHECK(guest.joinRoom(hostSnap.roomCode), "guest.joinRoom() started");
+    bool guestJoined = waitUntil(
+        [&]() {
+            return guest.snapshot().inRoom &&
+                   host.snapshot().players.size() == 2 &&
+                   guest.snapshot().players.size() == 2;
+        },
+        pumpBoth, 15000);
+    CHECK(guestJoined, "guest joined same room & both see 2 players");
+    if (!guestJoined) {
+        host.leaveRoom();
+        return;
+    }
+
+    CHECK(guestRoomCtx.snapshot().voiceToken == hostSnap.voiceToken,
+          "guest RoomContext has matching voiceToken");
+
+    // Wait for clock sync (at least 5 ping/pong samples at 100ms intervals -> ~600ms)
+    bool synced = waitUntil(
+        [&]() { return host.snapshot().clockSynced && guest.snapshot().clockSynced; },
+        pumpBoth, 5000);
+    CHECK(synced, "both sessions achieved NTP clock sync");
+    std::cout << "  [Sync] host rtt=" << host.snapshot().rttMs
+              << "ms offset=" << host.snapshot().clockOffsetMs
+              << "ms | guest rtt=" << guest.snapshot().rttMs << "ms\n";
+
+    // 3. Host updates countdownSec = 0 for fast round transition & selects a level
+    RoomSettings fastSettings = host.snapshot().settings;
+    fastSettings.countdownSec = 0;
+    CHECK(host.updateSettings(fastSettings), "host sent updateSettings(countdownSec=0)");
+
+    LevelSelection sel;
+    sel.level.levelId = "Escape";
+    sel.level.characteristic = "Standard";
+    sel.level.difficulty = Difficulty::Expert;
+    sel.songName = "Escape";
+    sel.songAuthor = "Jaroslav Beck";
+    sel.mapper = "Beat Games";
+    CHECK(host.selectLevel(sel), "host selected level");
+
+    bool bothSelected = waitUntil(
+        [&]() {
+            auto hs = host.snapshot();
+            auto gs = guest.snapshot();
+            return hs.selection.has_value() && hs.selection->level.levelId == "Escape" &&
+                   gs.selection.has_value() && gs.selection->level.levelId == "Escape" &&
+                   hs.settings.countdownSec == 0;
+        },
+        pumpBoth, 5000);
+    CHECK(bothSelected, "both host and guest received SelectLevel + RoomSettings");
+
+    // 4. Both report MapAvailability::Ready and toggle Ready
+    CHECK(host.setMapAvailability(MapAvailability::Ready), "host map ready");
+    CHECK(guest.setMapAvailability(MapAvailability::Ready), "guest map ready");
+    CHECK(host.setReady(true), "host setReady(true)");
+    CHECK(guest.setReady(true), "guest setReady(true)");
+
+    bool bothReady = waitUntil(
+        [&]() {
+            auto hs = host.snapshot();
+            if (hs.players.size() != 2) return false;
+            return hs.players[0].isReady && hs.players[1].isReady;
+        },
+        pumpBoth, 5000);
+    CHECK(bothReady, "both players marked Ready in RoomSnapshot");
+
+    // 5. Start round -> LoadLevel -> LevelLoaded -> LevelStart
+    CHECK(host.startRound(false), "host sent StartRequest(force=false)");
+    bool bothLoading = waitUntil([&]() { return hostGotLoadLevel && guestGotLoadLevel; }, pumpBoth, 10000);
+    CHECK(bothLoading, "both players received LoadLevel");
+
+    CHECK(host.sendLevelLoaded(true), "host sent LevelLoaded(true)");
+    CHECK(guest.sendLevelLoaded(true), "guest sent LevelLoaded(true)");
+
+    bool bothStarted = waitUntil(
+        [&]() {
+            return hostGotLevelStart && guestGotLevelStart &&
+                   host.snapshot().phase == RoomPhase::Playing &&
+                   guest.snapshot().phase == RoomPhase::Playing;
+        },
+        pumpBoth, 10000);
+    CHECK(bothStarted, "both players received LevelStart and entered Playing phase");
+    CHECK(hostLocalStartMs > 0 && guestLocalStartMs > 0, "localStartMonoMs computed from ClockSync");
+
+    // 6. Exchange ScoreUpdate, PoseUpdate, NoteEvents
+    ScoreSnapshot hostScore{55000, 9525, 120, 1, 15000, 88};
+    ScoreSnapshot guestScore{42000, 9100, 85, 3, 15000, 72};
+
+    PlayerPose hostPose;
+    hostPose.head = {0.0f, 1.75f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+    PlayerPose guestPose;
+    guestPose.head = {0.0f, 1.65f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+
+    NoteEvent noteEv;
+    noteEv.noteTimeSec = 12.5f;
+    noteEv.lineIndex = 1;
+    noteEv.lineLayer = 0;
+    noteEv.color = 0;
+    noteEv.result = NoteResult::GoodCut;
+    noteEv.score = 115;
+
+    // Sequenced UDP packets can be retried a couple times while waiting just in case of UDP jitter.
+    int sendTicks = 0;
+    bool exchanged = waitUntil(
+        [&]() {
+            return hostGotGuestScore && guestGotHostScore &&
+                   hostGotGuestPose && guestGotHostPose &&
+                   hostGotGuestNotes;
+        },
+        [&]() {
+            if (sendTicks % 10 == 0) {
+                host.sendScore(hostScore);
+                guest.sendScore(guestScore);
+                host.sendPose(hostPose);
+                guest.sendPose(guestPose);
+                if (!hostGotGuestNotes) {
+                    guest.sendNoteEvents({noteEv});
+                }
+            }
+            ++sendTicks;
+            pumpBoth();
+        },
+        5000);
+    CHECK(exchanged, "exchanged ScoreUpdate, PoseUpdate, and NoteEvents between both clients");
+
+    // 7. Send LevelFinished -> receive Results -> back to Lobby
+    PlayerResult hostRes;
+    hostRes.endReason = LevelEndReason::Cleared;
+    hostRes.score = 123456;
+    hostRes.accuracyBasisPoints = 9650;
+    hostRes.misses = 1;
+    hostRes.maxCombo = 250;
+
+    PlayerResult guestRes;
+    guestRes.endReason = LevelEndReason::Cleared;
+    guestRes.score = 98765;
+    guestRes.accuracyBasisPoints = 9200;
+    guestRes.misses = 4;
+    guestRes.maxCombo = 180;
+
+    CHECK(host.sendLevelFinished(hostRes), "host sent LevelFinished");
+    CHECK(!host.sendLevelFinished(hostRes), "duplicate sendLevelFinished suppressed");
+    CHECK(guest.sendLevelFinished(guestRes), "guest sent LevelFinished");
+
+    bool bothGotResults = waitUntil(
+        [&]() {
+            return hostGotResults && guestGotResults &&
+                   host.snapshot().phase == RoomPhase::Lobby &&
+                   guest.snapshot().phase == RoomPhase::Lobby;
+        },
+        pumpBoth, 10000);
+    CHECK(bothGotResults, "both players received Results and returned to Lobby");
+    CHECK(hostResults.results.size() == 2, "host Results has 2 player entries");
+    CHECK(guestResults.results.size() == 2, "guest Results has 2 player entries");
+    if (hostResults.results.size() == 2) {
+        CHECK(hostResults.results[0].score == 123456, "1st place sorted by score descending");
+        CHECK(hostResults.results[1].score == 98765, "2nd place score matches");
+    }
+
+    // 8. Cleanly leave and verify RoomContext cleared
+    guest.leaveRoom();
+    host.leaveRoom();
+    CHECK(!host.snapshot().inRoom && host.snapshot().connectionState == ConnectionState::Disconnected,
+          "host disconnected cleanly");
+    CHECK(!guest.snapshot().inRoom && guest.snapshot().connectionState == ConnectionState::Disconnected,
+          "guest disconnected cleanly");
+    CHECK(!hostRoomCtx.snapshot().inRoom && hostRoomCtx.snapshot().roomCode.empty() &&
+              hostRoomCtx.snapshot().voiceToken.empty(),
+          "host RoomContext cleared on leaveRoom");
+    CHECK(!guestRoomCtx.snapshot().inRoom && guestRoomCtx.snapshot().roomCode.empty() &&
+              guestRoomCtx.snapshot().voiceToken.empty(),
+          "guest RoomContext cleared on leaveRoom");
+}
+
+}  // namespace
+
+int main() {
+    testMultiplayerConfig();
+    testRestJsonParsers();
+    testZipSlipAndArchives();
+    testLiveE2EAgainstProductionServer();
+
+    std::cout << "\n========================================\n"
+              << "xc-multiplayer tests: " << gPassed << " passed, " << gFailed << " failed.\n"
+              << "========================================\n";
+    return gFailed == 0 ? 0 : 1;
+}

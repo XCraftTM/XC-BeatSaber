@@ -1,5 +1,7 @@
 #include "xc/core/runtime.hpp"
 
+#include <filesystem>
+
 namespace xc::core {
 
 Runtime& Runtime::instance() noexcept {
@@ -10,6 +12,11 @@ Runtime& Runtime::instance() noexcept {
 void Runtime::initialize(std::string configPath) noexcept {
     std::lock_guard<std::mutex> lock(configMutex_);
     configPath_ = std::move(configPath);
+    try {
+        configDir_ = std::filesystem::path(configPath_).parent_path().string();
+    } catch (...) {
+        configDir_.clear();
+    }
     config_ = loadCoreConfig(configPath_);
     // Persist defaults on first launch so users can inspect/edit XC.Core.json immediately.
     saveCoreConfig(configPath_, config_);

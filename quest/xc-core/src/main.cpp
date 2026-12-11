@@ -7,14 +7,22 @@
 #include <variant>
 #include <vector>
 
+#include "GlobalNamespace/IPlatformUserModel.hpp"
+#include "GlobalNamespace/UserInfo.hpp"
+#include "System/Threading/CancellationToken.hpp"
+#include "System/Threading/Tasks/Task_1.hpp"
 #include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
 #include "bsml/shared/BSML.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
+#include "bsml/shared/Helpers/getters.hpp"
+#include "custom-types/shared/register.hpp"
 #include "paper2_scotland2/shared/logger.hpp"
 #include "scotland2/shared/modloader.h"
 #include "web-utils/shared/WebUtils.hpp"
 
+#include "quest/multiplayer_bridge.hpp"
+#include "quest/voice_bridge.hpp"
 #include "xc/core/config.hpp"
 #include "xc/core/enet_client.hpp"
 #include "xc/core/runtime.hpp"
@@ -26,13 +34,15 @@ constexpr auto Logger = Paper::ConstLoggerContext("XC.Core");
 
 modloader::ModInfo gModInfo{MOD_ID, VERSION, 0};
 
-// Unity UI references are ONLY touched on the Unity main thread and ALWAYS checked with isAlive().
+// Main-thread-only Unity references (ALWAYS check isAlive(), reset onGameDidRestart!).
 SafePtrUnity<HMUI::CurvedTextMeshPro> gStatusText;
 SafePtrUnity<HMUI::CurvedTextMeshPro> gUdpText;
 SafePtrUnity<HMUI::CurvedTextMeshPro> gModulesText;
 
 std::atomic<bool> gHttpCheckRunning{false};
 std::atomic<bool> gUdpCheckRunning{false};
+bool gPostBootScheduled = false;
+bool gTickRunning = false;
 
 std::string makeConfigPath() {
     auto appId = modloader::get_application_id();
@@ -51,7 +61,6 @@ void setMainThreadText(SafePtrUnity<HMUI::CurvedTextMeshPro>& target, std::strin
         } catch (const std::exception& e) {
             Logger.error("Failed updating UI text: {}", e.what());
         } catch (...) {
-            Logger.error("Unknown error updating UI text");
         }
     });
 }
@@ -59,13 +68,16 @@ void setMainThreadText(SafePtrUnity<HMUI::CurvedTextMeshPro>& target, std::strin
 std::string buildModulesSummary() {
     auto mods = xc::core::Runtime::instance().moduleSnapshots();
     if (mods.empty()) {
-        return "Modules: none registered yet (xc-core ready)";
+        return "Modules: none";
     }
-    std::string out = "Modules: ";
+    std::string out;
     for (std::size_t i = 0; i < mods.size(); ++i) {
-        if (i > 0) out += " | ";
+        if (i > 0) out += "\n";
         out += mods[i].displayName;
         out += mods[i].faulted ? " [FAULT]" : (mods[i].enabled ? " [ON]" : " [OFF]");
+        if (!mods[i].statusText.empty()) {
+            out += " - " + mods[i].statusText;
+        }
     }
     return out;
 }
@@ -111,7 +123,6 @@ void runHttpStatusCheck() {
             Logger.error("Exception in HTTP status callback: {}", e.what());
             setMainThreadText(gStatusText, "REST error: internal exception");
         } catch (...) {
-            Logger.error("Unknown exception in HTTP status callback");
             setMainThreadText(gStatusText, "REST error: unknown exception");
         }
         gHttpCheckRunning.store(false, std::memory_order_release);
@@ -132,7 +143,7 @@ void runUdpEnetCheck() {
         return;
     }
 
-    Logger.info("Testing ENet UDP connect to {}:7650", parsed.host);
+    Logger.info("Testing ENet UDP handshake to {}:7650", parsed.host);
     setMainThreadText(gUdpText, "ENet UDP: connecting to " + parsed.host + ":7650...");
 
     std::thread([host = parsed.host]() {
@@ -211,34 +222,131 @@ void runUdpEnetCheck() {
             Logger.error("Exception in ENet check: {}", e.what());
             setMainThreadText(gUdpText, "ENet UDP exception");
         } catch (...) {
-            Logger.error("Unknown exception in ENet check");
             setMainThreadText(gUdpText, "ENet UDP unknown exception");
         }
         gUdpCheckRunning.store(false, std::memory_order_release);
     }).detach();
 }
 
-void onHubViewActivated(HMUI::ViewController* self, bool firstActivation, bool /*addedToHierarchy*/, bool /*screenSystemEnabling*/) {
+void resolveQuestUserIdentityAsync() noexcept {
     try {
-        if (!self) {
-            return;
-        }
-        if (firstActivation) {
-            auto* container = BSML::Lite::CreateVerticalLayoutGroup(self->get_transform());
-            container->set_spacing(2.5f);
+        auto* container = BSML::Helpers::GetDiContainer();
+        if (!container) return;
+        auto* userModel = container->TryResolve<GlobalNamespace::IPlatformUserModel*>();
+        if (!userModel) return;
 
+        auto* task = userModel->GetUserInfo(System::Threading::CancellationToken::get_None());
+        if (!task) return;
+
+        // Safe non-blocking poll on Unity main thread using SafePtr (never blocks main thread!).
+        auto safeTask = std::make_shared<SafePtr<System::Threading::Tasks::Task_1<GlobalNamespace::UserInfo*>>>(task);
+        BSML::MainThreadScheduler::ScheduleUntil(
+            [safeTask]() -> bool {
+                try {
+                    if (!safeTask || !safeTask->isHandleValid() || !safeTask->ptr()) return true;
+                    return safeTask->ptr()->get_IsCompleted();
+                } catch (...) {
+                    return true;
+                }
+            },
+            [safeTask]() {
+                try {
+                    if (!safeTask || !safeTask->isHandleValid() || !safeTask->ptr()) return;
+                    auto* t = safeTask->ptr();
+                    if (t->get_IsCompletedSuccessfully()) {
+                        auto* info = t->get_Result();
+                        if (info) {
+                            std::string uid = info->platformUserId ? static_cast<std::string>(info->platformUserId) : "";
+                            std::string name = info->userName ? static_cast<std::string>(info->userName) : "";
+                            if (!name.empty()) {
+                                Logger.info("Resolved Quest UserInfo: name='{}' id='{}'", name, uid);
+                                xc::quest::VoiceBridge::instance().setLocalUser(uid, name);
+                                xc::quest::MultiplayerBridge::instance().setLocalUser(uid, name);
+                            }
+                        }
+                    }
+                } catch (const std::exception& e) {
+                    Logger.warn("Failed reading Quest UserInfo: {}", e.what());
+                } catch (...) {
+                }
+            });
+    } catch (const std::exception& e) {
+        Logger.warn("resolveQuestUserIdentityAsync exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void startPostBootSubsystems() noexcept {
+    try {
+        Logger.info("XC.Core post-boot initialization starting on Unity main thread");
+
+        std::string fallbackId = "quest-player";
+        std::string fallbackName = "QuestPlayer";
+        xc::quest::VoiceBridge::instance().startAfterBoot(fallbackId, fallbackName);
+        xc::quest::MultiplayerBridge::instance().startAfterBoot(fallbackId, fallbackName);
+        resolveQuestUserIdentityAsync();
+
+        if (!gTickRunning) {
+            gTickRunning = true;
+            BSML::MainThreadScheduler::ScheduleUntil(
+                []() -> bool {
+                    try {
+                        xc::core::Runtime::instance().mainThread().drain(32);
+                        xc::quest::VoiceBridge::instance().tickMainThread();
+                        xc::quest::MultiplayerBridge::instance().tickMainThread();
+                    } catch (const std::exception& e) {
+                        Logger.error("Main-thread tick exception: {}", e.what());
+                    } catch (...) {
+                    }
+                    return false;  // Keep ticking safely every frame.
+                },
+                []() {});
+        }
+
+        Logger.info("XC.Core post-boot initialization complete");
+    } catch (const std::exception& e) {
+        Logger.error("startPostBootSubsystems exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void onCoreSettingsViewActivated(HMUI::ViewController* self,
+                                 bool firstActivation,
+                                 bool /*addedToHierarchy*/,
+                                 bool /*screenSystemEnabling*/) {
+    try {
+        if (!self) return;
+        if (firstActivation) {
+            auto* scroll = BSML::Lite::CreateScrollableSettingsContainer(self->get_transform());
+            auto parent = scroll->get_transform();
             auto cfg = xc::core::Runtime::instance().configSnapshot();
 
-            BSML::Lite::CreateText(container->get_transform(), "XC Core v" VERSION " (Quest 1.40.8)", 5.5f);
-            BSML::Lite::CreateText(container->get_transform(), "Server: " + cfg.serverUrl, 3.8f);
+            BSML::Lite::CreateText(parent, "XC Core v" VERSION " (Quest 1.40.8)", 5.0f);
 
-            gModulesText = BSML::Lite::CreateText(container->get_transform(), buildModulesSummary(), 3.4f);
-            gStatusText = BSML::Lite::CreateText(container->get_transform(), "REST /status: idle", 3.2f);
-            gUdpText = BSML::Lite::CreateText(container->get_transform(), "ENet UDP: idle", 3.2f);
+            BSML::Lite::CreateStringSetting(parent, "XC Server URL", cfg.serverUrl, [](StringW val) {
+                std::string s = static_cast<std::string>(val);
+                if (xc::core::Runtime::instance().updateServerUrl(s)) {
+                    Logger.info("Updated XC ServerUrl to {}", s);
+                }
+            });
 
-            auto* buttons = BSML::Lite::CreateHorizontalLayoutGroup(container->get_transform());
-            buttons->set_spacing(3.0f);
+            auto mods = xc::core::Runtime::instance().moduleSnapshots();
+            for (const auto& m : mods) {
+                std::string modId = m.id;
+                BSML::Lite::CreateToggle(parent, "Enable " + m.displayName, m.enabled, [modId](bool en) {
+                    xc::core::Runtime::instance().setModuleEnabled(modId, en);
+                    if (gModulesText.isAlive()) {
+                        gModulesText->set_text(buildModulesSummary());
+                    }
+                });
+            }
 
+            gModulesText = BSML::Lite::CreateText(parent, buildModulesSummary(), 3.2f);
+            gStatusText = BSML::Lite::CreateText(parent, "REST /status: idle", 3.0f);
+            gUdpText = BSML::Lite::CreateText(parent, "ENet UDP: idle", 3.0f);
+
+            auto* buttons = BSML::Lite::CreateHorizontalLayoutGroup(parent);
+            buttons->set_spacing(2.5f);
             BSML::Lite::CreateUIButton(buttons->get_transform(), "Test REST /status", []() {
                 runHttpStatusCheck();
             });
@@ -251,9 +359,8 @@ void onHubViewActivated(HMUI::ViewController* self, bool firstActivation, bool /
             }
         }
     } catch (const std::exception& e) {
-        Logger.error("Exception in XC Hub DidActivate: {}", e.what());
+        Logger.error("Exception in XC Core Settings DidActivate: {}", e.what());
     } catch (...) {
-        Logger.error("Unknown exception in XC Hub DidActivate");
     }
 }
 
@@ -277,9 +384,10 @@ extern "C" __attribute__((visibility("default"))) void setup(CModInfo* info) {
 
 extern "C" __attribute__((visibility("default"))) void late_load() {
     try {
-        Logger.info("XC.Core v{} late_load starting", VERSION);
+        Logger.info("XC.Core v{} late_load starting (zero game hooks)", VERSION);
 
         il2cpp_functions::Init();
+        custom_types::Register::AutoRegister();
         BSML::Init();
 
         xc::core::Runtime::instance().setMainThreadDispatcher([](std::function<void()> fn) {
@@ -289,24 +397,54 @@ extern "C" __attribute__((visibility("default"))) void late_load() {
                 } catch (const std::exception& e) {
                     Logger.error("MainThread task exception: {}", e.what());
                 } catch (...) {
-                    Logger.error("MainThread task unknown exception");
                 }
             });
         });
+
+        // Register modules (NO threads or network I/O started here!).
+        const std::string& cfgDir = xc::core::Runtime::instance().configDirectory();
+        xc::quest::VoiceBridge::instance().registerModule(cfgDir);
+        xc::quest::MultiplayerBridge::instance().registerModule(cfgDir);
 
         BSML::Events::onGameDidRestart += []() {
             gStatusText = nullptr;
             gUdpText = nullptr;
             gModulesText = nullptr;
+            xc::quest::VoiceBridge::instance().onGameDidRestart();
+            xc::quest::MultiplayerBridge::instance().onGameDidRestart();
         };
 
+        // Main menu buttons + Mod Settings entry (pure BSML, zero fragile game hooks).
         BSML::Register::RegisterMainMenu(
-            "XC Core",
-            "XC",
-            "XC Multiplayer & Voice for Beat Saber",
-            onHubViewActivated);
+            "XC Multiplayer",
+            "XC Multiplayer",
+            "Crossplay ENet Multiplayer (PC & Quest)",
+            [](HMUI::ViewController* self, bool firstActivation, bool, bool) {
+                xc::quest::MultiplayerBridge::instance().onMultiplayerViewActivated(self, firstActivation);
+            });
 
-        Logger.info("XC.Core v{} late_load complete (zero hooks installed)", VERSION);
+        BSML::Register::RegisterMainMenu(
+            "XC Voice",
+            "XC Voice",
+            "Standalone Opus Voice Chat (Lobby Code & Multiplayer)",
+            [](HMUI::ViewController* self, bool firstActivation, bool, bool) {
+                xc::quest::VoiceBridge::instance().onSettingsViewActivated(self, firstActivation);
+            });
+
+        BSML::Register::RegisterSettingsMenu(
+            "XC Core",
+            onCoreSettingsViewActivated,
+            false);
+
+        // Strictly defer starting background threads / network / audio until Unity main loop is running!
+        if (!gPostBootScheduled) {
+            gPostBootScheduled = true;
+            BSML::MainThreadScheduler::ScheduleAfterTime(2.5f, []() {
+                startPostBootSubsystems();
+            });
+        }
+
+        Logger.info("XC.Core v{} late_load complete (modules=XC.Voice,XC.Multiplayer; zero hooks)", VERSION);
     } catch (const std::exception& e) {
         Logger.error("XC.Core late_load exception: {}", e.what());
     } catch (...) {

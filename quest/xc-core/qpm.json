@@ -65,6 +65,16 @@
       "id": "web-utils",
       "versionRange": "^0.6.10",
       "additionalData": {}
+    },
+    {
+      "id": "songcore",
+      "versionRange": "^1.1.26",
+      "additionalData": {}
+    },
+    {
+      "id": "zip",
+      "versionRange": "^1.7.4",
+      "additionalData": {}
     }
   ]
 }

@@ -4,7 +4,7 @@
 |---|---|---|---|---|
 | **1.40.8** | PC (Steam/Oculus) | 🟢 active (fpfc tested, VR pending) | BSIPA 4.3.6 · SiraUtil 3.2.1 · BSML 1.12.5 · SongCore 3.15.3 · System.IO.Compression 4.6.57 | `src/XC.Multiplayer/Game/V1_40_8` |
 | **1.44.1** | PC | 📋 planned (Phase 13) | check BeatMods | `src/XC.Multiplayer/Game/V1_44_1` (planned) |
-| **1.40.8** | Meta Quest | 📋 planned (Phase 14, first – installed on headset) | Scotland2 · beatsaber-hook · custom-types · lapiz · bsml · songcore | `quest/.../game/v1_40_8` (planned) |
+| **1.40.8** | Meta Quest | 🟢 active (Quest 3 `1.40.8_7379` verified) | Scotland2 · beatsaber-hook 6.4.2 · custom-types 0.18.4 · bsml 0.4.55 · songcore 1.1.26 · web-utils 0.6.10 · zip 1.7.4 · Opus 1.5.2 · AAudio API 29 | `quest/xc-core`, `quest/xc-voice`, `quest/xc-multiplayer` |
 | **1.45.3** | Meta Quest | 📋 planned (Phase 14, latest moddable version) | Scotland2 (1.45.3) | `quest/.../game/v1_45_3` (planned) |
 
 Verified on 2026-11-25 via the BeatMods API:

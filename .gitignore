@@ -15,6 +15,7 @@ __pycache__/
 .DS_Store
 
 # Quest C++ / QPM / CMake build artifacts
+quest/_deps/
 quest/**/build/
 quest/**/build-*/
 quest/**/extern/

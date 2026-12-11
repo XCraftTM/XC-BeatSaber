@@ -8,6 +8,7 @@
 #include "xc/core/config.hpp"
 #include "xc/core/main_thread_queue.hpp"
 #include "xc/core/module.hpp"
+#include "xc/core/room_context.hpp"
 
 namespace xc::core {
 
@@ -26,6 +27,8 @@ public:
     std::vector<ModuleSnapshot> moduleSnapshots() const noexcept;
 
     MainThreadQueue& mainThread() noexcept { return mainThread_; }
+    RoomContext& roomContext() noexcept { return roomContext_; }
+    const std::string& configDirectory() const noexcept { return configDir_; }
 
     /// Schedules a callback on the Unity main thread (backed by BSML::MainThreadScheduler on Quest).
     void postToMainThread(std::function<void()> fn) noexcept;
@@ -38,9 +41,11 @@ private:
 
     mutable std::mutex configMutex_;
     std::string configPath_;
+    std::string configDir_;
     CoreConfig config_;
     ModuleRegistry modules_;
     MainThreadQueue mainThread_;
+    RoomContext roomContext_;
 
     mutable std::mutex dispatcherMutex_;
     std::function<void(std::function<void()>)> dispatcher_;

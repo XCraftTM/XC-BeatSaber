@@ -18,6 +18,15 @@ if [[ ! -d extern/includes/bs-cordl ]]; then
     qpm restore
 fi
 
+OPUS_DIR="$SCRIPT_DIR/../_deps/opus-1.5.2"
+if [[ ! -f "$OPUS_DIR/CMakeLists.txt" ]]; then
+    echo "Fetching Opus 1.5.2 source into quest/_deps/..."
+    mkdir -p "$SCRIPT_DIR/../_deps"
+    curl -fsSL https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz -o /tmp/opus-1.5.2.tar.gz
+    tar -xzf /tmp/opus-1.5.2.tar.gz -C "$SCRIPT_DIR/../_deps/"
+    rm -f /tmp/opus-1.5.2.tar.gz
+fi
+
 # Cap parallel compile jobs to protect homelab RAM/CPU.
 JOBS="${XC_BUILD_JOBS:-4}"
 
