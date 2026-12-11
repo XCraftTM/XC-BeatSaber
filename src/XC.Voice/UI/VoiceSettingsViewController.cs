@@ -338,12 +338,14 @@ namespace XC.Voice.UI
             base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
             FixScrollContentPadding();
             RefreshDeviceList();
+            _session.IsHudPreviewActive = true;
             _session.Changed += OnSessionChanged;
             RefreshBindings();
         }
 
         protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
         {
+            _session.IsHudPreviewActive = false;
             _session.Changed -= OnSessionChanged;
             base.DidDeactivate(removedFromHierarchy, screenSystemDisabling);
         }

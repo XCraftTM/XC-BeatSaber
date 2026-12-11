@@ -14,8 +14,8 @@ namespace XC.Voice.Config
         public const float MinVadThreshold = 0f;
         public const float MaxVadThreshold = 0.1f;
         public const float DefaultHudOpacity = 0.75f;
-        public const float DefaultHudOffsetCamX = 0.30f;
-        public const float DefaultHudOffsetCamY = 0.40f;
+        public const float DefaultHudOffsetCamX = 0.78f;
+        public const float DefaultHudOffsetCamY = 0.24f;
         public const float DefaultHudOffsetCamZ = 0.50f;
 
         /// <summary>Operating mode (standalone LobbyCode, MultiplayerOnly, or AutoSwitch).</summary>

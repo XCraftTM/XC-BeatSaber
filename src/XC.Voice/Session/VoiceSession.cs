@@ -97,6 +97,9 @@ namespace XC.Voice.Session
 
         public bool IsPushToTalkHeld { get; private set; }
 
+        /// <summary>True while Voice Settings are open so the HUD icon previews live while adjusting offsets.</summary>
+        public bool IsHudPreviewActive { get; set; }
+
         /// <summary>True when outgoing microphone audio is currently blocked (muted or Push-to-Talk not held).</summary>
         public bool IsEffectivelyMuted =>
             IsMuted || (Config.ActivationMode == VoiceActivationMode.Hold && !IsPushToTalkHeld);

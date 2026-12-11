@@ -51,8 +51,8 @@ JSON-Config unter `UserData/XC/XC.Voice.json`:
 | `StartMuted` | `bool` | `false` | Gemutet starten |
 | `ShowHudIndicator` | `bool` | `true` | Kamera-gekoppeltes Helm-Overlay-Mikrofon-Icon im Sichtfeld (Menü & Gameplay) |
 | `HudOpacity` | `float` | `0.75` | Maximale Deckkraft des Mikrofon-HUD-Icons (0.0–1.0) |
-| `HudOffsetCamX` | `float` | `0.30` | Horizontale Visier-Position im Viewport (0.05 links bis 0.95 rechts) |
-| `HudOffsetCamY` | `float` | `0.40` | Vertikale Visier-Position im Viewport (0.05 unten bis 0.95 oben) |
+| `HudOffsetCamX` | `float` | `0.78` | Horizontale Visier-Position im Viewport (0.05 links bis 0.95 rechts; Standard unten rechts) |
+| `HudOffsetCamY` | `float` | `0.24` | Vertikale Visier-Position im Viewport (0.05 unten bis 0.95 oben; Standard unten rechts) |
 | `HudOffsetCamZ` | `float` | `0.50` | Abstand vor der Kamera in Metern (0.30–1.20) |
 | `ActivationMode` | `VoiceActivationMode` | `VoiceActivity` | `VoiceActivity` (Noise Gate), `Hold` (Push-to-Talk) oder `Toggle` (Mute/Unmute per Tastendruck) |
 | `Keybind` | `VoiceKeybind` | `PrimaryButton` | VR-Controller-Taste (`PrimaryButton`, `SecondaryButton`, `Trigger`, `StickPress`, `KeyboardV`; Desktop-`V` funktioniert immer) |

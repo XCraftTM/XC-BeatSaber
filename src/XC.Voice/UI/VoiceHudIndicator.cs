@@ -1,9 +1,6 @@
 #nullable enable
 using System.Linq;
-using System.Text;
-using BeatSaberMarkupLanguage;
 using HMUI;
-using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using XC.Core.Api;
@@ -15,21 +12,18 @@ namespace XC.Voice.UI
 {
     /// <summary>
     /// Head-locked helmet-visor microphone HUD icon modeled after BeatSaberMultiplayerChat's HudVoiceIndicator.
-    /// Follows <see cref="Camera.main"/> at configurable viewport coordinates (X, Y, Z) with smooth color/opacity
-    /// transitions between active (green MicOn) and muted / PTT-idle (red MicOff), plus subtle speaker names when
-    /// remote peers talk. Pure non-interactive HUD — never a floating menu or raycast blocker.
+    /// Follows <see cref="Camera.main"/> at configurable viewport coordinates (default bottom-right) with smooth
+    /// color/opacity transitions between active (green MicOn) and muted / PTT-idle (red MicOff).
+    /// Pure non-interactive icon — never a floating menu or raycast blocker.
     /// </summary>
     internal sealed class VoiceHudIndicator : XcModuleBehaviour<VoiceModule>, ITickable
     {
         private const float IconWorldScale = 0.0005f;
         private const float TransitionSpeed = 10f;
-        private const float SpeakerRefreshIntervalSec = 0.15f;
-        private const int MaxDisplayedSpeakers = 3;
-        private const int MaxPeerNameChars = 16;
 
-        private static readonly Quaternion BaseRotation = Quaternion.Euler(15f, -15f, 0f);
+        // Angled gently inward from the bottom-right corner toward the player's eyes.
+        private static readonly Quaternion BaseRotation = Quaternion.Euler(12f, 15f, 0f);
         private static readonly Color ColorActive = new Color(46f / 255f, 204f / 255f, 113f / 255f, 1f);
-        private static readonly Color ColorIdleOpen = new Color(46f / 255f, 204f / 255f, 113f / 255f, 1f);
         private static readonly Color ColorMuted = new Color(231f / 255f, 76f / 255f, 60f / 255f, 1f);
 
         private readonly VoiceSession _session;
@@ -37,9 +31,7 @@ namespace XC.Voice.UI
         private GameObject? _root;
         private CanvasGroup? _canvasGroup;
         private Image? _iconImage;
-        private TextMeshProUGUI? _speakersText;
         private Camera? _mainCamera;
-        private float _nextSpeakerRefresh;
 
         public VoiceHudIndicator(IXcModuleState<VoiceModule> state, VoiceSession session)
             : base(state)
@@ -54,7 +46,8 @@ namespace XC.Voice.UI
                 return;
             }
 
-            bool shouldShow = _session.Config.ShowHudIndicator && _session.Status == VoiceConnectionStatus.Connected;
+            bool shouldShow = _session.Config.ShowHudIndicator
+                && (_session.Status == VoiceConnectionStatus.Connected || _session.IsHudPreviewActive);
             if (!shouldShow)
             {
                 if (_root != null)
@@ -72,12 +65,10 @@ namespace XC.Voice.UI
 
             UpdateTransform();
             UpdateVisualState();
-            UpdateSpeakersIfDue();
         }
 
         protected override void OnModuleEnabled()
         {
-            _nextSpeakerRefresh = 0f;
         }
 
         protected override void OnModuleDisabled() => DestroyHud();
@@ -106,7 +97,6 @@ namespace XC.Voice.UI
 
             Material? noGlow = Resources.FindObjectsOfTypeAll<Material>().FirstOrDefault(m => m != null && m.name == "UINoGlow");
 
-            // Microphone icon (same scale & geometry as BeatSaberMultiplayerChat's HudVoiceIndicator).
             var iconObj = new GameObject("MicIcon");
             iconObj.layer = 5;
             iconObj.transform.SetParent(_root.transform, false);
@@ -125,18 +115,8 @@ namespace XC.Voice.UI
             _iconImage.sprite = VoiceSprites.MicOff ?? VoiceSprites.MicOn;
             _iconImage.color = ColorMuted;
 
-            // Subtle speaker name label directly beneath the mic icon (empty when nobody else speaks).
-            _speakersText = BeatSaberUI.CreateText((RectTransform)_root.transform, string.Empty, new Vector2(0f, -72f), new Vector2(360f, 90f));
-            _speakersText.fontSize = 26f;
-            _speakersText.alignment = TextAlignmentOptions.Top;
-            _speakersText.richText = true;
-            _speakersText.enableWordWrapping = false;
-            _speakersText.overflowMode = TextOverflowModes.Ellipsis;
-            _speakersText.raycastTarget = false;
-
             _root.transform.localScale = new Vector3(IconWorldScale, IconWorldScale, IconWorldScale);
             _mainCamera = Camera.main;
-            _nextSpeakerRefresh = 0f;
         }
 
         private void UpdateTransform()
@@ -175,23 +155,20 @@ namespace XC.Voice.UI
 
             if (_session.IsEffectivelyMuted)
             {
-                // Muted or Push-to-Talk idle: red MicOff at half opacity (exact BeatSaberMultiplayerChat cue).
                 targetOpacity = maxOpacity * 0.5f;
                 targetColor = ColorMuted;
                 targetSprite = VoiceSprites.MicOff;
             }
             else if (_session.IsLocalSpeaking)
             {
-                // Actively transmitting voice: bright green MicOn at full configured opacity.
                 targetOpacity = maxOpacity;
                 targetColor = ColorActive;
                 targetSprite = VoiceSprites.MicOn;
             }
             else
             {
-                // Unmuted & listening (VoiceActivity / Toggle open): green MicOn slightly softer.
                 targetOpacity = maxOpacity * 0.75f;
-                targetColor = ColorIdleOpen;
+                targetColor = ColorActive;
                 targetSprite = VoiceSprites.MicOn;
             }
 
@@ -203,17 +180,6 @@ namespace XC.Voice.UI
             {
                 _iconImage.sprite = targetSprite;
             }
-        }
-
-        private void UpdateSpeakersIfDue()
-        {
-            if (_speakersText == null || Time.unscaledTime < _nextSpeakerRefresh)
-            {
-                return;
-            }
-
-            _nextSpeakerRefresh = Time.unscaledTime + SpeakerRefreshIntervalSec;
-            _speakersText.text = BuildSpeakersText();
         }
 
         private void FadeOutOrDestroy()
@@ -239,49 +205,7 @@ namespace XC.Voice.UI
 
             _canvasGroup = null;
             _iconImage = null;
-            _speakersText = null;
             _mainCamera = null;
-        }
-
-        private string BuildSpeakersText()
-        {
-            var sb = new StringBuilder();
-            int shown = 0;
-            int hidden = 0;
-            for (int i = 0; i < _session.Peers.Count; i++)
-            {
-                VoicePeerState peer = _session.Peers[i];
-                if (peer.PeerId == _session.LocalPeerId || !_session.IsPeerSpeaking(peer.PeerId))
-                {
-                    continue;
-                }
-
-                if (shown < MaxDisplayedSpeakers)
-                {
-                    if (shown > 0)
-                    {
-                        sb.Append('\n');
-                    }
-
-                    string name = peer.DisplayName.Length <= MaxPeerNameChars
-                        ? peer.DisplayName
-                        : peer.DisplayName.Substring(0, MaxPeerNameChars - 1) + "...";
-                    sb.Append("<color=#7CFC8A>></color> ");
-                    sb.Append(VoiceTextSanitizer.EscapeRichText(name));
-                    shown++;
-                }
-                else
-                {
-                    hidden++;
-                }
-            }
-
-            if (hidden > 0)
-            {
-                sb.Append($"\n<color=#9AA5AD>+{hidden} more</color>");
-            }
-
-            return sb.ToString();
         }
     }
 }
