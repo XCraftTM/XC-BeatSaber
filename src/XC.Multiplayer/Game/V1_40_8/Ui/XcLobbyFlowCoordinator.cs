@@ -250,12 +250,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 {
                     ScreenModeData? defaultData = FieldAccessor<ScreenModeController, ScreenModeData>.Get(_screenModeController, "_defaultModeData");
                     ScreenModeData vanilla = vanillaMode.data;
-                    // Lower the lobby UI gently (-0.42 m, +10 deg tilt) so players stand clearly visible
-                    // above the menus without pushing the screens all the way down to the floor.
+                    // Subtle lowering (-0.18 m, +4 deg tilt) so players are easier to see while keeping
+                    // the bottom of all three screens and the right Lobby|Global tab bar well above the floor.
                     _lobbyScreenMode = defaultData != null
                         ? new ScreenModeData(
-                            defaultData.position + new UnityEngine.Vector3(0f, -0.42f, 0.08f),
-                            defaultData.rotation + new UnityEngine.Vector3(10f, 0f, 0f),
+                            defaultData.position + new UnityEngine.Vector3(0f, -0.18f, 0.05f),
+                            defaultData.rotation + new UnityEngine.Vector3(4f, 0f, 0f),
                             defaultData.scale,
                             defaultData.radius,
                             false,

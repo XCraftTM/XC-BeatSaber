@@ -16,7 +16,7 @@ namespace XC.Multiplayer.UI
     /// </summary>
     internal sealed class LobbyRightTabBar : ITickable
     {
-        private static readonly Vector2 OffsetFromBottom = new Vector2(0f, 3f);
+        private static readonly Vector2 OffsetFromBottom = new Vector2(0f, -2f);
         private static readonly Vector2 BarSize = new Vector2(54f, 7f);
 
         private readonly MultiplayerSession _session;
