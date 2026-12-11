@@ -59,6 +59,8 @@ add_library(
     ${SOURCE_DIR}/quest/web_utils_http.cpp
     ${SOURCE_DIR}/quest/voice_bridge.cpp
     ${SOURCE_DIR}/quest/multiplayer_bridge.cpp
+    ${SOURCE_DIR}/quest/ui/xc_hub_and_settings.cpp
+    ${SOURCE_DIR}/quest/ui/xc_multiplayer_views.cpp
 )
 
 target_compile_options(${COMPILE_ID} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${XC_CXX_FLAGS}>)

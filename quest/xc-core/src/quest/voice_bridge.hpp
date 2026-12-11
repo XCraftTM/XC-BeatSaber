@@ -2,13 +2,14 @@
 
 #include <string>
 
-#include "HMUI/ViewController.hpp"
+#include "xc/voice/voice_config.hpp"
+#include "xc/voice/voice_session.hpp"
 
 namespace xc::quest {
 
-/// Quest 1.40.8 Unity/BSML bridge for XC.Voice (strictly voice-only, zero game hooks).
+/// Quest 1.40.8 Unity bridge for XC.Voice (strictly voice-only, zero game hooks).
 /// Owns VoiceSession, OVRInput PTT/Toggle polling, RECORD_AUDIO permission request,
-/// camera-locked Visor Mic HUD, and BSML Voice Settings UI.
+/// and camera-locked Visor Mic HUD. UI is rendered by XC::Quest::UI BSML ViewControllers.
 class VoiceBridge {
 public:
     static VoiceBridge& instance() noexcept;
@@ -25,14 +26,25 @@ public:
     /// Clears all Unity SafePtrUnity handles (called on BSML::Events::onGameDidRestart).
     void onGameDidRestart() noexcept;
 
-    /// Populates a BSML ViewController with full XC.Voice settings & live status.
-    void onSettingsViewActivated(HMUI::ViewController* self, bool firstActivation) noexcept;
-
     /// Short live status text for XC Hub.
     std::string statusSummary() const noexcept;
 
     /// Updates local user identity once Oculus/Beat Saber UserInfo resolves.
     void setLocalUser(const std::string& userId, const std::string& userName) noexcept;
+
+    /// Synchronizes serverUrl across Voice config and running VoiceSession.
+    void updateServerUrl(const std::string& serverUrl) noexcept;
+
+    // --- UI Data & Action API ---
+    xc::voice::VoiceConfig configSnapshot() const noexcept;
+    xc::voice::VoiceStatusSnapshot statusSnapshot() const noexcept;
+    void saveConfig(const xc::voice::VoiceConfig& cfg) noexcept;
+    void setMuted(bool muted) noexcept;
+    void toggleMute() noexcept;
+    void reconnect() noexcept;
+    void requestMicPermission() noexcept;
+    bool hasMicPermission() const noexcept;
+    bool isEnabled() const noexcept;
 
 private:
     VoiceBridge() = default;
@@ -40,8 +52,6 @@ private:
     void pollControllerInput() noexcept;
     void updateVisorHud() noexcept;
     void destroyVisorHud() noexcept;
-    void refreshSettingsUi() noexcept;
-    void requestMicPermission() noexcept;
 };
 
 }  // namespace xc::quest

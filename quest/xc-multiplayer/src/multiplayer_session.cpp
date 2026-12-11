@@ -361,15 +361,24 @@ bool MultiplayerSession::setReady(bool ready) noexcept {
 }
 
 bool MultiplayerSession::setMapAvailability(xc::protocol::MapAvailability availability) noexcept {
-    localMapAvailability_ = availability;
     bool localReady = false;
+    xc::protocol::MapAvailability serverAvail = xc::protocol::MapAvailability::Unknown;
     if (const auto* lp = state_.localPlayer()) {
         localReady = lp->isReady;
+        serverAvail = lp->mapAvailability;
     }
     bool keepReady = localReady &&
         (availability == xc::protocol::MapAvailability::Ready ||
          (state_.kind == xc::protocol::RoomKind::QuickPlay &&
           availability != xc::protocol::MapAvailability::Unavailable));
+
+    if (localMapAvailability_ == availability &&
+        (serverAvail == availability || serverAvail == xc::protocol::MapAvailability::Unknown) &&
+        localReady == keepReady) {
+        return true;
+    }
+
+    localMapAvailability_ = availability;
     xc::protocol::SetPlayerStatePacket pkt;
     pkt.isReady = keepReady;
     pkt.mapAvailability = availability;

@@ -1,14 +1,10 @@
 #include "quest/voice_bridge.hpp"
 
 #include <algorithm>
-#include <array>
-#include <chrono>
 #include <cmath>
 #include <exception>
 #include <memory>
 #include <string>
-#include <string_view>
-#include <vector>
 
 #include "GlobalNamespace/OVRInput.hpp"
 #include "TMPro/TextAlignmentOptions.hpp"
@@ -19,18 +15,13 @@
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/Object.hpp"
 #include "UnityEngine/Quaternion.hpp"
-#include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/Transform.hpp"
 #include "UnityEngine/Vector3.hpp"
 #include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
-#include "bsml/shared/BSML-Lite.hpp"
-#include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "paper2_scotland2/shared/logger.hpp"
 
 #include "xc/core/module.hpp"
 #include "xc/core/runtime.hpp"
-#include "xc/voice/voice_config.hpp"
-#include "xc/voice/voice_session.hpp"
 
 namespace xc::quest {
 namespace {
@@ -42,13 +33,8 @@ std::string gConfigPath;
 bool gBooted = false;
 bool gModuleEnabled = false;
 bool gPrevTogglePressed = false;
-std::chrono::steady_clock::time_point gLastUiRefresh{};
 
 // Main-thread-only Unity references (ALWAYS check isAlive(), reset onGameDidRestart!).
-SafePtrUnity<HMUI::CurvedTextMeshPro> gStatusLabel;
-SafePtrUnity<HMUI::CurvedTextMeshPro> gPeersLabel;
-SafePtrUnity<UnityEngine::UI::Button> gMuteButton;
-
 SafePtrUnity<UnityEngine::GameObject> gHudRoot;
 SafePtrUnity<TMPro::TextMeshPro> gHudText;
 SafePtrUnity<UnityEngine::Camera> gHudCamera;
@@ -187,6 +173,58 @@ void VoiceBridge::setLocalUser(const std::string& userId, const std::string& use
     }
 }
 
+void VoiceBridge::updateServerUrl(const std::string& serverUrl) noexcept {
+    try {
+        if (!gSession || serverUrl.empty()) return;
+        auto cfg = gSession->configSnapshot();
+        if (cfg.serverUrl == serverUrl) return;
+        cfg.serverUrl = serverUrl;
+        saveCurrentConfig(cfg);
+    } catch (...) {
+    }
+}
+
+xc::voice::VoiceConfig VoiceBridge::configSnapshot() const noexcept {
+    if (!gSession) return xc::voice::VoiceConfig{};
+    return gSession->configSnapshot();
+}
+
+xc::voice::VoiceStatusSnapshot VoiceBridge::statusSnapshot() const noexcept {
+    if (!gSession) return xc::voice::VoiceStatusSnapshot{};
+    return gSession->statusSnapshot();
+}
+
+void VoiceBridge::saveConfig(const xc::voice::VoiceConfig& cfg) noexcept {
+    saveCurrentConfig(cfg);
+}
+
+void VoiceBridge::setMuted(bool muted) noexcept {
+    if (gSession) gSession->setMuted(muted);
+}
+
+void VoiceBridge::toggleMute() noexcept {
+    if (gSession) gSession->toggleMute();
+}
+
+void VoiceBridge::reconnect() noexcept {
+    if (gSession && gModuleEnabled) {
+        gSession->stop();
+        gSession->start();
+    }
+}
+
+bool VoiceBridge::hasMicPermission() const noexcept {
+    try {
+        return UnityEngine::Android::Permission::HasUserAuthorizedPermission("android.permission.RECORD_AUDIO");
+    } catch (...) {
+        return false;
+    }
+}
+
+bool VoiceBridge::isEnabled() const noexcept {
+    return gModuleEnabled;
+}
+
 void VoiceBridge::tickMainThread() noexcept {
     try {
         if (!gSession || !gModuleEnabled) {
@@ -195,12 +233,6 @@ void VoiceBridge::tickMainThread() noexcept {
         }
         pollControllerInput();
         updateVisorHud();
-
-        auto now = std::chrono::steady_clock::now();
-        if (now - gLastUiRefresh >= std::chrono::milliseconds(250)) {
-            gLastUiRefresh = now;
-            refreshSettingsUi();
-        }
     } catch (const std::exception& e) {
         VLog.error("XC.Voice tickMainThread exception: {}", e.what());
     } catch (...) {
@@ -209,9 +241,6 @@ void VoiceBridge::tickMainThread() noexcept {
 
 void VoiceBridge::onGameDidRestart() noexcept {
     try {
-        gStatusLabel = nullptr;
-        gPeersLabel = nullptr;
-        gMuteButton = nullptr;
         gHudRoot = nullptr;
         gHudText = nullptr;
         gHudCamera = nullptr;
@@ -300,7 +329,7 @@ void VoiceBridge::updateVisorHud() noexcept {
 
     gHudRoot->get_transform()->set_localPosition(UnityEngine::Vector3(x, y, z));
     gHudRoot->get_transform()->set_localRotation(UnityEngine::Quaternion::get_identity());
-    float scale = snap.isTransmitting ? 1.15f : 1.0f;
+    float scale = snap.isTransmitting ? 1.18f : 1.0f;
     gHudRoot->get_transform()->set_localScale(UnityEngine::Vector3(scale, scale, scale));
 
     std::string label;
@@ -313,7 +342,7 @@ void VoiceBridge::updateVisorHud() noexcept {
         color = UnityEngine::Color(0.95f, 0.25f, 0.25f, cfg.hudOpacity);
     } else if (snap.isTransmitting) {
         label = "[MIC LIVE]";
-        color = UnityEngine::Color(0.20f, 1.0f, 0.55f, std::min(1.0f, cfg.hudOpacity + 0.25f));
+        color = UnityEngine::Color(0.25f, 1.0f, 0.60f, std::min(1.0f, cfg.hudOpacity + 0.30f));
     } else {
         label = "[MIC]";
         color = UnityEngine::Color(0.30f, 0.85f, 0.65f, cfg.hudOpacity * 0.75f);
@@ -362,154 +391,7 @@ std::string VoiceBridge::statusSummary() const noexcept {
         return s;
     }
     if (!snap.lastError.empty()) return "Voice: " + snap.lastError;
-    return snap.connected ? "Connected (joining channel...)" : "Idle (set Lobby Code or join MP)";
-}
-
-void VoiceBridge::refreshSettingsUi() noexcept {
-    if (gStatusLabel.isAlive()) {
-        gStatusLabel->set_text(statusSummary());
-    }
-    if (gSession && gPeersLabel.isAlive()) {
-        auto snap = gSession->statusSnapshot();
-        if (snap.peers.empty()) {
-            gPeersLabel->set_text("Peers: none in channel");
-        } else {
-            std::string p = "Peers: ";
-            for (std::size_t i = 0; i < snap.peers.size(); ++i) {
-                if (i > 0) p += ", ";
-                p += snap.peers[i].displayName;
-                if (snap.peers[i].isMuted) p += " [M]";
-                else if (snap.peers[i].isSpeaking) p += " *";
-            }
-            gPeersLabel->set_text(p);
-        }
-    }
-    if (gSession && gMuteButton.isAlive()) {
-        auto snap = gSession->statusSnapshot();
-        BSML::Lite::SetButtonText(gMuteButton.ptr(), snap.isMuted ? "Unmute Mic" : "Mute Mic");
-    }
-}
-
-void VoiceBridge::onSettingsViewActivated(HMUI::ViewController* self, bool firstActivation) noexcept {
-    try {
-        if (!self || !gSession) return;
-        if (!firstActivation) {
-            refreshSettingsUi();
-            return;
-        }
-
-        auto* scroll = BSML::Lite::CreateScrollableSettingsContainer(self->get_transform());
-        auto parent = scroll->get_transform();
-        auto cfg = gSession->configSnapshot();
-
-        BSML::Lite::CreateText(parent, "XC Voice Chat (Opus + AAudio)", 5.0f);
-        gStatusLabel = BSML::Lite::CreateText(parent, statusSummary(), 3.4f);
-        gPeersLabel = BSML::Lite::CreateText(parent, "Peers: -", 3.1f);
-
-        auto* btnRow = BSML::Lite::CreateHorizontalLayoutGroup(parent);
-        btnRow->set_spacing(2.0f);
-        gMuteButton = BSML::Lite::CreateUIButton(btnRow->get_transform(), "Mute Mic", []() {
-            if (gSession) gSession->toggleMute();
-            VoiceBridge::instance().refreshSettingsUi();
-        });
-        BSML::Lite::CreateUIButton(btnRow->get_transform(), "Grant Mic", []() {
-            VoiceBridge::instance().requestMicPermission();
-        });
-        BSML::Lite::CreateUIButton(btnRow->get_transform(), "Reconnect", []() {
-            if (gSession && gModuleEnabled) {
-                gSession->stop();
-                gSession->start();
-            }
-        });
-
-        static std::array<std::string_view, 3> kModes = {"LobbyCode", "MultiplayerOnly", "AutoSwitch"};
-        BSML::Lite::CreateDropdown(parent, "Voice Mode", xc::voice::toString(cfg.mode), kModes, [](StringW val) {
-            auto c = gSession->configSnapshot();
-            xc::voice::VoiceMode m = c.mode;
-            if (xc::voice::parseVoiceMode(static_cast<std::string>(val), m)) {
-                c.mode = m;
-                saveCurrentConfig(c);
-            }
-        });
-
-        BSML::Lite::CreateStringSetting(parent, "Lobby Code (4-32 chars)", cfg.channelCode, [](StringW val) {
-            auto c = gSession->configSnapshot();
-            c.channelCode = static_cast<std::string>(val);
-            saveCurrentConfig(c);
-        });
-
-        static std::array<std::string_view, 3> kActModes = {"VoiceActivity", "Hold", "Toggle"};
-        BSML::Lite::CreateDropdown(parent, "Activation Mode", xc::voice::toString(cfg.activationMode), kActModes, [](StringW val) {
-            auto c = gSession->configSnapshot();
-            xc::voice::VoiceActivationMode am = c.activationMode;
-            if (xc::voice::parseVoiceActivationMode(static_cast<std::string>(val), am)) {
-                c.activationMode = am;
-                saveCurrentConfig(c);
-            }
-        });
-
-        static std::array<std::string_view, 4> kKeys = {"PrimaryButton", "SecondaryButton", "Trigger", "StickPress"};
-        BSML::Lite::CreateDropdown(parent, "Controller Button", xc::voice::toString(cfg.keybind), kKeys, [](StringW val) {
-            auto c = gSession->configSnapshot();
-            xc::voice::VoiceKeybind kb = c.keybind;
-            if (xc::voice::parseVoiceKeybind(static_cast<std::string>(val), kb)) {
-                c.keybind = kb;
-                saveCurrentConfig(c);
-            }
-        });
-
-        static std::array<std::string_view, 3> kHands = {"Either", "Left", "Right"};
-        BSML::Lite::CreateDropdown(parent, "Controller Hand", xc::voice::toString(cfg.keybindController), kHands, [](StringW val) {
-            auto c = gSession->configSnapshot();
-            xc::voice::VoiceKeybindController hc = c.keybindController;
-            if (xc::voice::parseVoiceKeybindController(static_cast<std::string>(val), hc)) {
-                c.keybindController = hc;
-                saveCurrentConfig(c);
-            }
-        });
-
-        BSML::Lite::CreateSliderSetting(parent, "Master Volume", 0.05f, cfg.masterVolume, 0.0f, 2.0f, 0.2f, [](float v) {
-            auto c = gSession->configSnapshot();
-            c.masterVolume = v;
-            saveCurrentConfig(c);
-        });
-
-        BSML::Lite::CreateSliderSetting(parent, "Mic Gain", 0.1f, cfg.micGain, 0.2f, 3.0f, 0.2f, [](float v) {
-            auto c = gSession->configSnapshot();
-            c.micGain = v;
-            saveCurrentConfig(c);
-        });
-
-        BSML::Lite::CreateSliderSetting(parent, "VAD Threshold", 0.005f, cfg.vadThreshold, 0.0f, 0.1f, 0.2f, [](float v) {
-            auto c = gSession->configSnapshot();
-            c.vadThreshold = v;
-            saveCurrentConfig(c);
-        });
-
-        BSML::Lite::CreateToggle(parent, "Start Muted", cfg.startMuted, [](bool v) {
-            auto c = gSession->configSnapshot();
-            c.startMuted = v;
-            saveCurrentConfig(c);
-        });
-
-        BSML::Lite::CreateToggle(parent, "Show Visor HUD", cfg.showHudIndicator, [](bool v) {
-            auto c = gSession->configSnapshot();
-            c.showHudIndicator = v;
-            saveCurrentConfig(c);
-        });
-
-        BSML::Lite::CreateSliderSetting(parent, "HUD Opacity", 0.05f, cfg.hudOpacity, 0.1f, 1.0f, 0.2f, [](float v) {
-            auto c = gSession->configSnapshot();
-            c.hudOpacity = v;
-            saveCurrentConfig(c);
-        });
-
-        refreshSettingsUi();
-    } catch (const std::exception& e) {
-        VLog.error("Voice settings DidActivate exception: {}", e.what());
-    } catch (...) {
-        VLog.error("Voice settings DidActivate unknown exception");
-    }
+    return snap.connected ? "Connected (joining channel...)" : "Idle (Lobby Code or MP room)";
 }
 
 }  // namespace xc::quest

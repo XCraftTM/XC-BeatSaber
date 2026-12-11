@@ -725,6 +725,17 @@ void testLiveE2EAgainstProductionServer() {
         CHECK(hostResults.results[1].score == 98765, "2nd place score matches");
     }
 
+    // 7b. Regression check: repeated setMapAvailability(Ready) is idempotent & never triggers RateLimited
+    for (int i = 0; i < 200; ++i) {
+        host.setMapAvailability(MapAvailability::Ready);
+    }
+    for (int i = 0; i < 25; ++i) {
+        pumpBoth();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(host.snapshot().lastError.find("RateLimited") == std::string::npos,
+          "repeated setMapAvailability(Ready) does not trigger RateLimited");
+
     // 8. Cleanly leave and verify RoomContext cleared
     guest.leaveRoom();
     host.leaveRoom();

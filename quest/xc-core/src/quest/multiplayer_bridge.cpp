@@ -1,7 +1,6 @@
 #include "quest/multiplayer_bridge.hpp"
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <cctype>
 #include <chrono>
@@ -9,7 +8,6 @@
 #include <exception>
 #include <filesystem>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -41,7 +39,6 @@
 #include "GlobalNamespace/RecordingToolManager.hpp"
 #include "GlobalNamespace/ScoreController.hpp"
 #include "GlobalNamespace/StandardLevelScenesTransitionSetupDataSO.hpp"
-#include "System/Action.hpp"
 #include "System/Action_1.hpp"
 #include "System/Action_2.hpp"
 #include "System/Nullable_1.hpp"
@@ -58,7 +55,6 @@
 #include "UnityEngine/Vector3.hpp"
 #include "Zenject/DiContainer.hpp"
 #include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
-#include "bsml/shared/BSML-Lite.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "bsml/shared/Helpers/getters.hpp"
 #include "custom-types/shared/delegate.hpp"
@@ -68,8 +64,6 @@
 #include "quest/web_utils_http.hpp"
 #include "xc/core/module.hpp"
 #include "xc/core/runtime.hpp"
-#include "xc/multiplayer/multiplayer_config.hpp"
-#include "xc/multiplayer/multiplayer_session.hpp"
 #include "xc/multiplayer/zip_extractor.hpp"
 
 namespace xc::quest {
@@ -82,28 +76,13 @@ std::string gMpConfigPath;
 bool gMpBooted = false;
 bool gMpEnabled = true;
 
-// UI state (main-thread only).
-SafePtrUnity<HMUI::ViewController> gMpViewController;
-SafePtrUnity<UnityEngine::GameObject> gMpContentRoot;
-SafePtrUnity<HMUI::CurvedTextMeshPro> gMpHeaderText;
-SafePtrUnity<HMUI::CurvedTextMeshPro> gMpSongText;
-SafePtrUnity<HMUI::CurvedTextMeshPro> gMpPlayersText;
-SafePtrUnity<HMUI::CurvedTextMeshPro> gMpResultsText;
-SafePtrUnity<HMUI::CurvedTextMeshPro> gMpNoticeText;
-SafePtrUnity<UnityEngine::UI::Button> gMpReadyButton;
-
-SafePtrUnity<BSML::ModalView> gActiveModal;
-
-std::string gJoinCodeInput;
-std::string gSongSearchQuery;
 std::string gUiNotice;
-bool gUiNeedsRebuild = false;
-bool gLastUiInRoom = false;
-xc::protocol::RoomPhase gLastUiPhase = xc::protocol::RoomPhase::Lobby;
-std::chrono::steady_clock::time_point gLastUiRefresh{};
+std::function<void()> gUiChangedCb;
 
-// Map download worker state.
+// Map availability / download worker state (guarded against redundant packet spam!).
 std::string gLastCheckedLevelId;
+std::string gLastReportedLevelId;
+xc::protocol::MapAvailability gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
 std::string gActiveDownloadHash;
 std::atomic<bool> gDownloadCancel{false};
 std::atomic<bool> gDownloadInFlight{false};
@@ -215,6 +194,7 @@ GlobalNamespace::BeatmapDifficulty toBeatmapDifficulty(xc::protocol::Difficulty 
 
 GlobalNamespace::BeatmapLevel* findBeatmapLevel(const std::string& levelId) noexcept {
     try {
+        if (levelId.empty()) return nullptr;
         if (auto* custom = SongCore::API::Loading::GetLevelByLevelID(levelId)) {
             return custom;
         }
@@ -285,17 +265,6 @@ void destroyObjectSafe(SafePtrUnity<UnityEngine::GameObject>& obj) noexcept {
     }
 }
 
-void closeActiveModal() noexcept {
-    try {
-        if (gActiveModal.isAlive()) {
-            gActiveModal->Hide();
-            UnityEngine::Object::Destroy(gActiveModal->get_gameObject());
-        }
-        gActiveModal = nullptr;
-    } catch (...) {
-    }
-}
-
 UnityEngine::GameObject* createColoredPrimitive(UnityEngine::PrimitiveType type,
                                                 UnityEngine::Transform* parent,
                                                 UnityEngine::Vector3 localScale,
@@ -317,13 +286,6 @@ UnityEngine::GameObject* createColoredPrimitive(UnityEngine::PrimitiveType type,
     } catch (...) {
         return nullptr;
     }
-}
-
-std::string toLowerCopy(std::string s) {
-    for (char& c : s) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return s;
 }
 
 }  // namespace
@@ -376,9 +338,7 @@ void MultiplayerBridge::registerModule(const std::string& configDir) noexcept {
         cbs.onError = [](const std::string& err) {
             MLog.warn("MultiplayerSession error: {}", err);
             gUiNotice = "Error: " + err;
-            if (!gInGameplay) {
-                MultiplayerBridge::instance().refreshDynamicLabels();
-            }
+            MultiplayerBridge::instance().notifyUiChanged();
         };
         gMpSession->setCallbacks(std::move(cbs));
 
@@ -410,6 +370,7 @@ void MultiplayerBridge::setLocalUser(const std::string& userId, const std::strin
         id.platform = xc::protocol::Platform::Oculus;
         id.modVersion = VERSION;
         gMpSession->setIdentity(std::move(id));
+        notifyUiChanged();
     } catch (...) {
     }
 }
@@ -427,7 +388,205 @@ std::string MultiplayerBridge::statusSummary() const noexcept {
         snap.connectionState == xc::multiplayer::ConnectionState::Handshaking) {
         return "Connecting...";
     }
-    return "Ready (" + gMpSession->config().serverUrl + ")";
+    return "Ready · " + gMpSession->config().serverUrl;
+}
+
+xc::multiplayer::RoomSnapshot MultiplayerBridge::roomSnapshot() const noexcept {
+    if (!gMpSession) return xc::multiplayer::RoomSnapshot{};
+    return gMpSession->snapshot();
+}
+
+xc::multiplayer::MultiplayerConfig MultiplayerBridge::configSnapshot() const noexcept {
+    if (!gMpSession) return xc::multiplayer::MultiplayerConfig{};
+    return gMpSession->config();
+}
+
+void MultiplayerBridge::saveConfig(const xc::multiplayer::MultiplayerConfig& cfg) noexcept {
+    try {
+        if (!gMpSession) return;
+        gMpSession->setConfig(cfg);
+        if (!gMpConfigPath.empty()) {
+            xc::multiplayer::saveMultiplayerConfig(gMpConfigPath, cfg);
+        }
+        notifyUiChanged();
+    } catch (...) {
+    }
+}
+
+void MultiplayerBridge::updateServerUrl(const std::string& serverUrl) noexcept {
+    try {
+        if (!gMpSession || serverUrl.empty()) return;
+        auto cfg = gMpSession->config();
+        if (cfg.serverUrl == serverUrl) return;
+        cfg.serverUrl = serverUrl;
+        saveConfig(cfg);
+    } catch (...) {
+    }
+}
+
+std::string MultiplayerBridge::localUserName() const noexcept {
+    if (!gMpSession) return "QuestPlayer";
+    return gMpSession->identity().userName;
+}
+
+std::string MultiplayerBridge::localUserId() const noexcept {
+    if (!gMpSession) return "";
+    return gMpSession->identity().userId;
+}
+
+bool MultiplayerBridge::isEnabled() const noexcept {
+    return gMpEnabled;
+}
+
+std::string MultiplayerBridge::lastNotice() const noexcept {
+    return gUiNotice;
+}
+
+void MultiplayerBridge::clearNotice() noexcept {
+    gUiNotice.clear();
+}
+
+void MultiplayerBridge::createRoom() noexcept {
+    if (!gMpSession) return;
+    gUiNotice = "Creating room...";
+    gLastReportedLevelId.clear();
+    gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
+    gMpSession->createRoom();
+    notifyUiChanged();
+}
+
+void MultiplayerBridge::quickPlay() noexcept {
+    if (!gMpSession) return;
+    gUiNotice = "Searching Quick Play...";
+    gLastReportedLevelId.clear();
+    gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
+    gMpSession->quickPlay(xc::protocol::DifficultyMask::All);
+    notifyUiChanged();
+}
+
+void MultiplayerBridge::joinRoom(const std::string& code) noexcept {
+    if (!gMpSession) return;
+    if (code.empty()) {
+        gUiNotice = "Enter a 4-character room code first.";
+        notifyUiChanged();
+        return;
+    }
+    gUiNotice = "Joining room " + code + "...";
+    gLastReportedLevelId.clear();
+    gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
+    gMpSession->joinRoom(code);
+    notifyUiChanged();
+}
+
+void MultiplayerBridge::leaveRoom() noexcept {
+    if (!gMpSession) return;
+    cancelActiveDownload();
+    gUiNotice.clear();
+    gLastCheckedLevelId.clear();
+    gLastReportedLevelId.clear();
+    gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
+    gMpSession->leaveRoom();
+    notifyUiChanged();
+}
+
+void MultiplayerBridge::toggleReady() noexcept {
+    if (!gMpSession) return;
+    auto snap = gMpSession->snapshot();
+    bool currentlyReady = snap.localPlayer() && snap.localPlayer()->isReady;
+    gMpSession->setReady(!currentlyReady);
+    notifyUiChanged();
+}
+
+void MultiplayerBridge::startRound(bool force) noexcept {
+    if (!gMpSession) return;
+    gMpSession->startRound(force);
+}
+
+void MultiplayerBridge::cancelStart() noexcept {
+    if (!gMpSession) return;
+    gMpSession->cancelStart();
+}
+
+void MultiplayerBridge::stopRound() noexcept {
+    if (!gMpSession) return;
+    gMpSession->stopRound();
+}
+
+void MultiplayerBridge::rerollCode() noexcept {
+    if (!gMpSession) return;
+    gMpSession->rerollCode();
+}
+
+void MultiplayerBridge::kickPlayer(int32_t playerId) noexcept {
+    if (!gMpSession) return;
+    gMpSession->kickPlayer(playerId);
+}
+
+void MultiplayerBridge::transferHost(int32_t playerId) noexcept {
+    if (!gMpSession) return;
+    gMpSession->transferHost(playerId);
+}
+
+void MultiplayerBridge::updateRoomSettings(const xc::protocol::RoomSettings& s) noexcept {
+    if (!gMpSession) return;
+    gMpSession->updateSettings(s);
+}
+
+void MultiplayerBridge::selectLevel(const xc::protocol::LevelSelection& sel) noexcept {
+    if (!gMpSession) return;
+    gUiNotice.clear();
+    gLastReportedLevelId.clear();
+    gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
+    gMpSession->selectLevel(sel);
+    notifyUiChanged();
+}
+
+void MultiplayerBridge::fetchPublicRoomsAsync(
+    std::function<void(std::vector<xc::multiplayer::PublicRoomInfo>, std::string)> cb) noexcept {
+    if (!gMpSession || !cb) return;
+    std::string serverUrl = gMpSession->config().serverUrl;
+    std::thread([serverUrl = std::move(serverUrl), cb = std::move(cb)]() mutable {
+        std::vector<xc::multiplayer::PublicRoomInfo> rooms;
+        std::string err;
+        try {
+            auto http = createWebUtilsHttpTransport();
+            xc::multiplayer::RestClient rest(http);
+            auto res = rest.getPublicRooms(serverUrl);
+            if (res) {
+                rooms = std::move(res.value);
+            } else {
+                err = res.error;
+            }
+        } catch (const std::exception& e) {
+            err = e.what();
+        } catch (...) {
+            err = "Failed loading rooms";
+        }
+        BSML::MainThreadScheduler::Schedule(
+            [cb = std::move(cb), rooms = std::move(rooms), err = std::move(err)]() mutable {
+                try {
+                    cb(std::move(rooms), std::move(err));
+                } catch (...) {
+                }
+            });
+    }).detach();
+}
+
+GlobalNamespace::BeatmapLevel* MultiplayerBridge::findLevel(const std::string& levelId) const noexcept {
+    return findBeatmapLevel(levelId);
+}
+
+void MultiplayerBridge::setUiChangedCallback(std::function<void()> cb) noexcept {
+    gUiChangedCb = std::move(cb);
+}
+
+void MultiplayerBridge::notifyUiChanged() noexcept {
+    try {
+        if (gUiChangedCb && !gInGameplay) {
+            gUiChangedCb();
+        }
+    } catch (...) {
+    }
 }
 
 void MultiplayerBridge::tickMainThread() noexcept {
@@ -451,19 +610,6 @@ void MultiplayerBridge::tickMainThread() noexcept {
 
         if (gInGameplay) {
             tickGameplay();
-            return;
-        }
-
-        // Deferred UI rebuilds only happen when menu ViewController is active & not in gameplay.
-        if (gUiNeedsRebuild && gMpViewController.isAlive() && gMpViewController->get_isActiveAndEnabled()) {
-            gUiNeedsRebuild = false;
-            rebuildMultiplayerUi();
-        } else {
-            auto now = std::chrono::steady_clock::now();
-            if (now - gLastUiRefresh >= std::chrono::milliseconds(300)) {
-                gLastUiRefresh = now;
-                refreshDynamicLabels();
-            }
         }
     } catch (const std::exception& e) {
         MLog.error("XC.Multiplayer tickMainThread exception: {}", e.what());
@@ -475,15 +621,7 @@ void MultiplayerBridge::onGameDidRestart() noexcept {
     try {
         cancelActiveDownload();
         cleanupGameplayObjects();
-        gMpViewController = nullptr;
-        gMpContentRoot = nullptr;
-        gMpHeaderText = nullptr;
-        gMpSongText = nullptr;
-        gMpPlayersText = nullptr;
-        gMpResultsText = nullptr;
-        gMpNoticeText = nullptr;
-        gMpReadyButton = nullptr;
-        gActiveModal = nullptr;
+        gUiChangedCb = nullptr;
     } catch (...) {
     }
 }
@@ -491,6 +629,11 @@ void MultiplayerBridge::onGameDidRestart() noexcept {
 void MultiplayerBridge::onRoomStateChanged() noexcept {
     if (!gMpSession) return;
     auto snap = gMpSession->snapshot();
+
+    if (snap.inRoom && !gUiNotice.empty() &&
+        (gUiNotice.rfind("Creating", 0) == 0 || gUiNotice.rfind("Joining", 0) == 0 || gUiNotice.rfind("Searching", 0) == 0)) {
+        gUiNotice.clear();
+    }
 
     // If Host stopped the round while we are still playing, cleanly exit back to lobby!
     if (gInGameplay && snap.inRoom && snap.phase == xc::protocol::RoomPhase::Lobby) {
@@ -505,14 +648,7 @@ void MultiplayerBridge::onRoomStateChanged() noexcept {
     }
 
     ensureMapAvailability();
-
-    if (snap.inRoom != gLastUiInRoom || snap.phase != gLastUiPhase) {
-        gLastUiInRoom = snap.inRoom;
-        gLastUiPhase = snap.phase;
-        gUiNeedsRebuild = true;
-    } else if (!gInGameplay) {
-        refreshDynamicLabels();
-    }
+    notifyUiChanged();
 }
 
 void MultiplayerBridge::ensureMapAvailability() noexcept {
@@ -520,15 +656,26 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
     auto snap = gMpSession->snapshot();
     if (!snap.inRoom || !snap.selection.has_value()) {
         gLastCheckedLevelId.clear();
+        gLastReportedLevelId.clear();
+        gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
         return;
     }
 
     const std::string& levelId = snap.selection->level.levelId;
     if (levelId.empty()) return;
 
+    // Never re-report Ready/Unavailable repeatedly for the same selected song!
+    if (levelId == gLastReportedLevelId &&
+        (gLastReportedAvail == xc::protocol::MapAvailability::Ready ||
+         gLastReportedAvail == xc::protocol::MapAvailability::Unavailable)) {
+        return;
+    }
+
     auto* existing = findBeatmapLevel(levelId);
     if (existing != nullptr) {
         gLastCheckedLevelId = levelId;
+        gLastReportedLevelId = levelId;
+        gLastReportedAvail = xc::protocol::MapAvailability::Ready;
         gMpSession->setMapAvailability(xc::protocol::MapAvailability::Ready);
         return;
     }
@@ -540,6 +687,8 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
 
     std::string hash = extractCustomHash(levelId);
     if (hash.empty()) {
+        gLastReportedLevelId = levelId;
+        gLastReportedAvail = xc::protocol::MapAvailability::Unavailable;
         gMpSession->setMapAvailability(xc::protocol::MapAvailability::Unavailable);
         return;
     }
@@ -558,6 +707,8 @@ void MultiplayerBridge::startDownloadForSelection(std::string levelId, std::stri
     }
     gDownloadCancel.store(false, std::memory_order_release);
     gActiveDownloadHash = hash;
+    gLastReportedLevelId = levelId;
+    gLastReportedAvail = xc::protocol::MapAvailability::Downloading;
     gMpSession->setMapAvailability(xc::protocol::MapAvailability::Downloading);
     gMpSession->sendMapProgress(0);
 
@@ -603,7 +754,6 @@ void MultiplayerBridge::startDownloadForSelection(std::string levelId, std::stri
                     }
                 }
             } else {
-                // Fallback: try server MapShare directly, or ask server to request upload from host.
                 auto shared = rest.downloadSharedMap(serverUrl, hash, tmpZip, onProgress, &gDownloadCancel);
                 if (shared) {
                     destDir = customRoot + "/xc_shared_" + hash;
@@ -637,17 +787,25 @@ void MultiplayerBridge::startDownloadForSelection(std::string levelId, std::stri
                 BSML::MainThreadScheduler::ScheduleAfterTime(1.5f, [levelId]() {
                     if (!gMpSession) return;
                     if (findBeatmapLevel(levelId) != nullptr) {
+                        gLastReportedLevelId = levelId;
+                        gLastReportedAvail = xc::protocol::MapAvailability::Ready;
                         gMpSession->setMapAvailability(xc::protocol::MapAvailability::Ready);
                     } else {
+                        gLastReportedLevelId = levelId;
+                        gLastReportedAvail = xc::protocol::MapAvailability::Unavailable;
                         gMpSession->setMapAvailability(xc::protocol::MapAvailability::Unavailable);
                     }
+                    MultiplayerBridge::instance().notifyUiChanged();
                 });
             } else if (tryMapShare) {
                 MLog.info("BeatSaver miss for {} -> requesting server MapShare", hash);
                 gPendingMapShareHash = hash;
                 gMpSession->requestMapShare(hash);
             } else {
+                gLastReportedLevelId = levelId;
+                gLastReportedAvail = xc::protocol::MapAvailability::Unavailable;
                 gMpSession->setMapAvailability(xc::protocol::MapAvailability::Unavailable);
+                MultiplayerBridge::instance().notifyUiChanged();
             }
         });
     }).detach();
@@ -707,7 +865,6 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
             envModel = container->TryResolve<GlobalNamespace::EnvironmentsListModel*>();
         }
 
-        closeActiveModal();
         gInGameplay = true;
         gWaitingForStart = true;
         gSongStarted = false;
@@ -728,14 +885,15 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
                     if (gAudioSync.isAlive()) {
                         gAudioSync->Pause();
                     }
-                    // Create 3D READY/SET/GO countdown and Live Leaderboard HUD.
+
+                    // 3D READY/SET/GO closer & cleaner size.
                     auto* cdRoot = UnityEngine::GameObject::New_ctor("XC_Countdown3D");
                     if (cdRoot) {
-                        cdRoot->get_transform()->set_position(UnityEngine::Vector3(0.0f, 2.15f, 3.8f));
+                        cdRoot->get_transform()->set_position(UnityEngine::Vector3(0.0f, 2.05f, 3.2f));
                         auto* cdText = cdRoot->AddComponent<TMPro::TextMeshPro*>();
                         if (cdText) {
                             cdText->set_alignment(TMPro::TextAlignmentOptions::Center);
-                            cdText->set_fontSize(3.2f);
+                            cdText->set_fontSize(2.1f);
                             cdText->set_text("WAITING FOR PLAYERS...");
                             cdText->set_color(UnityEngine::Color(0.30f, 0.85f, 1.0f, 1.0f));
                             gCountdownText = cdText;
@@ -807,11 +965,11 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
                         gInGameplay = false;
                         gWaitingForStart = false;
                         gSongStarted = false;
-                        gUiNeedsRebuild = true;
 
                         if (gMpSession) {
                             gMpSession->sendLevelFinished(pr);
                         }
+                        MultiplayerBridge::instance().notifyUiChanged();
                     } catch (const std::exception& e) {
                         MLog.error("levelFinishedCallback exception: {}", e.what());
                         gInGameplay = false;
@@ -860,7 +1018,7 @@ void MultiplayerBridge::onLevelStart(int64_t localStartMonoMs) noexcept {
 }
 
 void MultiplayerBridge::onResults() noexcept {
-    gUiNeedsRebuild = true;
+    notifyUiChanged();
 }
 
 void MultiplayerBridge::cleanupGameplayObjects() noexcept {
@@ -951,7 +1109,6 @@ void MultiplayerBridge::updateRemoteAvatars() noexcept {
             auto* root = UnityEngine::GameObject::New_ctor("XC_Avatar_" + std::to_string(p.info.playerId));
             if (!root) continue;
 
-            // Place remote players cleanly to the left/right lanes (skipping center lane 0).
             int side = (slotIdx % 2 == 0) ? -1 : 1;
             int rank = (slotIdx / 2) + 1;
             float laneX = static_cast<float>(side * rank) * 3.0f;
@@ -1010,7 +1167,6 @@ void MultiplayerBridge::updateRemoteAvatars() noexcept {
 void MultiplayerBridge::tickGameplay() noexcept {
     int64_t nowMs = xc::multiplayer::MultiplayerSession::nowMonoMs();
 
-    // Handle synchronized start countdown.
     if (gWaitingForStart && !gSongStarted && gLocalStartMonoMs > 0) {
         int64_t remaining = gLocalStartMonoMs - nowMs;
         updateCountdownDisplay(remaining);
@@ -1024,7 +1180,6 @@ void MultiplayerBridge::tickGameplay() noexcept {
         }
     }
 
-    // Send live score at configured Hz (default 4 Hz).
     int scoreIntervalMs = std::max(100, 1000 / std::max(1, gMpSession->config().scoreSendRateHz));
     if (gSongStarted && gScoreController.isAlive() && (nowMs - gLastScoreSendMs) >= scoreIntervalMs) {
         gLastScoreSendMs = nowMs;
@@ -1046,7 +1201,6 @@ void MultiplayerBridge::tickGameplay() noexcept {
         gMpSession->sendScore(s);
     }
 
-    // Send head + saber poses at configured Hz (default 30 Hz).
     int poseIntervalMs = std::max(25, 1000 / std::max(1, gMpSession->config().poseSendRateHz));
     if (gPlayerTransforms.isAlive() && (nowMs - gLastPoseSendMs) >= poseIntervalMs) {
         gLastPoseSendMs = nowMs;
@@ -1072,414 +1226,6 @@ void MultiplayerBridge::tickGameplay() noexcept {
         gLastHudUpdateMs = nowMs;
         updateLiveLeaderboardHud();
     }
-}
-
-void MultiplayerBridge::onMultiplayerViewActivated(HMUI::ViewController* self, bool /*firstActivation*/) noexcept {
-    try {
-        if (!self || !gMpSession) return;
-        gMpViewController = self;
-        gUiNeedsRebuild = false;
-        rebuildMultiplayerUi();
-    } catch (const std::exception& e) {
-        MLog.error("onMultiplayerViewActivated exception: {}", e.what());
-    } catch (...) {
-    }
-}
-
-void MultiplayerBridge::rebuildMultiplayerUi() noexcept {
-    if (!gMpViewController.isAlive() || !gMpSession) return;
-
-    destroyObjectSafe(gMpContentRoot);
-    gMpHeaderText = nullptr;
-    gMpSongText = nullptr;
-    gMpPlayersText = nullptr;
-    gMpResultsText = nullptr;
-    gMpNoticeText = nullptr;
-    gMpReadyButton = nullptr;
-
-    auto snap = gMpSession->snapshot();
-    gLastUiInRoom = snap.inRoom;
-    gLastUiPhase = snap.phase;
-
-    auto* container = BSML::Lite::CreateVerticalLayoutGroup(gMpViewController->get_transform());
-    if (!container) return;
-    gMpContentRoot = container->get_gameObject();
-    container->set_spacing(2.2f);
-    auto parent = container->get_transform();
-
-    if (!snap.inRoom) {
-        // ---- HOME VIEW (Create / QuickPlay / Join / Server Browser) ----
-        gMpHeaderText = BSML::Lite::CreateText(parent, "XC Multiplayer · " + gMpSession->config().serverUrl, 4.6f);
-        gMpNoticeText = BSML::Lite::CreateText(parent, gUiNotice.empty() ? statusSummary() : gUiNotice, 3.2f);
-
-        auto* row1 = BSML::Lite::CreateHorizontalLayoutGroup(parent);
-        row1->set_spacing(2.5f);
-        BSML::Lite::CreateUIButton(row1->get_transform(), "Create Room", []() {
-            gUiNotice = "Creating room...";
-            MultiplayerBridge::instance().refreshDynamicLabels();
-            if (gMpSession) gMpSession->createRoom();
-        });
-        BSML::Lite::CreateUIButton(row1->get_transform(), "Quick Play", []() {
-            gUiNotice = "Joining Quick Play...";
-            MultiplayerBridge::instance().refreshDynamicLabels();
-            if (gMpSession) gMpSession->quickPlay(xc::protocol::DifficultyMask::All);
-        });
-        BSML::Lite::CreateUIButton(row1->get_transform(), "Server Browser", []() {
-            MultiplayerBridge::instance().openPublicRoomsModal();
-        });
-
-        BSML::Lite::CreateStringSetting(parent, "Room Code (5 chars)", gJoinCodeInput, [](StringW val) {
-            gJoinCodeInput = static_cast<std::string>(val);
-            for (char& c : gJoinCodeInput) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        });
-
-        BSML::Lite::CreateUIButton(parent, "Join by Code", []() {
-            if (gJoinCodeInput.size() != 5) {
-                gUiNotice = "Enter a 5-character room code first.";
-                MultiplayerBridge::instance().refreshDynamicLabels();
-                return;
-            }
-            gUiNotice = "Joining room " + gJoinCodeInput + "...";
-            MultiplayerBridge::instance().refreshDynamicLabels();
-            if (gMpSession) gMpSession->joinRoom(gJoinCodeInput);
-        });
-
-        auto cfg = gMpSession->config();
-        BSML::Lite::CreateToggle(parent, "Show Other Players (Avatars)", cfg.showAvatars, [](bool v) {
-            auto c = gMpSession->config();
-            c.showAvatars = v;
-            gMpSession->setConfig(c);
-            xc::multiplayer::saveMultiplayerConfig(gMpConfigPath, c);
-        });
-    } else {
-        // ---- ACTIVE LOBBY VIEW ----
-        gMpHeaderText = BSML::Lite::CreateText(parent, "", 4.4f);
-        gMpSongText = BSML::Lite::CreateText(parent, "", 3.4f);
-        gMpPlayersText = BSML::Lite::CreateText(parent, "", 3.0f);
-        gMpResultsText = BSML::Lite::CreateText(parent, "", 2.9f);
-        gMpNoticeText = BSML::Lite::CreateText(parent, gUiNotice, 2.8f);
-
-        auto* row1 = BSML::Lite::CreateHorizontalLayoutGroup(parent);
-        row1->set_spacing(2.0f);
-
-        gMpReadyButton = BSML::Lite::CreateUIButton(row1->get_transform(), "Ready", []() {
-            if (!gMpSession) return;
-            auto s = gMpSession->snapshot();
-            bool curReady = s.localPlayer() ? s.localPlayer()->isReady : false;
-            gMpSession->setReady(!curReady);
-        });
-
-        if (snap.canPick()) {
-            BSML::Lite::CreateUIButton(row1->get_transform(), "Select Song", []() {
-                MultiplayerBridge::instance().openSongPickerModal();
-            });
-        }
-
-        if (snap.isHost()) {
-            if (snap.phase == xc::protocol::RoomPhase::Playing) {
-                BSML::Lite::CreateUIButton(row1->get_transform(), "End Round", []() {
-                    if (gMpSession) gMpSession->stopRound();
-                });
-            } else {
-                BSML::Lite::CreateUIButton(row1->get_transform(), "Start", []() {
-                    if (gMpSession) gMpSession->startRound(false);
-                });
-                BSML::Lite::CreateUIButton(row1->get_transform(), "Force Start", []() {
-                    if (gMpSession) gMpSession->startRound(true);
-                });
-            }
-        }
-
-        auto* row2 = BSML::Lite::CreateHorizontalLayoutGroup(parent);
-        row2->set_spacing(2.0f);
-
-        if (snap.isHost()) {
-            BSML::Lite::CreateUIButton(row2->get_transform(), "Room Settings", []() {
-                MultiplayerBridge::instance().openRoomSettingsModal();
-            });
-            BSML::Lite::CreateUIButton(row2->get_transform(), "Cancel Start", []() {
-                if (gMpSession) gMpSession->cancelStart();
-            });
-            BSML::Lite::CreateUIButton(row2->get_transform(), "New Code", []() {
-                if (gMpSession) gMpSession->rerollCode();
-            });
-        }
-
-        BSML::Lite::CreateUIButton(row2->get_transform(), "Leave Room", []() {
-            gUiNotice.clear();
-            if (gMpSession) gMpSession->leaveRoom();
-        });
-
-        refreshDynamicLabels();
-    }
-}
-
-void MultiplayerBridge::refreshDynamicLabels() noexcept {
-    if (!gMpSession) return;
-    auto snap = gMpSession->snapshot();
-
-    if (!snap.inRoom) {
-        if (gMpNoticeText.isAlive()) {
-            gMpNoticeText->set_text(gUiNotice.empty() ? statusSummary() : gUiNotice);
-        }
-        return;
-    }
-
-    if (gMpHeaderText.isAlive()) {
-        std::string hdr = "Room " + snap.roomCode + " · " + phaseName(snap.phase) +
-                          " · " + std::to_string(snap.rttMs) + " ms" +
-                          (snap.isHost() ? " · [HOST]" : "");
-        if (snap.startStage == xc::protocol::StartStage::Countdown && snap.countdownEndServerMs > 0) {
-            int64_t remSec = std::max<int64_t>(0, (snap.countdownEndServerMs - gMpSession->serverTimeMs() + 999) / 1000);
-            hdr += " · Starting in " + std::to_string(remSec) + "s";
-        }
-        gMpHeaderText->set_text(hdr);
-    }
-
-    if (gMpSongText.isAlive()) {
-        if (snap.selection.has_value()) {
-            const auto& s = snap.selection.value();
-            gMpSongText->set_text("Song: " + s.songName + " - " + s.songAuthor +
-                                  " [" + difficultyName(s.level.difficulty) + "]");
-        } else {
-            gMpSongText->set_text("Song: none selected (Host: tap Select Song)");
-        }
-    }
-
-    if (gMpPlayersText.isAlive()) {
-        std::ostringstream ps;
-        ps << "Players (" << snap.players.size() << "/" << static_cast<int>(snap.settings.maxPlayers) << "): ";
-        for (std::size_t i = 0; i < snap.players.size(); ++i) {
-            const auto& p = snap.players[i];
-            if (i > 0) ps << " | ";
-            ps << p.info.name;
-            if (p.info.playerId == snap.hostPlayerId) ps << " [H]";
-            ps << (p.isReady ? " [READY]" : " [WAIT]");
-            if (p.mapAvailability == xc::protocol::MapAvailability::Downloading) {
-                auto it = snap.downloadPercent.find(p.info.playerId);
-                ps << " (DL " << (it != snap.downloadPercent.end() ? static_cast<int>(it->second) : 0) << "%)";
-            } else if (p.mapAvailability == xc::protocol::MapAvailability::Unavailable) {
-                ps << " (NO MAP)";
-            }
-        }
-        gMpPlayersText->set_text(ps.str());
-    }
-
-    if (gMpResultsText.isAlive()) {
-        if (snap.lastResults.has_value() && !snap.lastResults->results.empty()) {
-            std::ostringstream rs;
-            rs << "Last Results: ";
-            for (std::size_t i = 0; i < snap.lastResults->results.size() && i < 4; ++i) {
-                const auto& r = snap.lastResults->results[i];
-                if (i > 0) rs << " | ";
-                rs << (i + 1) << ". " << r.playerName << " " << r.score;
-            }
-            gMpResultsText->set_text(rs.str());
-        } else {
-            gMpResultsText->set_text("");
-        }
-    }
-
-    if (gMpNoticeText.isAlive()) {
-        gMpNoticeText->set_text(gUiNotice);
-    }
-
-    if (gMpReadyButton.isAlive()) {
-        bool isReady = snap.localPlayer() ? snap.localPlayer()->isReady : false;
-        BSML::Lite::SetButtonText(gMpReadyButton.ptr(), isReady ? "Unready" : "Ready");
-    }
-}
-
-void MultiplayerBridge::openPublicRoomsModal() noexcept {
-    if (!gMpViewController.isAlive() || !gMpSession) return;
-    closeActiveModal();
-
-    auto* modal = BSML::Lite::CreateModal(gMpViewController->get_transform(), {0, 0}, {85.0f, 65.0f}, []() {
-        closeActiveModal();
-    });
-    gActiveModal = modal;
-    auto* scroll = BSML::Lite::CreateScrollableModalContainer(modal);
-    auto parent = scroll->get_transform();
-    BSML::Lite::CreateText(parent, "Loading public rooms...", 3.5f);
-    modal->Show();
-
-    std::string serverUrl = gMpSession->config().serverUrl;
-    std::thread([serverUrl]() {
-        auto http = createWebUtilsHttpTransport();
-        xc::multiplayer::RestClient rest(http);
-        auto res = rest.getPublicRooms(serverUrl);
-
-        BSML::MainThreadScheduler::Schedule([res = std::move(res)]() {
-            if (!gActiveModal.isAlive()) return;
-            if (!res) {
-                gUiNotice = "Server browser error: " + res.error;
-                MultiplayerBridge::instance().refreshDynamicLabels();
-                closeActiveModal();
-                return;
-            }
-            if (res.value.empty()) {
-                gUiNotice = "No public rooms online right now.";
-                MultiplayerBridge::instance().refreshDynamicLabels();
-                closeActiveModal();
-                return;
-            }
-            // Rebuild modal content cleanly with room buttons.
-            closeActiveModal();
-            if (!gMpViewController.isAlive()) return;
-            auto* m2 = BSML::Lite::CreateModal(gMpViewController->get_transform(), {0, 0}, {85.0f, 65.0f}, []() {
-                closeActiveModal();
-            });
-            gActiveModal = m2;
-            auto* sc = BSML::Lite::CreateScrollableModalContainer(m2);
-            BSML::Lite::CreateText(sc->get_transform(), "Public Rooms (" + std::to_string(res.value.size()) + ")", 4.5f);
-            for (const auto& r : res.value) {
-                std::string label = r.code + " · " + std::to_string(r.playerCount) + "/" +
-                                    std::to_string(r.maxPlayers) + " · " +
-                                    (r.songName.empty() ? r.phase : r.songName);
-                std::string code = r.code;
-                BSML::Lite::CreateUIButton(sc->get_transform(), label, [code]() {
-                    closeActiveModal();
-                    if (gMpSession) gMpSession->joinRoom(code);
-                });
-            }
-            BSML::Lite::CreateUIButton(sc->get_transform(), "Close", []() { closeActiveModal(); });
-            m2->Show();
-        });
-    }).detach();
-}
-
-void MultiplayerBridge::openSongPickerModal() noexcept {
-    if (!gMpViewController.isAlive() || !gMpSession) return;
-    closeActiveModal();
-
-    auto* modal = BSML::Lite::CreateModal(gMpViewController->get_transform(), {0, 0}, {95.0f, 72.0f}, []() {
-        closeActiveModal();
-    });
-    gActiveModal = modal;
-    auto* scroll = BSML::Lite::CreateScrollableModalContainer(modal);
-    auto parent = scroll->get_transform();
-
-    BSML::Lite::CreateText(parent, "Select Custom Song (SongCore)", 4.4f);
-
-    static xc::protocol::Difficulty sPickDiff = xc::protocol::Difficulty::Expert;
-    static bool sPickNoFail = true;
-
-    static std::array<std::string_view, 5> kDiffs = {"Easy", "Normal", "Hard", "Expert", "Expert+"};
-    BSML::Lite::CreateDropdown(parent, "Difficulty", difficultyName(sPickDiff), kDiffs, [](StringW val) {
-        std::string s = static_cast<std::string>(val);
-        if (s == "Easy") sPickDiff = xc::protocol::Difficulty::Easy;
-        else if (s == "Normal") sPickDiff = xc::protocol::Difficulty::Normal;
-        else if (s == "Hard") sPickDiff = xc::protocol::Difficulty::Hard;
-        else if (s == "Expert+") sPickDiff = xc::protocol::Difficulty::ExpertPlus;
-        else sPickDiff = xc::protocol::Difficulty::Expert;
-    });
-
-    BSML::Lite::CreateToggle(parent, "No Fail", sPickNoFail, [](bool v) { sPickNoFail = v; });
-
-    BSML::Lite::CreateStringSetting(parent, "Filter Songs", gSongSearchQuery, [](StringW val) {
-        gSongSearchQuery = static_cast<std::string>(val);
-        MultiplayerBridge::instance().openSongPickerModal();
-    });
-
-    auto allLevels = SongCore::API::Loading::GetAllLevels();
-    std::string filterLower = toLowerCopy(gSongSearchQuery);
-    int shown = 0;
-    for (auto* lvl : allLevels) {
-        if (!lvl) continue;
-        std::string songName = lvl->songName ? static_cast<std::string>(lvl->songName) : "";
-        std::string author = lvl->songAuthorName ? static_cast<std::string>(lvl->songAuthorName) : "";
-        std::string levelId = lvl->levelID ? static_cast<std::string>(lvl->levelID) : "";
-        std::string mapper;
-        if (lvl->allMappers && lvl->allMappers.size() > 0 && lvl->allMappers[0]) {
-            mapper = static_cast<std::string>(lvl->allMappers[0]);
-        }
-
-        if (!filterLower.empty()) {
-            std::string hay = toLowerCopy(songName + " " + author + " " + mapper);
-            if (hay.find(filterLower) == std::string::npos) continue;
-        }
-
-        std::string btnLabel = songName + " - " + author;
-        if (btnLabel.size() > 54) btnLabel.resize(54);
-
-        BSML::Lite::CreateUIButton(parent, btnLabel, [levelId, songName, author, mapper]() {
-            if (!gMpSession) return;
-            xc::protocol::LevelSelection sel;
-            sel.level.levelId = levelId;
-            sel.level.characteristic = "Standard";
-            sel.level.difficulty = sPickDiff;
-            sel.songName = songName.substr(0, xc::protocol::LevelSelection::kMaxDisplayTextLength);
-            sel.songAuthor = author.substr(0, xc::protocol::LevelSelection::kMaxDisplayTextLength);
-            sel.mapper = mapper.substr(0, xc::protocol::LevelSelection::kMaxDisplayTextLength);
-            sel.modifiers = sPickNoFail ? xc::protocol::ModifierFlags::NoFail : xc::protocol::ModifierFlags::None;
-            sel.songSpeed = xc::protocol::SongSpeed::Normal;
-            gMpSession->selectLevel(sel);
-            closeActiveModal();
-        });
-
-        if (++shown >= 25) break;  // Keep modal fast & low-RAM on Quest!
-    }
-
-    if (shown == 0) {
-        BSML::Lite::CreateText(parent, "No custom songs matched (installed: " + std::to_string(allLevels.size()) + ")", 3.2f);
-    }
-
-    BSML::Lite::CreateUIButton(parent, "Close", []() { closeActiveModal(); });
-    modal->Show();
-}
-
-void MultiplayerBridge::openRoomSettingsModal() noexcept {
-    if (!gMpViewController.isAlive() || !gMpSession) return;
-    closeActiveModal();
-
-    auto snap = gMpSession->snapshot();
-    if (!snap.inRoom || !snap.isHost()) return;
-
-    auto* modal = BSML::Lite::CreateModal(gMpViewController->get_transform(), {0, 0}, {82.0f, 65.0f}, []() {
-        closeActiveModal();
-    });
-    gActiveModal = modal;
-    auto* scroll = BSML::Lite::CreateScrollableModalContainer(modal);
-    auto parent = scroll->get_transform();
-
-    BSML::Lite::CreateText(parent, "Room Settings (Host)", 4.5f);
-
-    BSML::Lite::CreateToggle(parent, "Public Room", snap.settings.isPublic, [](bool v) {
-        if (!gMpSession) return;
-        auto s = gMpSession->snapshot().settings;
-        s.isPublic = v;
-        gMpSession->updateSettings(s);
-    });
-
-    BSML::Lite::CreateToggle(parent, "Skip Results", snap.settings.skipResults, [](bool v) {
-        if (!gMpSession) return;
-        auto s = gMpSession->snapshot().settings;
-        s.skipResults = v;
-        gMpSession->updateSettings(s);
-    });
-
-    BSML::Lite::CreateIncrementSetting(parent, "Countdown (sec)", 0, 1.0f, static_cast<float>(snap.settings.countdownSec),
-                                       0.0f, 30.0f, [](float v) {
-        if (!gMpSession) return;
-        auto s = gMpSession->snapshot().settings;
-        s.countdownSec = static_cast<uint8_t>(std::clamp(static_cast<int>(v), 0, 30));
-        gMpSession->updateSettings(s);
-    });
-
-    static std::array<std::string_view, 2> kLayouts = {"Lanes", "Gallery"};
-    BSML::Lite::CreateDropdown(parent, "Player Layout",
-                               snap.settings.layout == xc::protocol::PlayerLayout::Gallery ? "Gallery" : "Lanes",
-                               kLayouts, [](StringW val) {
-        if (!gMpSession) return;
-        auto s = gMpSession->snapshot().settings;
-        s.layout = (static_cast<std::string>(val) == "Gallery")
-            ? xc::protocol::PlayerLayout::Gallery
-            : xc::protocol::PlayerLayout::Lanes;
-        gMpSession->updateSettings(s);
-    });
-
-    BSML::Lite::CreateUIButton(parent, "Close", []() { closeActiveModal(); });
-    modal->Show();
 }
 
 }  // namespace xc::quest
