@@ -237,4 +237,26 @@ std::shared_ptr<xc::multiplayer::IHttpTransport> createWebUtilsHttpTransport() n
     }
 }
 
+std::vector<uint8_t> fetchUrlBytes(const std::string& url,
+                                   std::size_t maxBytes,
+                                   int timeoutSec) noexcept {
+    try {
+        if (url.empty() || maxBytes == 0) return {};
+        WebUtils::URLOptions opts(url);
+        opts.timeOut = std::max(2, timeoutSec);
+        opts.userAgent = "XC-BeatSaber-Quest/0.1.0";
+        auto res = WebUtils::Get<WebUtils::DataResponse>(opts);
+        if (res.curlStatus != 0 || res.httpCode < 200 || res.httpCode >= 300 || !res.responseData.has_value()) {
+            return {};
+        }
+        auto& data = res.responseData.value();
+        if (data.empty() || data.size() > maxBytes) {
+            return {};
+        }
+        return std::move(data);
+    } catch (...) {
+        return {};
+    }
+}
+
 }  // namespace xc::quest

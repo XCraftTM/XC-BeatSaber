@@ -960,6 +960,10 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
             snap.selection.has_value()
                 ? MultiplayerBridge::instance().findLevel(snap.selection->level.levelId)
                 : nullptr;
+        auto selectedPreview =
+            (snap.selection.has_value() && selectedLocalLvl == nullptr)
+                ? MultiplayerBridge::instance().cachedPreview(snap.selection->level.levelId)
+                : std::nullopt;
 
         std::ostringstream sig;
         sig << snap.inRoom << "|" << snap.isHost() << "|" << static_cast<int>(snap.phase) << "|"
@@ -977,7 +981,8 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
                 << snap.selection->songName << "|" << snap.selection->songAuthor << "|"
                 << static_cast<uint32_t>(snap.selection->modifiers) << "|"
                 << static_cast<int>(snap.selection->songSpeed) << "|loc:"
-                << (selectedLocalLvl != nullptr ? 1 : 0) << "|";
+                << (selectedLocalLvl != nullptr ? 1 : 0) << "|prv:"
+                << (selectedPreview.has_value() && selectedPreview->coverSprite != nullptr ? 1 : 0) << "|";
         }
         for (const auto& p : snap.players) {
             sig << p.info.playerId << ":" << static_cast<int>(p.mapAvailability) << ";";
@@ -1017,14 +1022,17 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
             if (auto* clr = safePtr(msv->_clearButton)) clr->set_interactable(allowMods);
         }
 
-        // Map XC room state to Beat Saber's MultiplayerLobbyState
+        // Map XC room state to Beat Saber's MultiplayerLobbyState (matching PC LobbyPresenter.cs)
         GlobalNamespace::MultiplayerLobbyState lobbyState = GlobalNamespace::MultiplayerLobbyState::LobbySetup;
         if (snap.phase == xc::protocol::RoomPhase::Playing) {
             lobbyState = GlobalNamespace::MultiplayerLobbyState::GameRunning;
-        } else if (snap.phase == xc::protocol::RoomPhase::Loading) {
+        } else if (snap.phase == xc::protocol::RoomPhase::Loading ||
+                   snap.startStage == xc::protocol::StartStage::Countdown) {
             lobbyState = GlobalNamespace::MultiplayerLobbyState::GameStarting;
-        } else if (snap.startStage == xc::protocol::StartStage::Countdown) {
-            lobbyState = GlobalNamespace::MultiplayerLobbyState::LobbyCountdown;
+        } else if (snap.startStage == xc::protocol::StartStage::WaitingForMaps) {
+            lobbyState = snap.isHost()
+                             ? GlobalNamespace::MultiplayerLobbyState::GameStarting
+                             : GlobalNamespace::MultiplayerLobbyState::LobbyCountdown;
         }
         gLobbySetup->SetLobbyState(lobbyState);
 
@@ -1178,13 +1186,15 @@ void NativeLobbyUi::applyFallbackLevelBarIfMissing(const xc::multiplayer::RoomSn
         }
         levelBar->set_hide(false);
 
+        auto preview = MultiplayerBridge::instance().cachedPreview(sel.level.levelId);
         auto* defArt = safePtr(levelBar->_defaultArtworkImage);
+        auto* artSprite = (preview && preview->coverSprite) ? preview->coverSprite : defArt;
         if (auto* art = safePtr(levelBar->_songArtworkImageView)) {
-            if (defArt) art->set_sprite(defArt);
+            if (artSprite) art->set_sprite(artSprite);
         }
         if (levelBar->_useArtworkBackground) {
             if (auto* bgArt = safePtr(levelBar->_artworkBackgroundImage)) {
-                if (defArt) bgArt->set_sprite(defArt);
+                if (artSprite) bgArt->set_sprite(artSprite);
             }
         }
         if (auto* single = safePtr(levelBar->_singleLineSongInfoContainer)) {
@@ -1194,7 +1204,9 @@ void NativeLobbyUi::applyFallbackLevelBarIfMissing(const xc::multiplayer::RoomSn
             multi->SetActive(false);
         }
 
-        std::string title = sel.songName.empty() ? sel.level.levelId : sel.songName;
+        std::string title = sel.songName.empty()
+                                ? ((preview && !preview->songName.empty()) ? preview->songName : sel.level.levelId)
+                                : sel.songName;
         std::string status = "Not installed";
         if (const auto* lp = snap.localPlayer()) {
             switch (lp->mapAvailability) {
@@ -1205,7 +1217,7 @@ void NativeLobbyUi::applyFallbackLevelBarIfMissing(const xc::multiplayer::RoomSn
                     break;
                 }
                 case xc::protocol::MapAvailability::NeedsDownload:
-                    status = "Downloading...";
+                    status = "Downloads on start";
                     break;
                 case xc::protocol::MapAvailability::MissingMods:
                     status = "Missing mods";
@@ -1215,7 +1227,10 @@ void NativeLobbyUi::applyFallbackLevelBarIfMissing(const xc::multiplayer::RoomSn
                     break;
             }
         }
-        std::string subLine = sel.songAuthor.empty() ? status : (sel.songAuthor + "  ·  " + status);
+        std::string author = sel.songAuthor.empty()
+                                 ? ((preview && !preview->songAuthor.empty()) ? preview->songAuthor : "")
+                                 : sel.songAuthor;
+        std::string subLine = author.empty() ? status : (author + "  ·  " + status);
 
         if (auto* nameTxt = safePtr(levelBar->_songNameText)) {
             nameTxt->set_text(title);
@@ -1522,19 +1537,29 @@ void NativeLobbyUi::refreshSongCard(const xc::multiplayer::RoomSnapshot& snap) n
         }
 
         const auto& sel = *snap.selection;
+        auto* lvl = MultiplayerBridge::instance().findLevel(sel.level.levelId);
+        auto preview = (lvl == nullptr) ? MultiplayerBridge::instance().cachedPreview(sel.level.levelId) : std::nullopt;
+
         if (gScTitle.isAlive()) {
-            gScTitle->set_text(sel.songName.empty() ? sel.level.levelId : sel.songName);
+            std::string title = sel.songName.empty()
+                                    ? ((preview && !preview->songName.empty()) ? preview->songName : sel.level.levelId)
+                                    : sel.songName;
+            gScTitle->set_text(title);
         }
         if (gScByline.isAlive()) {
-            std::string by = sel.songAuthor;
-            if (!sel.mapper.empty()) {
+            std::string by = sel.songAuthor.empty()
+                                 ? ((preview && !preview->songAuthor.empty()) ? preview->songAuthor : "")
+                                 : sel.songAuthor;
+            std::string mapper = sel.mapper.empty()
+                                     ? ((preview && !preview->mapper.empty()) ? preview->mapper : "")
+                                     : sel.mapper;
+            if (!mapper.empty()) {
                 if (!by.empty()) by += "  ·  ";
-                by += "Mapped by " + sel.mapper;
+                by += "Mapped by " + mapper;
             }
             gScByline->set_text(by.empty() ? "Custom Beatmap" : by);
         }
         if (gScMeta.isAlive()) {
-            auto* lvl = MultiplayerBridge::instance().findLevel(sel.level.levelId);
             std::ostringstream m;
             if (lvl) {
                 m << formatDuration(lvl->songDuration) << "  ·  "
@@ -1542,19 +1567,31 @@ void NativeLobbyUi::refreshSongCard(const xc::multiplayer::RoomSnapshot& snap) n
                   << " BPM  ·  <color=#55FF99>Ready locally</color>";
                 loadSongCardCoverAsync(sel.level.levelId);
             } else {
-                // Reset cover art so the previous locally-owned song's cover never lingers on an unowned map.
+                // Show lightweight BeatSaver cover preview if fetched; otherwise default cover (never previous song's).
                 gScLoadedCoverId.clear();
-                if (gScCover.isAlive() && gLobbySetup.isAlive()) {
-                    auto* bsv = safePtr(gLobbySetup->_beatmapSelectionView);
-                    auto* lb = bsv ? safePtr(bsv->_levelBar) : nullptr;
-                    auto* defArt = lb ? safePtr(lb->_defaultArtworkImage) : nullptr;
-                    gScCover->set_sprite(defArt);
+                if (gScCover.isAlive()) {
+                    if (preview && preview->coverSprite) {
+                        gScCover->set_sprite(preview->coverSprite);
+                    } else if (gLobbySetup.isAlive()) {
+                        auto* bsv = safePtr(gLobbySetup->_beatmapSelectionView);
+                        auto* lb = bsv ? safePtr(bsv->_levelBar) : nullptr;
+                        auto* defArt = lb ? safePtr(lb->_defaultArtworkImage) : nullptr;
+                        gScCover->set_sprite(defArt);
+                    }
+                }
+                if (preview && preview->durationSec > 0) {
+                    m << formatDuration(static_cast<float>(preview->durationSec)) << "  ·  ";
+                }
+                if (preview && preview->bpm > 0.0f) {
+                    m << static_cast<int>(std::round(preview->bpm)) << " BPM  ·  ";
                 }
                 const auto* lp = snap.localPlayer();
                 if (lp && lp->mapAvailability == xc::protocol::MapAvailability::Downloading) {
                     auto it = snap.downloadPercent.find(snap.localPlayerId);
                     int pct = (it != snap.downloadPercent.end()) ? it->second : 0;
                     m << "<color=#00E5FF>Downloading map... " << pct << "%</color>";
+                } else if (lp && lp->mapAvailability == xc::protocol::MapAvailability::NeedsDownload) {
+                    m << "<color=#FFD54F>Downloads on start</color>";
                 } else if (lp && lp->mapAvailability == xc::protocol::MapAvailability::Unavailable) {
                     m << "<color=#FF6666>Map unavailable locally</color>";
                 } else {

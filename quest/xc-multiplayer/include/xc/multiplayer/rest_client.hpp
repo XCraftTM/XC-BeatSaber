@@ -104,6 +104,9 @@ struct BeatSaverMapInfo {
     std::string levelAuthorName;
     std::string hash;
     std::string downloadUrl;
+    std::string coverUrl;
+    float bpm = 0.0f;
+    int durationSec = 0;
 };
 
 /// Pure-C++20 REST client for XC Server and BeatSaver endpoints.

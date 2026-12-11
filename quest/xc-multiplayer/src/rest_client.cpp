@@ -958,6 +958,7 @@ RestResult<BeatSaverMapInfo> RestClient::parseBeatSaverMapJson(const std::string
         struct VersionEntry {
             std::string hash;
             std::string downloadUrl;
+            std::string coverUrl;
         };
         std::vector<VersionEntry> versions;
 
@@ -983,6 +984,20 @@ RestResult<BeatSaverMapInfo> RestClient::parseBeatSaverMapJson(const std::string
                                     if (!cur.parseNullableString(info.songAuthorName)) return RestResult<BeatSaverMapInfo>::failure("Invalid songAuthorName");
                                 } else if (mKey == "levelAuthorName") {
                                     if (!cur.parseNullableString(info.levelAuthorName)) return RestResult<BeatSaverMapInfo>::failure("Invalid levelAuthorName");
+                                } else if (mKey == "bpm") {
+                                    double bpmVal = 0.0;
+                                    if (cur.parseNumber(bpmVal)) {
+                                        info.bpm = static_cast<float>(bpmVal);
+                                    } else if (!cur.consumeNull()) {
+                                        return RestResult<BeatSaverMapInfo>::failure("Invalid bpm");
+                                    }
+                                } else if (mKey == "duration") {
+                                    double durVal = 0.0;
+                                    if (cur.parseNumber(durVal)) {
+                                        info.durationSec = static_cast<int>(durVal);
+                                    } else if (!cur.consumeNull()) {
+                                        return RestResult<BeatSaverMapInfo>::failure("Invalid duration");
+                                    }
                                 } else {
                                     if (!cur.skipValue()) return RestResult<BeatSaverMapInfo>::failure("Failed skipping metadata field");
                                 }
@@ -1011,6 +1026,8 @@ RestResult<BeatSaverMapInfo> RestClient::parseBeatSaverMapJson(const std::string
                                             if (!cur.parseNullableString(ve.hash)) return RestResult<BeatSaverMapInfo>::failure("Invalid version hash");
                                         } else if (vKey == "downloadURL") {
                                             if (!cur.parseNullableString(ve.downloadUrl)) return RestResult<BeatSaverMapInfo>::failure("Invalid downloadURL");
+                                        } else if (vKey == "coverURL") {
+                                            if (!cur.parseNullableString(ve.coverUrl)) return RestResult<BeatSaverMapInfo>::failure("Invalid coverURL");
                                         } else {
                                             if (!cur.skipValue()) return RestResult<BeatSaverMapInfo>::failure("Failed skipping version field");
                                         }
@@ -1055,6 +1072,7 @@ RestResult<BeatSaverMapInfo> RestClient::parseBeatSaverMapJson(const std::string
 
         info.hash = matched->hash;
         info.downloadUrl = matched->downloadUrl;
+        info.coverUrl = matched->coverUrl;
         return RestResult<BeatSaverMapInfo>::success(std::move(info));
     } catch (...) {
         return RestResult<BeatSaverMapInfo>::failure("Exception parsing BeatSaver JSON");

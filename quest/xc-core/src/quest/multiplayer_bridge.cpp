@@ -6,6 +6,8 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstring>
+#include <deque>
 #include <exception>
 #include <filesystem>
 #include <future>
@@ -17,6 +19,7 @@
 #include <string_view>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "GlobalNamespace/AudioTimeSyncController.hpp"
@@ -64,15 +67,20 @@
 #include "UnityEngine/AudioSource.hpp"
 #include "UnityEngine/Color.hpp"
 #include "UnityEngine/GameObject.hpp"
+#include "UnityEngine/ImageConversion.hpp"
 #include "UnityEngine/Material.hpp"
 #include "UnityEngine/MeshRenderer.hpp"
 #include "UnityEngine/Object.hpp"
 #include "UnityEngine/PrimitiveType.hpp"
 #include "UnityEngine/Quaternion.hpp"
+#include "UnityEngine/Rect.hpp"
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/ResourceManagement/AsyncOperations/AsyncOperationHandle_1.hpp"
 #include "UnityEngine/ResourceManagement/AsyncOperations/AsyncOperationStatus.hpp"
 #include "UnityEngine/Resources.hpp"
+#include "UnityEngine/Sprite.hpp"
+#include "UnityEngine/Texture2D.hpp"
+#include "UnityEngine/TextureFormat.hpp"
 #include "UnityEngine/Time.hpp"
 #include "UnityEngine/Transform.hpp"
 #include "UnityEngine/UI/Button.hpp"
@@ -141,6 +149,37 @@ std::string gActiveDownloadHash;
 std::shared_ptr<std::atomic<bool>> gActiveDownloadCancel;
 std::string gPendingMapShareHash;
 bool gSongsLoadedHooked = false;
+
+// Bounded in-memory BeatSaver metadata + cover sprite cache for unowned custom maps (main-thread only).
+struct PreviewCacheEntry {
+    xc::multiplayer::BeatSaverMapInfo info;
+    SafePtrUnity<UnityEngine::Texture2D> texture;
+    SafePtrUnity<UnityEngine::Sprite> sprite;
+};
+constexpr std::size_t kMaxPreviewCacheEntries = 24;
+std::unordered_map<std::string, PreviewCacheEntry> gPreviewCache;
+std::deque<std::string> gPreviewCacheOrder;
+std::unordered_set<std::string> gPreviewInFlight;
+
+void evictOldestPreviewIfNeeded() noexcept {
+    while (gPreviewCache.size() >= kMaxPreviewCacheEntries && !gPreviewCacheOrder.empty()) {
+        std::string oldest = gPreviewCacheOrder.front();
+        gPreviewCacheOrder.pop_front();
+        auto it = gPreviewCache.find(oldest);
+        if (it != gPreviewCache.end()) {
+            try {
+                if (it->second.sprite.isAlive()) {
+                    UnityEngine::Object::Destroy(it->second.sprite.ptr());
+                }
+                if (it->second.texture.isAlive()) {
+                    UnityEngine::Object::Destroy(it->second.texture.ptr());
+                }
+            } catch (...) {
+            }
+            gPreviewCache.erase(it);
+        }
+    }
+}
 
 std::string makeSelectionKey(const xc::multiplayer::RoomSnapshot& snap) {
     if (!snap.inRoom || !snap.selection.has_value()) return {};
@@ -975,6 +1014,24 @@ GlobalNamespace::BeatmapLevel* MultiplayerBridge::findLevel(const std::string& l
     return findBeatmapLevel(levelId);
 }
 
+std::optional<BeatSaverPreview> MultiplayerBridge::cachedPreview(const std::string& levelId) const noexcept {
+    std::string hash = extractCustomHash(levelId);
+    if (hash.empty()) return std::nullopt;
+    auto it = gPreviewCache.find(hash);
+    if (it == gPreviewCache.end()) return std::nullopt;
+    BeatSaverPreview out;
+    out.hash = hash;
+    out.songName = it->second.info.songName;
+    out.songAuthor = it->second.info.songAuthorName;
+    out.mapper = it->second.info.levelAuthorName;
+    out.downloadUrl = it->second.info.downloadUrl;
+    out.coverUrl = it->second.info.coverUrl;
+    out.bpm = it->second.info.bpm;
+    out.durationSec = it->second.info.durationSec;
+    out.coverSprite = it->second.sprite.isAlive() ? it->second.sprite.ptr() : nullptr;
+    return out;
+}
+
 std::string MultiplayerBridge::harnessSelectSong(int index, bool withNoFail) noexcept {
     try {
         auto levels = SongCore::API::Loading::GetAllLevels();
@@ -1223,6 +1280,9 @@ void MultiplayerBridge::onGameDidRestart() noexcept {
         gCachedGoClip = nullptr;
         gSynthTickClip = nullptr;
         gSynthGoClip = nullptr;
+        gPreviewCache.clear();
+        gPreviewCacheOrder.clear();
+        gPreviewInFlight.clear();
         gUiChangedCb = nullptr;
     } catch (...) {
     }
@@ -1344,7 +1404,103 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
         return;
     }
 
-    startDownloadForSelection(selKey, levelId, hash);
+    // Fetch ONLY lightweight BeatSaver metadata + cover JPEG (~20-40 KB, RAM-only) while browsing
+    // so the player immediately sees real cover art, duration & BPM with ZERO disk I/O or SongCore refresh!
+    requestBeatSaverPreview(hash);
+
+    // Defer the full map ZIP download + SongCore refresh until the Host actually starts the round
+    // (StartStage::WaitingForMaps), matching PC MapAvailabilityReporter 1:1!
+    const bool shouldDownloadNow = (snap.startStage == xc::protocol::StartStage::WaitingForMaps);
+    if (shouldDownloadNow) {
+        startDownloadForSelection(selKey, levelId, hash);
+        return;
+    }
+
+    if (selKey == gLastReportedSelectionKey &&
+        gLastReportedAvail == xc::protocol::MapAvailability::NeedsDownload) {
+        return;
+    }
+    gLastReportedSelectionKey = selKey;
+    gLastReportedLevelId = levelId;
+    gLastReportedAvail = xc::protocol::MapAvailability::NeedsDownload;
+    gMpSession->setMapAvailability(xc::protocol::MapAvailability::NeedsDownload);
+}
+
+void MultiplayerBridge::requestBeatSaverPreview(std::string hash) noexcept {
+    if (hash.empty()) return;
+    if (gPreviewCache.find(hash) != gPreviewCache.end()) return;
+    if (gPreviewInFlight.find(hash) != gPreviewInFlight.end()) return;
+    gPreviewInFlight.insert(hash);
+
+    MLog.info("Fetching BeatSaver cover preview for hash={}", hash);
+
+    std::thread([hash = std::move(hash)]() {
+        std::optional<xc::multiplayer::BeatSaverMapInfo> meta;
+        std::vector<uint8_t> coverBytes;
+        try {
+            auto http = createWebUtilsHttpTransport();
+            xc::multiplayer::RestClient rest(http);
+            auto bsInfo = rest.getBeatSaverMapByHash(hash);
+            if (bsInfo) {
+                meta = std::move(bsInfo.value);
+                if (!meta->coverUrl.empty()) {
+                    coverBytes = fetchUrlBytes(meta->coverUrl, 2 * 1024 * 1024, 10);
+                }
+            }
+        } catch (const std::exception& e) {
+            MLog.warn("BeatSaver preview fetch exception for {}: {}", hash, e.what());
+        } catch (...) {
+        }
+
+        BSML::MainThreadScheduler::Schedule(
+            [hash = std::move(hash), meta = std::move(meta), coverBytes = std::move(coverBytes)]() mutable {
+                gPreviewInFlight.erase(hash);
+                if (!meta.has_value()) {
+                    return;
+                }
+                try {
+                    evictOldestPreviewIfNeeded();
+                    auto& entry = gPreviewCache[hash];
+                    entry.info = std::move(*meta);
+
+                    if (!coverBytes.empty()) {
+                        auto* tex = UnityEngine::Texture2D::New_ctor(
+                            2, 2, UnityEngine::TextureFormat::RGBA32, false);
+                        if (tex) {
+                            ArrayW<uint8_t> arr(static_cast<il2cpp_array_size_t>(coverBytes.size()));
+                            std::memcpy(arr.begin(), coverBytes.data(), coverBytes.size());
+                            if (UnityEngine::ImageConversion::LoadImage(tex, arr, true)) {
+                                auto sp = UnityEngine::Sprite::Create(
+                                    tex,
+                                    UnityEngine::Rect(0.0f, 0.0f,
+                                                      static_cast<float>(tex->get_width()),
+                                                      static_cast<float>(tex->get_height())),
+                                    UnityEngine::Vector2(0.5f, 0.5f),
+                                    100.0f);
+                                if (sp) {
+                                    entry.texture = tex;
+                                    entry.sprite = sp.ptr();
+                                } else {
+                                    UnityEngine::Object::Destroy(tex);
+                                }
+                            } else {
+                                UnityEngine::Object::Destroy(tex);
+                            }
+                        }
+                    }
+
+                    const bool hasSprite = entry.sprite.isAlive();
+                    const std::string title = entry.info.songName;
+                    gPreviewCacheOrder.push_back(hash);
+                    MLog.info("BeatSaver preview cached for {} ('{}', coverLoaded={}, bytes={})",
+                              hash, title, hasSprite, coverBytes.size());
+                    MultiplayerBridge::instance().notifyUiChanged();
+                } catch (const std::exception& e) {
+                    MLog.warn("BeatSaver preview decode exception for {}: {}", hash, e.what());
+                } catch (...) {
+                }
+            });
+    }).detach();
 }
 
 void MultiplayerBridge::cancelActiveDownload() noexcept {
@@ -1389,7 +1545,13 @@ void MultiplayerBridge::startDownloadForSelection(std::string selKey,
         customRoot = "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CustomLevels";
     }
 
-    MLog.info("Starting background map download for hash={} (gen={})", hash, myGen);
+    std::optional<xc::multiplayer::BeatSaverMapInfo> cachedMeta;
+    if (auto it = gPreviewCache.find(hash); it != gPreviewCache.end() && !it->second.info.downloadUrl.empty()) {
+        cachedMeta = it->second.info;
+    }
+
+    MLog.info("Starting background map download for hash={} (gen={}, cachedMeta={})",
+              hash, myGen, cachedMeta.has_value());
 
     auto lastPct = std::make_shared<std::atomic<int>>(0);
     auto lastSentMs = std::make_shared<std::atomic<int64_t>>(
@@ -1398,7 +1560,7 @@ void MultiplayerBridge::startDownloadForSelection(std::string selKey,
     std::thread([myGen, levelId = std::move(levelId), hash = std::move(hash),
                  serverUrl = std::move(serverUrl), customRoot = std::move(customRoot),
                  cancelFlag = std::move(cancelFlag), lastPct = std::move(lastPct),
-                 lastSentMs = std::move(lastSentMs)]() {
+                 lastSentMs = std::move(lastSentMs), cachedMeta = std::move(cachedMeta)]() {
         bool downloaded = false;
         bool tryMapShare = false;
         std::string destDir;
@@ -1429,11 +1591,17 @@ void MultiplayerBridge::startDownloadForSelection(std::string selKey,
                 });
             };
 
-            auto bsInfo = rest.getBeatSaverMapByHash(hash);
-            if (bsInfo && !bsInfo.value.downloadUrl.empty()) {
-                auto dl = rest.downloadBeatSaverZip(bsInfo.value.downloadUrl, tmpZip, onProgress, cancelFlag.get());
+            std::optional<xc::multiplayer::BeatSaverMapInfo> bsInfo = cachedMeta;
+            if (!bsInfo.has_value() || bsInfo->downloadUrl.empty()) {
+                auto fetched = rest.getBeatSaverMapByHash(hash);
+                if (fetched) {
+                    bsInfo = std::move(fetched.value);
+                }
+            }
+            if (bsInfo.has_value() && !bsInfo->downloadUrl.empty()) {
+                auto dl = rest.downloadBeatSaverZip(bsInfo->downloadUrl, tmpZip, onProgress, cancelFlag.get());
                 if (dl && !cancelFlag->load(std::memory_order_acquire)) {
-                    std::string folder = xc::multiplayer::RestClient::buildBeatSaverFolderName(bsInfo.value);
+                    std::string folder = xc::multiplayer::RestClient::buildBeatSaverFolderName(*bsInfo);
                     destDir = customRoot + "/" + folder;
                     xc::multiplayer::ZipExtractOptions opts;
                     opts.flatOnly = false;

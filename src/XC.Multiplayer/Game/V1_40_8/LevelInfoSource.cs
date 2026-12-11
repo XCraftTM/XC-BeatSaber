@@ -75,7 +75,12 @@ namespace XC.Multiplayer.Game.V1_40_8
         public async Task<Sprite?> GetCoverAsync(string levelId)
         {
             BeatmapLevel? found = _catalog.Find(levelId);
-            return found == null ? null : await found.previewMediaData.GetCoverSpriteAsync();
+            if (found != null)
+            {
+                return await found.previewMediaData.GetCoverSpriteAsync();
+            }
+
+            return await XC.Multiplayer.Lobby.BeatSaverCoverCache.GetCoverSpriteAsync(levelId);
         }
 
         public IReadOnlyList<string> RequiredCapabilities(LevelRef level)

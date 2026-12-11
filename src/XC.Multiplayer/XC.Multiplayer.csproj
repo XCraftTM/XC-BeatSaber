@@ -48,6 +48,7 @@
     <Reference Include="Zenject-usage" HintPath="$(BeatSaberManaged)/Zenject-usage.dll" Private="false" />
     <Reference Include="UnityEngine" HintPath="$(BeatSaberManaged)/UnityEngine.dll" Private="false" />
     <Reference Include="UnityEngine.CoreModule" HintPath="$(BeatSaberManaged)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine.ImageConversionModule" HintPath="$(BeatSaberManaged)/UnityEngine.ImageConversionModule.dll" Private="false" />
     <Reference Include="UnityEngine.AnimationModule" HintPath="$(BeatSaberManaged)/UnityEngine.AnimationModule.dll" Private="false" />
     <Reference Include="UnityEngine.XRModule" HintPath="$(BeatSaberManaged)/UnityEngine.XRModule.dll" Private="false" />
     <Reference Include="UnityEngine.PhysicsModule" HintPath="$(BeatSaberManaged)/UnityEngine.PhysicsModule.dll" Private="false" />

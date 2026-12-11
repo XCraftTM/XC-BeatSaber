@@ -1,15 +1,29 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "GlobalNamespace/BeatmapLevel.hpp"
+#include "UnityEngine/Sprite.hpp"
 #include "xc/multiplayer/multiplayer_config.hpp"
 #include "xc/multiplayer/multiplayer_session.hpp"
 #include "xc/multiplayer/rest_client.hpp"
 
 namespace xc::quest {
+
+struct BeatSaverPreview {
+    std::string hash;
+    std::string songName;
+    std::string songAuthor;
+    std::string mapper;
+    std::string downloadUrl;
+    std::string coverUrl;
+    float bpm = 0.0f;
+    int durationSec = 0;
+    UnityEngine::Sprite* coverSprite = nullptr;  // Main-thread only; valid while cached
+};
 
 /// Quest 1.40.8 Unity/SongCore bridge for XC.Multiplayer.
 /// Owns MultiplayerSession, SongCore level lookup & BeatSaver/MapShare streaming downloads,
@@ -82,6 +96,9 @@ public:
 
     GlobalNamespace::BeatmapLevel* findLevel(const std::string& levelId) const noexcept;
 
+    /// Returns cached BeatSaver preview metadata + cover sprite for an unowned custom map (main-thread only).
+    std::optional<BeatSaverPreview> cachedPreview(const std::string& levelId) const noexcept;
+
     // Dev test harness triggers (only called when explicit local XC_TestCmd.txt is present).
     std::string harnessSelectSong(int index, bool withNoFail) noexcept;
     std::string harnessSelectMissingSong() noexcept;
@@ -106,6 +123,7 @@ private:
     void onResults() noexcept;
 
     void ensureMapAvailability() noexcept;
+    void requestBeatSaverPreview(std::string hash) noexcept;
     void startDownloadForSelection(std::string selKey, std::string levelId, std::string hash) noexcept;
     void cancelActiveDownload() noexcept;
 

@@ -32,6 +32,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private string _lastSignature = string.Empty;
         private bool? _setupAsHost;
         private string? _defaultCancelLabel;
+        private string? _fallbackLevelId;
 
         public LobbyPresenter(LobbySetupViewController lobby, ServerPlayerListViewController playerList, BeatmapCharacteristicCollection characteristics, ILevelInfoSource levels)
         {
@@ -46,6 +47,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         {
             _lastSignature = string.Empty;
             _setupAsHost = null;
+            _fallbackLevelId = null;
         }
 
         public void Refresh(RoomModel room)
@@ -272,6 +274,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             LevelSelection? selection = room.Selection;
             if (selection == null)
             {
+                _fallbackLevelId = null;
                 return;
             }
 
@@ -285,8 +288,11 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             BeatmapLevelsModel? levelsModel = FieldAccessor<LevelBar, BeatmapLevelsModel>.Get(levelBar, "_beatmapLevelsModel");
             if (levelsModel != null && levelsModel.GetBeatmapLevel(selection.Level.LevelId) != null)
             {
+                _fallbackLevelId = null;
                 return;
             }
+
+            _fallbackLevelId = selection.Level.LevelId;
 
             CancellationTokenSource? cts = FieldAccessor<LevelBar, CancellationTokenSource>.Get(levelBar, "_cancellationTokenSource");
             cts?.Cancel();
@@ -300,19 +306,26 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             levelBar.hide = false;
 
             Sprite? defaultArt = FieldAccessor<LevelBar, Sprite>.Get(levelBar, "_defaultArtworkImage");
+            bool coverCached = XC.Multiplayer.Lobby.BeatSaverCoverCache.TryGetCached(selection.Level.LevelId, out Sprite? cachedCover);
+            Sprite? displayArt = cachedCover ?? defaultArt;
             ImageView? artwork = FieldAccessor<LevelBar, ImageView>.Get(levelBar, "_songArtworkImageView");
-            if (artwork != null && defaultArt != null)
+            if (artwork != null && displayArt != null)
             {
-                artwork.sprite = defaultArt;
+                artwork.sprite = displayArt;
             }
 
             if (FieldAccessor<LevelBar, bool>.Get(levelBar, "_useArtworkBackground"))
             {
                 ImageView? bgArt = FieldAccessor<LevelBar, ImageView>.Get(levelBar, "_artworkBackgroundImage");
-                if (bgArt != null && defaultArt != null)
+                if (bgArt != null && displayArt != null)
                 {
-                    bgArt.sprite = defaultArt;
+                    bgArt.sprite = displayArt;
                 }
+            }
+
+            if (!coverCached && selection.Level.CustomLevelHash != null)
+            {
+                _ = LoadFallbackLevelBarCoverAsync(selection.Level.LevelId, levelBar);
             }
 
             GameObject? singleLine = FieldAccessor<LevelBar, GameObject>.Get(levelBar, "_singleLineSongInfoContainer");
@@ -331,7 +344,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             string status = (room.LocalPlayer?.MapAvailability ?? MapAvailability.Unknown) switch
             {
                 MapAvailability.Downloading => $"Downloading {(room.DownloadPercent.TryGetValue(room.LocalPlayerId, out int pct) ? pct : 0)}%",
-                MapAvailability.NeedsDownload => "Downloading...",
+                MapAvailability.NeedsDownload => "Downloads on start",
                 MapAvailability.MissingMods => "Missing mods",
                 MapAvailability.Unavailable => "Not installed",
                 _ => "Not installed",
@@ -364,6 +377,48 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                     BeatmapCharacteristicSO? charSo = _characteristics.GetBeatmapCharacteristicBySerializedName(selection.Level.Characteristic);
                     charIcon.sprite = charSo != null ? charSo.icon : null;
                 }
+            }
+        }
+
+        private async System.Threading.Tasks.Task LoadFallbackLevelBarCoverAsync(string levelId, LevelBar levelBar)
+        {
+            try
+            {
+                Sprite? cover = await XC.Multiplayer.Lobby.BeatSaverCoverCache.GetCoverSpriteAsync(levelId);
+                if (cover == null || levelBar == null)
+                {
+                    return;
+                }
+
+                if (!string.Equals(_fallbackLevelId, levelId, System.StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                BeatmapLevelsModel? levelsModel = FieldAccessor<LevelBar, BeatmapLevelsModel>.Get(levelBar, "_beatmapLevelsModel");
+                if (levelsModel != null && levelsModel.GetBeatmapLevel(levelId) != null)
+                {
+                    return;
+                }
+
+                ImageView? artwork = FieldAccessor<LevelBar, ImageView>.Get(levelBar, "_songArtworkImageView");
+                if (artwork != null)
+                {
+                    artwork.sprite = cover;
+                }
+
+                if (FieldAccessor<LevelBar, bool>.Get(levelBar, "_useArtworkBackground"))
+                {
+                    ImageView? bgArt = FieldAccessor<LevelBar, ImageView>.Get(levelBar, "_artworkBackgroundImage");
+                    if (bgArt != null)
+                    {
+                        bgArt.sprite = cover;
+                    }
+                }
+            }
+            catch (System.Exception)
+            {
+                // Missing cover preview should never break the lobby bar.
             }
         }
 
