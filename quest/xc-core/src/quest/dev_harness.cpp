@@ -26,6 +26,7 @@
 
 #include "quest/multiplayer_bridge.hpp"
 #include "quest/ui/xc_views.hpp"
+#include "quest/voice_bridge.hpp"
 
 namespace xc::quest {
 namespace {
@@ -107,8 +108,15 @@ std::string renderVirtualSnapshot(const std::string& view, const std::string& fi
         }
 
         auto tr = camGo->get_transform();
-        tr->set_position(pos);
-        tr->LookAt(target);
+        if (view == "visor" && mainCam) {
+            auto mainTr = mainCam->get_transform();
+            tr->set_position(mainTr->get_position());
+            tr->set_rotation(mainTr->get_rotation());
+            cam->set_fieldOfView(mainCam->get_fieldOfView());
+        } else {
+            tr->set_position(pos);
+            tr->LookAt(target);
+        }
 
         auto* rt = UnityEngine::RenderTexture::New_ctor(kW, kH, 24);
         auto prevActive = UnityEngine::RenderTexture::get_active();
@@ -234,6 +242,17 @@ std::string executeCommand(const std::string& line) noexcept {
             ui::toggleLobbyRightLeaderboard();
         }
         return "OK tab_global";
+    }
+    if (cmd == "voice_status") {
+        return VoiceBridge::instance().statusSummary();
+    }
+    if (cmd == "voice_mute") {
+        VoiceBridge::instance().setMuted(true);
+        return "OK voice_mute";
+    }
+    if (cmd == "voice_unmute") {
+        VoiceBridge::instance().setMuted(false);
+        return "OK voice_unmute";
     }
     if (cmd == "snap") {
         std::string view = "center";

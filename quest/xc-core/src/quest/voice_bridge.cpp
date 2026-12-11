@@ -7,19 +7,36 @@
 #include <string>
 
 #include "GlobalNamespace/OVRInput.hpp"
-#include "TMPro/TextAlignmentOptions.hpp"
-#include "TMPro/TextMeshPro.hpp"
+#include "HMUI/CurvedCanvasSettings.hpp"
 #include "UnityEngine/Android/Permission.hpp"
 #include "UnityEngine/Camera.hpp"
+#include "UnityEngine/Canvas.hpp"
+#include "UnityEngine/CanvasGroup.hpp"
+#include "UnityEngine/CanvasRenderer.hpp"
 #include "UnityEngine/Color.hpp"
 #include "UnityEngine/GameObject.hpp"
+#include "UnityEngine/ImageConversion.hpp"
+#include "UnityEngine/Material.hpp"
 #include "UnityEngine/Object.hpp"
 #include "UnityEngine/Quaternion.hpp"
+#include "UnityEngine/Rect.hpp"
+#include "UnityEngine/RectTransform.hpp"
+#include "UnityEngine/RenderMode.hpp"
+#include "UnityEngine/Sprite.hpp"
+#include "UnityEngine/Texture2D.hpp"
+#include "UnityEngine/TextureFormat.hpp"
+#include "UnityEngine/TextureWrapMode.hpp"
+#include "UnityEngine/Time.hpp"
 #include "UnityEngine/Transform.hpp"
+#include "UnityEngine/UI/CanvasScaler.hpp"
+#include "UnityEngine/UI/Image.hpp"
+#include "UnityEngine/Vector2.hpp"
 #include "UnityEngine/Vector3.hpp"
 #include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
+#include "bsml/shared/Helpers/getters.hpp"
 #include "paper2_scotland2/shared/logger.hpp"
 
+#include "quest/voice_mic_icons.hpp"
 #include "xc/core/module.hpp"
 #include "xc/core/runtime.hpp"
 
@@ -33,11 +50,57 @@ std::string gConfigPath;
 bool gBooted = false;
 bool gModuleEnabled = false;
 bool gPrevTogglePressed = false;
+bool gPttHeld = false;
 
 // Main-thread-only Unity references (ALWAYS check isAlive(), reset onGameDidRestart!).
+// Exact 1:1 port of PC VoiceHudIndicator.cs (WorldSpace Canvas + Material Design MicOn/MicOff icons).
 SafePtrUnity<UnityEngine::GameObject> gHudRoot;
-SafePtrUnity<TMPro::TextMeshPro> gHudText;
+SafePtrUnity<UnityEngine::CanvasGroup> gHudCanvasGroup;
+SafePtrUnity<UnityEngine::UI::Image> gHudIconImage;
 SafePtrUnity<UnityEngine::Camera> gHudCamera;
+SafePtrUnity<UnityEngine::Sprite> gMicOnSprite;
+SafePtrUnity<UnityEngine::Sprite> gMicOffSprite;
+float gCurrentHudScale = 0.0005f;
+bool gLastHudMutedSprite = true;
+
+UnityEngine::Sprite* loadEmbeddedSprite(const uint8_t* pngData, std::size_t pngLen, const char* name) noexcept {
+    try {
+        auto* tex = UnityEngine::Texture2D::New_ctor(2, 2, UnityEngine::TextureFormat::RGBA32, false);
+        if (!tex) return nullptr;
+        ArrayW<uint8_t> bytes(static_cast<il2cpp_array_size_t>(pngLen));
+        std::copy(pngData, pngData + pngLen, bytes.begin());
+        if (!UnityEngine::ImageConversion::LoadImage(tex, bytes, false)) {
+            UnityEngine::Object::Destroy(tex);
+            return nullptr;
+        }
+        tex->set_wrapMode(UnityEngine::TextureWrapMode::Clamp);
+        auto sprite = UnityEngine::Sprite::Create(
+            tex,
+            UnityEngine::Rect(0.0f, 0.0f, static_cast<float>(tex->get_width()), static_cast<float>(tex->get_height())),
+            UnityEngine::Vector2(0.5f, 0.5f),
+            100.0f);
+        if (sprite) {
+            sprite->set_name(name);
+            return sprite.ptr();
+        }
+        UnityEngine::Object::Destroy(tex);
+        return nullptr;
+    } catch (const std::exception& e) {
+        VLog.warn("loadEmbeddedSprite({}) exception: {}", name, e.what());
+        return nullptr;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+void ensureMicSpritesLoaded() noexcept {
+    if (!gMicOnSprite.isAlive()) {
+        gMicOnSprite = loadEmbeddedSprite(kMicOnPng, sizeof(kMicOnPng), "XC_MicOn");
+    }
+    if (!gMicOffSprite.isAlive()) {
+        gMicOffSprite = loadEmbeddedSprite(kMicOffPng, sizeof(kMicOffPng), "XC_MicOff");
+    }
+}
 
 class QuestVoiceModule final : public xc::core::IXcModule {
 public:
@@ -242,8 +305,12 @@ void VoiceBridge::tickMainThread() noexcept {
 void VoiceBridge::onGameDidRestart() noexcept {
     try {
         gHudRoot = nullptr;
-        gHudText = nullptr;
+        gHudCanvasGroup = nullptr;
+        gHudIconImage = nullptr;
         gHudCamera = nullptr;
+        gMicOnSprite = nullptr;
+        gMicOffSprite = nullptr;
+        gPttHeld = false;
     } catch (...) {
     }
 }
@@ -254,13 +321,16 @@ void VoiceBridge::pollControllerInput() noexcept {
     bool pressed = isQuestButtonDown(cfg.keybind, cfg.keybindController);
 
     if (cfg.activationMode == xc::voice::VoiceActivationMode::Hold) {
+        gPttHeld = pressed;
         gSession->setPttHeld(pressed);
     } else if (cfg.activationMode == xc::voice::VoiceActivationMode::Toggle) {
+        gPttHeld = false;
         if (pressed && !gPrevTogglePressed) {
             gSession->toggleMute();
         }
         gSession->setPttHeld(false);
     } else {
+        gPttHeld = false;
         gSession->setPttHeld(false);
     }
     gPrevTogglePressed = pressed;
@@ -272,7 +342,8 @@ void VoiceBridge::destroyVisorHud() noexcept {
             UnityEngine::Object::Destroy(gHudRoot.ptr());
         }
         gHudRoot = nullptr;
-        gHudText = nullptr;
+        gHudCanvasGroup = nullptr;
+        gHudIconImage = nullptr;
         gHudCamera = nullptr;
     } catch (...) {
     }
@@ -283,8 +354,23 @@ void VoiceBridge::updateVisorHud() noexcept {
     auto cfg = gSession->configSnapshot();
     auto snap = gSession->statusSnapshot();
 
+    constexpr float kBaseWorldScale = 0.0005f;
+    constexpr float kSpeakingScaleMult = 1.22f;
+    constexpr float kTransitionSpeed = 12.0f;
+    const float dt = std::clamp(UnityEngine::Time::get_unscaledDeltaTime(), 0.0f, 0.1f);
+    const float step = std::clamp(dt * kTransitionSpeed, 0.0f, 1.0f);
+
     if (!cfg.showHudIndicator || !snap.inChannel) {
-        destroyVisorHud();
+        if (gHudRoot.isAlive() && gHudCanvasGroup.isAlive()) {
+            float a = gHudCanvasGroup->get_alpha();
+            if (a <= 0.01f) {
+                destroyVisorHud();
+            } else {
+                gHudCanvasGroup->set_alpha(a + (0.0f - a) * step);
+            }
+        } else {
+            destroyVisorHud();
+        }
         return;
     }
 
@@ -293,69 +379,145 @@ void VoiceBridge::updateVisorHud() noexcept {
         return;
     }
 
-    if (!gHudRoot.isAlive() || !gHudText.isAlive() || !gHudCamera.isAlive() || gHudCamera.ptr() != cam.ptr()) {
+    ensureMicSpritesLoaded();
+
+    if (!gHudRoot.isAlive() || !gHudCanvasGroup.isAlive() || !gHudIconImage.isAlive()) {
         destroyVisorHud();
         try {
-            auto* root = UnityEngine::GameObject::New_ctor("XC_VoiceVisorHud");
+            auto* root = UnityEngine::GameObject::New_ctor("XC.Voice.HelmetHud");
             if (!root) return;
-            root->get_transform()->SetParent(cam->get_transform(), false);
+            root->set_layer(5);  // UI
 
-            auto* text = root->AddComponent<TMPro::TextMeshPro*>();
-            if (!text) {
+            auto* canvas = root->AddComponent<UnityEngine::Canvas*>();
+            if (!canvas) {
                 UnityEngine::Object::Destroy(root);
                 return;
             }
-            text->set_alignment(TMPro::TextAlignmentOptions::Center);
-            text->set_fontSize(0.28f);
-            text->set_enableWordWrapping(false);
+            canvas->set_renderMode(UnityEngine::RenderMode::WorldSpace);
+            canvas->set_scaleFactor(1.0f);
+            canvas->set_referencePixelsPerUnit(1.0f);
+            canvas->set_planeDistance(100.0f);
+            canvas->set_overrideSorting(true);
+            canvas->set_sortingOrder(50);
+
+            root->AddComponent<UnityEngine::CanvasRenderer*>();
+            root->AddComponent<UnityEngine::UI::CanvasScaler*>();
+            root->AddComponent<HMUI::CurvedCanvasSettings*>();
+
+            auto* cg = root->AddComponent<UnityEngine::CanvasGroup*>();
+            if (cg) {
+                cg->set_alpha(0.0f);
+                cg->set_blocksRaycasts(false);
+                cg->set_interactable(false);
+            }
+
+            auto* iconObj = UnityEngine::GameObject::New_ctor("MicIcon");
+            iconObj->set_layer(5);
+            iconObj->get_transform()->SetParent(root->get_transform(), false);
+            iconObj->AddComponent<UnityEngine::CanvasRenderer*>();
+            auto* iconRect = iconObj->AddComponent<UnityEngine::RectTransform*>();
+            if (iconRect) {
+                iconRect->set_sizeDelta(UnityEngine::Vector2(100.0f, 100.0f));
+                iconRect->set_anchoredPosition(UnityEngine::Vector2(0.0f, 0.0f));
+            }
+
+            auto* img = iconObj->AddComponent<UnityEngine::UI::Image*>();
+            if (img) {
+                img->set_raycastTarget(false);
+                if (auto* noGlow = BSML::Helpers::GetUINoGlowMat()) {
+                    img->set_material(noGlow);
+                }
+                if (gMicOffSprite.isAlive()) {
+                    img->set_sprite(gMicOffSprite.ptr());
+                } else if (gMicOnSprite.isAlive()) {
+                    img->set_sprite(gMicOnSprite.ptr());
+                }
+                img->set_color(UnityEngine::Color(231.0f / 255.0f, 76.0f / 255.0f, 60.0f / 255.0f, 1.0f));
+            }
+
+            gCurrentHudScale = kBaseWorldScale;
+            root->get_transform()->set_localScale(UnityEngine::Vector3(gCurrentHudScale, gCurrentHudScale, gCurrentHudScale));
 
             gHudRoot = root;
-            gHudText = text;
+            gHudCanvasGroup = cg;
+            gHudIconImage = img;
             gHudCamera = cam.ptr();
+            gLastHudMutedSprite = true;
+            VLog.info("Created PC-parity Voice Helmet HUD (micOn={}, micOff={})",
+                      gMicOnSprite.isAlive(), gMicOffSprite.isAlive());
+        } catch (const std::exception& e) {
+            VLog.error("Failed creating Voice Helmet HUD: {}", e.what());
+            destroyVisorHud();
+            return;
         } catch (...) {
             destroyVisorHud();
             return;
         }
     }
 
-    if (!gHudRoot.isAlive() || !gHudText.isAlive()) {
+    if (!gHudRoot.isAlive() || !gHudCanvasGroup.isAlive() || !gHudIconImage.isAlive()) {
         return;
     }
 
-    // Map viewport offsets [0..1] to camera-local coordinates at distance Z.
-    float z = std::clamp(cfg.hudOffsetCamZ, 0.30f, 1.20f);
-    float x = (cfg.hudOffsetCamX - 0.5f) * 0.75f * z;
-    float y = (cfg.hudOffsetCamY - 0.5f) * 0.55f * z;
+    gHudCamera = cam.ptr();
 
-    gHudRoot->get_transform()->set_localPosition(UnityEngine::Vector3(x, y, z));
-    gHudRoot->get_transform()->set_localRotation(UnityEngine::Quaternion::get_identity());
-    float scale = snap.isTransmitting ? 1.18f : 1.0f;
-    gHudRoot->get_transform()->set_localScale(UnityEngine::Vector3(scale, scale, scale));
+    // Exact PC VoiceHudIndicator.cs positioning via Camera.ViewportToWorldPoint + gentle inward tilt!
+    const float vx = std::clamp(cfg.hudOffsetCamX, 0.05f, 0.95f);
+    const float vy = std::clamp(cfg.hudOffsetCamY, 0.05f, 0.95f);
+    const float vz = std::clamp(cfg.hudOffsetCamZ, 0.25f, 2.0f);
 
-    std::string label;
-    UnityEngine::Color color(0.75f, 0.85f, 0.90f, cfg.hudOpacity);
-    if (snap.micPermissionDenied) {
-        label = "[NO MIC PERM]";
-        color = UnityEngine::Color(1.0f, 0.55f, 0.20f, cfg.hudOpacity);
-    } else if (snap.isMuted) {
-        label = "[MIC OFF]";
-        color = UnityEngine::Color(0.95f, 0.25f, 0.25f, cfg.hudOpacity);
+    auto worldPos = cam->ViewportToWorldPoint(UnityEngine::Vector3(vx, vy, vz));
+    auto camRot = cam->get_transform()->get_rotation();
+    auto baseTilt = UnityEngine::Quaternion::Euler(12.0f, 15.0f, 0.0f);
+    auto hudTr = gHudRoot->get_transform();
+    hudTr->set_position(worldPos);
+    hudTr->set_rotation(UnityEngine::Quaternion::op_Multiply(camRot, baseTilt));
+
+    // Exact PC color, opacity, and speaking scale transitions!
+    const bool effectivelyMuted =
+        snap.micPermissionDenied || snap.isMuted ||
+        (cfg.activationMode == xc::voice::VoiceActivationMode::Hold && !gPttHeld);
+
+    const float maxOpacity = std::clamp(cfg.hudOpacity, 0.05f, 1.0f);
+    float targetOpacity = maxOpacity * 0.62f;
+    UnityEngine::Color targetColor(39.0f / 255.0f, 174.0f / 255.0f, 96.0f / 255.0f, 1.0f);  // Soft green idle
+    float targetScale = kBaseWorldScale;
+    bool wantMutedSprite = false;
+
+    if (effectivelyMuted) {
+        targetOpacity = maxOpacity * 0.45f;
+        targetColor = UnityEngine::Color(231.0f / 255.0f, 76.0f / 255.0f, 60.0f / 255.0f, 1.0f);  // Red muted
+        targetScale = kBaseWorldScale;
+        wantMutedSprite = true;
     } else if (snap.isTransmitting) {
-        label = "[MIC LIVE]";
-        color = UnityEngine::Color(0.25f, 1.0f, 0.60f, std::min(1.0f, cfg.hudOpacity + 0.30f));
-    } else {
-        label = "[MIC]";
-        color = UnityEngine::Color(0.30f, 0.85f, 0.65f, cfg.hudOpacity * 0.75f);
+        targetOpacity = std::min(1.0f, maxOpacity * 1.3f);
+        targetColor = UnityEngine::Color(92.0f / 255.0f, 1.0f, 157.0f / 255.0f, 1.0f);  // Vivid bright green speaking
+        targetScale = kBaseWorldScale * kSpeakingScaleMult;
+        wantMutedSprite = false;
     }
 
-    for (const auto& peer : snap.peers) {
-        if (peer.isSpeaking && peer.peerId != snap.localPeerId) {
-            label += "\n" + peer.displayName;
+    float curAlpha = gHudCanvasGroup->get_alpha();
+    gHudCanvasGroup->set_alpha(curAlpha + (targetOpacity - curAlpha) * step);
+
+    auto curCol = gHudIconImage->get_color();
+    gHudIconImage->set_color(UnityEngine::Color(
+        curCol.r + (targetColor.r - curCol.r) * step,
+        curCol.g + (targetColor.g - curCol.g) * step,
+        curCol.b + (targetColor.b - curCol.b) * step,
+        1.0f));
+
+    gCurrentHudScale += (targetScale - gCurrentHudScale) * step;
+    hudTr->set_localScale(UnityEngine::Vector3(gCurrentHudScale, gCurrentHudScale, gCurrentHudScale));
+
+    if (wantMutedSprite != gLastHudMutedSprite) {
+        gLastHudMutedSprite = wantMutedSprite;
+        auto* spr = wantMutedSprite
+            ? (gMicOffSprite.isAlive() ? gMicOffSprite.ptr() : gMicOnSprite.ptr())
+            : (gMicOnSprite.isAlive() ? gMicOnSprite.ptr() : gMicOffSprite.ptr());
+        if (spr) {
+            gHudIconImage->set_sprite(spr);
         }
     }
-
-    gHudText->set_text(label);
-    gHudText->set_color(color);
 }
 
 void VoiceBridge::requestMicPermission() noexcept {
