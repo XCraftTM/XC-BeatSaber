@@ -16,18 +16,37 @@
 #include "GlobalNamespace/BeatmapDifficultyMask.hpp"
 #include "GlobalNamespace/BeatmapKey.hpp"
 #include "GlobalNamespace/BeatmapLevel.hpp"
+#include "GlobalNamespace/BeatmapLevelsModel.hpp"
 #include "GlobalNamespace/BeatmapLevelSelectionMask.hpp"
+#include "GlobalNamespace/BeatmapSelectionView.hpp"
 #include "GlobalNamespace/CannotStartGameReason.hpp"
 #include "GlobalNamespace/EditableBeatmapSelectionView.hpp"
 #include "GlobalNamespace/EditableModifiersSelectionView.hpp"
+#include "GlobalNamespace/GameServerPlayerTableCell.hpp"
+#include "GlobalNamespace/GameServerPlayersTableView.hpp"
 #include "GlobalNamespace/GameplayModifierMask.hpp"
+#include "GlobalNamespace/GameplayModifiers.hpp"
+#include "GlobalNamespace/IConnectedPlayer.hpp"
+#include "GlobalNamespace/ILobbyPlayerData.hpp"
+#include "GlobalNamespace/ILobbyPlayersDataModel.hpp"
+#include "GlobalNamespace/ILobbyStateDataModel.hpp"
 #include "GlobalNamespace/IPreviewMediaData.hpp"
+#include "GlobalNamespace/LevelBar.hpp"
 #include "GlobalNamespace/LevelStatsView.hpp"
 #include "GlobalNamespace/LobbyPlayerData.hpp"
+#include "GlobalNamespace/LobbyPlayersDataModel.hpp"
+#include "GlobalNamespace/MockPlayer.hpp"
+#include "GlobalNamespace/MockPlayerSettings.hpp"
 #include "GlobalNamespace/MultiplayerLobbyState.hpp"
 #include "GlobalNamespace/MultiplayerSettingsPanelController.hpp"
+#include "GlobalNamespace/ServerPlayerListViewController.hpp"
 #include "GlobalNamespace/SongPackMask.hpp"
+#include "HMUI/CurvedTextMeshPro.hpp"
 #include "HMUI/ImageView.hpp"
+#include "System/Action_1.hpp"
+#include "System/Collections/Generic/Dictionary_2.hpp"
+#include "System/Collections/Generic/List_1.hpp"
+#include "System/Threading/CancellationTokenSource.hpp"
 #include "System/Threading/Tasks/Task_1.hpp"
 #include "TMPro/TMP_Text.hpp"
 #include "TMPro/TextMeshProUGUI.hpp"
@@ -42,10 +61,12 @@
 #include "UnityEngine/UI/LayoutGroup.hpp"
 #include "UnityEngine/Vector2.hpp"
 #include "UnityEngine/Vector3.hpp"
+#include "beatsaber-hook/shared/utils/hooking.hpp"
 #include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
 #include "bsml/shared/BSML/Components/ButtonIconImage.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
+#include "custom-types/shared/delegate.hpp"
 #include "songcore/shared/SongCore.hpp"
 
 #include "quest/multiplayer_bridge.hpp"
@@ -58,9 +79,19 @@ namespace {
 SafePtrUnity<GlobalNamespace::LobbySetupViewController> gLobbySetup;
 SafePtrUnity<GlobalNamespace::GameplaySetupViewController> gGameplaySetup;
 SafePtrUnity<GlobalNamespace::MultiplayerSettingsPanelController> gMpPanel;
+SafePtrUnity<GlobalNamespace::ServerPlayerListViewController> gNativePlayerList;
 SafePtrUnity<GlobalNamespace::PlatformLeaderboardViewController> gLeaderboard;
 SafePtrUnity<UnityEngine::GameObject> gLeaderboardStatsFooter;
 SafePtrUnity<HMUI::TitleViewController> gTitleBar;
+
+// Isolated LobbyPlayersDataModel for native GameServerPlayersTableView (1:1 PC XcLobbyPlayersDataModel)
+SafePtr<GlobalNamespace::LobbyPlayersDataModel> gPlayersDataModel;
+SafePtr<System::Action_1<StringW>> gTableKickDel;
+SafePtr<System::Action_1<GlobalNamespace::BeatmapKey>> gTableUseLevelDel;
+SafePtr<System::Action_1<GlobalNamespace::GameplayModifiers*>> gTableUseModsDel;
+bool gTableEventsSubscribed = false;
+bool gNativePlayerListHooksInstalled = false;
+bool gNativePlayerListGuardActive = false;
 
 // Callbacks into FlowCoordinator
 std::function<void()> gOnOpenModSettings;
@@ -71,8 +102,87 @@ bool gXcActive = false;
 bool gCodeVisible = true;
 bool gRightIsLeaderboard = false;
 std::string gLastLobbySig;
+std::string gLastPlayerListSig;
 int gSetupAsHost = -1;  // -1 unset, 0 guest, 1 host
 std::string gDefaultCancelLabel;
+
+// Exact 1:1 port of PC ServerPlayerListPatch.cs: while XC lobby owns ServerPlayerListViewController,
+// skip vanilla DidActivate/DidDeactivate (which subscribe to disconnected vanilla multiplayer services).
+MAKE_HOOK_MATCH(ServerPlayerListViewController_DidActivate,
+                &GlobalNamespace::ServerPlayerListViewController::DidActivate,
+                void,
+                GlobalNamespace::ServerPlayerListViewController* self,
+                bool firstActivation,
+                bool addedToHierarchy,
+                bool screenSystemEnabling) {
+    if (gNativePlayerListGuardActive) {
+        try {
+            if (self) {
+                if (auto* invBtn = safePtr(self->_invitePlayerButton)) {
+                    invBtn->get_gameObject()->SetActive(false);
+                }
+            }
+        } catch (...) {
+        }
+        return;
+    }
+    // Defensive guard: never let vanilla DidActivate throw NullReferenceException if
+    // ServerPlayerListViewController is activated outside an active vanilla multiplayer session.
+    bool hasVanillaSession = false;
+    try {
+        hasVanillaSession =
+            self != nullptr &&
+            self->_lobbyStateDataModel != nullptr &&
+            self->_lobbyPlayersDataModel != nullptr &&
+            self->_lobbyStateDataModel->get_connectedPlayers() != nullptr;
+    } catch (...) {
+        hasVanillaSession = false;
+    }
+    if (!hasVanillaSession) {
+        UiLog.warn("ServerPlayerListViewController::DidActivate skipped defensively (guard=false, no vanilla session)");
+        return;
+    }
+    ServerPlayerListViewController_DidActivate(self, firstActivation, addedToHierarchy, screenSystemEnabling);
+}
+
+MAKE_HOOK_MATCH(ServerPlayerListViewController_DidDeactivate,
+                &GlobalNamespace::ServerPlayerListViewController::DidDeactivate,
+                void,
+                GlobalNamespace::ServerPlayerListViewController* self,
+                bool removedFromHierarchy,
+                bool screenSystemDisabling) {
+    if (gNativePlayerListGuardActive) {
+        return;
+    }
+    if (!self || !self->_lobbyPlayersDataModel || !self->_lobbyStateDataModel) {
+        return;
+    }
+    ServerPlayerListViewController_DidDeactivate(self, removedFromHierarchy, screenSystemDisabling);
+}
+
+std::string escapePlayerNameForTmp(const std::string& raw) {
+    std::string out;
+    out.reserve(raw.size());
+    for (char c : raw) {
+        if (c == '<') {
+            out += "\xE2\x80\x8B<";
+        } else {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
+int roundPingMs(int rttMs) noexcept {
+    constexpr int kStep = 5;
+    return ((rttMs + kStep / 2) / kStep) * kStep;
+}
+
+const char* pingColorHex(int rttMs) noexcept {
+    if (rttMs < 60) return "7CFC8A";
+    if (rttMs < 120) return "FFD54F";
+    return "FF6B6B";
+}
 
 // --- Left Multiplayer Tab overlays ---
 SafePtrUnity<UnityEngine::GameObject> gLeftTabRoot;
@@ -318,8 +428,26 @@ NativeLobbyUi& NativeLobbyUi::instance() noexcept {
     return inst;
 }
 
+void NativeLobbyUi::installHooks() noexcept {
+    if (gNativePlayerListHooksInstalled) return;
+    try {
+        INSTALL_HOOK(UiLog, ServerPlayerListViewController_DidActivate);
+        INSTALL_HOOK(UiLog, ServerPlayerListViewController_DidDeactivate);
+        gNativePlayerListHooksInstalled = true;
+        UiLog.info("Installed 2 native ServerPlayerListViewController guard hooks (100% pass-through outside XC lobby)");
+    } catch (const std::exception& e) {
+        UiLog.error("NativeLobbyUi::installHooks exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void NativeLobbyUi::setPlayerListGuard(bool active) noexcept {
+    gNativePlayerListGuardActive = active;
+}
+
 void NativeLobbyUi::attach(GlobalNamespace::LobbySetupViewController* lobbySetup,
                            GlobalNamespace::GameplaySetupViewController* gameplaySetup,
+                           GlobalNamespace::ServerPlayerListViewController* playerList,
                            GlobalNamespace::PlatformLeaderboardViewController* leaderboard,
                            HMUI::TitleViewController* titleBar,
                            std::function<void()> onOpenModSettings,
@@ -328,6 +456,7 @@ void NativeLobbyUi::attach(GlobalNamespace::LobbySetupViewController* lobbySetup
     try {
         gLobbySetup = lobbySetup;
         gGameplaySetup = gameplaySetup;
+        gNativePlayerList = playerList;
         gLeaderboard = leaderboard;
         gTitleBar = titleBar;
         gOnOpenModSettings = std::move(onOpenModSettings);
@@ -335,7 +464,7 @@ void NativeLobbyUi::attach(GlobalNamespace::LobbySetupViewController* lobbySetup
         gOnCodeVisChanged = std::move(onCodeVisibilityChanged);
 
         if (gGameplaySetup.isAlive()) {
-            gMpPanel = gGameplaySetup->_multiplayerSettingsPanelController.ptr();
+            gMpPanel = safePtr(gGameplaySetup->_multiplayerSettingsPanelController);
         }
         if (gLeaderboard.isAlive() && gLeaderboard->_levelStatsView) {
             gLeaderboardStatsFooter = gLeaderboard->_levelStatsView->get_gameObject();
@@ -583,11 +712,17 @@ void NativeLobbyUi::attachTitleQuickButtons() noexcept {
 void NativeLobbyUi::attachRightTabBar() noexcept {
     try {
         if (gRightTabRoot.isAlive()) return;
-        if (!gLeaderboard.isAlive()) return;
+        UnityEngine::RectTransform* initialHost = nullptr;
+        if (gNativePlayerList.isAlive()) {
+            initialHost = safePtr(gNativePlayerList->get_rectTransform());
+        } else if (gLeaderboard.isAlive()) {
+            initialHost = safePtr(gLeaderboard->get_rectTransform());
+        }
+        if (!initialHost) return;
 
         auto* root = UnityEngine::GameObject::New_ctor("XcLobbyRightTabs");
         auto* rt = root->AddComponent<UnityEngine::RectTransform*>();
-        rt->SetParent(gLeaderboard->get_rectTransform(), false);
+        rt->SetParent(initialHost, false);
         rt->set_anchorMin(UnityEngine::Vector2(0.5f, 0.0f));
         rt->set_anchorMax(UnityEngine::Vector2(0.5f, 0.0f));
         rt->set_pivot(UnityEngine::Vector2(0.5f, 0.0f));
@@ -614,6 +749,112 @@ void NativeLobbyUi::attachRightTabBar() noexcept {
     }
 }
 
+void NativeLobbyUi::subscribePlayerTableEvents(bool on) noexcept {
+    try {
+        if (on && gTableEventsSubscribed) return;
+        if (!on && !gTableEventsSubscribed) return;
+        auto* table = gNativePlayerList.isAlive() ? safePtr(gNativePlayerList->_gameServerPlayersTableView) : nullptr;
+        if (on) {
+            if (!table) return;
+            auto* kickDel = custom_types::MakeDelegate<System::Action_1<StringW>*>(
+                std::function<void(StringW)>([](StringW userId) {
+                    try {
+                        if (!userId) return;
+                        int32_t pid = std::stoi(static_cast<std::string>(userId));
+                        MultiplayerBridge::instance().kickPlayer(pid);
+                    } catch (...) {
+                    }
+                }));
+            auto* useLvlDel = custom_types::MakeDelegate<System::Action_1<GlobalNamespace::BeatmapKey>*>(
+                std::function<void(GlobalNamespace::BeatmapKey)>([](GlobalNamespace::BeatmapKey key) {
+                    try {
+                        auto snap = MultiplayerBridge::instance().roomSnapshot();
+                        if (!snap.inRoom || !snap.isHost() || !key.IsValid()) return;
+                        std::string lid = key.levelId ? static_cast<std::string>(key.levelId) : "";
+                        std::string ch = (key.beatmapCharacteristic && key.beatmapCharacteristic->serializedName)
+                                             ? static_cast<std::string>(key.beatmapCharacteristic->serializedName)
+                                             : "Standard";
+                        auto diff = static_cast<xc::protocol::Difficulty>(static_cast<int>(key.difficulty));
+
+                        // Prefer network suggestion metadata (works even if host does not own map yet!)
+                        xc::protocol::LevelSelection chosen;
+                        bool foundMeta = false;
+                        for (const auto& [pid, sug] : snap.suggestions) {
+                            if (sug.level.has_value() && sug.level->level.levelId == lid &&
+                                sug.level->level.difficulty == diff &&
+                                (ch.empty() || sug.level->level.characteristic == ch)) {
+                                chosen = *sug.level;
+                                foundMeta = true;
+                                break;
+                            }
+                        }
+                        if (!foundMeta) {
+                            chosen.level.levelId = lid;
+                            chosen.level.characteristic = ch;
+                            chosen.level.difficulty = diff;
+                            if (auto* lvl = MultiplayerBridge::instance().findLevel(lid)) {
+                                chosen.songName = lvl->songName ? static_cast<std::string>(lvl->songName) : lid;
+                                chosen.songAuthor = lvl->songAuthorName ? static_cast<std::string>(lvl->songAuthorName) : "";
+                                if (lvl->allMappers && lvl->allMappers.size() > 0 && lvl->allMappers[0]) {
+                                    chosen.mapper = static_cast<std::string>(lvl->allMappers[0]);
+                                }
+                            } else {
+                                chosen.songName = lid;
+                            }
+                        }
+                        chosen.modifiers = snap.selection.has_value()
+                                               ? snap.selection->modifiers
+                                               : MultiplayerBridge::instance().rememberedModifiers();
+                        chosen.songSpeed = snap.selection.has_value()
+                                               ? snap.selection->songSpeed
+                                               : MultiplayerBridge::instance().rememberedSongSpeed();
+                        MultiplayerBridge::instance().selectLevel(chosen);
+                    } catch (const std::exception& e) {
+                        UiLog.warn("selectSuggestedLevelEvent exception: {}", e.what());
+                    } catch (...) {
+                    }
+                }));
+            auto* useModsDel = custom_types::MakeDelegate<System::Action_1<GlobalNamespace::GameplayModifiers*>*>(
+                std::function<void(GlobalNamespace::GameplayModifiers*)>([](GlobalNamespace::GameplayModifiers* gm) {
+                    try {
+                        auto snap = MultiplayerBridge::instance().roomSnapshot();
+                        if (!snap.inRoom || !snap.isHost() || !snap.selection.has_value() || !gm) return;
+                        auto [flags, speed] = fromGameModifiers(gm);
+                        auto updated = *snap.selection;
+                        updated.modifiers = flags;
+                        updated.songSpeed = speed;
+                        MultiplayerBridge::instance().setRememberedModifiers(flags, speed);
+                        MultiplayerBridge::instance().selectLevel(updated);
+                    } catch (...) {
+                    }
+                }));
+            gTableKickDel = kickDel;
+            gTableUseLevelDel = useLvlDel;
+            gTableUseModsDel = useModsDel;
+            table->add_kickPlayerEvent(kickDel);
+            table->add_selectSuggestedLevelEvent(useLvlDel);
+            table->add_selectSuggestedGameplayModifiersEvent(useModsDel);
+            gTableEventsSubscribed = true;
+        } else {
+            if (table) {
+                if (gTableKickDel.isHandleValid() && gTableKickDel.ptr())
+                    table->remove_kickPlayerEvent(gTableKickDel.ptr());
+                if (gTableUseLevelDel.isHandleValid() && gTableUseLevelDel.ptr())
+                    table->remove_selectSuggestedLevelEvent(gTableUseLevelDel.ptr());
+                if (gTableUseModsDel.isHandleValid() && gTableUseModsDel.ptr())
+                    table->remove_selectSuggestedGameplayModifiersEvent(gTableUseModsDel.ptr());
+            }
+            gTableKickDel = nullptr;
+            gTableUseLevelDel = nullptr;
+            gTableUseModsDel = nullptr;
+            gTableEventsSubscribed = false;
+        }
+    } catch (const std::exception& e) {
+        UiLog.warn("subscribePlayerTableEvents exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
 void NativeLobbyUi::setActive(bool active, HMUI::ViewController* activeRightScreen) noexcept {
     try {
         gXcActive = active;
@@ -628,6 +869,12 @@ void NativeLobbyUi::setActive(bool active, HMUI::ViewController* activeRightScre
         if (gTitleIconsRoot.isAlive()) {
             gTitleIconsRoot->SetActive(active);
         }
+        if (gNativePlayerList.isAlive()) {
+            if (auto* invBtn = safePtr(gNativePlayerList->_invitePlayerButton)) {
+                invBtn->get_gameObject()->SetActive(!active);
+            }
+        }
+        subscribePlayerTableEvents(active);
         if (!active) {
             if (gSongCardRoot.isAlive()) gSongCardRoot->SetActive(false);
             if (gStatusBarRoot.isAlive()) gStatusBarRoot->SetActive(false);
@@ -646,12 +893,15 @@ void NativeLobbyUi::setActive(bool active, HMUI::ViewController* activeRightScre
 void NativeLobbyUi::setRightTabHost(HMUI::ViewController* rightScreen, bool isLeaderboard) noexcept {
     try {
         gRightIsLeaderboard = isLeaderboard;
+        if (!isLeaderboard) {
+            gLastPlayerListSig.clear();
+        }
         if (!gRightTabRoot.isAlive() || !rightScreen) return;
         auto hostRt = rightScreen->get_rectTransform();
         if (!hostRt) return;
 
         auto* rt = gRightTabRoot->GetComponent<UnityEngine::RectTransform*>();
-        if (rt && rt->get_parent().ptr() != hostRt.ptr()) {
+        if (rt && safePtr(rt->get_parent()) != safePtr(hostRt)) {
             rt->SetParent(hostRt, false);
             rt->set_anchorMin(UnityEngine::Vector2(0.5f, 0.0f));
             rt->set_anchorMax(UnityEngine::Vector2(0.5f, 0.0f));
@@ -673,7 +923,7 @@ void NativeLobbyUi::syncLeaderboardStatsFooter() noexcept {
         if (!gLeaderboardStatsFooter.isAlive()) return;
         bool barOnLeaderboard = gXcActive && gRightTabRoot.isAlive() && gRightTabRoot->get_activeSelf() &&
                                 gLeaderboard.isAlive() &&
-                                gRightTabRoot->get_transform()->get_parent().ptr() == gLeaderboard->get_rectTransform().ptr();
+                                safePtr(gRightTabRoot->get_transform()->get_parent()) == safePtr(gLeaderboard->get_rectTransform());
         bool wantFooter = !barOnLeaderboard;
         if (gLeaderboardStatsFooter->get_activeSelf() != wantFooter) {
             gLeaderboardStatsFooter->SetActive(wantFooter);
@@ -684,6 +934,7 @@ void NativeLobbyUi::syncLeaderboardStatsFooter() noexcept {
 
 void NativeLobbyUi::invalidate() noexcept {
     gLastLobbySig.clear();
+    gLastPlayerListSig.clear();
     gSetupAsHost = -1;
 }
 
@@ -694,6 +945,7 @@ bool NativeLobbyUi::isCodeVisible() const noexcept {
 void NativeLobbyUi::refresh(const xc::multiplayer::RoomSnapshot& snap) noexcept {
     if (!gXcActive) return;
     refreshLobbySetup(snap);
+    refreshPlayerList(snap);
     refreshLeftMultiplayerTab(snap);
     refreshSongCard(snap);
     refreshStatusAndTitleIcons(snap);
@@ -709,10 +961,15 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
             << static_cast<int>(snap.startStage) << "|" << static_cast<int>(snap.kind) << "|";
         if (const auto* lp = snap.localPlayer()) {
             sig << lp->isReady << "|" << static_cast<int>(lp->mapAvailability) << "|";
+            if (lp->mapAvailability == xc::protocol::MapAvailability::Downloading) {
+                auto dit = snap.downloadPercent.find(snap.localPlayerId);
+                sig << ((dit != snap.downloadPercent.end()) ? (dit->second / 5) : 0) << "|";
+            }
         }
         if (snap.selection.has_value()) {
             sig << snap.selection->level.levelId << "|" << snap.selection->level.characteristic << "|"
                 << static_cast<int>(snap.selection->level.difficulty) << "|"
+                << snap.selection->songName << "|" << snap.selection->songAuthor << "|"
                 << static_cast<uint32_t>(snap.selection->modifiers) << "|"
                 << static_cast<int>(snap.selection->songSpeed) << "|";
         }
@@ -728,12 +985,9 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
         const bool startingOrInRound =
             (snap.phase != xc::protocol::RoomPhase::Lobby ||
              snap.startStage != xc::protocol::StartStage::None);
-        const bool allowSong =
-            !startingOrInRound &&
-            (snap.isHost() || snap.settings.songSelection != xc::protocol::SongPickMode::HostPicks);
-        const bool allowMods =
-            !startingOrInRound &&
-            (snap.isHost() || snap.settings.perPlayerModifiers);
+        // Guests can suggest songs & modifiers while in Lobby (matching PC!); all edit buttons lock while starting/in-round.
+        const bool allowSong = !startingOrInRound;
+        const bool allowMods = !startingOrInRound;
 
         const int hostFlag = snap.isHost() ? 1 : 0;
         if (gSetupAsHost != hostFlag) {
@@ -746,15 +1000,15 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
         }
 
         // Keep selected song & modifiers visible while starting, but disable their buttons immediately!
-        if (auto* bsv = gLobbySetup->_beatmapSelectionView.ptr()) {
+        if (auto* bsv = safePtr(gLobbySetup->_beatmapSelectionView)) {
             bsv->set_interactable(allowSong);
-            if (auto* btn = bsv->_editButton.ptr()) btn->set_interactable(allowSong);
-            if (auto* clr = bsv->_clearButton.ptr()) clr->set_interactable(allowSong);
+            if (auto* btn = safePtr(bsv->_editButton)) btn->set_interactable(allowSong);
+            if (auto* clr = safePtr(bsv->_clearButton)) clr->set_interactable(allowSong);
         }
-        if (auto* msv = gLobbySetup->_modifiersSelectionView.ptr()) {
+        if (auto* msv = safePtr(gLobbySetup->_modifiersSelectionView)) {
             msv->set_interactable(allowMods);
-            if (auto* btn = msv->_editButton.ptr()) btn->set_interactable(allowMods);
-            if (auto* clr = msv->_clearButton.ptr()) clr->set_interactable(allowMods);
+            if (auto* btn = safePtr(msv->_editButton)) btn->set_interactable(allowMods);
+            if (auto* clr = safePtr(msv->_clearButton)) clr->set_interactable(allowMods);
         }
 
         // Map XC room state to Beat Saber's MultiplayerLobbyState
@@ -795,6 +1049,9 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
             }
             gLobbySetup->SetLobbyPlayerData(lpd->i___GlobalNamespace__ILobbyPlayerData());
         }
+
+        // Prevent Beat Saber's "!Not Defined! / !Not Defined! · Easy" placeholder when host picked an unowned map!
+        applyFallbackLevelBarIfMissing(snap);
 
         // Hide vanilla's misleading spectator warning banner (exact PC LobbyPresenter.cs fix!)
         if (gLobbySetup->_spectatorWarningTextWrapper) {
@@ -840,8 +1097,8 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
 
         // Keep Beat Saber's native Cancel button clickable as "END ROUND" (during Playing/Loading)
         // or "CANCEL" (during Countdown/WaitingForMaps) for the Host — exact PC LobbyPresenter.cs!
-        auto* startBtn = gLobbySetup->_startGameReadyButton.ptr();
-        auto* cancelBtn = gLobbySetup->_cancelGameUnreadyButton.ptr();
+        auto* startBtn = safePtr(gLobbySetup->_startGameReadyButton);
+        auto* cancelBtn = safePtr(gLobbySetup->_cancelGameUnreadyButton);
         TMPro::TMP_Text* cancelLbl = cancelBtn ? cancelBtn->GetComponentInChildren<TMPro::TMP_Text*>(true) : nullptr;
         if (cancelLbl && gDefaultCancelLabel.empty() && cancelLbl->get_text()) {
             gDefaultCancelLabel = static_cast<std::string>(cancelLbl->get_text());
@@ -863,6 +1120,329 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
         }
     } catch (const std::exception& e) {
         UiLog.error("refreshLobbySetup exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void NativeLobbyUi::applyFallbackLevelBarIfMissing(const xc::multiplayer::RoomSnapshot& snap) noexcept {
+    try {
+        if (!gLobbySetup.isAlive() || !snap.selection.has_value()) return;
+        const auto& sel = *snap.selection;
+        auto* bsv = safePtr(gLobbySetup->_beatmapSelectionView);
+        if (!bsv) return;
+        auto* levelBar = safePtr(bsv->_levelBar);
+        if (!levelBar) return;
+
+        // Check the EXACT same BeatmapLevelsModel that LevelBar.Setup(BeatmapKey) queries.
+        if (levelBar->_beatmapLevelsModel &&
+            levelBar->_beatmapLevelsModel->GetBeatmapLevel(sel.level.levelId) != nullptr) {
+            return;
+        }
+
+        if (levelBar->_cancellationTokenSource) {
+            levelBar->_cancellationTokenSource->Cancel();
+        }
+        if (auto* noLvl = safePtr(bsv->_noLevelText)) {
+            noLvl->set_enabled(false);
+        }
+        levelBar->set_hide(false);
+
+        auto* defArt = safePtr(levelBar->_defaultArtworkImage);
+        if (auto* art = safePtr(levelBar->_songArtworkImageView)) {
+            if (defArt) art->set_sprite(defArt);
+        }
+        if (levelBar->_useArtworkBackground) {
+            if (auto* bgArt = safePtr(levelBar->_artworkBackgroundImage)) {
+                if (defArt) bgArt->set_sprite(defArt);
+            }
+        }
+        if (auto* single = safePtr(levelBar->_singleLineSongInfoContainer)) {
+            single->SetActive(true);
+        }
+        if (auto* multi = safePtr(levelBar->_multiLineSongInfoContainer)) {
+            multi->SetActive(false);
+        }
+
+        std::string title = sel.songName.empty() ? sel.level.levelId : sel.songName;
+        std::string status = "Not installed";
+        if (const auto* lp = snap.localPlayer()) {
+            switch (lp->mapAvailability) {
+                case xc::protocol::MapAvailability::Downloading: {
+                    auto it = snap.downloadPercent.find(snap.localPlayerId);
+                    int pct = (it != snap.downloadPercent.end()) ? it->second : 0;
+                    status = "Downloading " + std::to_string(pct) + "%";
+                    break;
+                }
+                case xc::protocol::MapAvailability::NeedsDownload:
+                    status = "Downloading...";
+                    break;
+                case xc::protocol::MapAvailability::MissingMods:
+                    status = "Missing mods";
+                    break;
+                default:
+                    status = "Not installed";
+                    break;
+            }
+        }
+        std::string subLine = sel.songAuthor.empty() ? status : (sel.songAuthor + "  ·  " + status);
+
+        if (auto* nameTxt = safePtr(levelBar->_songNameText)) {
+            nameTxt->set_text(title);
+        }
+        if (auto* authTxt = safePtr(levelBar->_authorNameText)) {
+            authTxt->set_text(subLine);
+        }
+        if (levelBar->_showDifficultyAndCharacteristic) {
+            if (auto* diffTxt = safePtr(levelBar->_difficultyText)) {
+                diffTxt->set_text(diffLabel(sel.level.difficulty));
+            }
+            if (auto* charImg = safePtr(levelBar->_characteristicIconImageView)) {
+                auto* charSO = findBeatmapCharacteristic(sel.level.characteristic);
+                charImg->set_sprite(charSO ? safePtr(charSO->get_icon()) : nullptr);
+            }
+        }
+    } catch (const std::exception& e) {
+        UiLog.warn("applyFallbackLevelBarIfMissing exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void NativeLobbyUi::refreshPlayerList(const xc::multiplayer::RoomSnapshot& snap) noexcept {
+    try {
+        if (!gNativePlayerList.isAlive()) return;
+        if (!gNativePlayerList->get_isActiveAndEnabled()) return;
+        auto* table = safePtr(gNativePlayerList->_gameServerPlayersTableView);
+        if (!table) return;
+
+        std::ostringstream sig;
+        sig << snap.inRoom << "|" << snap.localPlayerId << "|" << snap.hostPlayerId << "|"
+            << static_cast<int>(snap.phase) << "|"
+            << snap.settings.perPlayerDifficulty << "|" << snap.settings.perPlayerModifiers << "|";
+        if (snap.selection.has_value()) {
+            sig << snap.selection->level.levelId << "|" << snap.selection->level.characteristic << "|"
+                << static_cast<int>(snap.selection->level.difficulty) << "|" << snap.selection->songName << "|"
+                << static_cast<uint32_t>(snap.selection->modifiers) << "|"
+                << static_cast<int>(snap.selection->songSpeed) << "|";
+        }
+        for (const auto& p : snap.players) {
+            int32_t id = p.info.playerId;
+            int pingRounded = -1;
+            if (auto pit = snap.playerPingsMs.find(id); pit != snap.playerPingsMs.end()) {
+                pingRounded = roundPingMs(static_cast<int>(pit->second));
+            } else if (id == snap.localPlayerId && snap.rttMs > 0) {
+                pingRounded = roundPingMs(static_cast<int>(snap.rttMs));
+            }
+            int dlBucket = -1;
+            if (p.mapAvailability == xc::protocol::MapAvailability::Downloading) {
+                auto dit = snap.downloadPercent.find(id);
+                dlBucket = (dit != snap.downloadPercent.end()) ? (dit->second / 5) : 0;
+            }
+            sig << "p:" << id << "," << p.info.name << "," << p.isReady << ","
+                << static_cast<int>(p.mapAvailability) << "," << snap.violatesRules(id) << ","
+                << pingRounded << "," << dlBucket << ";";
+            if (auto oit = snap.playerOptions.find(id); oit != snap.playerOptions.end()) {
+                sig << "o:" << oit->second.hasDifficulty << "," << static_cast<int>(oit->second.difficulty)
+                    << "," << oit->second.hasModifiers << "," << static_cast<uint32_t>(oit->second.modifiers) << ";";
+            }
+            if (auto sit = snap.suggestions.find(id); sit != snap.suggestions.end()) {
+                sig << "s:" << (sit->second.level.has_value() ? sit->second.level->level.levelId : "") << ","
+                    << (sit->second.level.has_value() ? static_cast<int>(sit->second.level->level.difficulty) : -1) << ","
+                    << (sit->second.level.has_value() ? sit->second.level->songName : "") << ","
+                    << sit->second.hasModifiers << "," << static_cast<uint32_t>(sit->second.modifiers) << ","
+                    << static_cast<int>(sit->second.songSpeed) << ";";
+            }
+        }
+        std::string newSig = sig.str();
+        if (newSig == gLastPlayerListSig) return;
+        gLastPlayerListSig = newSig;
+
+        if (!gPlayersDataModel.isHandleValid() || !gPlayersDataModel.ptr()) {
+            gPlayersDataModel = GlobalNamespace::LobbyPlayersDataModel::New_ctor();
+        }
+        auto* model = gPlayersDataModel.ptr();
+        if (!model) return;
+        if (!model->_playersData) {
+            model->_playersData =
+                System::Collections::Generic::Dictionary_2<StringW, GlobalNamespace::LobbyPlayerData*>::New_ctor();
+        }
+        model->_playersData->Clear();
+        model->set_partyOwnerId(std::to_string(snap.hostPlayerId));
+
+        auto* players = System::Collections::Generic::List_1<GlobalNamespace::IConnectedPlayer*>::New_ctor();
+        std::vector<std::string> fallbackSongNames;
+        fallbackSongNames.reserve(snap.players.size());
+
+        int sortIdx = 0;
+        for (const auto& player : snap.players) {
+            const int32_t id = player.info.playerId;
+            const std::string uidStr = std::to_string(id);
+
+            std::string displayName = escapePlayerNameForTmp(player.info.name);
+            if (snap.violatesRules(id)) {
+                displayName += " <color=#FF5A5A>(forbidden mods)</color>";
+            }
+            if (snap.selection.has_value()) {
+                switch (player.mapAvailability) {
+                    case xc::protocol::MapAvailability::Ready:
+                        displayName += " <size=65%><color=#7CFC8A>Ready</color></size>";
+                        break;
+                    case xc::protocol::MapAvailability::Downloading: {
+                        auto dit = snap.downloadPercent.find(id);
+                        int pct = (dit != snap.downloadPercent.end()) ? dit->second : 0;
+                        displayName += " <size=65%><color=#00E5FF>DL " + std::to_string(pct) + "%</color></size>";
+                        break;
+                    }
+                    case xc::protocol::MapAvailability::NeedsDownload:
+                        displayName += " <size=65%><color=#FFD54F>Needs DL</color></size>";
+                        break;
+                    case xc::protocol::MapAvailability::MissingMods:
+                        displayName += " <size=65%><color=#FF5A5A>Missing mods</color></size>";
+                        break;
+                    case xc::protocol::MapAvailability::Unavailable:
+                        displayName += " <size=65%><color=#FF9800>No map</color></size>";
+                        break;
+                    default:
+                        break;
+                }
+            }
+            int rttMs = -1;
+            if (auto pit = snap.playerPingsMs.find(id); pit != snap.playerPingsMs.end()) {
+                rttMs = static_cast<int>(pit->second);
+            } else if (id == snap.localPlayerId && snap.rttMs > 0) {
+                rttMs = static_cast<int>(snap.rttMs);
+            }
+            if (rttMs >= 0) {
+                displayName += " <size=65%><color=#";
+                displayName += pingColorHex(rttMs);
+                displayName += ">";
+                displayName += std::to_string(roundPingMs(rttMs));
+                displayName += " ms</color></size>";
+            }
+
+            auto* mps = GlobalNamespace::MockPlayerSettings::New_ctor();
+            mps->set_userId(uidStr);
+            mps->set_userName(displayName);
+            mps->set_sortIndex(sortIdx++);
+            mps->set_latency(0);
+
+            auto* mp = GlobalNamespace::MockPlayer::New_ctor(mps, id == snap.localPlayerId);
+            mp->set_isConnected(true);
+            mp->set_isConnectionOwner(id == snap.hostPlayerId);
+            mp->set_isKicked(false);
+            players->Add(mp->i___GlobalNamespace__IConnectedPlayer());
+
+            auto* pd = GlobalNamespace::LobbyPlayerData::New_ctor();
+            pd->set_isPartyOwner(id == snap.hostPlayerId);
+            pd->set_isActive(true);
+            pd->set_isReady(player.isReady || id == snap.hostPlayerId);
+            pd->set_isInLobby(true);
+
+            // Mirror PC LobbyPresenter.cs (lines 178-208): host shows active selection,
+            // per-player options show effective map/mods, other players show their suggestion.
+            std::string fallbackName;
+            auto optIt = snap.playerOptions.find(id);
+            const bool ownOptions =
+                (snap.settings.perPlayerDifficulty || snap.settings.perPlayerModifiers) &&
+                optIt != snap.playerOptions.end();
+
+            if (snap.selection.has_value() && ownOptions) {
+                xc::protocol::LevelSelection played = *snap.selection;
+                if (snap.settings.perPlayerDifficulty && optIt->second.hasDifficulty) {
+                    played.level.difficulty = optIt->second.difficulty;
+                }
+                if (snap.settings.perPlayerModifiers && optIt->second.hasModifiers) {
+                    played.modifiers = optIt->second.modifiers;
+                }
+                if (auto* charSO = findBeatmapCharacteristic(played.level.characteristic)) {
+                    GlobalNamespace::BeatmapKey key(
+                        charSO,
+                        static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(played.level.difficulty)),
+                        played.level.levelId);
+                    pd->SetBeatmapKey(byref(key));
+                }
+                pd->SetGameplayModifiers(toGameModifiers(played.modifiers, played.songSpeed));
+                fallbackName = played.songName.empty() ? played.level.levelId : played.songName;
+            } else if (id == snap.hostPlayerId && snap.selection.has_value()) {
+                const auto& sel = *snap.selection;
+                if (auto* charSO = findBeatmapCharacteristic(sel.level.characteristic)) {
+                    GlobalNamespace::BeatmapKey key(
+                        charSO,
+                        static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(sel.level.difficulty)),
+                        sel.level.levelId);
+                    pd->SetBeatmapKey(byref(key));
+                }
+                pd->SetGameplayModifiers(toGameModifiers(sel.modifiers, sel.songSpeed));
+                fallbackName = sel.songName.empty() ? sel.level.levelId : sel.songName;
+            } else if (auto sugIt = snap.suggestions.find(id); sugIt != snap.suggestions.end()) {
+                const auto& sug = sugIt->second;
+                if (sug.level.has_value()) {
+                    if (auto* charSO = findBeatmapCharacteristic(sug.level->level.characteristic)) {
+                        GlobalNamespace::BeatmapKey key(
+                            charSO,
+                            static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(sug.level->level.difficulty)),
+                            sug.level->level.levelId);
+                        pd->SetBeatmapKey(byref(key));
+                        fallbackName = sug.level->songName.empty() ? sug.level->level.levelId : sug.level->songName;
+                    }
+                }
+                if (sug.hasModifiers) {
+                    pd->SetGameplayModifiers(toGameModifiers(sug.modifiers, sug.songSpeed));
+                }
+            }
+
+            fallbackSongNames.push_back(std::move(fallbackName));
+            model->_playersData->set_Item(uidStr, pd);
+        }
+
+        if (auto* invBtn = safePtr(gNativePlayerList->_invitePlayerButton)) {
+            invBtn->get_gameObject()->SetActive(false);
+        }
+
+        const bool hostInLobby = snap.isHost() && snap.phase == xc::protocol::RoomPhase::Lobby;
+        table->SetData(
+            players,
+            model->i___GlobalNamespace__ILobbyPlayersDataModel(),
+            snap.isHost(),
+            hostInLobby,
+            true,
+            true,
+            true);
+
+        // Fill in network-provided song names for any row whose beatmap is not installed locally yet.
+        auto cells = table->GetComponentsInChildren<GlobalNamespace::GameServerPlayerTableCell*>(false);
+        if (cells) {
+            for (int i = 0; i < static_cast<int>(cells.size()); ++i) {
+                auto* cell = cells[i];
+                if (!cell) continue;
+                int idx = cell->get_idx();
+                if (idx < 0 || idx >= static_cast<int>(fallbackSongNames.size())) continue;
+                if (fallbackSongNames[idx].empty()) continue;
+                if (auto* sugTxt = safePtr(cell->_suggestedLevelText)) {
+                    auto cur = sugTxt->get_text();
+                    if (!cur || static_cast<std::string>(cur).empty()) {
+                        sugTxt->set_text(fallbackSongNames[idx]);
+                    }
+                }
+            }
+        }
+
+        // Enable rich text on player cells so Ready/DL/ping colors render (exact PC LobbyPresenter.cs!).
+        auto texts = table->GetComponentsInChildren<TMPro::TMP_Text*>(true);
+        if (texts) {
+            for (int i = 0; i < static_cast<int>(texts.size()); ++i) {
+                auto* txt = texts[i];
+                if (!txt) continue;
+                auto cur = txt->get_text();
+                if (!cur) continue;
+                std::string s = static_cast<std::string>(cur);
+                if (!txt->get_richText() && s.find('<') != std::string::npos) {
+                    txt->set_richText(true);
+                    txt->ForceMeshUpdate(false, false);
+                }
+            }
+        }
+    } catch (const std::exception& e) {
+        UiLog.error("refreshPlayerList exception: {}", e.what());
     } catch (...) {
     }
 }
@@ -920,6 +1500,14 @@ void NativeLobbyUi::refreshSongCard(const xc::multiplayer::RoomSnapshot& snap) n
                   << " BPM  ·  <color=#55FF99>Ready locally</color>";
                 loadSongCardCoverAsync(sel.level.levelId);
             } else {
+                // Reset cover art so the previous locally-owned song's cover never lingers on an unowned map.
+                gScLoadedCoverId.clear();
+                if (gScCover.isAlive() && gLobbySetup.isAlive()) {
+                    auto* bsv = safePtr(gLobbySetup->_beatmapSelectionView);
+                    auto* lb = bsv ? safePtr(bsv->_levelBar) : nullptr;
+                    auto* defArt = lb ? safePtr(lb->_defaultArtworkImage) : nullptr;
+                    gScCover->set_sprite(defArt);
+                }
                 const auto* lp = snap.localPlayer();
                 if (lp && lp->mapAvailability == xc::protocol::MapAvailability::Downloading) {
                     auto it = snap.downloadPercent.find(snap.localPlayerId);
@@ -1019,9 +1607,12 @@ void NativeLobbyUi::refreshRightTabBar(const xc::multiplayer::RoomSnapshot& snap
 
 void NativeLobbyUi::resetHandles() noexcept {
     setActive(false);
+    gNativePlayerListGuardActive = false;
     gLobbySetup = nullptr;
     gGameplaySetup = nullptr;
     gMpPanel = nullptr;
+    gNativePlayerList = nullptr;
+    gPlayersDataModel = nullptr;
     gLeaderboard = nullptr;
     gLeaderboardStatsFooter = nullptr;
     gTitleBar = nullptr;
@@ -1063,6 +1654,7 @@ void NativeLobbyUi::resetHandles() noexcept {
     gRightTabGlobalBtn = nullptr;
 
     gLastLobbySig.clear();
+    gLastPlayerListSig.clear();
     gSetupAsHost = -1;
     gDefaultCancelLabel.clear();
     gRightIsLeaderboard = false;

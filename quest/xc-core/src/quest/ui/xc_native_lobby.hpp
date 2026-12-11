@@ -6,6 +6,7 @@
 #include "GlobalNamespace/GameplaySetupViewController.hpp"
 #include "GlobalNamespace/LobbySetupViewController.hpp"
 #include "GlobalNamespace/PlatformLeaderboardViewController.hpp"
+#include "GlobalNamespace/ServerPlayerListViewController.hpp"
 #include "HMUI/TitleViewController.hpp"
 #include "HMUI/ViewController.hpp"
 
@@ -15,15 +16,24 @@ namespace xc::quest::ui {
 
 /// Manages Beat Saber's native LobbySetupViewController (Center),
 /// GameplaySetupViewController -> MultiplayerSettingsPanelController (Left),
-/// floating PC SongCard, TitleViewController quick buttons, and bottom
-/// Lobby/Global tab switcher on the Right screen — ZERO game hooks!
+/// ServerPlayerListViewController (Right, 1:1 with PC), floating PC SongCard,
+/// TitleViewController quick buttons, and bottom Lobby/Global tab switcher.
 class NativeLobbyUi {
 public:
     static NativeLobbyUi& instance() noexcept;
 
+    /// Installs the 2 minimal ServerPlayerListViewController DidActivate/DidDeactivate hooks
+    /// (100% pass-through outside XC lobby, exact 1:1 port of PC ServerPlayerListPatch.cs).
+    void installHooks() noexcept;
+
+    /// Enables/disables the DidActivate/DidDeactivate guard around native ServerPlayerListViewController.
+    /// Must be enabled BEFORE presenting ServerPlayerListViewController and disabled AFTER deactivating it.
+    void setPlayerListGuard(bool active) noexcept;
+
     /// Attaches overlays once to Beat Saber's native menu ViewControllers.
     void attach(GlobalNamespace::LobbySetupViewController* lobbySetup,
                 GlobalNamespace::GameplaySetupViewController* gameplaySetup,
+                GlobalNamespace::ServerPlayerListViewController* playerList,
                 GlobalNamespace::PlatformLeaderboardViewController* leaderboard,
                 HMUI::TitleViewController* titleBar,
                 std::function<void()> onOpenModSettings,
@@ -36,10 +46,10 @@ public:
     /// Re-parents the bottom Lobby/Global switcher onto the currently shown Right ViewController.
     void setRightTabHost(HMUI::ViewController* rightScreen, bool isLeaderboard) noexcept;
 
-    /// Forces full rewrite of native LobbySetupViewController on next refresh().
+    /// Forces full rewrite of native LobbySetupViewController & ServerPlayerList on next refresh().
     void invalidate() noexcept;
 
-    /// Syncs room snapshot into native LobbySetup, SongCard, Left Multiplayer tab, Title icons, and Right tab bar.
+    /// Syncs room snapshot into native LobbySetup, ServerPlayerList, SongCard, Left Multiplayer tab, Title icons, and Right tab bar.
     void refresh(const xc::multiplayer::RoomSnapshot& snap) noexcept;
 
     /// Whether the room code is shown in the title bar (streamer-safe toggle like PC).
@@ -55,8 +65,11 @@ private:
     void attachSongCardAndControls() noexcept;
     void attachTitleQuickButtons() noexcept;
     void attachRightTabBar() noexcept;
+    void subscribePlayerTableEvents(bool on) noexcept;
 
     void refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap) noexcept;
+    void applyFallbackLevelBarIfMissing(const xc::multiplayer::RoomSnapshot& snap) noexcept;
+    void refreshPlayerList(const xc::multiplayer::RoomSnapshot& snap) noexcept;
     void refreshLeftMultiplayerTab(const xc::multiplayer::RoomSnapshot& snap) noexcept;
     void refreshSongCard(const xc::multiplayer::RoomSnapshot& snap) noexcept;
     void refreshStatusAndTitleIcons(const xc::multiplayer::RoomSnapshot& snap) noexcept;

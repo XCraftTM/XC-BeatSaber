@@ -26,6 +26,7 @@
 #include "quest/dev_harness.hpp"
 #include "quest/multiplayer_bridge.hpp"
 #include "quest/ui/bsml_helpers.hpp"
+#include "quest/ui/xc_native_lobby.hpp"
 #include "quest/ui/xc_views.hpp"
 #include "quest/voice_bridge.hpp"
 #include "xc/core/config.hpp"
@@ -365,8 +366,10 @@ extern "C" __attribute__((visibility("default"))) void late_load() {
         custom_types::Register::AutoRegister();
         BSML::Init();
 
-        // Install gameplay-only multiplayer hooks (100% pass-through outside XC MP rounds).
+        // Install gameplay-only multiplayer hooks + ServerPlayerList guard hooks
+        // (100% pass-through outside XC MP rounds / XC lobby).
         xc::quest::MultiplayerBridge::instance().installGameplayHooks();
+        xc::quest::ui::NativeLobbyUi::instance().installHooks();
 
         xc::core::Runtime::instance().setMainThreadDispatcher([](std::function<void()> fn) {
             BSML::MainThreadScheduler::Schedule([cb = std::move(fn)]() {

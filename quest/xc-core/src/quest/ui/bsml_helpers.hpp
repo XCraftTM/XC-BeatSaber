@@ -44,6 +44,12 @@ namespace xc::quest::ui {
 
 inline constexpr auto UiLog = Paper::ConstLoggerContext("XC.UI");
 
+/// Null-safe pointer extraction from UnityW<T> (never throws NullUnityWException under CORDL_RUNTIME_FIELD_NULL_CHECKS).
+template <typename T>
+inline T* safePtr(UnityW<T> w) noexcept {
+    return w ? w.ptr() : nullptr;
+}
+
 /// Converts every BSML::Backgroundable under `root` from opaque black into Beat Saber's
 /// translucent dark-glass look (matching PC `#00000099`..`#000000B8` panels).
 inline void applyGlassBackgrounds(UnityEngine::Transform* root,

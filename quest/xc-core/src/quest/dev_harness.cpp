@@ -175,14 +175,16 @@ std::string executeCommand(const std::string& line) noexcept {
         ui::openXcFlowFromMainMenu();
         return "OK open_xc";
     }
+    if (cmd == "dismiss_xc") {
+        ui::dismissXcFlowToMainMenu();
+        return "OK dismiss_xc";
+    }
     if (cmd == "open_mp") {
-        ui::openXcFlowFromMainMenu();
-        ui::navigateTo(ui::XcPage::MpHome);
+        ui::openXcFlowToPage(ui::XcPage::MpHome);
         return "OK open_mp";
     }
     if (cmd == "open_hub") {
-        ui::openXcFlowFromMainMenu();
-        ui::navigateTo(ui::XcPage::Hub);
+        ui::openXcFlowToPage(ui::XcPage::Hub);
         return "OK open_hub";
     }
     if (cmd == "open_browser") {
@@ -205,6 +207,9 @@ std::string executeCommand(const std::string& line) noexcept {
         int noFail = 1;
         iss >> idx >> noFail;
         return MultiplayerBridge::instance().harnessSelectSong(idx, noFail != 0);
+    }
+    if (cmd == "select_missing_song") {
+        return MultiplayerBridge::instance().harnessSelectMissingSong();
     }
     if (cmd == "open_song_browser") {
         ui::openNativeSongSelector();

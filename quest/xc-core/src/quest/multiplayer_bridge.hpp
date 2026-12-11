@@ -69,6 +69,8 @@ public:
     void transferHost(int32_t playerId) noexcept;
     void updateRoomSettings(const xc::protocol::RoomSettings& s) noexcept;
     void selectLevel(const xc::protocol::LevelSelection& sel) noexcept;
+    void suggest(const xc::protocol::Suggestion& suggestion) noexcept;
+    void setPlayerOptions(const xc::protocol::PlayerOptions& opts) noexcept;
 
     /// Persisted modifiers remembered across songs, rounds, and rooms (initialized from PlayerData).
     xc::protocol::ModifierFlags rememberedModifiers() const noexcept;
@@ -82,6 +84,7 @@ public:
 
     // Dev test harness triggers (only called when explicit local XC_TestCmd.txt is present).
     std::string harnessSelectSong(int index, bool withNoFail) noexcept;
+    std::string harnessSelectMissingSong() noexcept;
     std::string harnessPause() noexcept;
     std::string harnessResume() noexcept;
     std::string harnessQuitLevel() noexcept;

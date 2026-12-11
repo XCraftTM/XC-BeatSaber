@@ -115,6 +115,9 @@ enum class XcPage {
 };
 
 /// Navigation & lifecycle hooks (main-thread only).
+void openXcFlowFromMainMenu() noexcept;
+void openXcFlowToPage(XcPage page) noexcept;
+void dismissXcFlowToMainMenu() noexcept;
 void navigateTo(XcPage page) noexcept;
 void openNativeSongSelector() noexcept;
 void toggleLobbyRightLeaderboard() noexcept;

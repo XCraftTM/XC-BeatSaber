@@ -540,8 +540,8 @@ MAKE_HOOK_MATCH(PauseController_Pause,
         self->_paused = GlobalNamespace::PauseController_PauseState::Paused;
         gPauseController = self;
 
-        if (auto* menu = self->_pauseMenuManager.ptr()) {
-            if (auto* restart = menu->_restartButton.ptr()) {
+        if (auto* menu = xc::quest::ui::safePtr(self->_pauseMenuManager)) {
+            if (auto* restart = xc::quest::ui::safePtr(menu->_restartButton)) {
                 restart->get_gameObject()->SetActive(false);
             }
             if (gSaberManager.isAlive()) {
@@ -566,7 +566,7 @@ MAKE_HOOK_MATCH(PauseMenuManager_Start,
     PauseMenuManager_Start(self);
     if (!gInGameplay || !self) return;
     try {
-        if (auto* restart = self->_restartButton.ptr()) {
+        if (auto* restart = xc::quest::ui::safePtr(self->_restartButton)) {
             restart->get_gameObject()->SetActive(false);
         }
     } catch (...) {
@@ -860,6 +860,18 @@ void MultiplayerBridge::selectLevel(const xc::protocol::LevelSelection& sel) noe
     notifyUiChanged();
 }
 
+void MultiplayerBridge::suggest(const xc::protocol::Suggestion& suggestion) noexcept {
+    if (!gMpSession) return;
+    gMpSession->suggest(suggestion);
+    notifyUiChanged();
+}
+
+void MultiplayerBridge::setPlayerOptions(const xc::protocol::PlayerOptions& opts) noexcept {
+    if (!gMpSession) return;
+    gMpSession->setPlayerOptions(opts);
+    notifyUiChanged();
+}
+
 xc::protocol::ModifierFlags MultiplayerBridge::rememberedModifiers() const noexcept {
     ensureRememberedModifiersInitialized();
     return gRememberedModifiers;
@@ -968,6 +980,26 @@ std::string MultiplayerBridge::harnessSelectSong(int index, bool withNoFail) noe
         return std::string("harnessSelectSong exception: ") + e.what();
     } catch (...) {
         return "harnessSelectSong unknown exception";
+    }
+}
+
+std::string MultiplayerBridge::harnessSelectMissingSong() noexcept {
+    try {
+        xc::protocol::LevelSelection sel;
+        sel.level.levelId = "custom_level_0000000000000000000000000000000000000000";
+        sel.level.characteristic = "Standard";
+        sel.level.difficulty = xc::protocol::Difficulty::ExpertPlus;
+        sel.songName = "Pink Fluffy Unicorns Dancing On Rainbows";
+        sel.songAuthor = "Andrew Huang";
+        sel.mapper = "Simba";
+        sel.modifiers = xc::protocol::ModifierFlags::NoFail;
+        sel.songSpeed = xc::protocol::SongSpeed::Normal;
+        selectLevel(sel);
+        return "Selected missing test song: " + sel.songName;
+    } catch (const std::exception& e) {
+        return std::string("harnessSelectMissingSong exception: ") + e.what();
+    } catch (...) {
+        return "harnessSelectMissingSong unknown exception";
     }
 }
 
@@ -1890,9 +1922,11 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
                     }
 
                     // Ensure Restart button is hidden right away if PauseMenuManager already exists.
-                    if (gPauseController.isAlive() && gPauseController->_pauseMenuManager) {
-                        if (auto* restart = gPauseController->_pauseMenuManager->_restartButton.ptr()) {
-                            restart->get_gameObject()->SetActive(false);
+                    if (gPauseController.isAlive()) {
+                        if (auto* pm = xc::quest::ui::safePtr(gPauseController->_pauseMenuManager)) {
+                            if (auto* restart = xc::quest::ui::safePtr(pm->_restartButton)) {
+                                restart->get_gameObject()->SetActive(false);
+                            }
                         }
                     }
 
