@@ -58,7 +58,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private ServerBrowserPresenter? _browser;
         private SimpleDialogPromptViewController _dialog = null!;
         private ScreenModeController? _screenModeController;
-        private ScreenModeSO? _lobbyScreenMode;
+        private ScreenModeData? _lobbyScreenMode;
 
         private ResultsPacket? _pendingResults;
         private SessionStatus _lastStatus;
@@ -142,7 +142,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _guard.XcLobbyActive = true;
                 if (_lobbyScreenMode != null)
                 {
-                    _screenModeController?.SetMode(_lobbyScreenMode.data);
+                    _screenModeController?.SetMode(_lobbyScreenMode);
                 }
 
                 _gameplaySetup.Setup(false, false, true, true, PlayerSettingsPanelController.PlayerSettingsPanelLayout.Multiplayer);
@@ -245,7 +245,25 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             if (vanillaLobby != null)
             {
                 _screenModeController = FieldAccessor<GameServerLobbyFlowCoordinator, ScreenModeController>.Get(vanillaLobby, "_screenModeController");
-                _lobbyScreenMode = FieldAccessor<GameServerLobbyFlowCoordinator, ScreenModeSO>.Get(vanillaLobby, "_screenMode");
+                ScreenModeSO? vanillaMode = FieldAccessor<GameServerLobbyFlowCoordinator, ScreenModeSO>.Get(vanillaLobby, "_screenMode");
+                if (_screenModeController != null && vanillaMode != null)
+                {
+                    ScreenModeData? defaultData = FieldAccessor<ScreenModeController, ScreenModeData>.Get(_screenModeController, "_defaultModeData");
+                    ScreenModeData vanilla = vanillaMode.data;
+                    // Lower the lobby UI gently (-0.42 m, +10 deg tilt) so players stand clearly visible
+                    // above the menus without pushing the screens all the way down to the floor.
+                    _lobbyScreenMode = defaultData != null
+                        ? new ScreenModeData(
+                            defaultData.position + new UnityEngine.Vector3(0f, -0.42f, 0.08f),
+                            defaultData.rotation + new UnityEngine.Vector3(10f, 0f, 0f),
+                            defaultData.scale,
+                            defaultData.radius,
+                            false,
+                            0f,
+                            0f)
+                        : vanilla;
+                    _log.Info($"Lobby ScreenMode set: defaultPos={defaultData?.position}, lobbyPos={_lobbyScreenMode.position}, rot={_lobbyScreenMode.rotation}.");
+                }
             }
 
             ScreenSystem? screenSystem = FieldAccessor<FlowCoordinator, ScreenSystem>.Get(this, "_screenSystem");
