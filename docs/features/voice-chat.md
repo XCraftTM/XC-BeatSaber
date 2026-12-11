@@ -49,13 +49,16 @@ JSON-Config unter `UserData/XC/XC.Voice.json`:
 | `MicGain` | `float` | `1.0` | Mikrofon-Verstärkung (0.2–3.0) |
 | `VadThreshold` | `float` | `0.02` | Sprachaktivierungs-Schwellwert (Noise Gate gegen Atem-/Raumgeräusche) |
 | `StartMuted` | `bool` | `false` | Gemutet starten |
-| `ShowHudIndicator` | `bool` | `true` | Dezente Sprecher- & Mute-Anzeige im Menü/Level |
+| `ShowHudIndicator` | `bool` | `true` | Kompaktes Floating-Voice-HUD (im Menü mit Mute-Button, im Song nur Anzeige) |
+| `ActivationMode` | `VoiceActivationMode` | `VoiceActivity` | `VoiceActivity` (Noise Gate), `Hold` (Push-to-Talk) oder `Toggle` (Mute/Unmute per Tastendruck) |
+| `Keybind` | `VoiceKeybind` | `PrimaryButton` | VR-Controller-Taste (`PrimaryButton`, `SecondaryButton`, `Trigger`, `StickPress`, `KeyboardV`; Desktop-`V` funktioniert immer) |
+| `KeybindController` | `VoiceKeybindController` | `Either` | Welcher VR-Controller auslöst (`Either`, `Left`, `Right`) |
 | `PerUserVolume` | `Dictionary<string, float>` | `{}` | Individuelle Lautstärke pro Sprecher (0 = lokal stumm) |
 
 **Bedienung:**
-- XC-Menü → `Voice Chat` → Statuszeile (z. B. `Connected · #code · 3 users` oder `Muted`) + Zahnrad-Einstellungen.
-- Quick-Mute-Toggle im XC-Menü, optional per Controller-Tastenkombination.
-- Pro-Teilnehmer-Liste im Voice-Panel (Mute / Lautstärke).
+- XC-Menü → `Voice Chat` → Statuszeile (z. B. `Connected · Lobby · 2 user(s) · 24 ms` oder `PTT` / `Muted`) + Zahnrad-Einstellungen.
+- **Floating HUD** (rechts oben, sobald verbunden): zeigt Live-Status (`ON` / `MIC` / `PTT` / `TALKING` / `MUTED`), aktive Sprecher und im Menü/Lobby einen direkten **Mute/Unmute**-Button; im Gameplay rein passiv ohne Raycast-Blockade.
+- **Push-to-Talk / Push-to-Toggle** (orientiert an `BeatSaberMultiplayerChat`): VR-Controller-Eingabe per `UnityEngine.XR.InputDevices` + Desktop-Fallback `V`, mit Live-Erklärtext in den Einstellungen.
 
 ---
 

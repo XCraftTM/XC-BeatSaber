@@ -41,6 +41,15 @@ namespace XC.Voice.Config
         /// <summary>Show a subtle floating voice indicator in menu and gameplay.</summary>
         public bool ShowHudIndicator { get; set; } = true;
 
+        /// <summary>How outgoing voice is activated (VoiceActivity, Hold / Push-to-Talk, or Toggle).</summary>
+        public VoiceActivationMode ActivationMode { get; set; } = VoiceActivationMode.VoiceActivity;
+
+        /// <summary>VR controller / keyboard button used for Hold or Toggle activation.</summary>
+        public VoiceKeybind Keybind { get; set; } = VoiceKeybind.PrimaryButton;
+
+        /// <summary>Which VR controller the activation button applies to.</summary>
+        public VoiceKeybindController KeybindController { get; set; } = VoiceKeybindController.Either;
+
         /// <summary>Optional per-speaker volume overrides keyed by display name (0.0 = locally muted).</summary>
         public Dictionary<string, float> PerUserVolume { get; set; } = new Dictionary<string, float>();
     }

@@ -31,10 +31,29 @@ namespace XC.Voice.UI
                     case VoiceConnectionStatus.Connecting:
                         return "<color=#FFD54F>●</color> Connecting …";
                     case VoiceConnectionStatus.Connected:
-                        string mutePart = _session.IsMuted ? " · <color=#FFB74D>Muted</color>" : string.Empty;
+                        string micPart;
+                        if (_session.IsMuted)
+                        {
+                            micPart = " · <color=#FFB74D>Muted</color>";
+                        }
+                        else if (_session.Config.ActivationMode == VoiceActivationMode.Hold)
+                        {
+                            micPart = _session.IsPushToTalkHeld
+                                ? " · <color=#00E5FF>Talking</color>"
+                                : " · <color=#9AA5AD>PTT</color>";
+                        }
+                        else if (_session.Config.ActivationMode == VoiceActivationMode.Toggle)
+                        {
+                            micPart = " · Toggle";
+                        }
+                        else
+                        {
+                            micPart = string.Empty;
+                        }
+
                         string label = string.IsNullOrEmpty(_session.ActiveChannelLabel) ? "Voice" : _session.ActiveChannelLabel;
                         int count = _session.Peers.Count;
-                        return $"<color=#7CFC8A>●</color> Connected · {label} · {count} user(s) · {_session.PingMs} ms{mutePart}";
+                        return $"<color=#7CFC8A>●</color> Connected · {label} · {count} user(s) · {_session.PingMs} ms{micPart}";
                     case VoiceConnectionStatus.Error:
                         return $"<color=#FF6B6B>●</color> {VoiceTextSanitizer.EscapeRichText(_session.LastError ?? "Error")}";
                     case VoiceConnectionStatus.Idle:

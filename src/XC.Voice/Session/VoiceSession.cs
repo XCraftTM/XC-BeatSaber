@@ -95,7 +95,14 @@ namespace XC.Voice.Session
 
         public bool IsMuted { get; private set; }
 
-        public bool IsLocalSpeaking => !IsMuted && _mic.IsSpeaking;
+        public bool IsPushToTalkHeld { get; private set; }
+
+        /// <summary>True when outgoing microphone audio is currently blocked (muted or Push-to-Talk not held).</summary>
+        public bool IsEffectivelyMuted =>
+            IsMuted || (Config.ActivationMode == VoiceActivationMode.Hold && !IsPushToTalkHeld);
+
+        public bool IsLocalSpeaking =>
+            !IsEffectivelyMuted && (_mic.IsSpeaking || (Config.ActivationMode == VoiceActivationMode.Hold && IsPushToTalkHeld));
 
         public bool IsMicrophoneActive => _mic.IsCapturing;
 
@@ -116,6 +123,11 @@ namespace XC.Voice.Session
             _configStore.Save(VoiceConfig.FileName, Config);
             UpdateSpeakerGains();
 
+            if (Config.ActivationMode != VoiceActivationMode.Hold && IsPushToTalkHeld)
+            {
+                IsPushToTalkHeld = false;
+            }
+
             if (!State.IsEnabled)
             {
                 NotifyChanged();
@@ -128,6 +140,18 @@ namespace XC.Voice.Session
             }
 
             ReconcileTarget();
+            NotifyChanged();
+        }
+
+        /// <summary>Updates Push-to-Talk held state (driven by <see cref="Input.VoiceInputController"/>).</summary>
+        public void SetPushToTalkHeld(bool held)
+        {
+            if (IsPushToTalkHeld == held)
+            {
+                return;
+            }
+
+            IsPushToTalkHeld = held;
             NotifyChanged();
         }
 
@@ -175,7 +199,10 @@ namespace XC.Voice.Session
 
             if (Status == VoiceConnectionStatus.Connected && _connection?.State == ConnectionState.Connected && _joinedChannelHex != null)
             {
-                _mic.ReadFrames(OnCapturedVoiceFrame, Config.MicGain, Config.VadThreshold, IsMuted);
+                float vad = (Config.ActivationMode == VoiceActivationMode.Hold && IsPushToTalkHeld && !IsMuted)
+                    ? 0f
+                    : Config.VadThreshold;
+                _mic.ReadFrames(OnCapturedVoiceFrame, Config.MicGain, vad, IsEffectivelyMuted);
             }
         }
 
@@ -183,6 +210,7 @@ namespace XC.Voice.Session
         {
             _encoder ??= new OpusCodec();
             IsMuted = Config.StartMuted;
+            IsPushToTalkHeld = false;
             Status = VoiceConnectionStatus.Idle;
             LastError = null;
             _nextReconnectAt = -1f;
@@ -209,6 +237,7 @@ namespace XC.Voice.Session
             _desiredChannelKey = null;
             _desiredChannelHex = null;
             _desiredChannelLabel = string.Empty;
+            IsPushToTalkHeld = false;
 
             _mic.StopCapture();
             _speakers.Clear();

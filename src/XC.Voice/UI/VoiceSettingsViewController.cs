@@ -4,8 +4,12 @@ using System.Collections.Generic;
 using System.Linq;
 using BeatSaberMarkupLanguage.Attributes;
 using BeatSaberMarkupLanguage.ViewControllers;
+using HMUI;
+using UnityEngine;
+using UnityEngine.UI;
 using XC.Voice.Audio;
 using XC.Voice.Config;
+using XC.Voice.Input;
 using XC.Voice.Session;
 using Zenject;
 
@@ -28,9 +32,33 @@ namespace XC.Voice.UI
             [VoiceMode.AutoSwitch] = "Auto switch",
         };
 
+        private static readonly Dictionary<VoiceActivationMode, string> ActivationLabels = new Dictionary<VoiceActivationMode, string>
+        {
+            [VoiceActivationMode.VoiceActivity] = "Voice activity",
+            [VoiceActivationMode.Hold] = "Hold (Push to talk)",
+            [VoiceActivationMode.Toggle] = "Toggle (Mute / Unmute)",
+        };
+
+        private static readonly Dictionary<VoiceKeybind, string> KeybindLabels = new Dictionary<VoiceKeybind, string>
+        {
+            [VoiceKeybind.PrimaryButton] = "Primary (A / X)",
+            [VoiceKeybind.SecondaryButton] = "Secondary (B / Y)",
+            [VoiceKeybind.Trigger] = "Trigger",
+            [VoiceKeybind.StickPress] = "Stick press",
+            [VoiceKeybind.KeyboardV] = "Keyboard V",
+        };
+
+        private static readonly Dictionary<VoiceKeybindController, string> ControllerLabels = new Dictionary<VoiceKeybindController, string>
+        {
+            [VoiceKeybindController.Either] = "Either controller",
+            [VoiceKeybindController.Left] = "Left controller",
+            [VoiceKeybindController.Right] = "Right controller",
+        };
+
         private VoiceSession _session = null!;
         private VoiceStatus _status = null!;
         private List<object> _deviceOptions = new List<object> { MicrophoneCapture.SystemDefaultLabel };
+        private bool _paddingFixed;
 
         [Inject]
         public void Construct(VoiceSession session, VoiceStatus status)
@@ -41,6 +69,9 @@ namespace XC.Voice.UI
 
         [UIValue("status-line")]
         public string StatusLine => _status.StatusText;
+
+        [UIValue("activation-hint")]
+        public string ActivationHint => VoiceInputController.DescribeKeybind(_session.Config);
 
         [UIValue("has-peers")]
         public bool HasPeers => _session.Status == VoiceConnectionStatus.Connected && _session.Peers.Count > 0;
@@ -69,6 +100,66 @@ namespace XC.Voice.UI
         {
             get => _session.IsMuted;
             set => _session.SetMuted(value);
+        }
+
+        [UIValue("activation-mode-options")]
+        public List<object> ActivationModeOptions => ActivationLabels.Values.Cast<object>().ToList();
+
+        [UIValue("activation-mode")]
+        public string ActivationModeValue
+        {
+            get => ActivationLabels.TryGetValue(_session.Config.ActivationMode, out string? label)
+                ? label
+                : ActivationLabels[VoiceActivationMode.VoiceActivity];
+            set
+            {
+                KeyValuePair<VoiceActivationMode, string> match = ActivationLabels.FirstOrDefault(p => p.Value == value);
+                if (match.Value != null)
+                {
+                    _session.Config.ActivationMode = match.Key;
+                    _session.ApplyConfig();
+                }
+            }
+        }
+
+        [UIValue("keybind-options")]
+        public List<object> KeybindOptions => KeybindLabels.Values.Cast<object>().ToList();
+
+        [UIValue("keybind")]
+        public string KeybindValue
+        {
+            get => KeybindLabels.TryGetValue(_session.Config.Keybind, out string? label)
+                ? label
+                : KeybindLabels[VoiceKeybind.PrimaryButton];
+            set
+            {
+                KeyValuePair<VoiceKeybind, string> match = KeybindLabels.FirstOrDefault(p => p.Value == value);
+                if (match.Value != null)
+                {
+                    _session.Config.Keybind = match.Key;
+                    _session.ApplyConfig();
+                }
+            }
+        }
+
+        [UIValue("keybind-controller-options")]
+        public List<object> KeybindControllerOptions => ControllerLabels.Values.Cast<object>().ToList();
+
+        [UIValue("keybind-controller")]
+        public string KeybindControllerValue
+        {
+            get => ControllerLabels.TryGetValue(_session.Config.KeybindController, out string? label)
+                ? label
+                : ControllerLabels[VoiceKeybindController.Either];
+            set
+            {
+                KeyValuePair<VoiceKeybindController, string> match = ControllerLabels.FirstOrDefault(p => p.Value == value);
+                if (match.Value != null)
+                {
+                    _session.Config.KeybindController = match.Key;
+                    _session.ApplyConfig();
+                }
+            }
         }
 
         [UIValue("voice-mode-options")]
@@ -191,6 +282,7 @@ namespace XC.Voice.UI
         protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
         {
             base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
+            FixScrollContentPadding();
             RefreshDeviceList();
             _session.Changed += OnSessionChanged;
             RefreshBindings();
@@ -203,6 +295,30 @@ namespace XC.Voice.UI
         }
 
         private void OnSessionChanged() => RefreshBindings();
+
+        private void FixScrollContentPadding()
+        {
+            if (_paddingFixed)
+            {
+                return;
+            }
+
+            ScrollView? scroll = GetComponentInChildren<ScrollView>(true);
+            if (scroll == null || scroll.contentTransform == null)
+            {
+                return;
+            }
+
+            VerticalLayoutGroup? vlg = scroll.contentTransform.GetComponent<VerticalLayoutGroup>();
+            if (vlg != null)
+            {
+                vlg.childControlWidth = true;
+                vlg.childForceExpandWidth = true;
+                vlg.padding = new RectOffset(5, 3, 1, 2);
+                LayoutRebuilder.ForceRebuildLayoutImmediate(scroll.contentTransform);
+                _paddingFixed = true;
+            }
+        }
 
         private void RefreshDeviceList()
         {
@@ -219,9 +335,13 @@ namespace XC.Voice.UI
         private void RefreshBindings()
         {
             NotifyPropertyChanged(nameof(StatusLine));
+            NotifyPropertyChanged(nameof(ActivationHint));
             NotifyPropertyChanged(nameof(HasPeers));
             NotifyPropertyChanged(nameof(PeersLine));
             NotifyPropertyChanged(nameof(IsMuted));
+            NotifyPropertyChanged(nameof(ActivationModeValue));
+            NotifyPropertyChanged(nameof(KeybindValue));
+            NotifyPropertyChanged(nameof(KeybindControllerValue));
             NotifyPropertyChanged(nameof(VoiceModeValue));
             NotifyPropertyChanged(nameof(ChannelCode));
             NotifyPropertyChanged(nameof(ServerUrl));
