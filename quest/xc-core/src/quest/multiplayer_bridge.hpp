@@ -11,13 +11,17 @@
 
 namespace xc::quest {
 
-/// Quest 1.40.8 Unity/SongCore bridge for XC.Multiplayer (zero game hooks!).
+/// Quest 1.40.8 Unity/SongCore bridge for XC.Multiplayer.
 /// Owns MultiplayerSession, SongCore level lookup & BeatSaver/MapShare streaming downloads,
-/// and synchronized Solo gameplay via MenuTransitionsHelper.
+/// synchronized gameplay hooks (song start hold + non-pausing multiplayer pause menu),
+/// 3D intro countdown, and live floating scoreboard.
 /// UI is rendered by XC::Quest::UI BSML FlowCoordinator & ViewControllers.
 class MultiplayerBridge {
 public:
     static MultiplayerBridge& instance() noexcept;
+
+    /// Installs the 4 minimal gameplay-only hooks (inactive outside XC multiplayer rounds).
+    void installGameplayHooks() noexcept;
 
     /// Registers XC.Multiplayer with xc::core::Runtime (spawns ZERO threads!).
     void registerModule(const std::string& configDir) noexcept;
@@ -30,6 +34,9 @@ public:
 
     /// Called once per frame on the Unity main thread. Never throws.
     void tickMainThread() noexcept;
+
+    /// Called by GameSongController.StartSong hook when the song is held for synced start.
+    void onSongHeldOnMainThread() noexcept;
 
     /// Clears all Unity SafePtrUnity handles (called on BSML::Events::onGameDidRestart).
     void onGameDidRestart() noexcept;
@@ -63,10 +70,22 @@ public:
     void updateRoomSettings(const xc::protocol::RoomSettings& s) noexcept;
     void selectLevel(const xc::protocol::LevelSelection& sel) noexcept;
 
+    /// Persisted modifiers remembered across songs, rounds, and rooms (initialized from PlayerData).
+    xc::protocol::ModifierFlags rememberedModifiers() const noexcept;
+    xc::protocol::SongSpeed rememberedSongSpeed() const noexcept;
+    void setRememberedModifiers(xc::protocol::ModifierFlags flags, xc::protocol::SongSpeed speed) noexcept;
+
     void fetchPublicRoomsAsync(
         std::function<void(std::vector<xc::multiplayer::PublicRoomInfo>, std::string)> cb) noexcept;
 
     GlobalNamespace::BeatmapLevel* findLevel(const std::string& levelId) const noexcept;
+
+    // Dev test harness triggers (only called when explicit local XC_TestCmd.txt is present).
+    std::string harnessSelectSong(int index, bool withNoFail) noexcept;
+    std::string harnessPause() noexcept;
+    std::string harnessResume() noexcept;
+    std::string harnessQuitLevel() noexcept;
+    std::string harnessStateSummary() const noexcept;
 
     void setUiChangedCallback(std::function<void()> cb) noexcept;
 
@@ -84,9 +103,14 @@ private:
     void cancelActiveDownload() noexcept;
 
     void launchSynchronizedLevel() noexcept;
+    void preloadCountdownAssets() noexcept;
+    void showWaitingBanner() noexcept;
+    void hideWaitingBanner() noexcept;
+    void startIntroCountdown(float remainingSec) noexcept;
+    void tickIntroCountdown(int64_t nowMs) noexcept;
+    void createLiveScoreboard() noexcept;
     void tickGameplay() noexcept;
     void cleanupGameplayObjects() noexcept;
-    void updateCountdownDisplay(int64_t remainingMs) noexcept;
     void updateLiveLeaderboardHud() noexcept;
     void updateRemoteAvatars() noexcept;
 };

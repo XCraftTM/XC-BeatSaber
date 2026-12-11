@@ -23,6 +23,7 @@
 #include "scotland2/shared/modloader.h"
 #include "web-utils/shared/WebUtils.hpp"
 
+#include "quest/dev_harness.hpp"
 #include "quest/multiplayer_bridge.hpp"
 #include "quest/ui/bsml_helpers.hpp"
 #include "quest/ui/xc_views.hpp"
@@ -320,6 +321,7 @@ void startPostBootSubsystems() noexcept {
                         xc::quest::VoiceBridge::instance().tickMainThread();
                         xc::quest::MultiplayerBridge::instance().tickMainThread();
                         xc::quest::ui::tickUiMainThread();
+                        xc::quest::tickDevHarness();
                     } catch (const std::exception& e) {
                         Logger.error("Main-thread tick exception: {}", e.what());
                     } catch (...) {
@@ -357,11 +359,14 @@ extern "C" __attribute__((visibility("default"))) void setup(CModInfo* info) {
 
 extern "C" __attribute__((visibility("default"))) void late_load() {
     try {
-        Logger.info("XC.Core v{} late_load starting (zero game hooks)", VERSION);
+        Logger.info("XC.Core v{} late_load starting", VERSION);
 
         il2cpp_functions::Init();
         custom_types::Register::AutoRegister();
         BSML::Init();
+
+        // Install gameplay-only multiplayer hooks (100% pass-through outside XC MP rounds).
+        xc::quest::MultiplayerBridge::instance().installGameplayHooks();
 
         xc::core::Runtime::instance().setMainThreadDispatcher([](std::function<void()> fn) {
             BSML::MainThreadScheduler::Schedule([cb = std::move(fn)]() {
@@ -410,7 +415,7 @@ extern "C" __attribute__((visibility("default"))) void late_load() {
             });
         }
 
-        Logger.info("XC.Core v{} late_load complete (modules=XC.Voice,XC.Multiplayer; 3-screen BSML UI; zero hooks)", VERSION);
+        Logger.info("XC.Core v{} late_load complete (modules=XC.Voice,XC.Multiplayer; native lobby UI; 4 gameplay hooks)", VERSION);
     } catch (const std::exception& e) {
         Logger.error("XC.Core late_load exception: {}", e.what());
     } catch (...) {

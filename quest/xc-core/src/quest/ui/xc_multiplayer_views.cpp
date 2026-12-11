@@ -13,11 +13,17 @@
 
 #include "GlobalNamespace/BeatmapLevel.hpp"
 #include "GlobalNamespace/IPreviewMediaData.hpp"
+#include "HMUI/CurvedTextMeshPro.hpp"
 #include "HMUI/ImageView.hpp"
 #include "System/Threading/Tasks/Task_1.hpp"
+#include "TMPro/FontStyles.hpp"
+#include "TMPro/TextAlignmentOptions.hpp"
 #include "TMPro/TextMeshProUGUI.hpp"
+#include "TMPro/TextOverflowModes.hpp"
 #include "UnityEngine/Sprite.hpp"
+#include "UnityEngine/TextAnchor.hpp"
 #include "UnityEngine/UI/Button.hpp"
+#include "UnityEngine/UI/LayoutElement.hpp"
 #include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
@@ -74,10 +80,19 @@ SafePtrUnity<UnityEngine::GameObject> gLobbyResultsCard;
 SafePtrUnity<TMPro::TextMeshProUGUI> gLobbyResultsText;
 std::string gLoadedCoverLevelId;
 
-// --- Player List cached widgets ---
+// --- Player List cached widgets (10 static BSML slots -> ZERO ScrollView/Mask clipping!) ---
+constexpr int kMaxPlayerSlots = 10;
+struct PlayerRowSlot {
+    SafePtrUnity<UnityEngine::GameObject> root;
+    SafePtrUnity<TMPro::TextMeshProUGUI> nameText;
+    SafePtrUnity<TMPro::TextMeshProUGUI> statusText;
+    SafePtrUnity<UnityEngine::GameObject> hostBtnObj;
+    SafePtrUnity<UnityEngine::GameObject> kickBtnObj;
+    int32_t playerId = -1;
+};
 SafePtrUnity<TMPro::TextMeshProUGUI> gPlayersHeaderText;
 SafePtrUnity<TMPro::TextMeshProUGUI> gPlayersSubText;
-SafePtrUnity<UnityEngine::Transform> gPlayersListHost;
+std::array<PlayerRowSlot, kMaxPlayerSlots> gPlayerSlots;
 std::string gLastPlayersSignature;
 
 // --- Formatting helpers ---
@@ -324,19 +339,30 @@ constexpr std::string_view kLobbyCenterBsml = R"xml(
 </vertical>
 )xml";
 
-constexpr std::string_view kPlayerListBsml = R"xml(
-<vertical pad='1.5' spacing='1.4' child-control-height='true' child-expand-height='false' child-align='UpperCenter' pref-width='98'>
-  <vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.58'
-            pad-left='3.5' pad-right='3.5' pad-top='1.5' pad-bottom='1.5'
-            spacing='0.3' pref-width='94' child-control-height='true' child-expand-height='false'>
-    <text tags='players-header' text='Players (0/10)' font-size='4.4' color='#00E5FF' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
-    <text tags='players-sub' text='Waiting in lobby' font-size='2.6' color='#CCCCCC' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
-  </vertical>
-
-  <vertical tags='players-scroll-box' bg='round-rect-panel' background-color='#000000' background-alpha='0.52'
-            pref-width='94' pref-height='46' />
-</vertical>
-)xml";
+std::string buildPlayerListBsml() {
+    std::ostringstream xml;
+    xml << "<vertical pad='1.5' spacing='1.0' child-control-height='true' child-expand-height='false' child-align='UpperCenter' pref-width='98'>"
+        << "<vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.58' "
+        << "pad-left='3.5' pad-right='3.5' pad-top='1.4' pad-bottom='1.4' spacing='0.2' "
+        << "pref-width='94' child-control-height='true' child-expand-height='false'>"
+        << "<text tags='players-header' text='Players (0/10)' font-size='4.2' color='#00E5FF' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />"
+        << "<text tags='players-sub' text='Waiting in lobby' font-size='2.6' color='#CCCCCC' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />"
+        << "</vertical>"
+        << "<vertical tags='players-list-box' pad='1.5' spacing='0.8' bg='round-rect-panel' background-color='#000000' background-alpha='0.44' "
+        << "pref-width='94' min-height='46' pref-height='46' child-control-height='true' child-expand-height='false' child-align='UpperCenter'>";
+    for (int i = 0; i < kMaxPlayerSlots; ++i) {
+        xml << "<horizontal tags='p-row-" << i << "' bg='round-rect-panel' background-color='#000000' background-alpha='0.56' "
+            << "pad-left='2.8' pad-right='2.2' pad-top='0.6' pad-bottom='0.6' spacing='1.2' "
+            << "pref-width='90' pref-height='6.4' child-expand-width='false' child-align='MiddleLeft'>"
+            << "<text tags='p-name-" << i << "' text='Player' font-size='3.2' align='Left' pref-width='46' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />"
+            << "<text tags='p-status-" << i << "' text='WAIT' font-size='2.7' align='Right' pref-width='20' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />"
+            << "<button tags='p-host-" << i << "' text='Host' pref-width='10' pref-height='5.2' font-size='2.4' />"
+            << "<button tags='p-kick-" << i << "' text='Kick' pref-width='10' pref-height='5.2' font-size='2.4' />"
+            << "</horizontal>";
+    }
+    xml << "</vertical></vertical>";
+    return xml.str();
+}
 
 void sendUpdatedSettings(std::function<void(xc::protocol::RoomSettings&)> mutator) noexcept {
     if (gRoomSetSyncing) return;
@@ -369,17 +395,27 @@ void setDropdownValueSafe(BSML::DropdownListSetting* dd, const std::string& labe
 
 void rebuildPlayerCards(const xc::multiplayer::RoomSnapshot& snap) noexcept {
     try {
-        if (!gPlayersListHost.isAlive()) return;
-        clearChildren(gPlayersListHost.ptr());
-
         const bool localIsHost = snap.isHost();
-        for (const auto& p : snap.players) {
+        for (int i = 0; i < kMaxPlayerSlots; ++i) {
+            auto& slot = gPlayerSlots[i];
+            if (!slot.root.isAlive()) continue;
+            if (static_cast<std::size_t>(i) >= snap.players.size()) {
+                slot.playerId = -1;
+                slot.root->SetActive(false);
+                continue;
+            }
+
+            const auto& p = snap.players[i];
+            slot.playerId = p.info.playerId;
+            slot.root->SetActive(true);
+
             const bool isHost = (p.info.playerId == snap.hostPlayerId);
             const bool isLocal = (p.info.playerId == snap.localPlayerId);
+            const bool showHostBtns = localIsHost && !isLocal;
 
             std::string nameColor = isHost ? "#00E5FF" : (isLocal ? "#FFEE77" : "#FFFFFF");
-            std::string displayName = escapeXml(p.info.name);
-            if (isHost) displayName += " [HOST]";
+            std::string rawName = p.info.name.empty() ? ("Player " + std::to_string(p.info.playerId)) : p.info.name;
+            std::string displayName = "<color=" + nameColor + ">" + rawName + (isHost ? " [HOST]" : "") + "</color>";
 
             std::string statusColor = "#CCCCCC";
             std::string statusText = "WAIT";
@@ -399,41 +435,20 @@ void rebuildPlayerCards(const xc::multiplayer::RoomSnapshot& snap) noexcept {
                 statusColor = "#FFCC55";
                 statusText = "WAIT";
             }
+            std::string pingStr = std::to_string(playerPingMs(snap, p.info.playerId)) + "ms";
+            std::string rightStr = "<color=" + statusColor + ">" + statusText + "</color> <color=#99AABB>" + pingStr + "</color>";
 
-            std::string pingStr = std::to_string(playerPingMs(snap, p.info.playerId)) + " ms";
-            const bool showHostBtns = localIsHost && !isLocal;
-
-            std::ostringstream xml;
-            xml << "<horizontal tags='p-card' bg='round-rect-panel' background-color='#000000' background-alpha='0.48' "
-                << "pad-left='2.5' pad-right='2.5' pad-top='1' pad-bottom='1' spacing='1.5' "
-                << "pref-width='84' pref-height='9.5' child-align='MiddleLeft'>"
-                << "<vertical pref-width='" << (showHostBtns ? "46" : "76")
-                << "' child-control-height='true' child-expand-height='false' spacing='0.2'>"
-                << "<text text='" << displayName << "' color='" << nameColor
-                << "' font-size='3.3' align='Left' word-wrapping='false' overflow-mode='Ellipsis' />"
-                << "<text text='" << statusText << "  ·  " << pingStr << "' color='" << statusColor
-                << "' font-size='2.6' align='Left' word-wrapping='false' overflow-mode='Ellipsis' />"
-                << "</vertical>";
-            if (showHostBtns) {
-                xml << "<button tags='p-host' text='Host' pref-width='15' pref-height='6.8' font-size='2.6' />"
-                    << "<button tags='p-kick' text='Kick' pref-width='15' pref-height='6.8' font-size='2.6' />";
+            if (slot.nameText.isAlive()) {
+                slot.nameText->set_text(displayName);
             }
-            xml << "</horizontal>";
-
-            auto cardParser = parseBsml(xml.str(), gPlayersListHost.ptr(), nullptr, 0.45f);
-            if (cardParser) {
-                if (auto* cardGo = findTagged(cardParser, "p-card")) {
-                    fixSettingRow(cardGo->get_transform().ptr(), gPlayersListHost.ptr(), 9.5f, 84.0f);
-                }
-                if (showHostBtns) {
-                    int32_t pid = p.info.playerId;
-                    bindButton(cardParser, "p-host", [pid]() {
-                        MultiplayerBridge::instance().transferHost(pid);
-                    });
-                    bindButton(cardParser, "p-kick", [pid]() {
-                        MultiplayerBridge::instance().kickPlayer(pid);
-                    });
-                }
+            if (slot.statusText.isAlive()) {
+                slot.statusText->set_text(rightStr);
+            }
+            if (slot.hostBtnObj.isAlive()) {
+                slot.hostBtnObj->SetActive(showHostBtns);
+            }
+            if (slot.kickBtnObj.isAlive()) {
+                slot.kickBtnObj->SetActive(showHostBtns);
             }
         }
     } catch (const std::exception& e) {
@@ -480,7 +495,14 @@ void resetMultiplayerViewsHandles() noexcept {
     gLoadedCoverLevelId.clear();
     gPlayersHeaderText = nullptr;
     gPlayersSubText = nullptr;
-    gPlayersListHost = nullptr;
+    for (auto& slot : gPlayerSlots) {
+        slot.root = nullptr;
+        slot.nameText = nullptr;
+        slot.statusText = nullptr;
+        slot.hostBtnObj = nullptr;
+        slot.kickBtnObj = nullptr;
+        slot.playerId = -1;
+    }
     gLastPlayersSignature.clear();
 }
 
@@ -540,20 +562,65 @@ void XCQuestUI::XcServerBrowserViewController::RefreshRooms() {
                         std::ostringstream xml;
                         xml << "<horizontal tags='rm-card' bg='round-rect-panel' background-color='#000000' background-alpha='0.48' "
                             << "pad-left='3' pad-right='3' pad-top='1.2' pad-bottom='1.2' spacing='2' "
-                            << "pref-width='94' pref-height='11' child-align='MiddleLeft'>"
-                            << "<vertical pref-width='68' child-control-height='true' child-expand-height='false' spacing='0.2'>"
-                            << "<text text='[" << code << "] " << host << " (" << r.playerCount << "/" << r.maxPlayers
-                            << ")' color='#00E5FF' font-size='3.4' align='Left' word-wrapping='false' overflow-mode='Ellipsis' />"
-                            << "<text text='" << phase << "  ·  " << song
-                            << "' color='#CCCCCC' font-size='2.6' align='Left' word-wrapping='false' overflow-mode='Ellipsis' />"
-                            << "</vertical>"
-                            << "<action-button tags='rm-join' text='Join' pref-width='18' pref-height='7.2' font-size='3.0' />"
+                            << "min-width='94' pref-width='94' min-height='11' pref-height='11' "
+                            << "child-control-width='false' child-expand-width='false' "
+                            << "child-control-height='false' child-expand-height='false' child-align='MiddleRight'>"
+                            << "<action-button tags='rm-join' text='Join' min-width='18' pref-width='18' min-height='7.2' pref-height='7.2' font-size='3.0' />"
                             << "</horizontal>";
 
                         auto cardParser = parseBsml(xml.str(), gBrowserListHost.ptr(), nullptr, 0.45f);
                         if (cardParser) {
                             if (auto* cardGo = findTagged(cardParser, "rm-card")) {
                                 fixSettingRow(cardGo->get_transform().ptr(), gBrowserListHost.ptr(), 11.0f, 94.0f);
+                                std::string titleLine = "[" + r.code + "] " +
+                                    (r.name.empty() ? (r.isQuickPlay ? "Quick Play" : "Public Room") : r.name) +
+                                    " (" + std::to_string(r.playerCount) + "/" + std::to_string(r.maxPlayers) + ")";
+                                std::string subLine = r.phase + "  ·  " + (r.songName.empty() ? "In Lobby" : r.songName);
+
+                                auto* t1 = BSML::Lite::CreateText(
+                                    cardGo->get_transform(),
+                                    "<color=#00E5FF>" + titleLine + "</color>",
+                                    TMPro::FontStyles::Bold,
+                                    3.4f,
+                                    UnityEngine::Vector2(0.0f, 0.0f),
+                                    UnityEngine::Vector2(68.0f, 4.6f));
+                                if (t1) {
+                                    t1->set_alignment(TMPro::TextAlignmentOptions::MidlineLeft);
+                                    t1->set_enableWordWrapping(false);
+                                    t1->set_overflowMode(TMPro::TextOverflowModes::Ellipsis);
+                                    if (auto* le = t1->get_gameObject()->AddComponent<UnityEngine::UI::LayoutElement*>()) {
+                                        le->set_ignoreLayout(true);
+                                    }
+                                    if (auto rt = t1->get_rectTransform()) {
+                                        rt->set_anchorMin(UnityEngine::Vector2(0.0f, 0.5f));
+                                        rt->set_anchorMax(UnityEngine::Vector2(0.0f, 0.5f));
+                                        rt->set_pivot(UnityEngine::Vector2(0.0f, 0.5f));
+                                        rt->set_anchoredPosition(UnityEngine::Vector2(3.0f, 2.2f));
+                                        rt->set_sizeDelta(UnityEngine::Vector2(68.0f, 4.6f));
+                                    }
+                                }
+                                auto* t2 = BSML::Lite::CreateText(
+                                    cardGo->get_transform(),
+                                    "<color=#CCCCCC>" + subLine + "</color>",
+                                    TMPro::FontStyles::Normal,
+                                    2.6f,
+                                    UnityEngine::Vector2(0.0f, 0.0f),
+                                    UnityEngine::Vector2(68.0f, 3.8f));
+                                if (t2) {
+                                    t2->set_alignment(TMPro::TextAlignmentOptions::MidlineLeft);
+                                    t2->set_enableWordWrapping(false);
+                                    t2->set_overflowMode(TMPro::TextOverflowModes::Ellipsis);
+                                    if (auto* le = t2->get_gameObject()->AddComponent<UnityEngine::UI::LayoutElement*>()) {
+                                        le->set_ignoreLayout(true);
+                                    }
+                                    if (auto rt = t2->get_rectTransform()) {
+                                        rt->set_anchorMin(UnityEngine::Vector2(0.0f, 0.5f));
+                                        rt->set_anchorMax(UnityEngine::Vector2(0.0f, 0.5f));
+                                        rt->set_pivot(UnityEngine::Vector2(0.0f, 0.5f));
+                                        rt->set_anchoredPosition(UnityEngine::Vector2(3.0f, -2.3f));
+                                        rt->set_sizeDelta(UnityEngine::Vector2(68.0f, 3.8f));
+                                    }
+                                }
                             }
                             std::string joinCode = r.code;
                             bindButton(cardParser, "rm-join", [joinCode]() {
@@ -901,11 +968,38 @@ void XCQuestUI::XcPlayerListViewController::DidActivate(bool firstActivation, bo
     try {
         using namespace xc::quest::ui;
         if (firstActivation) {
-            auto parser = parseBsml(kPlayerListBsml, this->get_transform(), nullptr, 0.56f);
+            std::string xml = buildPlayerListBsml();
+            auto parser = parseBsml(xml, this->get_transform(), nullptr, 0.56f);
             gPlayersHeaderText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "players-header");
             gPlayersSubText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "players-sub");
-            if (auto* scrollBox = findTagged(parser, "players-scroll-box")) {
-                gPlayersListHost = createBoundedScrollContent(scrollBox->get_transform().ptr(), 86.0f, 1.2f);
+            if (auto* listBox = findTagged(parser, "players-list-box")) {
+                if (auto* vlg = listBox->GetComponent<UnityEngine::UI::VerticalLayoutGroup*>()) {
+                    vlg->set_childAlignment(UnityEngine::TextAnchor::UpperCenter);
+                    vlg->set_childControlHeight(false);
+                    vlg->set_childForceExpandHeight(false);
+                }
+            }
+            for (int i = 0; i < kMaxPlayerSlots; ++i) {
+                auto& slot = gPlayerSlots[i];
+                std::string idx = std::to_string(i);
+                slot.root = findTagged(parser, "p-row-" + idx);
+                slot.nameText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "p-name-" + idx);
+                slot.statusText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "p-status-" + idx);
+                if (auto* hBtn = bindButton(parser, "p-host-" + idx, [i]() {
+                        int32_t pid = gPlayerSlots[i].playerId;
+                        if (pid >= 0) xc::quest::MultiplayerBridge::instance().transferHost(pid);
+                    })) {
+                    slot.hostBtnObj = hBtn->get_gameObject();
+                }
+                if (auto* kBtn = bindButton(parser, "p-kick-" + idx, [i]() {
+                        int32_t pid = gPlayerSlots[i].playerId;
+                        if (pid >= 0) xc::quest::MultiplayerBridge::instance().kickPlayer(pid);
+                    })) {
+                    slot.kickBtnObj = kBtn->get_gameObject();
+                }
+                if (slot.root.isAlive()) {
+                    slot.root->SetActive(false);
+                }
             }
         }
         gLastPlayersSignature.clear();

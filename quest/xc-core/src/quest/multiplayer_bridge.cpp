@@ -1,12 +1,14 @@
 #include "quest/multiplayer_bridge.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
 #include <exception>
 #include <filesystem>
+#include <iomanip>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -27,23 +29,38 @@
 #include "GlobalNamespace/ComboController.hpp"
 #include "GlobalNamespace/EnvironmentsListModel.hpp"
 #include "GlobalNamespace/GameEnergyCounter.hpp"
+#include "GlobalNamespace/GameSongController.hpp"
 #include "GlobalNamespace/GameplayModifiers.hpp"
 #include "GlobalNamespace/LevelCompletionResults.hpp"
 #include "GlobalNamespace/MainFlowCoordinator.hpp"
 #include "GlobalNamespace/MenuTransitionsHelper.hpp"
+#include "GlobalNamespace/MultiplayerIntroCountdown.hpp"
+#include "GlobalNamespace/MultiplayerOffsetPositionByLocalPlayerPosition.hpp"
 #include "GlobalNamespace/OverrideEnvironmentSettings.hpp"
+#include "GlobalNamespace/PauseController.hpp"
+#include "GlobalNamespace/PauseMenuManager.hpp"
 #include "GlobalNamespace/PlayerData.hpp"
+#include "GlobalNamespace/PlayerDataFileModel.hpp"
 #include "GlobalNamespace/PlayerDataModel.hpp"
 #include "GlobalNamespace/PlayerSpecificSettings.hpp"
 #include "GlobalNamespace/PlayerTransforms.hpp"
 #include "GlobalNamespace/RecordingToolManager.hpp"
+#include "GlobalNamespace/SaberManager.hpp"
 #include "GlobalNamespace/ScoreController.hpp"
+#include "GlobalNamespace/StandardLevelReturnToMenuController.hpp"
 #include "GlobalNamespace/StandardLevelScenesTransitionSetupDataSO.hpp"
+#include "HMUI/CurvedTextMeshPro.hpp"
+#include "HMUI/ImageView.hpp"
 #include "System/Action_1.hpp"
 #include "System/Action_2.hpp"
 #include "System/Nullable_1.hpp"
+#include "TMPro/FontStyles.hpp"
 #include "TMPro/TextAlignmentOptions.hpp"
 #include "TMPro/TextMeshPro.hpp"
+#include "TMPro/TextOverflowModes.hpp"
+#include "UnityEngine/AddressableAssets/Addressables.hpp"
+#include "UnityEngine/AudioClip.hpp"
+#include "UnityEngine/AudioSource.hpp"
 #include "UnityEngine/Color.hpp"
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/Material.hpp"
@@ -51,16 +68,27 @@
 #include "UnityEngine/Object.hpp"
 #include "UnityEngine/PrimitiveType.hpp"
 #include "UnityEngine/Quaternion.hpp"
+#include "UnityEngine/RectTransform.hpp"
+#include "UnityEngine/ResourceManagement/AsyncOperations/AsyncOperationHandle_1.hpp"
+#include "UnityEngine/ResourceManagement/AsyncOperations/AsyncOperationStatus.hpp"
+#include "UnityEngine/Resources.hpp"
+#include "UnityEngine/Time.hpp"
 #include "UnityEngine/Transform.hpp"
+#include "UnityEngine/UI/Button.hpp"
+#include "UnityEngine/Vector2.hpp"
 #include "UnityEngine/Vector3.hpp"
 #include "Zenject/DiContainer.hpp"
+#include "beatsaber-hook/shared/utils/hooking.hpp"
 #include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
+#include "bsml/shared/BSML-Lite/Creation/Text.hpp"
+#include "bsml/shared/BSML/FloatingScreen/FloatingScreen.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "bsml/shared/Helpers/getters.hpp"
 #include "custom-types/shared/delegate.hpp"
 #include "paper2_scotland2/shared/logger.hpp"
 #include "songcore/shared/SongCore.hpp"
 
+#include "quest/ui/bsml_helpers.hpp"
 #include "quest/web_utils_http.hpp"
 #include "xc/core/module.hpp"
 #include "xc/core/runtime.hpp"
@@ -79,6 +107,27 @@ bool gMpEnabled = true;
 std::string gUiNotice;
 std::function<void()> gUiChangedCb;
 
+// Remembered modifiers across songs, rounds & rooms (synced with Beat Saber PlayerData).
+bool gModifiersInitialized = false;
+xc::protocol::ModifierFlags gRememberedModifiers = xc::protocol::ModifierFlags::None;
+xc::protocol::SongSpeed gRememberedSongSpeed = xc::protocol::SongSpeed::Normal;
+
+void ensureRememberedModifiersInitialized() noexcept {
+    if (gModifiersInitialized) return;
+    gModifiersInitialized = true;
+    try {
+        auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator();
+        if (mainFlow && mainFlow->_playerDataModel && mainFlow->_playerDataModel->playerData &&
+            mainFlow->_playerDataModel->playerData->gameplayModifiers) {
+            auto [flags, speed] = xc::quest::ui::fromGameModifiers(
+                mainFlow->_playerDataModel->playerData->gameplayModifiers);
+            gRememberedModifiers = flags;
+            gRememberedSongSpeed = speed;
+        }
+    } catch (...) {
+    }
+}
+
 // Map availability / download worker state (guarded against redundant packet spam!).
 std::string gLastCheckedLevelId;
 std::string gLastReportedLevelId;
@@ -89,22 +138,70 @@ std::atomic<bool> gDownloadInFlight{false};
 std::string gPendingMapShareHash;
 
 // Synchronized gameplay state (main-thread only!).
+bool gHooksInstalled = false;
 bool gInGameplay = false;
 bool gWaitingForStart = false;
+bool gSongHeld = false;
 bool gSongStarted = false;
+bool gLoadedReported = false;
+bool gSabersDisabledByPause = false;
+float gHeldStartOffsetSec = 0.0f;
+float gLevelStartSongTime = 0.0f;
+float gLevelTimeScale = 1.0f;
 int64_t gLocalStartMonoMs = 0;
+int64_t gNextDriftCheckMonoMs = 0;
 std::optional<xc::protocol::LoadLevelPacket> gPendingLoadLevel;
 
 SafePtrUnity<GlobalNamespace::AudioTimeSyncController> gAudioSync;
+SafePtrUnity<GlobalNamespace::GameSongController> gGameSongController;
+SafePtrUnity<GlobalNamespace::PauseController> gPauseController;
+SafePtrUnity<GlobalNamespace::SaberManager> gSaberManager;
+SafePtrUnity<GlobalNamespace::StandardLevelReturnToMenuController> gReturnToMenu;
 SafePtrUnity<GlobalNamespace::ScoreController> gScoreController;
 SafePtrUnity<GlobalNamespace::ComboController> gComboController;
 SafePtrUnity<GlobalNamespace::GameEnergyCounter> gEnergyCounter;
 SafePtrUnity<GlobalNamespace::PlayerTransforms> gPlayerTransforms;
 
-SafePtrUnity<UnityEngine::GameObject> gCountdownRoot;
-SafePtrUnity<TMPro::TextMeshPro> gCountdownText;
+// Waiting banner ("WAITING FOR PLAYERS...")
+SafePtrUnity<UnityEngine::GameObject> gWaitingScreenRoot;
+SafePtrUnity<HMUI::CurvedTextMeshPro> gWaitingBannerText;
+
+// Live multiplayer scoreboard (BSML FloatingScreen matching PC LiveScoreboard.cs)
 SafePtrUnity<UnityEngine::GameObject> gLiveHudRoot;
-SafePtrUnity<TMPro::TextMeshPro> gLiveHudText;
+SafePtrUnity<HMUI::CurvedTextMeshPro> gLiveHudText;
+
+// 3D "READY · SET · GO" countdown prefab + audio (matching PC IntroCountdown.cs)
+bool gCountdownPrefabRequested = false;
+bool gCountdownPrefabHandleActive = false;
+UnityEngine::ResourceManagement::AsyncOperations::AsyncOperationHandle_1<UnityEngine::GameObject*> gCountdownPrefabHandle{};
+SafePtrUnity<UnityEngine::GameObject> gCountdownPrefab;
+SafePtrUnity<UnityEngine::AudioClip> gCachedBuildUpClip;
+SafePtrUnity<UnityEngine::AudioClip> gCachedReadyClip;
+SafePtrUnity<UnityEngine::AudioClip> gCachedSetClip;
+SafePtrUnity<UnityEngine::AudioClip> gCachedGoClip;
+SafePtrUnity<UnityEngine::AudioClip> gSynthTickClip;
+SafePtrUnity<UnityEngine::AudioClip> gSynthGoClip;
+
+struct CountdownAnimState {
+    bool active = false;
+    bool usingVanillaPrefab = false;
+    int64_t startMonoMs = 0;
+    float initialDelaySec = 0.0f;
+    float spanSec = 2.4f;
+    std::array<float, 3> wordAtSec{0.0f, 1.2f, 2.4f};
+    std::array<bool, 3> wordAudioPlayed{false, false, false};
+    bool buildUpPlayed = false;
+    float buildUpAtSec = 0.0f;
+    float finishAtSec = 4.0f;
+    std::array<float, 3> baseFontSizes{70.0f, 70.0f, 70.0f};
+    SafePtrUnity<UnityEngine::GameObject> root;
+    SafePtrUnity<UnityEngine::AudioSource> audioSource;
+    std::array<SafePtrUnity<UnityEngine::Transform>, 3> vanillaGroups;
+    std::array<std::vector<SafePtrUnity<TMPro::TextMeshPro>>, 3> vanillaTexts;
+    SafePtrUnity<HMUI::CurvedTextMeshPro> fallbackText;
+};
+CountdownAnimState gCountdown;
+bool gCountdownTriggered = false;
 
 struct RemoteAvatarObjects {
     SafePtrUnity<UnityEngine::GameObject> root;
@@ -288,11 +385,227 @@ UnityEngine::GameObject* createColoredPrimitive(UnityEngine::PrimitiveType type,
     }
 }
 
+std::string escapeRichText(const std::string& raw) {
+    std::string out;
+    out.reserve(raw.size());
+    for (char c : raw) {
+        if (c == '<') {
+            out += "\xE2\x80\x8B<";  // Break TMP tag parsing without mangling name
+        } else {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
+UnityEngine::AudioClip* synthesizeToneClip(const char* name,
+                                           const std::vector<float>& freqsHz,
+                                           float durationSec,
+                                           float gain) noexcept {
+    try {
+        constexpr int kSampleRate = 44100;
+        const int numSamples = std::max(1, static_cast<int>(kSampleRate * durationSec));
+        auto clip = UnityEngine::AudioClip::Create(name, numSamples, 1, kSampleRate, false);
+        if (!clip) return nullptr;
+
+        ArrayW<float_t> samples(numSamples);
+        constexpr float kTwoPi = 6.28318530718f;
+        const float invN = 1.0f / static_cast<float>(std::max<std::size_t>(1, freqsHz.size()));
+
+        for (int i = 0; i < numSamples; ++i) {
+            float t = static_cast<float>(i) / static_cast<float>(kSampleRate);
+            float attack = std::min(1.0f, t / 0.008f);
+            float decay = std::exp(-t * (durationSec > 0.28f ? 6.5f : 12.0f));
+            float env = attack * decay;
+            float sum = 0.0f;
+            for (float f : freqsHz) {
+                sum += std::sin(kTwoPi * f * t);
+            }
+            samples[i] = sum * invN * env * gain;
+        }
+        clip->SetData(samples, 0);
+        return clip.ptr();
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+void tryFindOriginalCountdownClips() noexcept {
+    try {
+        if (gCachedReadyClip.isAlive() && gCachedSetClip.isAlive() && gCachedGoClip.isAlive()) {
+            return;
+        }
+        auto clips = UnityEngine::Resources::FindObjectsOfTypeAll<UnityEngine::AudioClip*>();
+        if (!clips) return;
+        for (int i = 0; i < static_cast<int>(clips.size()); ++i) {
+            auto* c = clips[i];
+            if (!c) continue;
+            std::string n = static_cast<std::string>(c->get_name());
+            if (n == "MultiplayerCountdownBuildUp" && !gCachedBuildUpClip.isAlive()) {
+                gCachedBuildUpClip = c;
+            } else if (n == "MultiplayerCountdownReady" && !gCachedReadyClip.isAlive()) {
+                gCachedReadyClip = c;
+            } else if (n == "MultiplayerCountdownSet" && !gCachedSetClip.isAlive()) {
+                gCachedSetClip = c;
+            } else if (n == "MultiplayerCountdownGo" && !gCachedGoClip.isAlive()) {
+                gCachedGoClip = c;
+            }
+        }
+    } catch (...) {
+    }
+}
+
+void ensureSynthCountdownClips() noexcept {
+    if (!gSynthTickClip.isAlive()) {
+        gSynthTickClip = synthesizeToneClip("XC_CountdownTick", {523.25f, 1046.5f}, 0.19f, 0.35f);
+    }
+    if (!gSynthGoClip.isAlive()) {
+        gSynthGoClip = synthesizeToneClip("XC_CountdownGo", {523.25f, 659.25f, 783.99f, 1046.5f}, 0.36f, 0.42f);
+    }
+}
+
+void destroyCountdownAnim() noexcept {
+    destroyObjectSafe(gCountdown.root);
+    gCountdown.audioSource = nullptr;
+    gCountdown.fallbackText = nullptr;
+    for (int i = 0; i < 3; ++i) {
+        gCountdown.vanillaGroups[i] = nullptr;
+        gCountdown.vanillaTexts[i].clear();
+        gCountdown.wordAudioPlayed[i] = false;
+        gCountdown.baseFontSizes[i] = 70.0f;
+    }
+    gCountdown.active = false;
+    gCountdown.usingVanillaPrefab = false;
+    gCountdown.buildUpPlayed = false;
+    gCountdown.startMonoMs = 0;
+}
+
+// ============================================================================
+// 4 minimal gameplay-only hooks (100% pass-through outside XC MP rounds!).
+// Exact 1:1 port of PC SongStartPatch.cs and PausePatch.cs.
+// ============================================================================
+
+MAKE_HOOK_MATCH(GameSongController_StartSong,
+                &GlobalNamespace::GameSongController::StartSong,
+                void,
+                GlobalNamespace::GameSongController* self,
+                float_t songTimeOffset) {
+    if (!gInGameplay || !gWaitingForStart || gSongStarted) {
+        GameSongController_StartSong(self, songTimeOffset);
+        return;
+    }
+
+    try {
+        gGameSongController = self;
+        gHeldStartOffsetSec = songTimeOffset;
+        gSongHeld = true;
+        if (self && self->_audioTimeSyncController) {
+            gAudioSync = self->_audioTimeSyncController;
+            gLevelStartSongTime = self->_audioTimeSyncController->startSongTime;
+            float ts = self->_audioTimeSyncController->timeScale;
+            gLevelTimeScale = ts > 0.0f ? ts : 1.0f;
+        }
+        MLog.info("Holding GameSongController.StartSong(offset={:.2f}) for synchronized round start", songTimeOffset);
+        MultiplayerBridge::instance().onSongHeldOnMainThread();
+    } catch (const std::exception& e) {
+        MLog.error("GameSongController_StartSong hook exception: {}", e.what());
+        gSongStarted = true;
+        gWaitingForStart = false;
+        GameSongController_StartSong(self, songTimeOffset);
+    } catch (...) {
+        gSongStarted = true;
+        gWaitingForStart = false;
+        GameSongController_StartSong(self, songTimeOffset);
+    }
+}
+
+MAKE_HOOK_MATCH(PauseController_Pause,
+                &GlobalNamespace::PauseController::Pause,
+                void,
+                GlobalNamespace::PauseController* self) {
+    if (!gInGameplay) {
+        PauseController_Pause(self);
+        return;
+    }
+
+    try {
+        if (!self) return;
+        if (self->_paused == GlobalNamespace::PauseController_PauseState::Paused) {
+            return;
+        }
+
+        // Exact 1:1 port of PC PausePatch.cs: show pause menu & disable sabers,
+        // WITHOUT calling IGamePause.Pause() so song, notes & live score keep running!
+        self->_pauseChangedStateTime = UnityEngine::Time::get_realtimeSinceStartup();
+        self->_paused = GlobalNamespace::PauseController_PauseState::Paused;
+        gPauseController = self;
+
+        if (auto* menu = self->_pauseMenuManager.ptr()) {
+            if (auto* restart = menu->_restartButton.ptr()) {
+                restart->get_gameObject()->SetActive(false);
+            }
+            if (gSaberManager.isAlive()) {
+                gSaberManager->set_disableSabers(true);
+                gSabersDisabledByPause = true;
+            }
+            menu->ShowMenu();
+        }
+        MLog.info("Multiplayer pause menu shown (song & notes keep running; Restart hidden)");
+    } catch (const std::exception& e) {
+        MLog.error("PauseController_Pause hook exception: {}", e.what());
+        PauseController_Pause(self);
+    } catch (...) {
+        PauseController_Pause(self);
+    }
+}
+
+MAKE_HOOK_MATCH(PauseMenuManager_Start,
+                &GlobalNamespace::PauseMenuManager::Start,
+                void,
+                GlobalNamespace::PauseMenuManager* self) {
+    PauseMenuManager_Start(self);
+    if (!gInGameplay || !self) return;
+    try {
+        if (auto* restart = self->_restartButton.ptr()) {
+            restart->get_gameObject()->SetActive(false);
+        }
+    } catch (...) {
+    }
+}
+
+MAKE_HOOK_MATCH(PauseMenuManager_RestartButtonPressed,
+                &GlobalNamespace::PauseMenuManager::RestartButtonPressed,
+                void,
+                GlobalNamespace::PauseMenuManager* self) {
+    if (gInGameplay) {
+        MLog.info("Blocked Restart button in multiplayer round");
+        return;
+    }
+    PauseMenuManager_RestartButtonPressed(self);
+}
+
 }  // namespace
 
 MultiplayerBridge& MultiplayerBridge::instance() noexcept {
     static MultiplayerBridge inst;
     return inst;
+}
+
+void MultiplayerBridge::installGameplayHooks() noexcept {
+    if (gHooksInstalled) return;
+    try {
+        Paper::Logger::RegisterFileContextId(MLog.tag);
+        INSTALL_HOOK(MLog, GameSongController_StartSong);
+        INSTALL_HOOK(MLog, PauseController_Pause);
+        INSTALL_HOOK(MLog, PauseMenuManager_Start);
+        INSTALL_HOOK(MLog, PauseMenuManager_RestartButtonPressed);
+        gHooksInstalled = true;
+        MLog.info("Installed 4 gameplay-only multiplayer hooks (GameSongController.StartSong, PauseController.Pause, PauseMenuManager.Start/Restart)");
+    } catch (const std::exception& e) {
+        MLog.error("Failed installing multiplayer gameplay hooks: {}", e.what());
+    } catch (...) {
+        MLog.error("Unknown error installing multiplayer gameplay hooks");
+    }
 }
 
 void MultiplayerBridge::registerModule(const std::string& configDir) noexcept {
@@ -448,6 +761,7 @@ void MultiplayerBridge::clearNotice() noexcept {
 
 void MultiplayerBridge::createRoom() noexcept {
     if (!gMpSession) return;
+    preloadCountdownAssets();
     gUiNotice = "Creating room...";
     gLastReportedLevelId.clear();
     gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
@@ -457,6 +771,7 @@ void MultiplayerBridge::createRoom() noexcept {
 
 void MultiplayerBridge::quickPlay() noexcept {
     if (!gMpSession) return;
+    preloadCountdownAssets();
     gUiNotice = "Searching Quick Play...";
     gLastReportedLevelId.clear();
     gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
@@ -471,6 +786,7 @@ void MultiplayerBridge::joinRoom(const std::string& code) noexcept {
         notifyUiChanged();
         return;
     }
+    preloadCountdownAssets();
     gUiNotice = "Joining room " + code + "...";
     gLastReportedLevelId.clear();
     gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
@@ -534,11 +850,40 @@ void MultiplayerBridge::updateRoomSettings(const xc::protocol::RoomSettings& s) 
 
 void MultiplayerBridge::selectLevel(const xc::protocol::LevelSelection& sel) noexcept {
     if (!gMpSession) return;
+    gRememberedModifiers = sel.modifiers;
+    gRememberedSongSpeed = sel.songSpeed;
+    gModifiersInitialized = true;
     gUiNotice.clear();
     gLastReportedLevelId.clear();
     gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
     gMpSession->selectLevel(sel);
     notifyUiChanged();
+}
+
+xc::protocol::ModifierFlags MultiplayerBridge::rememberedModifiers() const noexcept {
+    ensureRememberedModifiersInitialized();
+    return gRememberedModifiers;
+}
+
+xc::protocol::SongSpeed MultiplayerBridge::rememberedSongSpeed() const noexcept {
+    ensureRememberedModifiersInitialized();
+    return gRememberedSongSpeed;
+}
+
+void MultiplayerBridge::setRememberedModifiers(xc::protocol::ModifierFlags flags,
+                                               xc::protocol::SongSpeed speed) noexcept {
+    gRememberedModifiers = flags;
+    gRememberedSongSpeed = speed;
+    gModifiersInitialized = true;
+    try {
+        auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator();
+        if (mainFlow && mainFlow->_playerDataModel && mainFlow->_playerDataModel->playerData) {
+            mainFlow->_playerDataModel->playerData->SetGameplayModifiers(
+                xc::quest::ui::toGameModifiers(flags, speed));
+            mainFlow->_playerDataModel->Save();
+        }
+    } catch (...) {
+    }
 }
 
 void MultiplayerBridge::fetchPublicRoomsAsync(
@@ -576,6 +921,136 @@ GlobalNamespace::BeatmapLevel* MultiplayerBridge::findLevel(const std::string& l
     return findBeatmapLevel(levelId);
 }
 
+std::string MultiplayerBridge::harnessSelectSong(int index, bool withNoFail) noexcept {
+    try {
+        auto levels = SongCore::API::Loading::GetAllLevels();
+        int matchIdx = 0;
+        for (auto* lvl : levels) {
+            if (!lvl || !lvl->levelID) continue;
+            auto* stdChar = xc::quest::ui::findBeatmapCharacteristic("Standard");
+            if (!stdChar) continue;
+            int pickedDiff = -1;
+            // Prefer Expert (3) -> Hard (2) -> Normal (1) -> Easy (0) -> ExpertPlus (4)
+            std::array<int, 5> pref{3, 2, 1, 0, 4};
+            for (int want : pref) {
+                if (lvl->GetDifficultyBeatmapData(stdChar, static_cast<GlobalNamespace::BeatmapDifficulty>(want)) != nullptr) {
+                    pickedDiff = want;
+                    break;
+                }
+            }
+            if (pickedDiff < 0) continue;
+            if (matchIdx < index) {
+                ++matchIdx;
+                continue;
+            }
+
+            xc::protocol::LevelSelection sel;
+            sel.level.levelId = static_cast<std::string>(lvl->levelID);
+            sel.level.characteristic = "Standard";
+            sel.level.difficulty = static_cast<xc::protocol::Difficulty>(pickedDiff);
+            sel.songName = lvl->songName ? static_cast<std::string>(lvl->songName) : sel.level.levelId;
+            sel.songAuthor = lvl->songAuthorName ? static_cast<std::string>(lvl->songAuthorName) : "";
+            if (lvl->allMappers && lvl->allMappers.size() > 0 && lvl->allMappers[0]) {
+                sel.mapper = static_cast<std::string>(lvl->allMappers[0]);
+            }
+            sel.modifiers = withNoFail
+                ? static_cast<xc::protocol::ModifierFlags>(
+                      static_cast<uint32_t>(rememberedModifiers()) |
+                      static_cast<uint32_t>(xc::protocol::ModifierFlags::NoFail))
+                : rememberedModifiers();
+            sel.songSpeed = rememberedSongSpeed();
+            selectLevel(sel);
+            return "Selected song #" + std::to_string(index) + ": " + sel.songName +
+                   " (diff=" + std::to_string(pickedDiff) + ", noFail=" + (withNoFail ? "true" : "false") + ")";
+        }
+        return "No playable Standard custom songs found at index " + std::to_string(index);
+    } catch (const std::exception& e) {
+        return std::string("harnessSelectSong exception: ") + e.what();
+    } catch (...) {
+        return "harnessSelectSong unknown exception";
+    }
+}
+
+std::string MultiplayerBridge::harnessPause() noexcept {
+    try {
+        if (!gInGameplay) return "Not in gameplay";
+        if (!gPauseController.isAlive()) {
+            gPauseController = UnityEngine::Object::FindObjectOfType<GlobalNamespace::PauseController*>();
+        }
+        if (!gPauseController.isAlive()) return "PauseController not found";
+        gPauseController->Pause();
+        bool restartActive = false;
+        if (gPauseController->_pauseMenuManager && gPauseController->_pauseMenuManager->_restartButton) {
+            restartActive = gPauseController->_pauseMenuManager->_restartButton->get_gameObject()->get_activeSelf();
+        }
+        bool audioPlaying = gAudioSync.isAlive() &&
+            gAudioSync->state == GlobalNamespace::AudioTimeSyncController_State::Playing;
+        return std::string("Paused: restartActive=") + (restartActive ? "true" : "false") +
+               " audioPlaying=" + (audioPlaying ? "true" : "false") +
+               " sabersDisabled=" + (gSabersDisabledByPause ? "true" : "false");
+    } catch (const std::exception& e) {
+        return std::string("harnessPause exception: ") + e.what();
+    } catch (...) {
+        return "harnessPause unknown exception";
+    }
+}
+
+std::string MultiplayerBridge::harnessResume() noexcept {
+    try {
+        if (!gInGameplay) return "Not in gameplay";
+        if (!gPauseController.isAlive()) return "PauseController not found";
+        gPauseController->HandlePauseMenuManagerDidPressContinueButton();
+        return "Resume triggered";
+    } catch (const std::exception& e) {
+        return std::string("harnessResume exception: ") + e.what();
+    } catch (...) {
+        return "harnessResume unknown exception";
+    }
+}
+
+std::string MultiplayerBridge::harnessQuitLevel() noexcept {
+    try {
+        if (!gInGameplay) return "Not in gameplay";
+        if (gReturnToMenu.isAlive()) {
+            gReturnToMenu->ReturnToMenu();
+            return "ReturnToMenu triggered";
+        }
+        if (auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator()) {
+            if (mainFlow->_menuTransitionsHelper) {
+                mainFlow->_menuTransitionsHelper->StopStandardLevel();
+                return "StopStandardLevel triggered";
+            }
+        }
+        return "No return controller available";
+    } catch (const std::exception& e) {
+        return std::string("harnessQuitLevel exception: ") + e.what();
+    } catch (...) {
+        return "harnessQuitLevel unknown exception";
+    }
+}
+
+std::string MultiplayerBridge::harnessStateSummary() const noexcept {
+    auto snap = roomSnapshot();
+    std::ostringstream ss;
+    ss << "inRoom=" << (snap.inRoom ? "true" : "false")
+       << " code=" << snap.roomCode
+       << " phase=" << phaseName(snap.phase)
+       << " players=" << snap.players.size()
+       << " inGameplay=" << (gInGameplay ? "true" : "false")
+       << " waiting=" << (gWaitingForStart ? "true" : "false")
+       << " held=" << (gSongHeld ? "true" : "false")
+       << " started=" << (gSongStarted ? "true" : "false")
+       << " countdownActive=" << (gCountdown.active ? "true" : "false")
+       << " vanillaCd=" << (gCountdown.usingVanillaPrefab ? "true" : "false")
+       << " waitingBanner=" << (gWaitingScreenRoot.isAlive() ? "true" : "false")
+       << " liveHud=" << (gLiveHudRoot.isAlive() ? "true" : "false")
+       << " audioState=" << (gAudioSync.isAlive() ? std::to_string(static_cast<int>(gAudioSync->state)) : "null")
+       << " songTime=" << (gAudioSync.isAlive() ? gAudioSync->songTime : -1.0f)
+       << " sabersOff=" << (gSabersDisabledByPause ? "true" : "false")
+       << " notice=" << gUiNotice;
+    return ss.str();
+}
+
 void MultiplayerBridge::setUiChangedCallback(std::function<void()> cb) noexcept {
     gUiChangedCb = std::move(cb);
 }
@@ -608,6 +1083,28 @@ void MultiplayerBridge::tickMainThread() noexcept {
 
         gMpSession->tick();
 
+        // Poll Addressables preload of the vanilla 3D countdown prefab once requested.
+        if (gCountdownPrefabHandleActive && !gCountdownPrefab.isAlive()) {
+            try {
+                if (gCountdownPrefabHandle.get_IsDone()) {
+                    gCountdownPrefabHandleActive = false;
+                    if (gCountdownPrefabHandle.get_Status() ==
+                        UnityEngine::ResourceManagement::AsyncOperations::AsyncOperationStatus::Succeeded) {
+                        gCountdownPrefab = gCountdownPrefabHandle.get_Result();
+                        MLog.info("Preloaded vanilla MultiplayerIntroCountdown.prefab (alive={})",
+                                  gCountdownPrefab.isAlive());
+                    } else {
+                        MLog.warn("Vanilla MultiplayerIntroCountdown.prefab preload did not succeed; will use FloatingScreen fallback");
+                    }
+                }
+            } catch (const std::exception& e) {
+                gCountdownPrefabHandleActive = false;
+                MLog.warn("Countdown prefab preload check exception: {}", e.what());
+            } catch (...) {
+                gCountdownPrefabHandleActive = false;
+            }
+        }
+
         if (gInGameplay) {
             tickGameplay();
         }
@@ -621,6 +1118,15 @@ void MultiplayerBridge::onGameDidRestart() noexcept {
     try {
         cancelActiveDownload();
         cleanupGameplayObjects();
+        gCountdownPrefabRequested = false;
+        gCountdownPrefabHandleActive = false;
+        gCountdownPrefab = nullptr;
+        gCachedBuildUpClip = nullptr;
+        gCachedReadyClip = nullptr;
+        gCachedSetClip = nullptr;
+        gCachedGoClip = nullptr;
+        gSynthTickClip = nullptr;
+        gSynthGoClip = nullptr;
         gUiChangedCb = nullptr;
     } catch (...) {
     }
@@ -637,14 +1143,36 @@ void MultiplayerBridge::onRoomStateChanged() noexcept {
 
     // If Host stopped the round while we are still playing, cleanly exit back to lobby!
     if (gInGameplay && snap.inRoom && snap.phase == xc::protocol::RoomPhase::Lobby) {
-        MLog.info("Room returned to Lobby during gameplay -> stopping standard level");
-        cleanupGameplayObjects();
-        if (auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator()) {
-            if (mainFlow->_menuTransitionsHelper) {
-                mainFlow->_menuTransitionsHelper->StopStandardLevel();
+        MLog.info("Room returned to Lobby during gameplay -> returning cleanly to lobby");
+        bool usedReturnCtrl = false;
+        if (gReturnToMenu.isAlive()) {
+            try {
+                gReturnToMenu->ReturnToMenu();
+                usedReturnCtrl = true;
+            } catch (...) {
             }
         }
+        cleanupGameplayObjects();
         gInGameplay = false;
+        gWaitingForStart = false;
+        gSongHeld = false;
+        gSongStarted = false;
+        if (!usedReturnCtrl) {
+            if (auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator()) {
+                if (mainFlow->_menuTransitionsHelper) {
+                    mainFlow->_menuTransitionsHelper->StopStandardLevel();
+                }
+            }
+        }
+    } else if (gInGameplay && (!snap.inRoom || snap.connectionState == xc::multiplayer::ConnectionState::Disconnected)) {
+        // Never leave the player frozen at the start gate if disconnected mid-load.
+        if (gWaitingForStart && gSongHeld && !gSongStarted && gGameSongController.isAlive()) {
+            MLog.warn("Disconnected while waiting at start gate -> releasing song");
+            hideWaitingBanner();
+            gSongStarted = true;
+            gWaitingForStart = false;
+            gGameSongController->StartSong(gHeldStartOffsetSec);
+        }
     }
 
     ensureMapAvailability();
@@ -811,6 +1339,452 @@ void MultiplayerBridge::startDownloadForSelection(std::string levelId, std::stri
     }).detach();
 }
 
+void MultiplayerBridge::preloadCountdownAssets() noexcept {
+    if (gCountdownPrefabRequested) return;
+    gCountdownPrefabRequested = true;
+    try {
+        tryFindOriginalCountdownClips();
+        ensureSynthCountdownClips();
+        Il2CppString* keyStr = StringW("Assets/Prefabs/Effects/MultiplayerIntroCountdown.prefab");
+        auto* keyObj = reinterpret_cast<System::Object*>(keyStr);
+        gCountdownPrefabHandle =
+            UnityEngine::AddressableAssets::Addressables::LoadAssetAsync<UnityEngine::GameObject*>(keyObj);
+        gCountdownPrefabHandleActive = true;
+        MLog.info("Requested Addressables preload for MultiplayerIntroCountdown.prefab");
+    } catch (const std::exception& e) {
+        gCountdownPrefabHandleActive = false;
+        MLog.warn("Could not start countdown prefab preload: {}", e.what());
+    } catch (...) {
+        gCountdownPrefabHandleActive = false;
+    }
+}
+
+void MultiplayerBridge::showWaitingBanner() noexcept {
+    try {
+        if (gWaitingScreenRoot.isAlive()) {
+            gWaitingScreenRoot->SetActive(true);
+            return;
+        }
+        auto* screen = BSML::FloatingScreen::CreateFloatingScreen(
+            UnityEngine::Vector2(115.0f, 22.0f),
+            false,
+            UnityEngine::Vector3(0.0f, 2.25f, 5.5f),
+            UnityEngine::Quaternion::get_identity(),
+            0.0f,
+            false);
+        if (!screen) return;
+        screen->get_gameObject()->set_name("XC_WaitingBanner");
+        auto* txt = BSML::Lite::CreateText(
+            screen->get_transform(),
+            "WAITING FOR PLAYERS...",
+            static_cast<TMPro::FontStyles>(
+                static_cast<int>(TMPro::FontStyles::Bold) | static_cast<int>(TMPro::FontStyles::Italic)),
+            7.2f,
+            UnityEngine::Vector2(0.0f, 0.0f),
+            UnityEngine::Vector2(112.0f, 20.0f));
+        if (txt) {
+            txt->set_alignment(TMPro::TextAlignmentOptions::Center);
+            txt->set_color(UnityEngine::Color(0.30f, 0.88f, 1.0f, 0.95f));
+            txt->set_enableWordWrapping(false);
+            gWaitingBannerText = txt;
+        }
+        gWaitingScreenRoot = screen->get_gameObject();
+    } catch (const std::exception& e) {
+        MLog.warn("showWaitingBanner exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void MultiplayerBridge::hideWaitingBanner() noexcept {
+    destroyObjectSafe(gWaitingScreenRoot);
+    gWaitingBannerText = nullptr;
+}
+
+void MultiplayerBridge::createLiveScoreboard() noexcept {
+    try {
+        if (gLiveHudRoot.isAlive()) return;
+        // Exact PC LiveScoreboard.cs placement: left of notes, angled toward player, crisp & readable.
+        auto* screen = BSML::FloatingScreen::CreateFloatingScreen(
+            UnityEngine::Vector2(70.0f, 52.0f),
+            false,
+            UnityEngine::Vector3(-2.35f, 1.75f, 2.75f),
+            UnityEngine::Quaternion::Euler(0.0f, -32.0f, 0.0f),
+            0.0f,
+            true);
+        if (!screen) return;
+        screen->get_gameObject()->set_name("XC_LiveScoreboard");
+
+        // Translucent dark glass backing (never opaque pitch black).
+        auto imgs = screen->get_gameObject()->GetComponentsInChildren<HMUI::ImageView*>(true);
+        if (imgs) {
+            for (int i = 0; i < static_cast<int>(imgs.size()); ++i) {
+                if (auto* img = imgs[i]) {
+                    img->set_gradient(false);
+                    img->set_color(UnityEngine::Color(0.03f, 0.05f, 0.11f, 0.62f));
+                }
+            }
+        }
+
+        auto* txt = BSML::Lite::CreateText(
+            screen->get_transform(),
+            "<color=#00E5FF>XC</color> Live\n",
+            TMPro::FontStyles::Normal,
+            4.8f,
+            UnityEngine::Vector2(0.0f, 0.0f),
+            UnityEngine::Vector2(64.0f, 46.0f));
+        if (txt) {
+            txt->set_alignment(TMPro::TextAlignmentOptions::TopLeft);
+            txt->set_enableWordWrapping(false);
+            txt->set_overflowMode(TMPro::TextOverflowModes::Ellipsis);
+            if (auto rt = txt->get_rectTransform()) {
+                rt->set_anchorMin(UnityEngine::Vector2(0.0f, 0.0f));
+                rt->set_anchorMax(UnityEngine::Vector2(1.0f, 1.0f));
+                rt->set_offsetMin(UnityEngine::Vector2(3.0f, 2.0f));
+                rt->set_offsetMax(UnityEngine::Vector2(-3.0f, -2.0f));
+            }
+            gLiveHudText = txt;
+        }
+        gLiveHudRoot = screen->get_gameObject();
+        updateLiveLeaderboardHud();
+    } catch (const std::exception& e) {
+        MLog.warn("createLiveScoreboard exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void MultiplayerBridge::onSongHeldOnMainThread() noexcept {
+    try {
+        if (!gMpSession) return;
+        if (gLocalStartMonoMs == 0) {
+            showWaitingBanner();
+        }
+        if (!gLoadedReported) {
+            gLoadedReported = true;
+            MLog.info("Song held cleanly at start gate -> sending LevelLoaded(true)");
+            gMpSession->sendLevelLoaded(true);
+        }
+    } catch (const std::exception& e) {
+        MLog.error("onSongHeldOnMainThread exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void MultiplayerBridge::startIntroCountdown(float remainingSec) noexcept {
+    try {
+        hideWaitingBanner();
+        destroyCountdownAnim();
+
+        if (remainingSec < 0.8f) {
+            return;
+        }
+
+        // Refresh audio clips if Beat Saber loaded them.
+        tryFindOriginalCountdownClips();
+        ensureSynthCountdownClips();
+
+        // Check if Addressables preload finished right now.
+        if (gCountdownPrefabHandleActive && !gCountdownPrefab.isAlive()) {
+            try {
+                if (gCountdownPrefabHandle.get_IsDone()) {
+                    gCountdownPrefabHandleActive = false;
+                    if (gCountdownPrefabHandle.get_Status() ==
+                        UnityEngine::ResourceManagement::AsyncOperations::AsyncOperationStatus::Succeeded) {
+                        gCountdownPrefab = gCountdownPrefabHandle.get_Result();
+                    }
+                }
+            } catch (...) {
+                gCountdownPrefabHandleActive = false;
+            }
+        }
+
+        constexpr float kAppearSec = 0.25f;
+        constexpr float kHoldSec = 0.55f;
+        constexpr float kFadeSec = 0.45f;
+
+        gCountdown.startMonoMs = xc::multiplayer::MultiplayerSession::nowMonoMs();
+        gCountdown.spanSec = std::clamp(remainingSec - kAppearSec, 1.4f, 3.0f);
+        gCountdown.initialDelaySec = std::max(0.0f, remainingSec - kAppearSec - gCountdown.spanSec);
+        gCountdown.wordAtSec = {
+            gCountdown.initialDelaySec,
+            gCountdown.initialDelaySec + gCountdown.spanSec * 0.5f,
+            gCountdown.initialDelaySec + gCountdown.spanSec
+        };
+        gCountdown.buildUpAtSec = std::max(0.0f, gCountdown.initialDelaySec + gCountdown.spanSec - 2.0f + 0.15f);
+        gCountdown.finishAtSec = gCountdown.wordAtSec[2] + kAppearSec + kHoldSec + kFadeSec * 1.4f + 0.35f;
+
+        // Path A: Beat Saber's original 4-layer 3D glowing MultiplayerIntroCountdown.prefab!
+        if (gCountdownPrefab.isAlive()) {
+            try {
+                auto* instance = UnityEngine::Object::Instantiate(gCountdownPrefab.ptr());
+                if (instance) {
+                    instance->set_name("XcVanillaIntroCountdown");
+
+                    // Remove MultiplayerOffsetPositionByLocalPlayerPosition (depends on MP scene).
+                    auto offsets = instance->GetComponentsInChildren<GlobalNamespace::MultiplayerOffsetPositionByLocalPlayerPosition*>(true);
+                    if (offsets) {
+                        for (int i = 0; i < static_cast<int>(offsets.size()); ++i) {
+                            if (auto* off = offsets[i]) {
+                                off->set_enabled(false);
+                                UnityEngine::Object::Destroy(off);
+                            }
+                        }
+                    }
+
+                    // Extract any AudioClips embedded on MultiplayerIntroCountdown if present.
+                    if (auto* mpCd = instance->GetComponentInChildren<GlobalNamespace::MultiplayerIntroCountdown*>(true)) {
+                        if (mpCd->_buildUpClip && !gCachedBuildUpClip.isAlive()) gCachedBuildUpClip = mpCd->_buildUpClip.ptr();
+                        if (mpCd->_readyClip && !gCachedReadyClip.isAlive()) gCachedReadyClip = mpCd->_readyClip.ptr();
+                        if (mpCd->_setClip && !gCachedSetClip.isAlive()) gCachedSetClip = mpCd->_setClip.ptr();
+                        if (mpCd->_goClip && !gCachedGoClip.isAlive()) gCachedGoClip = mpCd->_goClip.ptr();
+                    }
+
+                    instance->SetActive(true);
+                    auto tr = instance->get_transform();
+                    auto ready = tr->Find("Ready");
+                    auto set = tr->Find("Set");
+                    auto go = tr->Find("Go");
+
+                    if (ready && set && go) {
+                        // Closer & cleanly scaled down, matching PC IntroCountdown.cs!
+                        tr->SetPositionAndRotation(UnityEngine::Vector3(0.0f, 2.45f, 9.5f),
+                                                   UnityEngine::Quaternion::get_identity());
+                        tr->set_localScale(UnityEngine::Vector3(0.30f, 0.30f, 0.30f));
+
+                        auto allTr = instance->GetComponentsInChildren<UnityEngine::Transform*>(true);
+                        if (allTr) {
+                            for (int i = 0; i < static_cast<int>(allTr.size()); ++i) {
+                                if (auto* t = allTr[i]) {
+                                    t->get_gameObject()->set_layer(0);
+                                }
+                            }
+                        }
+
+                        auto audioSrc = instance->GetComponentInChildren<UnityEngine::AudioSource*>(true);
+                        if (!audioSrc) {
+                            audioSrc = instance->AddComponent<UnityEngine::AudioSource*>();
+                        }
+                        if (audioSrc) {
+                            audioSrc->set_spatialBlend(0.0f);
+                            audioSrc->set_volume(0.95f);
+                            gCountdown.audioSource = audioSrc;
+                        }
+
+                        std::array<UnityEngine::Transform*, 3> groups{ready.ptr(), set.ptr(), go.ptr()};
+                        for (int i = 0; i < 3; ++i) {
+                            groups[i]->get_gameObject()->SetActive(false);
+                            gCountdown.vanillaGroups[i] = groups[i];
+                            auto tmps = groups[i]->get_gameObject()->GetComponentsInChildren<TMPro::TextMeshPro*>(true);
+                            if (tmps) {
+                                for (int k = 0; k < static_cast<int>(tmps.size()); ++k) {
+                                    if (auto* tmp = tmps[k]) {
+                                        if (k == 0 && tmp->get_fontSize() > 1.0f) {
+                                            gCountdown.baseFontSizes[i] = tmp->get_fontSize();
+                                        }
+                                        gCountdown.vanillaTexts[i].emplace_back(tmp);
+                                    }
+                                }
+                            }
+                        }
+
+                        gCountdown.root = instance;
+                        gCountdown.usingVanillaPrefab = true;
+                        gCountdown.active = true;
+                        MLog.info("Started vanilla 3D MultiplayerIntroCountdown ({:.2f}s, origAudio={})",
+                                  remainingSec, gCachedReadyClip.isAlive());
+                        return;
+                    }
+                    UnityEngine::Object::Destroy(instance);
+                }
+            } catch (const std::exception& e) {
+                MLog.warn("Vanilla countdown prefab instantiation failed, falling back to FloatingScreen: {}", e.what());
+            } catch (...) {
+            }
+        }
+
+        // Path B: Crisp BSML FloatingScreen fallback (guaranteed Teko SDF font visible in VR!).
+        auto* screen = BSML::FloatingScreen::CreateFloatingScreen(
+            UnityEngine::Vector2(140.0f, 44.0f),
+            false,
+            UnityEngine::Vector3(0.0f, 2.3f, 6.0f),
+            UnityEngine::Quaternion::get_identity(),
+            0.0f,
+            false);
+        if (!screen) return;
+        screen->get_gameObject()->set_name("XC_CountdownFallback");
+        auto* txt = BSML::Lite::CreateText(
+            screen->get_transform(),
+            "",
+            static_cast<TMPro::FontStyles>(
+                static_cast<int>(TMPro::FontStyles::Bold) | static_cast<int>(TMPro::FontStyles::Italic)),
+            26.0f,
+            UnityEngine::Vector2(0.0f, 0.0f),
+            UnityEngine::Vector2(136.0f, 42.0f));
+        if (txt) {
+            txt->set_alignment(TMPro::TextAlignmentOptions::Center);
+            txt->set_alpha(0.0f);
+            gCountdown.fallbackText = txt;
+        }
+        auto* audioSrc = screen->get_gameObject()->AddComponent<UnityEngine::AudioSource*>();
+        if (audioSrc) {
+            audioSrc->set_spatialBlend(0.0f);
+            audioSrc->set_volume(0.95f);
+            gCountdown.audioSource = audioSrc;
+        }
+        gCountdown.root = screen->get_gameObject();
+        gCountdown.usingVanillaPrefab = false;
+        gCountdown.active = true;
+        MLog.info("Started BSML FloatingScreen countdown fallback ({:.2f}s)", remainingSec);
+    } catch (const std::exception& e) {
+        MLog.warn("startIntroCountdown exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void MultiplayerBridge::tickIntroCountdown(int64_t nowMs) noexcept {
+    if (!gCountdown.active) return;
+    try {
+        const float elapsed = static_cast<float>(nowMs - gCountdown.startMonoMs) / 1000.0f;
+        if (elapsed >= gCountdown.finishAtSec || !gCountdown.root.isAlive()) {
+            destroyCountdownAnim();
+            return;
+        }
+
+        constexpr float kAppearSec = 0.25f;
+        constexpr float kHoldSec = 0.55f;
+        constexpr float kFadeSec = 0.45f;
+        constexpr float kLayerSplitMetres = 0.75f;
+        constexpr float kSoundDelaySec = 0.15f;
+
+        if (!gCountdown.buildUpPlayed && elapsed >= gCountdown.buildUpAtSec) {
+            gCountdown.buildUpPlayed = true;
+            if (gCountdown.audioSource.isAlive() && gCachedBuildUpClip.isAlive()) {
+                gCountdown.audioSource->PlayOneShot(gCachedBuildUpClip.ptr());
+            }
+        }
+
+        auto playWordClip = [&](int idx) {
+            if (!gCountdown.audioSource.isAlive()) return;
+            UnityEngine::AudioClip* clip = nullptr;
+            if (idx == 0) {
+                clip = gCachedReadyClip.isAlive() ? gCachedReadyClip.ptr() : gSynthTickClip.ptr();
+            } else if (idx == 1) {
+                clip = gCachedSetClip.isAlive() ? gCachedSetClip.ptr() : gSynthTickClip.ptr();
+            } else {
+                clip = gCachedGoClip.isAlive() ? gCachedGoClip.ptr() : gSynthGoClip.ptr();
+            }
+            if (clip) {
+                gCountdown.audioSource->PlayOneShot(clip);
+            }
+        };
+
+        if (gCountdown.usingVanillaPrefab) {
+            for (int i = 0; i < 3; ++i) {
+                if (!gCountdown.wordAudioPlayed[i] && elapsed >= gCountdown.wordAtSec[i] + kSoundDelaySec) {
+                    gCountdown.wordAudioPlayed[i] = true;
+                    playWordClip(i);
+                }
+
+                auto& grp = gCountdown.vanillaGroups[i];
+                if (!grp.isAlive()) continue;
+
+                const bool isGo = (i == 2);
+                const float fadeDur = isGo ? kFadeSec * 1.4f : kFadeSec;
+                const float wordTotal = kAppearSec + kHoldSec + fadeDur;
+                const float t = elapsed - gCountdown.wordAtSec[i];
+
+                if (t < 0.0f || t >= wordTotal) {
+                    if (grp->get_gameObject()->get_activeSelf()) {
+                        grp->get_gameObject()->SetActive(false);
+                    }
+                    continue;
+                }
+
+                if (!grp->get_gameObject()->get_activeSelf()) {
+                    grp->get_gameObject()->SetActive(true);
+                    grp->set_localRotation(UnityEngine::Quaternion::get_identity());
+                    grp->set_localScale(UnityEngine::Vector3(1.0f, 1.0f, 1.0f));
+                }
+
+                const float u = std::clamp(t / wordTotal, 0.0f, 1.0f);
+                const float appear = std::clamp(t / kAppearSec, 0.0f, 1.0f);
+                const float fade = (t <= kAppearSec + kHoldSec)
+                    ? 1.0f
+                    : 1.0f - std::clamp((t - kAppearSec - kHoldSec) / fadeDur, 0.0f, 1.0f);
+                const float alpha = std::min(appear, fade);
+
+                const float easedZ = 1.0f - std::pow(1.0f - u, 2.5f);
+                const float zPos = 10.0f + (-5.0f - 10.0f) * easedZ;
+                grp->set_localPosition(UnityEngine::Vector3(0.0f, 0.0f, zPos));
+
+                const float pop = 1.45f + (1.0f - 1.45f) * (1.0f - std::pow(1.0f - appear, 3.0f));
+                const float split = kLayerSplitMetres * u;
+                const float r = isGo ? 0.20f : 1.0f;
+                const float g = isGo ? 0.92f : 1.0f;
+                const float b = 1.0f;
+
+                auto& layers = gCountdown.vanillaTexts[i];
+                const std::size_t n = layers.size();
+                for (std::size_t k = 0; k < n; ++k) {
+                    if (!layers[k].isAlive()) continue;
+                    auto* tmp = layers[k].ptr();
+                    if (!tmp->get_gameObject()->get_activeSelf()) {
+                        tmp->get_gameObject()->SetActive(true);
+                    }
+                    if (!tmp->get_enabled()) {
+                        tmp->set_enabled(true);
+                    }
+                    if (auto* mr = tmp->GetComponent<UnityEngine::MeshRenderer*>()) {
+                        if (!mr->get_enabled()) mr->set_enabled(true);
+                    }
+                    tmp->get_transform()->set_localRotation(UnityEngine::Quaternion::get_identity());
+                    tmp->get_transform()->set_localScale(UnityEngine::Vector3(1.0f, 1.0f, 1.0f));
+                    tmp->set_fontSize(gCountdown.baseFontSizes[i] * pop);
+                    float layerFactor = n > 1 ? static_cast<float>(k) / static_cast<float>(n - 1) : 0.0f;
+                    float layerAlpha = alpha * (k == 0 ? 1.0f : (0.65f + (0.20f - 0.65f) * layerFactor));
+                    tmp->set_color(UnityEngine::Color(r, g, b, layerAlpha));
+                    tmp->set_alpha(layerAlpha);
+                    tmp->get_transform()->set_localPosition(UnityEngine::Vector3(0.0f, 0.0f, static_cast<float>(k) * split));
+                }
+            }
+        } else if (gCountdown.fallbackText.isAlive()) {
+            static constexpr std::array<const char*, 3> kWords{"READY!", "SET!", "GO!"};
+            int activeIdx = -1;
+            for (int i = 2; i >= 0; --i) {
+                if (!gCountdown.wordAudioPlayed[i] && elapsed >= gCountdown.wordAtSec[i]) {
+                    gCountdown.wordAudioPlayed[i] = true;
+                    playWordClip(i);
+                }
+                if (elapsed >= gCountdown.wordAtSec[i]) {
+                    activeIdx = i;
+                    break;
+                }
+            }
+            if (activeIdx >= 0) {
+                const bool isGo = (activeIdx == 2);
+                const float fadeDur = isGo ? kFadeSec * 1.4f : kFadeSec;
+                const float t = elapsed - gCountdown.wordAtSec[activeIdx];
+                const float appear = std::clamp(t / kAppearSec, 0.0f, 1.0f);
+                const float fade = (t <= kAppearSec + kHoldSec)
+                    ? 1.0f
+                    : 1.0f - std::clamp((t - kAppearSec - kHoldSec) / fadeDur, 0.0f, 1.0f);
+                const float alpha = std::min(appear, fade);
+                const float scale = 1.55f + (1.0f - 1.55f) * (1.0f - std::pow(1.0f - appear, 3.0f));
+                auto* txt = gCountdown.fallbackText.ptr();
+                txt->set_text(kWords[activeIdx]);
+                txt->set_color(isGo ? UnityEngine::Color(0.20f, 0.92f, 1.0f, alpha)
+                                    : UnityEngine::Color(1.0f, 1.0f, 1.0f, alpha));
+                txt->set_alpha(alpha);
+                txt->get_transform()->set_localScale(UnityEngine::Vector3(scale, scale, 1.0f));
+            }
+        }
+    } catch (const std::exception& e) {
+        MLog.warn("tickIntroCountdown exception: {}", e.what());
+        destroyCountdownAnim();
+    } catch (...) {
+        destroyCountdownAnim();
+    }
+}
+
 void MultiplayerBridge::onLoadLevel(const void* loadPacketPtr) noexcept {
     if (!loadPacketPtr || !gMpSession) return;
     gPendingLoadLevel = *static_cast<const xc::protocol::LoadLevelPacket*>(loadPacketPtr);
@@ -824,6 +1798,8 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
     try {
         if (!gPendingLoadLevel.has_value() || !gMpSession) return;
         const auto& sel = gPendingLoadLevel->selection;
+
+        preloadCountdownAssets();
 
         auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator();
         if (!mainFlow || !mainFlow->_menuTransitionsHelper || !mainFlow->_playerDataModel) {
@@ -839,18 +1815,16 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
             return;
         }
 
-        auto* charSO = SongCore::API::Characteristics::GetCharacteristicBySerializedName(
+        auto* charSO = xc::quest::ui::findBeatmapCharacteristic(
             sel.level.characteristic.empty() ? "Standard" : sel.level.characteristic);
         if (!charSO) {
-            charSO = SongCore::API::Characteristics::GetCharacteristicBySerializedName("Standard");
-        }
-        if (!charSO) {
-            MLog.error("BeatmapCharacteristicSO not found");
+            MLog.error("BeatmapCharacteristicSO not found for '{}'", sel.level.characteristic);
             gMpSession->sendLevelLoaded(false);
             return;
         }
 
-        GlobalNamespace::BeatmapKey key(charSO, toBeatmapDifficulty(sel.level.difficulty), level->levelID);
+        auto diff = toBeatmapDifficulty(sel.level.difficulty);
+        GlobalNamespace::BeatmapKey key(charSO, diff, level->levelID);
         auto* modifiers = buildModifiers(sel.modifiers, sel.songSpeed);
 
         auto* playerData = mainFlow->_playerDataModel->playerData;
@@ -858,71 +1832,91 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
         auto* colorScheme = (playerData && playerData->colorSchemesSettings)
             ? playerData->colorSchemesSettings->GetOverrideColorScheme()
             : nullptr;
+        bool overrideLightshow = (playerData && playerData->colorSchemesSettings)
+            ? playerData->colorSchemesSettings->ShouldOverrideLightshowColors()
+            : false;
+        auto* levelColorScheme = level->GetColorScheme(charSO, diff);
         auto* playerSettings = playerData ? playerData->playerSpecificSettings : nullptr;
 
         GlobalNamespace::EnvironmentsListModel* envModel = nullptr;
-        if (auto* container = BSML::Helpers::GetDiContainer()) {
-            envModel = container->TryResolve<GlobalNamespace::EnvironmentsListModel*>();
+        if (auto* fileModel = mainFlow->_playerDataModel->playerDataFileModel) {
+            envModel = fileModel->_environmentsListModel;
+        }
+        if (!envModel) {
+            if (auto* container = BSML::Helpers::GetDiContainer()) {
+                envModel = container->TryResolve<GlobalNamespace::EnvironmentsListModel*>();
+            }
         }
 
+        // Arm the synced start gate & multiplayer pause hooks BEFORE transitioning!
+        cleanupGameplayObjects();
         gInGameplay = true;
         gWaitingForStart = true;
+        gSongHeld = false;
         gSongStarted = false;
+        gLoadedReported = false;
+        gSabersDisabledByPause = false;
+        gHeldStartOffsetSec = 0.0f;
+        gLevelStartSongTime = 0.0f;
+        gLevelTimeScale = 1.0f;
         gLocalStartMonoMs = 0;
+        gNextDriftCheckMonoMs = 0;
+        gCountdownTriggered = false;
         gLatestPoses.clear();
 
         auto afterScene = custom_types::MakeDelegate<System::Action_1<Zenject::DiContainer*>*>(
             std::function<void(Zenject::DiContainer*)>([](Zenject::DiContainer* container) {
                 try {
-                    MLog.info("Gameplay scene loaded -> resolving controllers & pausing for sync start");
+                    MLog.info("Gameplay scene loaded -> resolving controllers & creating multiplayer HUD");
                     if (container) {
                         gAudioSync = container->TryResolve<GlobalNamespace::AudioTimeSyncController*>();
+                        gGameSongController = container->TryResolve<GlobalNamespace::GameSongController*>();
+                        gPauseController = container->TryResolve<GlobalNamespace::PauseController*>();
+                        gSaberManager = container->TryResolve<GlobalNamespace::SaberManager*>();
+                        gReturnToMenu = container->TryResolve<GlobalNamespace::StandardLevelReturnToMenuController*>();
                         gScoreController = container->TryResolve<GlobalNamespace::ScoreController*>();
                         gComboController = container->TryResolve<GlobalNamespace::ComboController*>();
                         gEnergyCounter = container->TryResolve<GlobalNamespace::GameEnergyCounter*>();
                         gPlayerTransforms = container->TryResolve<GlobalNamespace::PlayerTransforms*>();
                     }
-                    if (gAudioSync.isAlive()) {
-                        gAudioSync->Pause();
+                    if (!gSaberManager.isAlive()) {
+                        gSaberManager = UnityEngine::Object::FindObjectOfType<GlobalNamespace::SaberManager*>();
+                    }
+                    if (!gPauseController.isAlive()) {
+                        gPauseController = UnityEngine::Object::FindObjectOfType<GlobalNamespace::PauseController*>();
+                    }
+                    if (!gReturnToMenu.isAlive()) {
+                        gReturnToMenu = UnityEngine::Object::FindObjectOfType<GlobalNamespace::StandardLevelReturnToMenuController*>();
                     }
 
-                    // 3D READY/SET/GO closer & cleaner size.
-                    auto* cdRoot = UnityEngine::GameObject::New_ctor("XC_Countdown3D");
-                    if (cdRoot) {
-                        cdRoot->get_transform()->set_position(UnityEngine::Vector3(0.0f, 2.05f, 3.2f));
-                        auto* cdText = cdRoot->AddComponent<TMPro::TextMeshPro*>();
-                        if (cdText) {
-                            cdText->set_alignment(TMPro::TextAlignmentOptions::Center);
-                            cdText->set_fontSize(2.1f);
-                            cdText->set_text("WAITING FOR PLAYERS...");
-                            cdText->set_color(UnityEngine::Color(0.30f, 0.85f, 1.0f, 1.0f));
-                            gCountdownText = cdText;
+                    // Ensure Restart button is hidden right away if PauseMenuManager already exists.
+                    if (gPauseController.isAlive() && gPauseController->_pauseMenuManager) {
+                        if (auto* restart = gPauseController->_pauseMenuManager->_restartButton.ptr()) {
+                            restart->get_gameObject()->SetActive(false);
                         }
-                        gCountdownRoot = cdRoot;
                     }
 
-                    auto* hudRoot = UnityEngine::GameObject::New_ctor("XC_LiveScoreHud");
-                    if (hudRoot) {
-                        hudRoot->get_transform()->set_position(UnityEngine::Vector3(-2.4f, 2.3f, 4.2f));
-                        hudRoot->get_transform()->set_rotation(UnityEngine::Quaternion::Euler(0.0f, -22.0f, 0.0f));
-                        auto* hudText = hudRoot->AddComponent<TMPro::TextMeshPro*>();
-                        if (hudText) {
-                            hudText->set_alignment(TMPro::TextAlignmentOptions::TopLeft);
-                            hudText->set_fontSize(1.5f);
-                            hudText->set_text("XC LIVE");
-                            gLiveHudText = hudText;
-                        }
-                        gLiveHudRoot = hudRoot;
+                    MultiplayerBridge::instance().createLiveScoreboard();
+                    if (gWaitingForStart && !gSongStarted && gLocalStartMonoMs == 0) {
+                        MultiplayerBridge::instance().showWaitingBanner();
                     }
 
-                    if (gMpSession) {
+                    // Fallback: if hooks weren't installed for any reason, still report LevelLoaded.
+                    if (!gHooksInstalled && !gLoadedReported && gMpSession) {
+                        gLoadedReported = true;
                         gMpSession->sendLevelLoaded(true);
                     }
                 } catch (const std::exception& e) {
                     MLog.error("afterSceneSwitchCallback exception: {}", e.what());
-                    if (gMpSession) gMpSession->sendLevelLoaded(false);
+                    if (gMpSession && !gLoadedReported) {
+                        gLoadedReported = true;
+                        gMpSession->sendLevelLoaded(false);
+                    }
                 } catch (...) {
-                    if (gMpSession) gMpSession->sendLevelLoaded(false);
+                    if (gMpSession && !gLoadedReported) {
+                        gLoadedReported = true;
+                        gMpSession->sendLevelLoaded(false);
+                    }
                 }
             }));
 
@@ -961,10 +1955,16 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
                             pr.endReason = xc::protocol::LevelEndReason::Quit;
                         }
 
+                        if (gSabersDisabledByPause && gSaberManager.isAlive()) {
+                            gSaberManager->set_disableSabers(false);
+                        }
                         MultiplayerBridge::instance().cleanupGameplayObjects();
                         gInGameplay = false;
                         gWaitingForStart = false;
+                        gSongHeld = false;
                         gSongStarted = false;
+                        gLoadedReported = false;
+                        gSabersDisabledByPause = false;
 
                         if (gMpSession) {
                             gMpSession->sendLevelFinished(pr);
@@ -973,8 +1973,14 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
                     } catch (const std::exception& e) {
                         MLog.error("levelFinishedCallback exception: {}", e.what());
                         gInGameplay = false;
+                        gWaitingForStart = false;
+                        gSongHeld = false;
+                        gSongStarted = false;
                     } catch (...) {
                         gInGameplay = false;
+                        gWaitingForStart = false;
+                        gSongHeld = false;
+                        gSongStarted = false;
                     }
                 }));
 
@@ -985,8 +1991,8 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
             level,
             overrideEnv,
             colorScheme,
-            false,
-            nullptr,
+            overrideLightshow,
+            levelColorScheme,
             modifiers,
             playerSettings,
             nullptr,
@@ -1002,28 +2008,44 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
     } catch (const std::exception& e) {
         MLog.error("launchSynchronizedLevel exception: {}", e.what());
         gInGameplay = false;
+        gWaitingForStart = false;
+        gSongHeld = false;
+        gSongStarted = false;
         if (gMpSession) gMpSession->sendLevelLoaded(false);
     } catch (...) {
         gInGameplay = false;
+        gWaitingForStart = false;
+        gSongHeld = false;
+        gSongStarted = false;
         if (gMpSession) gMpSession->sendLevelLoaded(false);
     }
 }
 
 void MultiplayerBridge::onLevelStart(int64_t localStartMonoMs) noexcept {
     gLocalStartMonoMs = localStartMonoMs;
-    gWaitingForStart = true;
-    gSongStarted = false;
-    MLog.info("LevelStart scheduled in {} ms",
-              localStartMonoMs - xc::multiplayer::MultiplayerSession::nowMonoMs());
+    const int64_t remainingMs = localStartMonoMs - xc::multiplayer::MultiplayerSession::nowMonoMs();
+    MLog.info("LevelStart scheduled in {} ms (songHeld={})", remainingMs, gSongHeld);
+
+    if (gInGameplay && !gSongStarted && !gCountdownTriggered) {
+        gCountdownTriggered = true;
+        startIntroCountdown(static_cast<float>(remainingMs) / 1000.0f);
+    }
 }
 
 void MultiplayerBridge::onResults() noexcept {
+    if (gInGameplay && gReturnToMenu.isAlive()) {
+        try {
+            MLog.info("Received Results packet during gameplay -> returning to lobby");
+            gReturnToMenu->ReturnToMenu();
+        } catch (...) {
+        }
+    }
     notifyUiChanged();
 }
 
 void MultiplayerBridge::cleanupGameplayObjects() noexcept {
-    destroyObjectSafe(gCountdownRoot);
-    gCountdownText = nullptr;
+    hideWaitingBanner();
+    destroyCountdownAnim();
     destroyObjectSafe(gLiveHudRoot);
     gLiveHudText = nullptr;
 
@@ -1038,27 +2060,16 @@ void MultiplayerBridge::cleanupGameplayObjects() noexcept {
     gLatestPoses.clear();
 
     gAudioSync = nullptr;
+    gGameSongController = nullptr;
+    gPauseController = nullptr;
+    gSaberManager = nullptr;
+    gReturnToMenu = nullptr;
     gScoreController = nullptr;
     gComboController = nullptr;
     gEnergyCounter = nullptr;
     gPlayerTransforms = nullptr;
-}
-
-void MultiplayerBridge::updateCountdownDisplay(int64_t remainingMs) noexcept {
-    if (!gCountdownText.isAlive()) return;
-    if (remainingMs > 2000) {
-        gCountdownText->set_text("READY");
-        gCountdownText->set_color(UnityEngine::Color(0.30f, 0.85f, 1.0f, 1.0f));
-    } else if (remainingMs > 1000) {
-        gCountdownText->set_text("SET");
-        gCountdownText->set_color(UnityEngine::Color(1.0f, 0.85f, 0.25f, 1.0f));
-    } else if (remainingMs > 0) {
-        gCountdownText->set_text("GO!");
-        gCountdownText->set_color(UnityEngine::Color(0.25f, 1.0f, 0.50f, 1.0f));
-    } else {
-        destroyObjectSafe(gCountdownRoot);
-        gCountdownText = nullptr;
-    }
+    gSabersDisabledByPause = false;
+    gCountdownTriggered = false;
 }
 
 void MultiplayerBridge::updateLiveLeaderboardHud() noexcept {
@@ -1066,32 +2077,58 @@ void MultiplayerBridge::updateLiveLeaderboardHud() noexcept {
     auto snap = gMpSession->snapshot();
     struct Row {
         std::string name;
-        int32_t score = 0;
+        int32_t score = -1;
         uint16_t accBp = 10000;
+        int32_t combo = 0;
+        bool hasScore = false;
         bool isLocal = false;
     };
     std::vector<Row> rows;
+    rows.reserve(snap.players.size());
     for (const auto& p : snap.players) {
         Row r;
-        r.name = p.info.name;
+        r.name = p.info.name.empty() ? ("Player " + std::to_string(p.info.playerId)) : p.info.name;
+        if (r.name.size() > 16) {
+            r.name = r.name.substr(0, 15) + "…";
+        }
         r.isLocal = (p.info.playerId == snap.localPlayerId);
         if (r.isLocal && gScoreController.isAlive()) {
+            r.hasScore = true;
             r.score = gScoreController->modifiedScore;
             int maxP = gScoreController->immediateMaxPossibleModifiedScore;
             r.accBp = maxP > 0 ? static_cast<uint16_t>(std::clamp((r.score * 10000) / maxP, 0, 10000)) : 10000;
+            if (gComboController.isAlive()) {
+                r.combo = gComboController->_combo;
+            }
         } else if (auto it = snap.liveScores.find(p.info.playerId); it != snap.liveScores.end()) {
+            r.hasScore = true;
             r.score = it->second.score;
             r.accBp = it->second.accuracyBasisPoints;
+            r.combo = it->second.combo;
         }
         rows.push_back(std::move(r));
     }
     std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.score > b.score; });
 
+    // Match PC LiveRanking.Build 1:1!
     std::ostringstream ss;
-    ss << "XC LIVE\n";
-    for (std::size_t i = 0; i < rows.size() && i < 6; ++i) {
-        int accPct = rows[i].accBp / 100;
-        ss << (i + 1) << ". " << rows[i].name << "  " << rows[i].score << " (" << accPct << "%)\n";
+    ss << "<color=#00E5FF>XC</color> Live\n";
+    for (std::size_t i = 0; i < rows.size() && i < 10; ++i) {
+        std::string safeName = escapeRichText(rows[i].name);
+        ss << (i + 1) << ". ";
+        if (rows[i].isLocal) {
+            ss << "<color=#00E5FF>" << safeName << "</color>";
+        } else {
+            ss << safeName;
+        }
+        if (!rows[i].hasScore) {
+            ss << "  –\n";
+        } else {
+            double accPct = static_cast<double>(rows[i].accBp) / 100.0;
+            ss << "  " << rows[i].score << "  "
+               << std::fixed << std::setprecision(1) << accPct << "%  "
+               << rows[i].combo << "x\n";
+        }
     }
     gLiveHudText->set_text(ss.str());
 }
@@ -1167,16 +2204,58 @@ void MultiplayerBridge::updateRemoteAvatars() noexcept {
 void MultiplayerBridge::tickGameplay() noexcept {
     int64_t nowMs = xc::multiplayer::MultiplayerSession::nowMonoMs();
 
-    if (gWaitingForStart && !gSongStarted && gLocalStartMonoMs > 0) {
+    // Re-enable sabers the exact frame Beat Saber finishes closing the multiplayer pause menu.
+    if (gSabersDisabledByPause && gPauseController.isAlive() &&
+        gPauseController->_paused == GlobalNamespace::PauseController_PauseState::Playing) {
+        gSabersDisabledByPause = false;
+        if (gSaberManager.isAlive()) {
+            gSaberManager->set_disableSabers(false);
+            MLog.info("Multiplayer pause menu closed -> sabers re-enabled");
+        }
+    }
+
+    // Trigger countdown if LevelStart arrived right before scene/hold finished.
+    if (gWaitingForStart && !gSongStarted && gLocalStartMonoMs > 0 && !gCountdownTriggered) {
+        gCountdownTriggered = true;
+        float remSec = static_cast<float>(gLocalStartMonoMs - nowMs) / 1000.0f;
+        startIntroCountdown(remSec);
+    }
+
+    // Release the held GameSongController at the exact synchronized server start instant!
+    if (gWaitingForStart && !gSongStarted && gSongHeld && gLocalStartMonoMs > 0) {
         int64_t remaining = gLocalStartMonoMs - nowMs;
-        updateCountdownDisplay(remaining);
         if (remaining <= 0) {
+            hideWaitingBanner();
             gSongStarted = true;
             gWaitingForStart = false;
-            if (gAudioSync.isAlive()) {
-                gAudioSync->Resume();
+            gNextDriftCheckMonoMs = nowMs + 2500;
+            float lateBySec = std::max(0.0f, static_cast<float>(-remaining) / 1000.0f);
+            if (gGameSongController.isAlive()) {
+                gGameSongController->StartSong(gHeldStartOffsetSec + lateBySec);
+                MLog.info("Synchronized song start released (lateBy={:.0f} ms)!", lateBySec * 1000.0f);
+            } else if (gAudioSync.isAlive()) {
+                gAudioSync->StartSong(gHeldStartOffsetSec + lateBySec);
+                MLog.info("Synchronized song start released via AudioSync fallback!");
             }
-            MLog.info("Synchronized song start triggered!");
+        }
+    }
+
+    // Keep animating READY / SET / GO even after song start so GO! finishes cleanly!
+    if (gCountdown.active) {
+        tickIntroCountdown(nowMs);
+    }
+
+    // Drift resync check every 2.5s (keeps Quest locked with PC peers on shared round clock).
+    if (gSongStarted && gLocalStartMonoMs > 0 && nowMs >= gNextDriftCheckMonoMs &&
+        gAudioSync.isAlive() && gGameSongController.isAlive() &&
+        gAudioSync->state == GlobalNamespace::AudioTimeSyncController_State::Playing) {
+        gNextDriftCheckMonoMs = nowMs + 2500;
+        float roundSec = static_cast<float>(nowMs - gLocalStartMonoMs) / 1000.0f;
+        float expectedSongTime = gLevelStartSongTime + (gHeldStartOffsetSec + roundSec) * gLevelTimeScale;
+        float driftSec = (gAudioSync->songTime - expectedSongTime) / gLevelTimeScale;
+        if (std::fabs(driftSec) > 0.08f && roundSec > 0.5f) {
+            gGameSongController->SeekTo(gHeldStartOffsetSec + std::max(0.0f, roundSec));
+            MLog.info("Resynced song clock (drift={:.0f} ms)", driftSec * 1000.0f);
         }
     }
 

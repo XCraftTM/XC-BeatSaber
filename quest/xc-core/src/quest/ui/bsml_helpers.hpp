@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "GlobalNamespace/BeatmapCharacteristicCollection.hpp"
+#include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
 #include "GlobalNamespace/GameplayModifiers.hpp"
 #include "HMUI/CurvedTextMeshPro.hpp"
 #include "HMUI/ImageView.hpp"
@@ -18,6 +20,7 @@
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/Object.hpp"
 #include "UnityEngine/RectTransform.hpp"
+#include "UnityEngine/Resources.hpp"
 #include "UnityEngine/Transform.hpp"
 #include "UnityEngine/UI/Button.hpp"
 #include "UnityEngine/UI/ContentSizeFitter.hpp"
@@ -28,8 +31,10 @@
 #include "bsml/shared/BSML-Lite.hpp"
 #include "bsml/shared/BSML/Components/Backgroundable.hpp"
 #include "bsml/shared/BSML/Parsing/BSMLParser.hpp"
+#include "bsml/shared/Helpers/getters.hpp"
 #include "custom-types/shared/delegate.hpp"
 #include "paper2_scotland2/shared/logger.hpp"
+#include "songcore/shared/SongCore.hpp"
 
 #include "xc/core/config.hpp"
 #include "xc/core/runtime.hpp"
@@ -370,6 +375,43 @@ inline std::pair<xc::protocol::ModifierFlags, xc::protocol::SongSpeed> fromGameM
         default: speed = xc::protocol::SongSpeed::Normal; break;
     }
     return {static_cast<MF>(bits), speed};
+}
+
+/// Resolves BOTH built-in Beat Saber characteristics (Standard, OneSaber, NoArrows, 360Degree,
+/// 90Degree) AND SongCore custom characteristics (Lawless, Lightshow, etc.).
+inline GlobalNamespace::BeatmapCharacteristicSO* findBeatmapCharacteristic(const std::string& serializedName) noexcept {
+    try {
+        std::string target = serializedName.empty() ? "Standard" : serializedName;
+
+        // 1. Beat Saber's BeatmapCharacteristicCollection (built-in + custom).
+        if (auto* container = BSML::Helpers::GetDiContainer()) {
+            if (auto* coll = container->TryResolve<GlobalNamespace::BeatmapCharacteristicCollection*>()) {
+                auto c = coll->GetBeatmapCharacteristicBySerializedName(target);
+                if (c) return c.ptr();
+            }
+        }
+
+        // 2. SongCore custom characteristics registry.
+        if (auto* sc = SongCore::API::Characteristics::GetCharacteristicBySerializedName(target)) {
+            return sc;
+        }
+
+        // 3. Universal fallback: scan loaded BeatmapCharacteristicSO assets in memory.
+        auto all = UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::BeatmapCharacteristicSO*>();
+        if (all) {
+            GlobalNamespace::BeatmapCharacteristicSO* standardFallback = nullptr;
+            for (int i = 0; i < all.size(); ++i) {
+                auto* c = all[i];
+                if (!c || !c->serializedName) continue;
+                std::string sn = static_cast<std::string>(c->serializedName);
+                if (sn == target) return c;
+                if (sn == "Standard") standardFallback = c;
+            }
+            if (standardFallback) return standardFallback;
+        }
+    } catch (...) {
+    }
+    return nullptr;
 }
 
 }  // namespace xc::quest::ui

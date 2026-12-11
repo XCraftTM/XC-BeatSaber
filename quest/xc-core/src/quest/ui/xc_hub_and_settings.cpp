@@ -377,12 +377,17 @@ void subscribeNativeDelegates(bool on) noexcept {
             if (gNativeLobbySetup.isAlive()) {
                 auto* beatmapDel = custom_types::MakeDelegate<System::Action*>(
                     std::function<void()>([]() {
-                        openNativeSongSelector();
+                        auto snap = MultiplayerBridge::instance().roomSnapshot();
+                        if (snap.inRoom && snap.phase == xc::protocol::RoomPhase::Lobby &&
+                            snap.startStage == xc::protocol::StartStage::None) {
+                            openNativeSongSelector();
+                        }
                     }));
                 auto* modsDel = custom_types::MakeDelegate<System::Action*>(
                     std::function<void()>([]() {
                         auto snap = MultiplayerBridge::instance().roomSnapshot();
-                        if (snap.inRoom && snap.phase == xc::protocol::RoomPhase::Lobby) {
+                        if (snap.inRoom && snap.phase == xc::protocol::RoomPhase::Lobby &&
+                            snap.startStage == xc::protocol::StartStage::None) {
                             navigateTo(XcPage::MpModifiers);
                         }
                     }));
@@ -535,9 +540,7 @@ void updateLeaderboardForSelection(const xc::multiplayer::RoomSnapshot& snap) no
         std::string keySig = lvl.levelId + "|" + lvl.characteristic + "|" + std::to_string(static_cast<int>(lvl.difficulty));
         if (keySig == gLastLeaderboardKey) return;
 
-        auto* charSO = SongCore::API::Characteristics::GetCharacteristicBySerializedName(
-            lvl.characteristic.empty() ? "Standard" : lvl.characteristic);
-        if (!charSO) charSO = SongCore::API::Characteristics::GetCharacteristicBySerializedName("Standard");
+        auto* charSO = findBeatmapCharacteristic(lvl.characteristic);
         if (!charSO) return;
 
         GlobalNamespace::BeatmapDifficulty bd = static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(lvl.difficulty));
@@ -676,8 +679,12 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
         case XcPage::MpModifiers:
             title = "Modifiers";
             if (gNativeModifiers.isAlive()) {
-                auto flags = snap.selection.has_value() ? snap.selection->modifiers : xc::protocol::ModifierFlags::None;
-                auto speed = snap.selection.has_value() ? snap.selection->songSpeed : xc::protocol::SongSpeed::Normal;
+                auto flags = snap.selection.has_value()
+                    ? snap.selection->modifiers
+                    : MultiplayerBridge::instance().rememberedModifiers();
+                auto speed = snap.selection.has_value()
+                    ? snap.selection->songSpeed
+                    : MultiplayerBridge::instance().rememberedSongSpeed();
                 gNativeModifiers->Setup(toGameModifiers(flags, speed));
                 center = gNativeModifiers.ptr();
             } else {
@@ -716,11 +723,14 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
 void commitNativeModifiers() noexcept {
     try {
         if (!gNativeModifiers.isAlive()) return;
-        auto snap = MultiplayerBridge::instance().roomSnapshot();
-        if (!snap.inRoom || !snap.selection.has_value()) return;
         auto* gm = gNativeModifiers->get_gameplayModifiers();
         if (!gm) return;
         auto [flags, speed] = fromGameModifiers(gm);
+        MultiplayerBridge::instance().setRememberedModifiers(flags, speed);
+
+        auto snap = MultiplayerBridge::instance().roomSnapshot();
+        if (!snap.inRoom || !snap.selection.has_value()) return;
+        if (snap.phase != xc::protocol::RoomPhase::Lobby || snap.startStage != xc::protocol::StartStage::None) return;
         auto updated = *snap.selection;
         updated.modifiers = flags;
         updated.songSpeed = speed;
@@ -770,6 +780,27 @@ void setProbesCallbacks(std::function<void(std::function<void(std::string)>)> re
     gEnetProbeCb = std::move(enetProbe);
 }
 
+void openXcFlowFromMainMenu() noexcept {
+    try {
+        if (gFlow.isAlive() && gFlowActive) {
+            return;
+        }
+        auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator();
+        if (!mainFlow) return;
+        if (!gFlow.isAlive()) {
+            gFlow = BSML::Helpers::CreateFlowCoordinator<XCQuestUI::XcMainFlowCoordinator*>();
+        }
+        if (gFlow.isAlive()) {
+            mainFlow->PresentFlowCoordinator(
+                gFlow.ptr(), nullptr,
+                HMUI::ViewController_AnimationDirection::Horizontal, false, false);
+        }
+    } catch (const std::exception& e) {
+        UiLog.error("openXcFlowFromMainMenu exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
 void navigateTo(XcPage page) noexcept {
     try {
         if (!gFlow.isAlive() || !gFlowActive) return;
@@ -803,9 +834,7 @@ void openNativeSongSelector() noexcept {
                         pack = loader->get_CustomLevelPack();
                     }
                 }
-                auto* charSO = SongCore::API::Characteristics::GetCharacteristicBySerializedName(
-                    snap.selection->level.characteristic.empty() ? "Standard" : snap.selection->level.characteristic);
-                if (!charSO) charSO = SongCore::API::Characteristics::GetCharacteristicBySerializedName("Standard");
+                auto* charSO = findBeatmapCharacteristic(snap.selection->level.characteristic);
                 if (charSO) {
                     key = GlobalNamespace::BeatmapKey(
                         charSO,
@@ -1027,6 +1056,9 @@ void XCQuestUI::XcLevelSelectionFlowCoordinator::ActionButtonWasPressed() {
             if (snap.selection.has_value()) {
                 sel.modifiers = snap.selection->modifiers;
                 sel.songSpeed = snap.selection->songSpeed;
+            } else {
+                sel.modifiers = xc::quest::MultiplayerBridge::instance().rememberedModifiers();
+                sel.songSpeed = xc::quest::MultiplayerBridge::instance().rememberedSongSpeed();
             }
             UiLog.info("Native SongCore level chosen: {} [{} / {}]",
                        sel.songName, sel.level.characteristic, static_cast<int>(sel.level.difficulty));

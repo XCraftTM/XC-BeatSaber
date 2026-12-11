@@ -18,6 +18,8 @@
 #include "GlobalNamespace/BeatmapLevel.hpp"
 #include "GlobalNamespace/BeatmapLevelSelectionMask.hpp"
 #include "GlobalNamespace/CannotStartGameReason.hpp"
+#include "GlobalNamespace/EditableBeatmapSelectionView.hpp"
+#include "GlobalNamespace/EditableModifiersSelectionView.hpp"
 #include "GlobalNamespace/GameplayModifierMask.hpp"
 #include "GlobalNamespace/IPreviewMediaData.hpp"
 #include "GlobalNamespace/LevelStatsView.hpp"
@@ -32,14 +34,17 @@
 #include "UnityEngine/CanvasGroup.hpp"
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/Quaternion.hpp"
+#include "UnityEngine/RectOffset.hpp"
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/Sprite.hpp"
 #include "UnityEngine/UI/Button.hpp"
 #include "UnityEngine/UI/LayoutElement.hpp"
+#include "UnityEngine/UI/LayoutGroup.hpp"
 #include "UnityEngine/Vector2.hpp"
 #include "UnityEngine/Vector3.hpp"
 #include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
+#include "bsml/shared/BSML/Components/ButtonIconImage.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "songcore/shared/SongCore.hpp"
 
@@ -95,11 +100,13 @@ std::string gScLoadedCoverId;
 SafePtrUnity<UnityEngine::GameObject> gStatusBarRoot;
 SafePtrUnity<TMPro::TextMeshProUGUI> gStatusBarText;
 
-// --- Top TitleBar quick buttons ---
+// --- Top TitleBar quick icon buttons (exact PC LobbyIconBarView.bsml!) ---
 SafePtrUnity<UnityEngine::GameObject> gTitleIconsRoot;
 SafePtrUnity<UnityEngine::UI::Button> gBtnToggleCode;
 SafePtrUnity<UnityEngine::UI::Button> gBtnRerollCode;
 SafePtrUnity<UnityEngine::UI::Button> gBtnTogglePublic;
+SafePtrUnity<BSML::ButtonIconImage> gIconTogglePublic;
+int gLastPublicIconState = -1;
 
 // --- Right Screen bottom Lobby | Global tab bar ---
 SafePtrUnity<UnityEngine::GameObject> gRightTabRoot;
@@ -288,10 +295,10 @@ constexpr std::string_view kLobbyStatusBarBsml = R"xml(
 )xml";
 
 constexpr std::string_view kTitleQuickBarBsml = R"xml(
-<horizontal spacing='1.2' child-expand-width='false' child-align='MiddleCenter' pref-width='44' pref-height='7'>
-  <button tags='tb-code' text='HIDE' pref-width='13.5' pref-height='6.5' font-size='2.7' />
-  <button tags='tb-reroll' text='NEW' pref-width='13.5' pref-height='6.5' font-size='2.7' />
-  <button tags='tb-public' text='PRIV' pref-width='13.5' pref-height='6.5' font-size='2.7' />
+<horizontal spacing='1.5' child-expand-width='false' child-align='MiddleLeft' pref-height='8'>
+  <icon-button tags='tb-code' icon='#ArcVisibilityIcon' pref-width='8' pref-height='8' pad='0' hover-hint='Show / hide room code in title bar' />
+  <icon-button tags='tb-reroll' icon='#RandomIcon' pref-width='8' pref-height='8' pad='0' hover-hint='Generate new room code' />
+  <icon-button tags='tb-public' icon='#LockIcon' pref-width='8' pref-height='8' pad='0' hover-hint='Toggle Public / Private room' />
 </horizontal>
 )xml";
 
@@ -352,12 +359,12 @@ void NativeLobbyUi::attachLeftMultiplayerTab() noexcept {
         if (!root) return;
         auto* rt = root->AddComponent<UnityEngine::RectTransform*>();
         rt->SetParent(gMpPanel->get_transform(), false);
-        // Exact PC LobbyMultiplayerTab.cs geometry inside GameplaySetupViewController -> Multiplayer tab!
+        // Positioned cleanly BELOW Beat Saber's MULTIPLAYER | PLAYER OPTIONS | COLORS tab bar!
         rt->set_anchorMin(UnityEngine::Vector2(0.5f, 1.0f));
         rt->set_anchorMax(UnityEngine::Vector2(0.5f, 1.0f));
         rt->set_pivot(UnityEngine::Vector2(0.5f, 1.0f));
-        rt->set_sizeDelta(UnityEngine::Vector2(96.0f, 74.0f));
-        rt->set_anchoredPosition(UnityEngine::Vector2(0.0f, 8.5f));
+        rt->set_sizeDelta(UnityEngine::Vector2(96.0f, 68.0f));
+        rt->set_anchoredPosition(UnityEngine::Vector2(0.0f, -1.5f));
         rt->set_localScale(UnityEngine::Vector3(0.82f, 0.82f, 1.0f));
         rt->set_localRotation(UnityEngine::Quaternion::get_identity());
 
@@ -474,7 +481,7 @@ void NativeLobbyUi::attachSongCardAndControls() noexcept {
             auto* le = root->AddComponent<UnityEngine::UI::LayoutElement*>();
             if (le) le->set_ignoreLayout(true);
 
-            auto parser = parseBsml(kFloatingSongCardBsml, rt, nullptr, 0.62f);
+            auto parser = parseBsml(kFloatingSongCardBsml, rt, nullptr, 0.78f);
             gScCover = findTaggedComponent<HMUI::ImageView>(parser, "sc-cover");
             gScTitle = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "sc-title");
             gScByline = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "sc-byline");
@@ -520,12 +527,13 @@ void NativeLobbyUi::attachTitleQuickButtons() noexcept {
         auto* root = UnityEngine::GameObject::New_ctor("XcTitleQuickIcons");
         auto* rt = root->AddComponent<UnityEngine::RectTransform*>();
         rt->SetParent(titleRt, false);
-        // Right side of TopScreen title bar so TopScreen's VRGraphicRaycaster handles all clicks!
+        // Exact PC LobbyControlsPanel.cs placement: pivot left-middle at x=+44 so icons sit
+        // cleanly to the right of the centered title text with ZERO overlap!
         rt->set_anchorMin(UnityEngine::Vector2(0.5f, 0.5f));
         rt->set_anchorMax(UnityEngine::Vector2(0.5f, 0.5f));
-        rt->set_pivot(UnityEngine::Vector2(0.5f, 0.5f));
-        rt->set_anchoredPosition(UnityEngine::Vector2(47.0f, 0.0f));
-        rt->set_sizeDelta(UnityEngine::Vector2(44.0f, 7.5f));
+        rt->set_pivot(UnityEngine::Vector2(0.0f, 0.5f));
+        rt->set_anchoredPosition(UnityEngine::Vector2(44.0f, 0.0f));
+        rt->set_sizeDelta(UnityEngine::Vector2(28.0f, 8.0f));
         rt->set_localScale(UnityEngine::Vector3::get_one());
         rt->set_localRotation(UnityEngine::Quaternion::get_identity());
         auto* le = root->AddComponent<UnityEngine::UI::LayoutElement*>();
@@ -546,6 +554,23 @@ void NativeLobbyUi::attachTitleQuickButtons() noexcept {
             s.isPublic = !s.isPublic;
             MultiplayerBridge::instance().updateRoomSettings(s);
         });
+        gIconTogglePublic = findTaggedComponent<BSML::ButtonIconImage>(parser, "tb-public");
+        gLastPublicIconState = -1;
+
+        // Enlarge quick icons cleanly inside their 8x8 buttons (exact PC EnlargeQuickIcons!)
+        auto btns = root->GetComponentsInChildren<UnityEngine::UI::Button*>(true);
+        if (btns) {
+            for (int i = 0; i < btns.size(); ++i) {
+                auto* b = btns[i];
+                if (!b) continue;
+                auto content = b->get_transform()->Find("Content");
+                if (content) {
+                    if (auto* lg = content->GetComponent<UnityEngine::UI::LayoutGroup*>()) {
+                        lg->set_padding(UnityEngine::RectOffset::New_ctor(1, 1, 1, 1));
+                    }
+                }
+            }
+        }
 
         root->SetActive(false);
         gTitleIconsRoot = root;
@@ -694,9 +719,21 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
         for (const auto& p : snap.players) {
             sig << p.info.playerId << ":" << static_cast<int>(p.mapAvailability) << ";";
         }
+        sig << "|rm:" << static_cast<uint32_t>(MultiplayerBridge::instance().rememberedModifiers())
+            << ":" << static_cast<int>(MultiplayerBridge::instance().rememberedSongSpeed());
         std::string newSig = sig.str();
         if (newSig == gLastLobbySig) return;
         gLastLobbySig = newSig;
+
+        const bool startingOrInRound =
+            (snap.phase != xc::protocol::RoomPhase::Lobby ||
+             snap.startStage != xc::protocol::StartStage::None);
+        const bool allowSong =
+            !startingOrInRound &&
+            (snap.isHost() || snap.settings.songSelection != xc::protocol::SongPickMode::HostPicks);
+        const bool allowMods =
+            !startingOrInRound &&
+            (snap.isHost() || snap.settings.perPlayerModifiers);
 
         const int hostFlag = snap.isHost() ? 1 : 0;
         if (gSetupAsHost != hostFlag) {
@@ -706,6 +743,18 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
                 GlobalNamespace::GameplayModifierMask::All,
                 GlobalNamespace::SongPackMask::get_all());
             gLobbySetup->Setup(mask, snap.isHost(), true, true, false, false);
+        }
+
+        // Keep selected song & modifiers visible while starting, but disable their buttons immediately!
+        if (auto* bsv = gLobbySetup->_beatmapSelectionView.ptr()) {
+            bsv->set_interactable(allowSong);
+            if (auto* btn = bsv->_editButton.ptr()) btn->set_interactable(allowSong);
+            if (auto* clr = bsv->_clearButton.ptr()) clr->set_interactable(allowSong);
+        }
+        if (auto* msv = gLobbySetup->_modifiersSelectionView.ptr()) {
+            msv->set_interactable(allowMods);
+            if (auto* btn = msv->_editButton.ptr()) btn->set_interactable(allowMods);
+            if (auto* clr = msv->_clearButton.ptr()) clr->set_interactable(allowMods);
         }
 
         // Map XC room state to Beat Saber's MultiplayerLobbyState
@@ -729,9 +778,7 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
 
             if (snap.selection.has_value()) {
                 const auto& sel = *snap.selection;
-                auto* charSO = SongCore::API::Characteristics::GetCharacteristicBySerializedName(
-                    sel.level.characteristic.empty() ? "Standard" : sel.level.characteristic);
-                if (!charSO) charSO = SongCore::API::Characteristics::GetCharacteristicBySerializedName("Standard");
+                auto* charSO = findBeatmapCharacteristic(sel.level.characteristic);
                 if (charSO) {
                     GlobalNamespace::BeatmapKey key(
                         charSO,
@@ -740,6 +787,11 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
                     lpd->SetBeatmapKey(byref(key));
                 }
                 lpd->SetGameplayModifiers(toGameModifiers(sel.modifiers, sel.songSpeed));
+            } else {
+                // Keep remembered modifiers visible even before selecting a song!
+                lpd->SetGameplayModifiers(toGameModifiers(
+                    MultiplayerBridge::instance().rememberedModifiers(),
+                    MultiplayerBridge::instance().rememberedSongSpeed()));
             }
             gLobbySetup->SetLobbyPlayerData(lpd->i___GlobalNamespace__ILobbyPlayerData());
         }
@@ -896,20 +948,22 @@ void NativeLobbyUi::refreshSongCard(const xc::multiplayer::RoomSnapshot& snap) n
 
 void NativeLobbyUi::refreshStatusAndTitleIcons(const xc::multiplayer::RoomSnapshot& snap) noexcept {
     try {
-        // Title bar quick buttons
+        // Title bar quick icon buttons (exact PC LobbyControlsPanel.cs icons!)
         const bool isCustom = (snap.kind != xc::protocol::RoomKind::QuickPlay);
         const bool isHost = snap.isHost();
         if (gBtnToggleCode.isAlive()) {
             xc::quest::ui::setActive(gBtnToggleCode->get_gameObject(), isCustom);
-            setButtonText(gBtnToggleCode.ptr(), gCodeVisible ? "HIDE" : "CODE");
         }
         if (gBtnRerollCode.isAlive()) {
             xc::quest::ui::setActive(gBtnRerollCode->get_gameObject(), isCustom && isHost);
         }
         if (gBtnTogglePublic.isAlive()) {
             xc::quest::ui::setActive(gBtnTogglePublic->get_gameObject(), isCustom && isHost);
-            setButtonText(gBtnTogglePublic.ptr(),
-                          snap.settings.isPublic ? "<color=#55FF99>PUB</color>" : "PRIV");
+        }
+        int pubState = snap.settings.isPublic ? 1 : 0;
+        if (gIconTogglePublic.isAlive() && pubState != gLastPublicIconState) {
+            gLastPublicIconState = pubState;
+            gIconTogglePublic->SetIcon(snap.settings.isPublic ? "#GlobalIcon" : "#LockIcon");
         }
 
         // Compact status / notice / last-results strip below native Start button
@@ -1001,6 +1055,8 @@ void NativeLobbyUi::resetHandles() noexcept {
     gBtnToggleCode = nullptr;
     gBtnRerollCode = nullptr;
     gBtnTogglePublic = nullptr;
+    gIconTogglePublic = nullptr;
+    gLastPublicIconState = -1;
 
     gRightTabRoot = nullptr;
     gRightTabLobbyBtn = nullptr;

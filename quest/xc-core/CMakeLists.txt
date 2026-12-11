@@ -48,6 +48,7 @@ target_include_directories(xc_multiplayer PRIVATE ${EXTERN_DIR}/includes/zip/sha
 add_library(
     ${COMPILE_ID}
     SHARED
+    ${EXTERN_DIR}/includes/beatsaber-hook/shared/inline-hook/And64InlineHook.cpp
     ${SOURCE_DIR}/main.cpp
     ${SOURCE_DIR}/core/config.cpp
     ${SOURCE_DIR}/core/main_thread_queue.cpp
@@ -56,6 +57,7 @@ add_library(
     ${SOURCE_DIR}/core/module.cpp
     ${SOURCE_DIR}/core/room_context.cpp
     ${SOURCE_DIR}/core/runtime.cpp
+    ${SOURCE_DIR}/quest/dev_harness.cpp
     ${SOURCE_DIR}/quest/web_utils_http.cpp
     ${SOURCE_DIR}/quest/voice_bridge.cpp
     ${SOURCE_DIR}/quest/multiplayer_bridge.cpp
