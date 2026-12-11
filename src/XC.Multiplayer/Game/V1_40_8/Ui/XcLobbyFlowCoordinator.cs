@@ -57,8 +57,15 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private PlatformLeaderboardViewController _leaderboard = null!;
         private ServerBrowserPresenter? _browser;
         private SimpleDialogPromptViewController _dialog = null!;
-        private ScreenModeController? _screenModeController;
-        private ScreenModeData? _lobbyScreenMode;
+        private UnityEngine.Transform? _mainScreenTransform;
+        private UnityEngine.Transform? _topScreenTransform;
+        private UnityEngine.Vector3 _mainScreenDefaultPos;
+        private UnityEngine.Vector3 _topScreenDefaultPos;
+        private bool _centerLowered;
+
+        // Gently lowers ONLY the center lobby UI (MainScreen + TopScreen) so other players are
+        // clearly visible above it, while LeftScreen and RightScreen stay at default height (no floor clipping).
+        private const float CenterLobbyDropMetres = 0.35f;
 
         private ResultsPacket? _pendingResults;
         private SessionStatus _lastStatus;
@@ -118,7 +125,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _controls.SetVisible(false);
                 _multiplayerTab.SetXcActive(false);
                 _rightTabBar.SetVisible(false);
-                _screenModeController?.SetDefaultMode();
+                SetCenterLobbyLowered(false);
                 _songCard.Show(null, false);
                 _difficulties.Hide();
                 _browser?.SetXcActive(false);
@@ -137,13 +144,10 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         {
             if (newViewController == _lobbySetup)
             {
-                // Same arrangement as the vanilla lobby: lowered floor-proximity screen mode,
-                // settings left (with XC MULTIPLAYER tab), players right (with Lobby | Global tabs).
+                // Lower only the center lobby UI gently so players stand clearly visible above it;
+                // left and right panels stay at default height so they never clip into the floor.
                 _guard.XcLobbyActive = true;
-                if (_lobbyScreenMode != null)
-                {
-                    _screenModeController?.SetMode(_lobbyScreenMode);
-                }
+                SetCenterLobbyLowered(true);
 
                 _gameplaySetup.Setup(false, false, true, true, PlayerSettingsPanelController.PlayerSettingsPanelLayout.Multiplayer);
                 _multiplayerTab.SetXcActive(true);
@@ -160,7 +164,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             else if (newViewController == _modeSelection)
             {
                 // XC settings on the left of the mode selection (empty in vanilla).
-                _screenModeController?.SetDefaultMode();
+                SetCenterLobbyLowered(false);
                 _multiplayerTab.SetXcActive(false);
                 _rightTabBar.SetVisible(false);
                 SetLeftScreenViewController(_settings, animationType);
@@ -172,11 +176,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
             else
             {
-                if (newViewController == _status)
-                {
-                    _screenModeController?.SetDefaultMode();
-                }
-
+                SetCenterLobbyLowered(false);
                 _multiplayerTab.SetXcActive(false);
                 _rightTabBar.SetVisible(false);
                 SetLeftScreenViewController(null, animationType);
@@ -241,32 +241,22 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _quickPlay = _views.Get<JoinQuickPlayViewController>();
             _leaderboard = _views.Get<PlatformLeaderboardViewController>();
             _browser = ServerBrowserPresenter.TryCreate(_views, _session, _log);
-            GameServerLobbyFlowCoordinator? vanillaLobby = UnityEngine.Resources.FindObjectsOfTypeAll<GameServerLobbyFlowCoordinator>().FirstOrDefault();
-            if (vanillaLobby != null)
+            ScreenSystem? screenSystem = FieldAccessor<FlowCoordinator, ScreenSystem>.Get(this, "_screenSystem");
+            if (screenSystem != null)
             {
-                _screenModeController = FieldAccessor<GameServerLobbyFlowCoordinator, ScreenModeController>.Get(vanillaLobby, "_screenModeController");
-                ScreenModeSO? vanillaMode = FieldAccessor<GameServerLobbyFlowCoordinator, ScreenModeSO>.Get(vanillaLobby, "_screenMode");
-                if (_screenModeController != null && vanillaMode != null)
+                _mainScreenTransform = screenSystem.mainScreen?.transform;
+                _topScreenTransform = screenSystem.topScreen?.transform;
+                if (_mainScreenTransform != null)
                 {
-                    ScreenModeData? defaultData = FieldAccessor<ScreenModeController, ScreenModeData>.Get(_screenModeController, "_defaultModeData");
-                    ScreenModeData vanilla = vanillaMode.data;
-                    // Subtle lowering (-0.18 m, +4 deg tilt) so players are easier to see while keeping
-                    // the bottom of all three screens and the right Lobby|Global tab bar well above the floor.
-                    _lobbyScreenMode = defaultData != null
-                        ? new ScreenModeData(
-                            defaultData.position + new UnityEngine.Vector3(0f, -0.18f, 0.05f),
-                            defaultData.rotation + new UnityEngine.Vector3(4f, 0f, 0f),
-                            defaultData.scale,
-                            defaultData.radius,
-                            false,
-                            0f,
-                            0f)
-                        : vanilla;
-                    _log.Info($"Lobby ScreenMode set: defaultPos={defaultData?.position}, lobbyPos={_lobbyScreenMode.position}, rot={_lobbyScreenMode.rotation}.");
+                    _mainScreenDefaultPos = _mainScreenTransform.localPosition;
+                }
+
+                if (_topScreenTransform != null)
+                {
+                    _topScreenDefaultPos = _topScreenTransform.localPosition;
                 }
             }
 
-            ScreenSystem? screenSystem = FieldAccessor<FlowCoordinator, ScreenSystem>.Get(this, "_screenSystem");
             UnityEngine.RectTransform? titleBar = screenSystem?.titleViewController?.rectTransform;
             _controls.AttachTo(_lobbySetup.rectTransform, FieldAccessor<LobbySetupViewController, Button>.Get(_lobbySetup, "_startGameReadyButton").GetComponent<UnityEngine.RectTransform>(), titleBar);
             _controls.SetVisible(false);
@@ -613,6 +603,32 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         /// <summary>Host: choose the level. Others: suggest one (vanilla behaviour).</summary>
         private void OpenLevelSelection() => OpenLevelSelection(null);
 
+        private void SetCenterLobbyLowered(bool lowered)
+        {
+            if (_centerLowered == lowered)
+            {
+                return;
+            }
+
+            _centerLowered = lowered;
+            var worldOffset = lowered ? new UnityEngine.Vector3(0f, -CenterLobbyDropMetres, 0f) : UnityEngine.Vector3.zero;
+            if (_mainScreenTransform != null)
+            {
+                UnityEngine.Vector3 localOffset = _mainScreenTransform.parent != null
+                    ? _mainScreenTransform.parent.InverseTransformVector(worldOffset)
+                    : worldOffset;
+                _mainScreenTransform.localPosition = _mainScreenDefaultPos + localOffset;
+            }
+
+            if (_topScreenTransform != null)
+            {
+                UnityEngine.Vector3 localOffset = _topScreenTransform.parent != null
+                    ? _topScreenTransform.parent.InverseTransformVector(worldOffset)
+                    : worldOffset;
+                _topScreenTransform.localPosition = _topScreenDefaultPos + localOffset;
+            }
+        }
+
         private void OpenLevelSelection(BeatmapLevel? preselected)
         {
             if (_session.Room == null || _session.Room.Phase != RoomPhase.Lobby)
@@ -620,6 +636,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 return;
             }
 
+            SetCenterLobbyLowered(false);
             BeatmapLevel? current = preselected ?? (_session.Room.Selection == null ? null : _catalog.Find(_session.Room.Selection.Level.LevelId));
             _levelSelection.Open(current);
             PresentFlowCoordinator(_levelSelection);
@@ -739,7 +756,14 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             RequiredCapabilities = selection.RequiredCapabilities.ToList(),
         };
 
-        private void CloseLevelSelection() => DismissFlowCoordinator(_levelSelection);
+        private void CloseLevelSelection()
+        {
+            DismissFlowCoordinator(_levelSelection);
+            if (topViewController == _lobbySetup)
+            {
+                SetCenterLobbyLowered(true);
+            }
+        }
 
         /// <summary>Host: set the room modifiers. Others: suggest modifiers.</summary>
         private void OpenModifiers()
