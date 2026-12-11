@@ -76,6 +76,7 @@ def dexec(args, user="abc", detach=False):
             "-e", "XDG_RUNTIME_DIR=/config/.XDG",
             "-e", "WAYLAND_DISPLAY=wayland-0",
             "-e", "PULSE_SERVER=unix:/config/.XDG/pulse/native",
+            "-e", "ALSA_CONFIG_PATH=/usr/share/alsa/alsa.conf:/config/.XDG/selkies-alsa.conf",
             "-e", "DBUS_SESSION_BUS_ADDRESS=unix:path=/config/.XDG/bus",
         ]
     else:
