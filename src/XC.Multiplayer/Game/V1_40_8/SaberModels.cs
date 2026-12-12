@@ -74,7 +74,13 @@ namespace XC.Multiplayer.Game.V1_40_8
                     return null;
                 }
 
-                return new RemoteSaber(holder, model, left ? SaberType.SaberA : SaberType.SaberB, _container.TryResolve<ColorManager>(), _bottomLocal, _topLocal);
+#if BS_1_44_1
+                return new RemoteSaber(holder, model, left ? SaberType.SaberA : SaberType.SaberB,
+                    _container.TryResolve<ColorManager>(), _container.TryResolve<TimeHelper>(), _bottomLocal, _topLocal);
+#else
+                return new RemoteSaber(holder, model, left ? SaberType.SaberA : SaberType.SaberB,
+                    _container.TryResolve<ColorManager>(), _bottomLocal, _topLocal);
+#endif
             }
             catch (Exception ex)
             {
@@ -160,10 +166,18 @@ namespace XC.Multiplayer.Game.V1_40_8
             private readonly SaberMovementData _movement = new SaberMovementData();
             private readonly Vector3 _bottomLocal;
             private readonly Vector3 _topLocal;
+#if BS_1_44_1
+            private readonly TimeHelper? _timeHelper;
 
+            public RemoteSaber(Transform holder, SaberModelController model, SaberType type, ColorManager? colors, TimeHelper? timeHelper, Vector3 bottomLocal, Vector3 topLocal)
+            {
+                _holder = holder;
+                _timeHelper = timeHelper;
+#else
             public RemoteSaber(Transform holder, SaberModelController model, SaberType type, ColorManager? colors, Vector3 bottomLocal, Vector3 topLocal)
             {
                 _holder = holder;
+#endif
                 _bottomLocal = bottomLocal;
                 _topLocal = topLocal;
                 Update();
@@ -179,7 +193,12 @@ namespace XC.Multiplayer.Game.V1_40_8
             {
                 if (_holder != null)
                 {
+#if BS_1_44_1
+                    float now = _timeHelper != null ? _timeHelper.Time : Time.time;
+                    _movement.AddNewData(_holder.TransformPoint(_topLocal), _holder.TransformPoint(_bottomLocal), now);
+#else
                     _movement.AddNewData(_holder.TransformPoint(_topLocal), _holder.TransformPoint(_bottomLocal), TimeHelper.time);
+#endif
                 }
             }
 

@@ -169,7 +169,11 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         private void RefreshPlayerList(RoomModel room)
         {
+#if BS_1_44_1
+            var players = new List<IBeatSaberConnectedPlayer>();
+#else
             var players = new List<IConnectedPlayer>();
+#endif
             var data = new List<KeyValuePair<string, ILobbyPlayerData>>();
             var fallbackSongNames = new List<string?>(room.Players.Count);
             int index = 0;

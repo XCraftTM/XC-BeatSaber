@@ -8,10 +8,17 @@
   <PropertyGroup>
     <TargetFramework>net472</TargetFramework>
     <DebugType>portable</DebugType>
+    <!-- Target Beat Saber PC version (default: 1.40.8; pass -p:GameVersion=1.44.1 for 1.44.1). -->
+    <GameVersion Condition="'$(GameVersion)' == ''">1.40.8</GameVersion>
+    <DefineConstants Condition="'$(GameVersion)' == '1.44.1'">$(DefineConstants);BS_1_44_1</DefineConstants>
+    <DefineConstants Condition="'$(GameVersion)' != '1.44.1'">$(DefineConstants);BS_1_40_8</DefineConstants>
     <!-- Copy the built plugin into <BeatSaberDir>/Plugins after each build. -->
     <CopyToPlugins Condition="'$(CopyToPlugins)' == ''">true</CopyToPlugins>
     <!-- Game assemblies are not strong-name consistent with the reference assemblies. -->
     <NoWarn>$(NoWarn);MSB3277;MSB3243</NoWarn>
+    <!-- Unity 6 / BSML 1.14 deprecated FindObjectOfType, TMP enableWordWrapping, and BeatSaberUI.CreateText
+         while keeping them functional; suppress CS0618 on 1.44.1 so shared code stays compatible with 1.40.8. -->
+    <NoWarn Condition="'$(GameVersion)' == '1.44.1'">$(NoWarn);CS0618</NoWarn>
     <!--
       The SDK imports *.csproj.user late. Paths derived from BeatSaberDir are
       therefore defined in Client.Build.targets, which runs after that import.

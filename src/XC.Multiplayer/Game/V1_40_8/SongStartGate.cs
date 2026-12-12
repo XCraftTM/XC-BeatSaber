@@ -41,7 +41,11 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         public bool IsHolding => _controller != null && !_releasing;
 
+#if BS_1_44_1
+        public bool IsPlaying => _releasing && _audio != null && _audio.state == IAudioTimeSource.State.Playing;
+#else
         public bool IsPlaying => _releasing && _audio != null && _audio.state == AudioTimeSyncController.State.Playing;
+#endif
 
         public bool IsSceneInTransition => _gameScenesManager != null && _gameScenesManager.isInTransition;
 
@@ -107,7 +111,11 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         public float? DriftSec(float roundSec)
         {
+#if BS_1_44_1
+            if (!_releasing || _audio == null || _audio.state != IAudioTimeSource.State.Playing)
+#else
             if (!_releasing || _audio == null || _audio.state != AudioTimeSyncController.State.Playing)
+#endif
             {
                 return null;
             }

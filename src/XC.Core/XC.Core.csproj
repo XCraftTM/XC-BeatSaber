@@ -30,6 +30,8 @@
   <ItemGroup>
     <!-- Game -->
     <Reference Include="Main" HintPath="$(BeatSaberManaged)/Main.dll" Private="false" />
+    <Reference Include="PlatformUserModel" HintPath="$(BeatSaberManaged)/PlatformUserModel.dll" Private="false" Condition="'$(GameVersion)' != '1.44.1'" />
+    <Reference Include="OculusStudios.Platform.Core" HintPath="$(BeatSaberManaged)/OculusStudios.Platform.Core.dll" Private="false" Condition="'$(GameVersion)' == '1.44.1'" />
     <Reference Include="HMUI" HintPath="$(BeatSaberManaged)/HMUI.dll" Private="false" />
     <Reference Include="HMLib" HintPath="$(BeatSaberManaged)/HMLib.dll" Private="false" />
     <Reference Include="BeatSaber.ViewSystem" HintPath="$(BeatSaberManaged)/BeatSaber.ViewSystem.dll" Private="false" />

@@ -17,6 +17,24 @@ namespace XC.Voice.Audio
         private const int VadHoldFrames = 13; // ~260 ms hold so word endings are not clipped
         private const int MaxFramesPerTick = 8;
 
+        // Unity 6 (Beat Saber 1.44.1) added an AudioClip.GetData(Span<float>, int) overload referencing
+        // netstandard 2.1's Span<T>. Bind the classic (float[], int) overload once so net472 builds cleanly
+        // against both Unity 2022.3 (1.40.8) and Unity 6 (1.44.1) with zero per-frame reflection overhead.
+        private static readonly Func<AudioClip, float[], int, bool> GetAudioClipData = CreateGetDataDelegate();
+
+        private static Func<AudioClip, float[], int, bool> CreateGetDataDelegate()
+        {
+            var method = typeof(AudioClip).GetMethod(
+                "GetData",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
+                null,
+                new[] { typeof(float[]), typeof(int) },
+                null) ?? throw new MissingMethodException(nameof(AudioClip), "GetData(float[], int)");
+            return (Func<AudioClip, float[], int, bool>)Delegate.CreateDelegate(
+                typeof(Func<AudioClip, float[], int, bool>),
+                method);
+        }
+
         private readonly List<float> _accumulator = new List<float>(VoiceAudioFormat.FrameSamples * 4);
         private readonly float[] _frameOut = new float[VoiceAudioFormat.FrameSamples];
         private float[] _rawScratch = Array.Empty<float>();
@@ -171,14 +189,14 @@ namespace XC.Voice.Audio
             int firstChunk = Math.Min(available, totalSamples - _lastSamplePos);
             if (firstChunk > 0)
             {
-                clip.GetData(_rawScratch, _lastSamplePos);
+                GetAudioClipData(clip, _rawScratch, _lastSamplePos);
                 AppendMonoResampled(_rawScratch, firstChunk, channels, clip.frequency);
             }
 
             int remaining = available - firstChunk;
             if (remaining > 0)
             {
-                clip.GetData(_rawScratch, 0);
+                GetAudioClipData(clip, _rawScratch, 0);
                 AppendMonoResampled(_rawScratch, remaining, channels, clip.frequency);
             }
 

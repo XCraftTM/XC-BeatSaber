@@ -41,6 +41,7 @@ namespace XC.Core
                 container.BindInstance(store).AsSingle();
                 container.BindInstance(registry).AsSingle();
                 container.Bind<Api.IXcRoomContext>().To<RoomContext>().AsSingle();
+                container.Bind<Api.IXcPlatformUserProvider>().To<Game.GamePlatformUserProvider>().AsSingle();
                 registry.BindModuleStates(container);
                 registry.RunInstallers(InstallLocation.App, container);
             });

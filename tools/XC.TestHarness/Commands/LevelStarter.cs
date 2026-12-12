@@ -45,6 +45,24 @@ namespace XC.TestHarness.Commands
             bool noFail = command.Args.Value<bool?>("noFail") ?? true;
 
             _host.LastLevelResult = null;
+#if BS_1_44_1
+            menu.Resolve<MenuTransitionsHelper>().StartStandardLevel(
+                "Solo", key, level,
+                playerData.overrideEnvironmentSettings,
+                playerData.colorSchemesSettings.GetOverrideColorScheme(),
+                playerData.colorSchemesSettings.ShouldOverrideLightshowColors(),
+                new GameplayModifiers().CopyWith(noFailOn0Energy: noFail),
+                playerData.playerSpecificSettings,
+                practice,
+                menu.Resolve<EnvironmentsListModel>(),
+                new GameplayAdditionalInformation("Menu", false, false, PlaymodeOptions.Default, null),
+                null,
+                null,
+                OnLevelFinished,
+                null,
+                null,
+                null);
+#else
             menu.Resolve<MenuTransitionsHelper>().StartStandardLevel(
                 "Solo", key, level,
                 playerData.overrideEnvironmentSettings,
@@ -63,6 +81,7 @@ namespace XC.TestHarness.Commands
                 OnLevelFinished,
                 null,
                 null);
+#endif
             return new JObject { ["starting"] = levelId, ["difficulty"] = difficulty.ToString() };
         }
 

@@ -27,7 +27,10 @@
     <Reference Include="BeatmapCore" HintPath="$(BeatSaberManaged)/BeatmapCore.dll" Private="false" />
     <Reference Include="Colors" HintPath="$(BeatSaberManaged)/Colors.dll" Private="false" />
     <Reference Include="AdditionalContentModel.Interfaces" HintPath="$(BeatSaberManaged)/AdditionalContentModel.Interfaces.dll" Private="false" />
-    <Reference Include="PlatformUserModel" HintPath="$(BeatSaberManaged)/PlatformUserModel.dll" Private="false" />
+    <Reference Include="PlatformUserModel" HintPath="$(BeatSaberManaged)/PlatformUserModel.dll" Private="false" Condition="'$(GameVersion)' != '1.44.1'" />
+    <Reference Include="BeatSaber.Multiplayer.Core" HintPath="$(BeatSaberManaged)/BeatSaber.Multiplayer.Core.dll" Private="false" Condition="'$(GameVersion)' == '1.44.1'" />
+    <Reference Include="BeatSaber.Destinations" HintPath="$(BeatSaberManaged)/BeatSaber.Destinations.dll" Private="false" Condition="'$(GameVersion)' == '1.44.1'" />
+    <Reference Include="OculusStudios.Platform.Core" HintPath="$(BeatSaberManaged)/OculusStudios.Platform.Core.dll" Private="false" Condition="'$(GameVersion)' == '1.44.1'" />
     <Reference Include="BGLib.AppFlow" HintPath="$(BeatSaberManaged)/BGLib.AppFlow.dll" Private="false" />
     <Reference Include="BGLib.UnityExtension" HintPath="$(BeatSaberManaged)/BGLib.UnityExtension.dll" Private="false" />
     <Reference Include="HMUI" HintPath="$(BeatSaberManaged)/HMUI.dll" Private="false" />

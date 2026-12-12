@@ -40,7 +40,8 @@ namespace XC.Multiplayer.Game.V1_40_8
         private static readonly MethodInfo? CreateLaserPointersMethod =
             typeof(VRPointer).GetMethod("CreateLaserPointers", BindingFlags.Instance | BindingFlags.NonPublic);
         private static readonly MethodInfo? EnabledLastSelectedPointerMethod =
-            typeof(VRPointer).GetMethod("EnabledLastSelectedPointer", BindingFlags.Instance | BindingFlags.NonPublic);
+            typeof(VRPointer).GetMethod("ShowLastSelectedPointer", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? typeof(VRPointer).GetMethod("EnabledLastSelectedPointer", BindingFlags.Instance | BindingFlags.NonPublic);
         private static readonly MethodInfo? HideLaserPointersAndCursorsMethod =
             typeof(VRPointer).GetMethod("HideLaserPointersAndCursors", BindingFlags.Instance | BindingFlags.NonPublic);
 
@@ -245,7 +246,7 @@ namespace XC.Multiplayer.Game.V1_40_8
                         return;
                     }
 
-                    _vrPointer = _vrInputModule.vrPointer ?? _vrInputModule.GetComponent<VRPointer>();
+                    _vrPointer = FieldAccessor<VRInputModule, VRPointer>.Get(_vrInputModule, "_vrPointer") ?? _vrInputModule.GetComponent<VRPointer>();
                     _eventSystem = _vrInputModule.GetComponent<EventSystem>();
                     if (_eventSystem == null && EventSystem.current != null
                         && EventSystem.current.gameObject.scene == _vrInputModule.gameObject.scene)
@@ -476,7 +477,7 @@ namespace XC.Multiplayer.Game.V1_40_8
                     continue;
                 }
 
-                if (candidate.vrPointer == null && candidate.GetComponent<VRPointer>() == null)
+                if (FieldAccessor<VRInputModule, VRPointer>.Get(candidate, "_vrPointer") == null && candidate.GetComponent<VRPointer>() == null)
                 {
                     continue;
                 }

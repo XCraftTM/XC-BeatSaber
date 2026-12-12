@@ -77,8 +77,11 @@ namespace XC.Multiplayer.Lobby
                 _awaitingEcho = false;
             }
 
-            // Trigger download when the host starts (WaitingForMaps) if this client needs the map and meets mod requirements.
-            bool shouldDownloadNow = room.StartStage == StartStage.WaitingForMaps;
+            // Trigger download when the host starts (WaitingForMaps) or when joining a round already
+            // loading/playing so late-joiners can Jump In or Watch a custom map without hitting "not installed".
+            bool shouldDownloadNow = room.StartStage == StartStage.WaitingForMaps
+                || room.Phase == RoomPhase.Loading
+                || room.Phase == RoomPhase.Playing;
             if (key == _reportedKey && (!serverForgot || _awaitingEcho))
             {
                 if (shouldDownloadNow && !_downloadStarted && localAvailability == MapAvailability.NeedsDownload && selection.Level.CustomLevelHash is string hash)

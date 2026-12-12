@@ -2,8 +2,8 @@
 
 | Game Version | Platform | Status | Mod Stack | Adapter |
 |---|---|---|---|---|
-| **1.40.8** | PC (Steam/Oculus) | 🟢 active (fpfc tested, VR pending) | BSIPA 4.3.6 · SiraUtil 3.2.1 · BSML 1.12.5 · SongCore 3.15.3 · System.IO.Compression 4.6.57 | `src/XC.Multiplayer/Game/V1_40_8` |
-| **1.44.1** | PC | 📋 planned (Phase 13) | check BeatMods | `src/XC.Multiplayer/Game/V1_44_1` (planned) |
+| **1.40.8** | PC (Steam/Oculus) | 🟢 active (fpfc tested, VR tested) | BSIPA 4.3.6 · SiraUtil 3.2.1 · BSML 1.12.5 · SongCore 3.15.3 · System.IO.Compression 4.6.57 | `src/XC.Multiplayer/Game/V1_40_8` (`-p:GameVersion=1.40.8`) |
+| **1.44.1** | PC (Steam/Oculus, Unity 6 `6000.0.40f1`) | 🟢 active (fpfc tested: 13/13 core scenarios, 411/411 steps) | BSIPA 4.3.7 · SiraUtil 3.3.1 · BSML 1.14.1 · SongCore 3.16.0 · System.IO.Compression 4.6.57 | Multi-version MSBuild (`-p:GameVersion=1.44.1`, `BS_1_44_1`) |
 | **1.40.8** | Meta Quest | 🟢 active (full PC parity, `.qmod` packaged) | Scotland2 · beatsaber-hook 6.4.2 · custom-types 0.18.4 · bsml 0.4.55 · songcore 1.1.26 · web-utils 0.6.10 · zip 1.7.4 (bundled) · Opus 1.5.2 · AAudio API 29 | `quest/xc-core`, `quest/xc-voice`, `quest/xc-multiplayer` |
 | **1.45.3** | Meta Quest | 📋 planned (Phase 14, latest moddable version) | Scotland2 (1.45.3) | `quest/.../game/v1_45_3` (planned) |
 
@@ -17,6 +17,18 @@ Download URL pattern: `https://beatmods.com/cdn/mod/<zipHash>.zip`
 | SiraUtil 3.2.1 | https://beatmods.com/cdn/mod/5b90d82d3a9c095747c0ec8cde199d4c.zip |
 | BSML 1.12.5 | https://beatmods.com/cdn/mod/ce406862c55fdc1b572f99f8e4dbd1eb.zip |
 | SongCore 3.15.3 | https://beatmods.com/cdn/mod/146b940124681179768738b8ab336103.zip |
+
+Verified on 2026-12-12 for **Beat Saber 1.44.1** (Unity `6000.0.40f1`, Steam Manifest `7621452421350879947`):
+`https://beatmods.com/api/mods?gameName=BeatSaber&gameVersion=1.44.1&status=verified&platform=steampc`
+
+| Mod | Download |
+|---|---|
+| BSIPA 4.3.7 | https://beatmods.com/cdn/mod/947774ef1010ff809ae05e345e269a90.zip |
+| SiraUtil 3.3.1 | https://beatmods.com/cdn/mod/ae14f7d3192a919d5d996c802fbde037.zip |
+| BSML 1.14.1 | https://beatmods.com/cdn/mod/46149d03f8549e07f2c88fefde4337b2.zip |
+| SongCore 3.16.0 | https://beatmods.com/cdn/mod/0af9c0a03074c17ca15c1b667a0e30c8.zip |
+| System.IO.Compression 4.6.57 | https://beatmods.com/cdn/mod/a4e9e26f61967e56168e08eecb01ab88.zip |
+| System.IO.Compression.FileSystem 4.7.3056 | https://beatmods.com/cdn/mod/e19f6fd395d54de7bfcbbbe3084dea28.zip |
 
 ## Compatibility (automatically tested, homelab, fpfc)
 All 18 harness scenarios pass with these additional mods installed (2026-11-25):
@@ -39,7 +51,8 @@ Not tested: Camera2, Custom Avatars, saber mods (should automatically apply to o
 
 ## Game Download (Steam, local only, never in repo)
 - App `620980`, Depot `620981`, Manifest for 1.40.8: **`8437413909225671968`**
-  (Source: BSManager `assets/jsons/bs-versions.json`; not cross-checked against SteamDB).
+- App `620980`, Depot `620981`, Manifest for 1.44.1: **`7621452421350879947`**
+  (Source: BSManager `assets/jsons/bs-versions.json`; verified via Steam DepotDownloader).
 - DepotDownloader 3.4.0:
   ```bash
   ./DepotDownloader -app 620980 -depot 620981 -manifest 8437413909225671968 -qr -os windows -dir BeatSaber-1.40.8

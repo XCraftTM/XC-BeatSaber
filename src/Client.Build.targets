@@ -18,6 +18,31 @@
            Text="BeatSaberDir is not set or wrong ('$(BeatSaberDir)'). Create $(MSBuildProjectName).csproj.user (see AGENTS.md 4.1) or set XC_BEATSABER_DIR." />
   </Target>
 
+  <!--
+    When building for a non-default GameVersion (e.g. -p:GameVersion=1.44.1), rewrite the
+    embedded BSIPA manifest.json in IntermediateOutputPath so gameVersion and BeatMods
+    dependency ranges match the target game without duplicating manifest files in Git.
+  -->
+  <Target Name="XcPrepareVersionedManifest"
+          BeforeTargets="AssignTargetPaths"
+          Condition="'$(GameVersion)' == '1.44.1' And Exists('$(MSBuildProjectDirectory)/manifest.json')">
+    <PropertyGroup>
+      <_XcRawManifest>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/manifest.json'))</_XcRawManifest>
+      <_XcManifest>$(_XcRawManifest.Replace('"gameVersion": "1.40.8"', '"gameVersion": "1.44.1"'))</_XcManifest>
+      <_XcManifest>$(_XcManifest.Replace('"BSIPA": "^4.3.6"', '"BSIPA": "^4.3.7"'))</_XcManifest>
+      <_XcManifest>$(_XcManifest.Replace('"SiraUtil": "^3.2.1"', '"SiraUtil": "^3.3.1"'))</_XcManifest>
+      <_XcManifest>$(_XcManifest.Replace('"BeatSaberMarkupLanguage": "^1.12.5"', '"BeatSaberMarkupLanguage": "^1.14.1"'))</_XcManifest>
+      <_XcManifest>$(_XcManifest.Replace('"SongCore": "^3.15.3"', '"SongCore": "^3.16.0"'))</_XcManifest>
+      <_XcVersionedManifestPath>$(IntermediateOutputPath)manifest.$(GameVersion).json</_XcVersionedManifestPath>
+    </PropertyGroup>
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <WriteLinesToFile File="$(_XcVersionedManifestPath)" Lines="$(_XcManifest)" Overwrite="true" Encoding="UTF-8" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <EmbeddedResource Remove="manifest.json" />
+      <EmbeddedResource Include="$(_XcVersionedManifestPath)" LogicalName="$(RootNamespace).manifest.json" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="XcCopyToPlugins" AfterTargets="Build" Condition="'$(CopyToPlugins)' == 'true' And Exists('$(BeatSaberDir)/Plugins')">
     <ItemGroup Condition="'$(MSBuildProjectName)' == 'XC.Core'">
       <!-- Only XC.Core ships the shared libraries (XC.Protocol to Libs/, native xc_enet.dll to Libs/Native/). -->

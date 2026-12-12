@@ -3,7 +3,8 @@
 Plugins/XC.Voice.dll, Libs/XC.Protocol.dll, Libs/Native/xc_enet.dll, Libs/Concentus.dll
 (plus net472 System.* shims) and an install note. Never includes the test harness or the sample module.
 
-Usage: python3 tools/scripts/package_release.py [--out /home/CodeProjects/dist]
+Usage:
+  python3 tools/scripts/package_release.py [--game-version 1.40.8|1.44.1] [--bs-dir <path>] [--out /home/CodeProjects/dist]
 Needs BeatSaberDir (see AGENTS.md 4.1) for compiling against the game.
 """
 import argparse
@@ -27,9 +28,18 @@ NATIVE_LIBS = [
     ("XC.Core", "xc_enet"),
 ]
 
-INSTALL_NOTE = """XC for Beat Saber 1.40.8 - Installation
+REQUIREMENTS = {
+    "1.40.8": "BSIPA 4.3.6, SiraUtil 3.2.1, BSML 1.12.5, SongCore 3.15.3",
+    "1.44.1": "BSIPA 4.3.7, SiraUtil 3.3.1, BSML 1.14.1, SongCore 3.16.0",
+}
+
+DEFAULT_BS_DIRS = {
+    "1.44.1": "/home/CodeProjects/BeatSaber-1.44.1",
+}
+
+INSTALL_NOTE = """XC for Beat Saber {game_version} - Installation
 ========================================
-Requirements (BeatMods / BSManager): BSIPA 4.3.6, SiraUtil 3.2.1, BSML 1.12.5, SongCore 3.15.3.
+Requirements (BeatMods / BSManager): {requirements}.
 
 1. Extract the contents of this archive into your Beat Saber folder
    (Plugins/ and Libs/ go next to "Beat Saber.exe").
@@ -44,13 +54,21 @@ Version: {version}
 """
 
 
-def build(project):
+def build(project, game_version, bs_dir):
     path = os.path.join(REPO, "src", project, f"{project}.csproj")
-    result = subprocess.run(["dotnet", "build", path, "-c", "Release", "-p:CopyToPlugins=false", "-v", "q"],
-                            capture_output=True, text=True)
+    cmd = [
+        "dotnet", "build", path, "-c", "Release",
+        f"-p:GameVersion={game_version}",
+        "-p:CopyToPlugins=false",
+        "--no-incremental",
+        "-v", "q",
+    ]
+    if bs_dir:
+        cmd.append(f"-p:BeatSaberDir={bs_dir}")
+    result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         combined = (result.stdout + "\n" + result.stderr).strip()
-        sys.exit(f"Build of {project} failed:\n{combined[-3000:]}")
+        sys.exit(f"Build of {project} ({game_version}) failed:\n{combined[-3000:]}")
 
 
 def output(project, name):
@@ -60,17 +78,23 @@ def output(project, name):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default="/home/CodeProjects/dist")
+    parser.add_argument("--game-version", default="1.40.8", choices=sorted(REQUIREMENTS.keys()))
+    parser.add_argument("--bs-dir", default=None)
     args = parser.parse_args()
 
+    bs_dir = args.bs_dir or DEFAULT_BS_DIRS.get(args.game_version)
+    if bs_dir and not os.path.isdir(bs_dir):
+        bs_dir = None
+
     for project in PLUGINS:
-        build(project)
+        build(project, args.game_version, bs_dir)
     tree = ET.parse(os.path.join(REPO, "Directory.Build.props"))
     version_elem = tree.find(".//XcVersion")
     if version_elem is None or not version_elem.text:
         sys.exit("Could not read <XcVersion> from Directory.Build.props")
     version = version_elem.text.strip()
     os.makedirs(args.out, exist_ok=True)
-    zip_path = os.path.join(args.out, f"XC-{version}-BeatSaber-1.40.8.zip")
+    zip_path = os.path.join(args.out, f"XC-{version}-BeatSaber-{args.game_version}.zip")
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
         for project in PLUGINS:
             z.write(output(project, project), f"Plugins/{project}.dll")
@@ -78,7 +102,14 @@ def main():
             z.write(output(project, lib), f"Libs/{lib}.dll")
         for project, lib in NATIVE_LIBS:
             z.write(output(project, lib), f"Libs/Native/{lib}.dll")
-        z.writestr("XC-INSTALL.txt", INSTALL_NOTE.format(version=version))
+        z.writestr(
+            "XC-INSTALL.txt",
+            INSTALL_NOTE.format(
+                version=version,
+                game_version=args.game_version,
+                requirements=REQUIREMENTS[args.game_version],
+            ),
+        )
     print(zip_path)
     with zipfile.ZipFile(zip_path) as z:
         for info in z.infolist():

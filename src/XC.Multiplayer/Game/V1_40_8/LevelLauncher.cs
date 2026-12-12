@@ -60,6 +60,24 @@ namespace XC.Multiplayer.Game.V1_40_8
                 };
             }
 
+#if BS_1_44_1
+            _transitions.StartStandardLevel(
+                GameMode, key, level,
+                playerData.overrideEnvironmentSettings,
+                playerData.colorSchemesSettings.GetOverrideColorScheme(),
+                playerData.colorSchemesSettings.ShouldOverrideLightshowColors(),
+                modifiers,
+                playerData.playerSpecificSettings,
+                practice,
+                _environments,
+                new GameplayAdditionalInformation(BackButtonText, false, false, PlaymodeOptions.Default, null),
+                null,
+                null,
+                (_, results) => finished(ToOutcome(results)),
+                null,
+                null,
+                null);
+#else
             _transitions.StartStandardLevel(
                 GameMode, key, level,
                 playerData.overrideEnvironmentSettings,
@@ -78,6 +96,7 @@ namespace XC.Multiplayer.Game.V1_40_8
                 (_, results) => finished(ToOutcome(results)),
                 null,
                 null);
+#endif
             return true;
         }
 

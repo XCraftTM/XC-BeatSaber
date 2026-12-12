@@ -36,7 +36,7 @@ namespace XC.Voice.Session
         private readonly JsonConfigStore _configStore;
         private readonly VoiceServerApi _api;
         private readonly IXcRoomContext? _roomContext;
-        private readonly IPlatformUserModel? _platformUser;
+        private readonly IXcPlatformUserProvider? _platformUser;
         private readonly VoiceMainThreadQueue _mainThread = new VoiceMainThreadQueue();
         private readonly MicrophoneCapture _mic = new MicrophoneCapture();
         private readonly VoiceSpeakerBank _speakers = new VoiceSpeakerBank();
@@ -67,7 +67,7 @@ namespace XC.Voice.Session
             JsonConfigStore configStore,
             VoiceServerApi api,
             [InjectOptional] IXcRoomContext? roomContext,
-            [InjectOptional] IPlatformUserModel? platformUser)
+            [InjectOptional] IXcPlatformUserProvider? platformUser)
             : base(state)
         {
             _log = log;
@@ -259,22 +259,16 @@ namespace XC.Voice.Session
             {
                 try
                 {
-                    UserInfo? info = await _platformUser.GetUserInfo(CancellationToken.None).ConfigureAwait(false);
+                    XcPlatformUser? info = await _platformUser.GetUserAsync(CancellationToken.None).ConfigureAwait(false);
                     if (info != null)
                     {
-                        Platform platform = info.platform switch
-                        {
-                            UserInfo.Platform.Steam => Platform.Steam,
-                            UserInfo.Platform.Oculus => Platform.Oculus,
-                            _ => Platform.Unknown,
-                        };
                         _mainThread.Post(() =>
                         {
-                            _userId = info.platformUserId ?? string.Empty;
-                            _displayName = string.IsNullOrWhiteSpace(info.userName)
+                            _userId = info.UserId;
+                            _displayName = string.IsNullOrWhiteSpace(info.DisplayName)
                                 ? FallbackPlayerName
-                                : Truncate(info.userName.Trim(), ProtocolInfo.MaxPlayerNameLength);
-                            _platform = platform;
+                                : Truncate(info.DisplayName.Trim(), ProtocolInfo.MaxPlayerNameLength);
+                            _platform = info.Platform;
                         });
                     }
                 }

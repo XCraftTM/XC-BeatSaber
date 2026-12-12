@@ -6,7 +6,11 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
     /// player list (GameServerPlayersTableView) can show it.
     /// </summary>
     /// <remarks>Verified: 1.40.8 (IConnectedPlayer in BGNetCore.dll).</remarks>
+#if BS_1_44_1
+    internal sealed class XcConnectedPlayer : IBeatSaberConnectedPlayer
+#else
     internal sealed class XcConnectedPlayer : IConnectedPlayer
+#endif
     {
         public XcConnectedPlayer(int playerId, string name, bool isMe, bool isHost, int sortIndex)
         {
@@ -38,6 +42,10 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         public int sortIndex { get; }
 
         public bool isKicked => false;
+
+#if BS_1_44_1
+        public string compatibilityVersion => string.Empty;
+#endif
 
         public MultiplayerAvatarsData multiplayerAvatarsData => default;
 

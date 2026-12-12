@@ -161,3 +161,17 @@ How the game itself calls it (`SinglePlayerLevelSelectionFlowCoordinator`): `gam
 | `SiraUtil.Affinity`: `IAffinity`, `AffinityPatch(Type, string?, …)`, `AffinityPrefix`/`AffinityPostfix`. Bind patch class as `IAffinity` (`BindInterfacesTo<T>()`) | SiraUtil | `SongStartPatch`, `OnlineButtonPatch`, `ServerPlayerListPatch`, `PausePatch` | 3.2.1 |
 | `SiraUtil.Logging.SiraLog`: `Info/Warn/Error/Debug(object)` | SiraUtil | `XC.Multiplayer`, `XC.Sample` | 3.2.1 |
 | `Zenject.InstallerBase.InstallBindings()`, `DiContainer.Instantiate(Type)` | Zenject | `ModuleRegistry.RunInstaller` | 1.40.8 |
+
+## Beat Saber 1.44.1 (Unity 6 `6000.0.40f1`) Verified Deltas
+Verified on 2026-12-12 against **Beat Saber 1.44.1_20239** with BSIPA 4.3.7, SiraUtil 3.3.1, BSML 1.14.1, and SongCore 3.16.0 (`-p:GameVersion=1.44.1`, conditional symbol `BS_1_44_1`). All 7 Affinity/Harmony patches, all ~45 `FieldAccessor` targets, and all 3 Addressables keys (`MultiplayerIntroCountdown.prefab`, `MultiplayerLobbyGong.wav`, `MultiplayerGameplay`) are unchanged from `1.40.8`.
+
+| Area | 1.40.8 | 1.44.1 (`BS_1_44_1`) | Handling in XC |
+|---|---|---|---|
+| Platform identity | `IPlatformUserModel` (`PlatformUserModel.dll`) | `OculusStudios.Platform.Core.IPlatform` (`user.userId`, `user.displayName`, `vendor`) in `OculusStudios.Platform.Core.dll` | Shared `IXcPlatformUserProvider` / `GamePlatformUserProvider` in `XC.Core` |
+| Level start | `MenuTransitionsHelper.StartStandardLevel(...)` (20 args with `RecordingToolManager.SetupData?`) | 17 args taking `GameplayAdditionalInformation` (`BeatSaber.Destinations.dll`) | `#if BS_1_44_1` in `LevelLauncher` & `LevelStarter` |
+| Multiplayer player interfaces | `IConnectedPlayer` (`BGNetCore.dll`), `GameServerPlayersTableView.SetData(List<IConnectedPlayer>, ...)` | `IBeatSaberConnectedPlayer : IConnectedPlayer` (`BeatSaber.Multiplayer.Core.dll`) with `compatibilityVersion`, `SetData(List<IBeatSaberConnectedPlayer>, ...)` | `#if BS_1_44_1` in `XcConnectedPlayer`, `XcBrowserEntry`, `LobbyPresenter` |
+| Packet name clash | — | Global `KickPlayerPacket` in `BeatSaber.Multiplayer.Core.dll` | Fully qualified `XC.Protocol.Packets.Lobby.KickPlayerPacket` |
+| Audio state enum | `AudioTimeSyncController.State` | `IAudioTimeSource.State` | `#if BS_1_44_1` in `SongStartGate` |
+| Frame time helper | Static `TimeHelper.time` | Instance property `TimeHelper.Time` (DI-injectable) | Resolve `TimeHelper` from `DiContainer` in `SaberModels` |
+| Spectator VR pointer | `VRPointer.EnabledLastSelectedPointer`, `VRInputModule.vrPointer` | `VRPointer.ShowLastSelectedPointer`, private `_vrPointer` | Reflection fallback + `FieldAccessor<VRInputModule, VRPointer>("_vrPointer")` in `SpectatorView` |
+| Unity 6 `AudioClip.GetData` | `AudioClip.GetData(float[], int)` | Adds `GetData(Span<float>, int)` overload (references `netstandard 2.1` `Span<T>`) | Cached `Delegate.CreateDelegate` binding to `GetData(float[], int)` in `MicrophoneCapture` |

@@ -42,7 +42,11 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         public bool isMyPartyOwner => false;
 
+#if BS_1_44_1
+        public IBeatSaberConnectedPlayer connectedPlayer => null!;
+#else
         public IConnectedPlayer connectedPlayer => null!;
+#endif
 
         public GameplayServerConfiguration configuration { get; private set; }
 

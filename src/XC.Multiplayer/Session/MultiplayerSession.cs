@@ -255,7 +255,7 @@ namespace XC.Multiplayer.Session
         {
             if (Room?.IsHost == true)
             {
-                _connection?.Send(new KickPlayerPacket { PlayerId = playerId });
+                _connection?.Send(new XC.Protocol.Packets.Lobby.KickPlayerPacket { PlayerId = playerId });
             }
         }
 

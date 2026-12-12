@@ -42,5 +42,6 @@
     <Reference Include="SiraUtil" HintPath="$(BeatSaberDir)/Plugins/SiraUtil.dll" Private="false" />
     <Reference Include="BeatSaber.AvatarCore" HintPath="$(BeatSaberManaged)/BeatSaber.AvatarCore.dll" Private="false" />
     <Reference Include="BGNetCore" HintPath="$(BeatSaberManaged)/BGNetCore.dll" Private="false" />
+    <Reference Include="BeatSaber.Multiplayer.Core" HintPath="$(BeatSaberManaged)/BeatSaber.Multiplayer.Core.dll" Private="false" Condition="'$(GameVersion)' == '1.44.1'" />
   </ItemGroup>
 </Project>

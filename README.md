@@ -2,9 +2,9 @@
 
 Modular Beat Saber mod framework (**XC Core**) with custom multiplayer (**XC Multiplayer**), standalone voice chat (**XC Voice**), and its own dedicated ENet server (**XC Server**).
 
-**Target versions:** PC **1.40.8** (active) & **1.44.1** (planned) · Meta Quest **1.40.8** (active) & **1.45.3** (planned).
+**Target versions:** PC **1.40.8** (active) & **1.44.1** (active, Unity 6) · Meta Quest **1.40.8** (active) & **1.45.3** (planned).
 
-> **Status (`0.1.0`):** `XC.Core`, `XC.Multiplayer`, `XC.Voice`, and `XC.Server` are running on **PC 1.40.8** and **Meta Quest 1.40.8** (crossplay over unified **ENet** transport) — verified with automated unit/E2E tests and live in-game tests (`Lobby`, room codes, Server Browser, Quick Play, native song browser with global leaderboard, BeatSaver cover preview & deferred download on start, map sharing upload/download, synchronized starts with 3D `READY · SET · GO`, Force Start, Host `END ROUND`, Live Scores, `RingLayout` Lobby & Level Avatars, Live-Replay Spectating, Jump-In, Lobby Music, Room Rules, and Opus Voice Chat). Details: [`PLAN.md`](./PLAN.md), [`docs/test-harness.md`](./docs/test-harness.md).
+> **Status (`0.1.0`):** `XC.Core`, `XC.Multiplayer`, `XC.Voice`, and `XC.Server` are running on **PC 1.40.8**, **PC 1.44.1 (Unity 6)**, and **Meta Quest 1.40.8** (crossplay over unified **ENet** transport) — verified with automated unit/E2E tests and live in-game tests (`Lobby`, room codes, Server Browser, Quick Play, native song browser with global leaderboard, BeatSaver cover preview & deferred download on start/mid-round join, map sharing upload/download, synchronized starts with 3D `READY · SET · GO`, Force Start, Host `END ROUND`, Live Scores, `RingLayout` Lobby & Level Avatars, Live-Replay Spectating, Jump-In, Lobby Music, Room Rules, and Opus Voice Chat). Details: [`PLAN.md`](./PLAN.md), [`docs/test-harness.md`](./docs/test-harness.md).
 
 ## Quick Start (Without Game Files)
 
@@ -30,8 +30,9 @@ Paste [`deploy/stack.yml`](./deploy/stack.yml) into Portainer (or run `docker co
 ## Packaging Player Releases (PC ZIP & Quest `.qmod`)
 
 ```bash
-python3 tools/scripts/package_release.py    # -> ../dist/XC-<version>-BeatSaber-1.40.8.zip
-python3 tools/scripts/package_qmod.py       # -> ../dist/XC-<version>-Quest-1.40.8.qmod
+python3 tools/scripts/package_release.py --game-version 1.40.8                                   # -> ../dist/XC-<version>-BeatSaber-1.40.8.zip
+python3 tools/scripts/package_release.py --game-version 1.44.1 --bs-dir ../BeatSaber-1.44.1      # -> ../dist/XC-<version>-BeatSaber-1.44.1.zip
+python3 tools/scripts/package_qmod.py                                                            # -> ../dist/XC-<version>-Quest-1.40.8.qmod
 ```
 
 - **PC ZIP:** includes `Plugins/XC.Core.dll`, `Plugins/XC.Multiplayer.dll`, `Plugins/XC.Voice.dll`, `Libs/XC.Protocol.dll`, `Libs/Concentus.dll` (+ runtime deps), `Libs/Native/xc_enet.dll`, and `XC-INSTALL.txt`. Development-only plugins (`XC.TestHarness`, `XC.Sample`) are **never** packaged.
@@ -48,7 +49,7 @@ python3 tools/scripts/package_qmod.py       # -> ../dist/XC-<version>-Quest-1.40
 | [`docs/module-system.md`](./docs/module-system.md) | `XC.Core` module API, lifecycle, and isolation |
 | [`docs/protocol.md`](./docs/protocol.md) | Binary packets, flows, and REST endpoints |
 | [`docs/server-operations.md`](./docs/server-operations.md) | Running `XC.Server` (Portainer, GHCR, ports, reverse proxy) |
-| [`docs/game-hooks.md`](./docs/game-hooks.md) | Verified Beat Saber hooks and signatures (`1.40.8`) |
+| [`docs/game-hooks.md`](./docs/game-hooks.md) | Verified Beat Saber hooks and signatures (`1.40.8` & `1.44.1`) |
 | [`docs/version-matrix.md`](./docs/version-matrix.md) | Game versions vs. mod dependencies (PC & Quest) |
 | [`docs/features/voice-chat.md`](./docs/features/voice-chat.md) | Specification for the standalone voice chat module (`XC.Voice`) |
 | [`docs/quest-architecture.md`](./docs/quest-architecture.md) | Quest port (`1.40.8`, `1.45.3`), PC `1.44.1`, and ENet crossplay |

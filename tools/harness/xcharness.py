@@ -22,7 +22,7 @@ import uuid
 
 GAME_DIR = os.environ.get("XC_GAME_DIR", "/opt/sealskin/storage/admin/xcrafttm/Games/BeatSaber-1.40.8")
 CONTAINER_IMAGE = "ghcr.io/xcrafttm/sealskin-gaming:latest"
-RUN_SCRIPT = "/config/Games/run-beatsaber.sh"
+RUN_SCRIPT = os.environ.get("XC_RUN_SCRIPT", "/config/Games/run-beatsaber.sh")
 GAME_UID = 1000
 HARNESS_DIR = os.path.join(GAME_DIR, "UserData", "XC.TestHarness")
 LOG_FILE = os.path.join(GAME_DIR, "Logs", "_latest.log")
@@ -413,15 +413,21 @@ def make_shared_test_map(key, out_dir, requirements=None, tag="XC share test"):
     return h, zip_path
 
 
-def capture(spec, variables, timeout):
+def capture(spec, variables, timeout, log=None):
     """Waits until a visible text (or, with "source": "log", a game log line) matches
     spec['regex'] and stores group 1 as spec['var']."""
     regex = re.compile(spec["regex"])
     deadline = time.time() + timeout
     while time.time() < deadline:
         if spec.get("source") == "log":
-            with open(LOG_FILE, encoding="utf-8", errors="replace") as f:
-                matches = regex.findall(f.read())
+            if log is not None:
+                text = log.new_text()
+            elif os.path.exists(LOG_FILE):
+                with open(LOG_FILE, encoding="utf-8", errors="replace") as f:
+                    text = f.read()
+            else:
+                text = ""
+            matches = regex.findall(text)
             if matches:
                 variables[spec["var"]] = matches[-1]
                 return matches[-1]
@@ -442,7 +448,7 @@ def run_step(step, log, out_dir, variables=None, bots=None):
     variables = {} if variables is None else variables
     step = substitute(step, variables)
     if "capture" in step:
-        return capture(step["capture"], variables, step.get("timeout", DEFAULT_TIMEOUT_SEC))
+        return capture(step["capture"], variables, step.get("timeout", DEFAULT_TIMEOUT_SEC), log)
     if "spawn_bots" in step:
         spec = step["spawn_bots"]
         bots.spawn(spec.get("room"), spec.get("count", 1), spec.get("song_sec", 20), spec.get("name", "Bot"), spec.get("args"))
