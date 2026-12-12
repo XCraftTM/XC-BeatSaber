@@ -11,9 +11,11 @@
 #include <string_view>
 #include <vector>
 
+#include "GlobalNamespace/BeatmapBasicData.hpp"
 #include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
 #include "GlobalNamespace/BeatmapDifficulty.hpp"
 #include "GlobalNamespace/BeatmapDifficultyMask.hpp"
+#include "GlobalNamespace/BeatmapDifficultyMethods.hpp"
 #include "GlobalNamespace/BeatmapKey.hpp"
 #include "GlobalNamespace/BeatmapLevel.hpp"
 #include "GlobalNamespace/BeatmapLevelsModel.hpp"
@@ -42,16 +44,22 @@
 #include "GlobalNamespace/ServerPlayerListViewController.hpp"
 #include "GlobalNamespace/SongPackMask.hpp"
 #include "HMUI/CurvedTextMeshPro.hpp"
+#include "HMUI/HoverHint.hpp"
 #include "HMUI/ImageView.hpp"
 #include "HMUI/InputFieldView.hpp"
 #include "HMUI/Screen.hpp"
+#include "HMUI/ScrollView.hpp"
+#include "HMUI/SegmentedControl.hpp"
+#include "HMUI/SegmentedControlCell.hpp"
 #include "HMUI/TableView.hpp"
 #include "HMUI/TableViewSelectionType.hpp"
 #include "HMUI/TextSegmentedControl.hpp"
+#include "HMUI/TextSegmentedControlCell.hpp"
 #include "System/Action_1.hpp"
 #include "System/Action_2.hpp"
 #include "System/Collections/Generic/Dictionary_2.hpp"
 #include "System/Collections/Generic/List_1.hpp"
+#include "System/Collections/Generic/Queue_1.hpp"
 #include "System/Threading/CancellationTokenSource.hpp"
 #include "System/Threading/Tasks/Task_1.hpp"
 #include "TMPro/TMP_Text.hpp"
@@ -60,6 +68,7 @@
 #include "UnityEngine/Color.hpp"
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/Material.hpp"
+#include "UnityEngine/Object.hpp"
 #include "UnityEngine/Quaternion.hpp"
 #include "UnityEngine/Rect.hpp"
 #include "UnityEngine/RectOffset.hpp"
@@ -69,6 +78,7 @@
 #include "UnityEngine/UI/Image.hpp"
 #include "UnityEngine/UI/LayoutElement.hpp"
 #include "UnityEngine/UI/LayoutGroup.hpp"
+#include "UnityEngine/UI/RectMask2D.hpp"
 #include "UnityEngine/Vector2.hpp"
 #include "UnityEngine/Vector3.hpp"
 #include "beatsaber-hook/shared/utils/hooking.hpp"
@@ -77,11 +87,13 @@
 #include "bsml/shared/BSML/Components/ButtonIconImage.hpp"
 #include "bsml/shared/BSML/Components/ModalView.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
+#include "bsml/shared/Helpers/utilities.hpp"
 #include "custom-types/shared/delegate.hpp"
 #include "songcore/shared/SongCore.hpp"
 
 #include "quest/multiplayer_bridge.hpp"
 #include "quest/ui/bsml_helpers.hpp"
+#include "quest/ui/xc_views.hpp"
 
 namespace xc::quest::ui {
 namespace {
@@ -106,10 +118,11 @@ bool gTableEventsSubscribed = false;
 bool gNativePlayerListHooksInstalled = false;
 bool gNativePlayerListGuardActive = false;
 
-// --- Host Player Info Modal (Make Host / Kick / Ban / Close) ---
+// --- Host Player Info Modal (Make Host / Kick / Ban / Close — 1:1 PC PlayerInfoModalView.bsml) ---
 SafePtrUnity<BSML::ModalView> gHostPlayerModal;
 SafePtrUnity<TMPro::TextMeshProUGUI> gHostModalNameText;
-SafePtrUnity<TMPro::TextMeshProUGUI> gHostModalDetailsText;
+SafePtrUnity<TMPro::TextMeshProUGUI> gHostModalStatusText;
+SafePtrUnity<TMPro::TextMeshProUGUI> gHostModalSugText;
 int32_t gHostModalTargetId = 0;
 bool gHostModalVisible = false;
 
@@ -119,7 +132,7 @@ std::function<void(bool)> gOnSelectRightTab;
 std::function<void()> gOnCodeVisChanged;
 
 bool gXcActive = false;
-bool gCodeVisible = true;
+bool gCodeVisible = false;  // Streamer-safe default (hidden until user clicks Show Code, matching PC!)
 bool gRightIsLeaderboard = false;
 std::string gLastLobbySig;
 std::string gLastPlayerListSig;
@@ -232,12 +245,19 @@ bool gDiffPickerSyncing = false;
 bool gDiffPickerHasLastY = false;
 float gDiffPickerLastY = 0.0f;
 
-// --- Center floating PC SongCard ---
+// --- Center floating PC SongCard (exact 1:1 PC SongCardView.bsml with all 8 native icons) ---
 SafePtrUnity<UnityEngine::GameObject> gSongCardRoot;
 SafePtrUnity<HMUI::ImageView> gScCover;
 SafePtrUnity<TMPro::TextMeshProUGUI> gScTitle;
 SafePtrUnity<TMPro::TextMeshProUGUI> gScByline;
-SafePtrUnity<TMPro::TextMeshProUGUI> gScMeta;
+SafePtrUnity<TMPro::TextMeshProUGUI> gScStatLength;
+SafePtrUnity<TMPro::TextMeshProUGUI> gScStatBpm;
+SafePtrUnity<TMPro::TextMeshProUGUI> gScStatNps;
+SafePtrUnity<TMPro::TextMeshProUGUI> gScStatNjs;
+SafePtrUnity<TMPro::TextMeshProUGUI> gScStatOffset;
+SafePtrUnity<TMPro::TextMeshProUGUI> gScStatNotes;
+SafePtrUnity<TMPro::TextMeshProUGUI> gScStatWalls;
+SafePtrUnity<TMPro::TextMeshProUGUI> gScStatBombs;
 SafePtrUnity<TMPro::TextMeshProUGUI> gScDiff;
 std::string gScLoadedCoverId;
 
@@ -248,6 +268,8 @@ SafePtrUnity<TMPro::TextMeshProUGUI> gStatusBarText;
 SafePtrUnity<UnityEngine::GameObject> gRunningBtnsRow;
 SafePtrUnity<UnityEngine::UI::Button> gBtnJoinRound;
 SafePtrUnity<UnityEngine::UI::Button> gBtnWatchRound;
+bool gStatusBarHasLastY = false;
+float gStatusBarLastY = 0.0f;
 
 // --- Top TitleBar quick icon buttons (exact PC LobbyIconBarView.bsml!) ---
 SafePtrUnity<UnityEngine::GameObject> gTitleIconsRoot;
@@ -255,12 +277,13 @@ SafePtrUnity<UnityEngine::UI::Button> gBtnToggleCode;
 SafePtrUnity<UnityEngine::UI::Button> gBtnRerollCode;
 SafePtrUnity<UnityEngine::UI::Button> gBtnTogglePublic;
 SafePtrUnity<BSML::ButtonIconImage> gIconTogglePublic;
+SafePtrUnity<HMUI::HoverHint> gHintTogglePublic;
 int gLastPublicIconState = -1;
 
-// --- Right Screen bottom Lobby | Global tab bar ---
+// --- Right Screen bottom Lobby | Global tab bar (native HMUI::TextSegmentedControl, 1:1 PC LobbyRightTabBar.cs!) ---
 SafePtrUnity<UnityEngine::GameObject> gRightTabRoot;
-SafePtrUnity<UnityEngine::UI::Button> gRightTabLobbyBtn;
-SafePtrUnity<UnityEngine::UI::Button> gRightTabGlobalBtn;
+SafePtrUnity<HMUI::TextSegmentedControl> gRightTabSegs;
+bool gRightTabSyncing = false;
 
 // --- Formatting helpers ---
 const char* diffLabel(xc::protocol::Difficulty d) noexcept {
@@ -307,10 +330,99 @@ xc::protocol::SongPickMode parsePickModeLabel(const std::string& s) noexcept {
 }
 
 std::string formatDuration(float seconds) {
-    int total = std::max(0, static_cast<int>(std::round(seconds)));
+    if (!std::isfinite(seconds) || seconds < 0.0f) seconds = 0.0f;
+    int total = static_cast<int>(std::floor(seconds));
     std::ostringstream ss;
     ss << (total / 60) << ":" << std::setw(2) << std::setfill('0') << (total % 60);
     return ss.str();
+}
+
+std::string formatFixed2(float val) {
+    if (!std::isfinite(val)) return "–";
+    std::ostringstream ss;
+    ss << std::fixed << std::setprecision(2) << val;
+    return ss.str();
+}
+
+std::string formatDecimalTrim(float val, int maxDecimals) {
+    if (!std::isfinite(val)) return "–";
+    if (std::fabs(val) < 1e-4f) val = 0.0f;
+    std::ostringstream ss;
+    ss << std::fixed << std::setprecision(maxDecimals) << val;
+    std::string out = ss.str();
+    if (out.find('.') != std::string::npos) {
+        while (!out.empty() && out.back() == '0') out.pop_back();
+        if (!out.empty() && out.back() == '.') out.pop_back();
+    }
+    return out;
+}
+
+std::string toUpperAscii(std::string s) {
+    for (char& ch : s) {
+        ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    }
+    return s;
+}
+
+bool iequalsAscii(std::string_view a, std::string_view b) noexcept {
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(a[i])) !=
+            std::tolower(static_cast<unsigned char>(b[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string joinStringArray(ArrayW<StringW> arr) {
+    std::string out;
+    if (!arr) return out;
+    for (int i = 0; i < static_cast<int>(arr.size()); ++i) {
+        if (!arr[i]) continue;
+        std::string s = static_cast<std::string>(arr[i]);
+        if (s.empty()) continue;
+        if (!out.empty()) out += ", ";
+        out += s;
+    }
+    return out;
+}
+
+bool roomSettingsEqual(const xc::protocol::RoomSettings& a, const xc::protocol::RoomSettings& b) noexcept {
+    return a.maxPlayers == b.maxPlayers &&
+           a.resultsTimeoutSec == b.resultsTimeoutSec &&
+           a.allowScoreSubmission == b.allowScoreSubmission &&
+           a.isPublic == b.isPublic &&
+           a.layout == b.layout &&
+           a.countdownSec == b.countdownSec &&
+           a.skipResults == b.skipResults &&
+           a.songSelection == b.songSelection &&
+           a.perPlayerDifficulty == b.perPlayerDifficulty &&
+           a.perPlayerModifiers == b.perPlayerModifiers;
+}
+
+void ensureScrollRectMask(UnityEngine::Transform* scrollBox) noexcept {
+    try {
+        if (!scrollBox) return;
+        auto* sv = scrollBox->GetComponentInChildren<HMUI::ScrollView*>(true);
+        if (!sv) return;
+        if (auto* vp = safePtr(sv->_viewport)) {
+            if (!vp->GetComponent<UnityEngine::UI::RectMask2D*>()) {
+                vp->get_gameObject()->AddComponent<UnityEngine::UI::RectMask2D*>();
+            }
+        }
+    } catch (...) {
+    }
+}
+
+void addSettingHoverHint(UnityEngine::Component* widget, const char* text) noexcept {
+    try {
+        if (!widget || !text || !*text) return;
+        if (auto* go = safePtr(widget->get_gameObject())) {
+            BSML::Lite::AddHoverHint(go, text);
+        }
+    } catch (...) {
+    }
 }
 
 std::string formatModifiers(xc::protocol::ModifierFlags flags, xc::protocol::SongSpeed speed) {
@@ -347,6 +459,7 @@ void sendSettingChange(std::function<void(xc::protocol::RoomSettings&)> fn) noex
     if (!snap.inRoom || !snap.isHost()) return;
     auto s = snap.settings;
     fn(s);
+    if (roomSettingsEqual(s, snap.settings)) return;
     MultiplayerBridge::instance().updateRoomSettings(s);
 }
 
@@ -376,6 +489,10 @@ void loadSongCardCoverAsync(const std::string& levelId) noexcept {
     try {
         if (levelId.empty() || levelId == gScLoadedCoverId) return;
         gScLoadedCoverId = levelId;
+        if (gScCover.isAlive()) {
+            gScCover->set_sprite(nullptr);
+            gScCover->get_gameObject()->SetActive(false);
+        }
 
         auto* level = MultiplayerBridge::instance().findLevel(levelId);
         if (!level || !level->previewMediaData) return;
@@ -400,7 +517,13 @@ void loadSongCardCoverAsync(const std::string& levelId) noexcept {
                     auto* t = safeTask->ptr();
                     if (t->get_IsCompletedSuccessfully()) {
                         auto sprite = t->get_Result();
-                        if (sprite) gScCover->set_sprite(sprite.ptr());
+                        if (sprite) {
+                            gScCover->set_sprite(sprite.ptr());
+                            gScCover->get_gameObject()->SetActive(true);
+                        } else {
+                            gScCover->set_sprite(nullptr);
+                            gScCover->get_gameObject()->SetActive(false);
+                        }
                     }
                 } catch (...) {
                 }
@@ -424,37 +547,86 @@ constexpr std::string_view kLeftTabBsml = R"xml(
 </vertical>
 )xml";
 
+// Exact 1:1 port of PC PlayerInfoModalView.bsml (86x54, centered header + status, dark suggestion box, 3 action buttons + centered Close)
 constexpr std::string_view kHostPlayerModalBsml = R"xml(
-<vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.92'
-          pad-left='4' pad-right='4' pad-top='2.5' pad-bottom='2.5'
-          spacing='1.8' pref-width='80' pref-height='50'
-          child-control-height='true' child-expand-height='false' child-align='UpperCenter'>
-  <text tags='hm-name' text='Player' font-size='4.6' color='#00E5FF' align='Center' pref-width='72'
+<vertical tags='hm-root-bg' bg='round-rect-panel' background-color='#000000' background-alpha='0.92'
+          pad='4' spacing='2.4' pref-width='86' pref-height='54'
+          child-control-width='true' child-expand-width='true'
+          child-control-height='true' child-expand-height='false' child-align='MiddleCenter'>
+  <text tags='hm-name' text='Player' font-size='5.0' color='#FFFFFF' align='Center' pref-width='78'
         rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
-  <text tags='hm-details' text='' font-size='3.1' color='#E2ECF5' align='Left' pref-width='72' pref-height='23'
-        rich-text='true' word-wrapping='true' overflow-mode='Ellipsis' />
-  <horizontal spacing='2' child-expand-width='false' child-align='MiddleCenter' pref-height='8.5'>
-    <button tags='hm-btn-host' text='Make Host' pref-width='21' pref-height='8' font-size='3.0' />
-    <button tags='hm-btn-kick' text='Kick' pref-width='15' pref-height='8' font-size='3.0' />
-    <button tags='hm-btn-ban' text='Ban' pref-width='15' pref-height='8' font-size='3.0' />
-    <button tags='hm-btn-close' text='Close' pref-width='16' pref-height='8' font-size='3.0' />
+  <text tags='hm-status' text='' font-size='3.4' color='#CCCCCC' align='Center' pref-width='78'
+        rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
+  <vertical tags='hm-sug-box' bg='round-rect-panel' background-color='#000000' background-alpha='0.53'
+            pad-left='3' pad-right='3' pad-top='2' pad-bottom='2' pref-width='78'
+            child-control-height='true' child-expand-height='false' child-align='MiddleCenter'>
+    <text tags='hm-sug' text='' font-size='3.3' color='#E0F7FA' align='Center' pref-width='72'
+          rich-text='true' word-wrapping='true' overflow-mode='Ellipsis' />
+  </vertical>
+  <horizontal spacing='2.5' pad-top='2' child-control-width='true' child-expand-width='true'
+              child-control-height='true' child-expand-height='false' child-align='MiddleCenter' pref-height='9.5'>
+    <button tags='hm-btn-host' text='Make Host' pref-width='24' pref-height='9' font-size='3.5'
+            hover-hint='Transfer host rights to this player' />
+    <button tags='hm-btn-kick' text='Kick' pref-width='24' pref-height='9' font-size='3.5'
+            hover-hint='Remove this player from the lobby (they can rejoin)' />
+    <button tags='hm-btn-ban' text='Ban' font-color='#FF5A5A' pref-width='24' pref-height='9' font-size='3.5'
+            hover-hint='Permanently ban this player from this lobby' />
+  </horizontal>
+  <horizontal pad-top='1' child-control-width='false' child-expand-width='false' child-align='MiddleCenter' pref-height='8'>
+    <button tags='hm-btn-close' text='Close' pref-width='32' pref-height='7.5' font-size='3.3' />
   </horizontal>
 </vertical>
 )xml";
 
+// Exact 1:1 port of PC SongCardView.bsml (cover + title/subname + byline + all 8 Beat Saber stat icons + difficulty)
 constexpr std::string_view kFloatingSongCardBsml = R"xml(
-<vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.64'
-          pad-left='3.5' pad-right='3.5' pad-top='1.8' pad-bottom='1.2'
-          spacing='0.5' pref-width='92' child-control-height='true' child-expand-height='false'>
-  <horizontal spacing='2.8' child-expand-width='false' child-align='MiddleLeft' pref-height='14.5'>
-    <image tags='sc-cover' preserve-aspect='true' pref-width='14' pref-height='14' />
-    <vertical spacing='0.3' child-control-height='true' child-expand-height='false' pref-width='68'>
-      <text tags='sc-title' text='' font-size='4.1' align='Left' pref-width='68' word-wrapping='false' overflow-mode='Ellipsis' />
-      <text tags='sc-byline' text='' font-size='2.8' color='#CCCCCC' align='Left' pref-width='68' word-wrapping='false' overflow-mode='Ellipsis' />
-      <text tags='sc-meta' text='' font-size='2.6' color='#9AA5AD' align='Left' pref-width='68' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
+<vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.80'
+          pad-left='3' pad-right='3' pad-top='2' pad-bottom='1'
+          spacing='0.5' pref-width='92' pref-height='28' child-control-height='true' child-expand-height='false'>
+  <horizontal spacing='2.5' child-expand-width='false' child-align='MiddleLeft' pref-height='19.5'>
+    <horizontal pref-width='15' pref-height='15' child-align='MiddleCenter'>
+      <image tags='sc-cover' preserve-aspect='true' pref-width='15' pref-height='15' />
+    </horizontal>
+    <vertical spacing='0.3' child-control-height='true' child-expand-height='false' pref-width='68' pref-height='19'>
+      <text tags='sc-title' text=' ' font-size='4.3' align='Left' pref-width='68' pref-height='5.0' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
+      <text tags='sc-byline' text=' ' font-size='2.9' color='#CCCCCC' align='Left' pref-width='68' pref-height='3.4' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
+      <horizontal spacing='0.2' child-expand-width='false' child-align='MiddleLeft' pad-top='1' pref-height='8.2'>
+        <vertical spacing='0.1' pref-width='8.2' child-align='MiddleCenter' hover-hint='Length'>
+          <image tags='sc-icon-length' src='#ClockIcon' pref-width='3.1' pref-height='3.1' preserve-aspect='true' />
+          <text tags='sc-stat-length' text='–' font-size='2.4' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
+        </vertical>
+        <vertical spacing='0.1' pref-width='8.2' child-align='MiddleCenter' hover-hint='Beats per minute'>
+          <image tags='sc-icon-bpm' src='#MetronomeIcon' pref-width='3.1' pref-height='3.1' preserve-aspect='true' />
+          <text tags='sc-stat-bpm' text='–' font-size='2.4' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
+        </vertical>
+        <vertical spacing='0.1' pref-width='8.2' child-align='MiddleCenter' hover-hint='Notes per second'>
+          <image tags='sc-icon-nps' src='#NPSIcon' pref-width='3.1' pref-height='3.1' preserve-aspect='true' />
+          <text tags='sc-stat-nps' text='–' font-size='2.4' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
+        </vertical>
+        <vertical spacing='0.1' pref-width='8.2' child-align='MiddleCenter' hover-hint='Note jump speed'>
+          <image tags='sc-icon-njs' src='#FastNotesIcon' pref-width='3.1' pref-height='3.1' preserve-aspect='true' />
+          <text tags='sc-stat-njs' text='–' font-size='2.4' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
+        </vertical>
+        <vertical spacing='0.1' pref-width='8.2' child-align='MiddleCenter' hover-hint='Note jump offset'>
+          <image tags='sc-icon-offset' src='#NoteJumpOffsetIcon' pref-width='3.1' pref-height='3.1' preserve-aspect='true' />
+          <text tags='sc-stat-offset' text='–' font-size='2.4' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
+        </vertical>
+        <vertical spacing='0.1' pref-width='8.2' child-align='MiddleCenter' hover-hint='Notes'>
+          <image tags='sc-icon-notes' src='#GameNoteIcon' pref-width='3.1' pref-height='3.1' preserve-aspect='true' />
+          <text tags='sc-stat-notes' text='–' font-size='2.4' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
+        </vertical>
+        <vertical spacing='0.1' pref-width='8.2' child-align='MiddleCenter' hover-hint='Walls'>
+          <image tags='sc-icon-walls' src='#ObstacleIcon' pref-width='3.1' pref-height='3.1' preserve-aspect='true' />
+          <text tags='sc-stat-walls' text='–' font-size='2.4' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
+        </vertical>
+        <vertical spacing='0.1' pref-width='8.2' child-align='MiddleCenter' hover-hint='Bombs'>
+          <image tags='sc-icon-bombs' src='#BombIcon' pref-width='3.1' pref-height='3.1' preserve-aspect='true' />
+          <text tags='sc-stat-bombs' text='–' font-size='2.4' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
+        </vertical>
+      </horizontal>
     </vertical>
   </horizontal>
-  <text tags='sc-diff' text='' font-size='3.0' color='#00E5FF' align='Center' pref-width='85' word-wrapping='false' overflow-mode='Ellipsis' />
+  <text tags='sc-diff' text=' ' font-size='3.2' color='#00E5FF' align='Center' pref-width='85' pref-height='4.0' word-wrapping='false' overflow-mode='Ellipsis' />
 </vertical>
 )xml";
 
@@ -462,9 +634,9 @@ constexpr std::string_view kLobbyStatusBarBsml = R"xml(
 <vertical pad='0' spacing='1.2' child-control-height='true' child-expand-height='false'
           child-align='UpperCenter' pref-width='98'>
   <horizontal tags='sb-card' bg='round-rect-panel' background-color='#000000' background-alpha='0.58'
-              pad-left='3.5' pad-right='3.5' pad-top='1.0' pad-bottom='1.0'
+              pad-left='3' pad-right='3' pad-top='1' pad-bottom='1'
               pref-width='96' child-align='MiddleCenter'>
-    <text tags='sb-text' text='' font-size='2.9' color='#EEEEEE' align='Center' pref-width='88' rich-text='true' word-wrapping='true' />
+    <text tags='sb-text' text=' ' font-size='2.9' color='#EEEEEE' align='Center' pref-width='88' rich-text='true' word-wrapping='true' />
   </horizontal>
   <horizontal tags='sb-run-row' spacing='2.5' child-expand-width='false' child-align='MiddleCenter' pref-height='7'>
     <button tags='sb-btn-join' text='Join' pref-width='24' pref-height='6.8' font-size='3.2'
@@ -508,16 +680,7 @@ constexpr std::string_view kTitleQuickBarBsml = R"xml(
 <horizontal spacing='1.5' child-expand-width='false' child-align='MiddleLeft' pref-height='8'>
   <icon-button tags='tb-code' icon='#ArcVisibilityIcon' pref-width='8' pref-height='8' pad='0' hover-hint='Show / hide room code in title bar' />
   <icon-button tags='tb-reroll' icon='#RandomIcon' pref-width='8' pref-height='8' pad='0' hover-hint='Generate new room code' />
-  <icon-button tags='tb-public' icon='#LockIcon' pref-width='8' pref-height='8' pad='0' hover-hint='Toggle Public / Private room' />
-</horizontal>
-)xml";
-
-constexpr std::string_view kRightTabBarBsml = R"xml(
-<horizontal bg='round-rect-panel' background-color='#000000' background-alpha='0.64'
-            pad-left='1.5' pad-right='1.5' pad-top='0.8' pad-bottom='0.8'
-            spacing='1.5' pref-width='60' pref-height='7.6' child-align='MiddleCenter'>
-  <button tags='rt-lobby' text='LOBBY' pref-width='27' pref-height='6.2' font-size='3.1' />
-  <button tags='rt-global' text='GLOBAL' pref-width='27' pref-height='6.2' font-size='3.1' />
+  <icon-button tags='tb-public' icon='#LockIcon' pref-width='8' pref-height='8' pad='0' hover-hint='Room is private — click to make public' />
 </horizontal>
 )xml";
 
@@ -543,71 +706,71 @@ void updateHostPlayerModalContent(const xc::multiplayer::RoomSnapshot& snap, int
             return;
         }
         std::string rawName = target->info.name.empty() ? ("Player " + std::to_string(targetId)) : target->info.name;
+        std::string badge;
+        if (targetId == snap.hostPlayerId) {
+            badge = "<color=#00E5FF>Host</color>";
+        } else if (snap.phase == xc::protocol::RoomPhase::Playing) {
+            badge = "<color=#55CCFF>Playing</color>";
+        } else if (snap.phase == xc::protocol::RoomPhase::Loading) {
+            badge = "<color=#FFD54F>Loading</color>";
+        } else if (target->isReady) {
+            badge = "<color=#7CFC8A>Ready</color>";
+        } else {
+            badge = "<color=#FFD54F>Not Ready</color>";
+        }
         if (gHostModalNameText.isAlive()) {
-            gHostModalNameText->set_text("<b>" + escapePlayerNameForTmp(rawName) + "</b>");
+            gHostModalNameText->set_text("<b>" + escapePlayerNameForTmp(rawName) + "</b>  <size=75%>[" + badge + "]</size>");
         }
 
-        std::string pingStr = "—";
+        std::string pingStr = "<color=#AAAAAA>– ms</color>";
         if (auto pit = snap.playerPingsMs.find(targetId); pit != snap.playerPingsMs.end()) {
             int ms = static_cast<int>(pit->second);
             pingStr = "<color=#" + std::string(pingColorHex(ms)) + ">" + std::to_string(ms) + " ms</color>";
         }
 
-        std::string readyStr;
-        if (snap.phase == xc::protocol::RoomPhase::Playing) {
-            readyStr = "<color=#55CCFF>Playing</color>";
-        } else if (snap.phase == xc::protocol::RoomPhase::Loading) {
-            readyStr = "<color=#FFD54F>Loading</color>";
-        } else if (target->isReady) {
-            readyStr = "<color=#7CFC8A>Ready</color>";
+        std::string mapStr;
+        if (snap.violatesRules(targetId)) {
+            mapStr = "<color=#FF5A5A>Forbidden mods</color>";
+        } else if (!snap.selection.has_value()) {
+            mapStr = "<color=#AAAAAA>No song selected</color>";
         } else {
-            readyStr = "<color=#FFD54F>Not Ready</color>";
-        }
-
-        std::string mapStr = "No song selected";
-        if (snap.selection.has_value()) {
             switch (target->mapAvailability) {
                 case xc::protocol::MapAvailability::Ready:
-                    mapStr = "<color=#7CFC8A>Map Ready</color>";
+                    mapStr = "<color=#7CFC8A>Ready</color>";
                     break;
                 case xc::protocol::MapAvailability::Downloading: {
                     auto dit = snap.downloadPercent.find(targetId);
                     int pct = (dit != snap.downloadPercent.end()) ? dit->second : 0;
-                    mapStr = "<color=#00E5FF>Downloading (" + std::to_string(pct) + "%)</color>";
+                    mapStr = "<color=#00E5FF>Downloading " + std::to_string(pct) + "%</color>";
                     break;
                 }
                 case xc::protocol::MapAvailability::NeedsDownload:
-                    mapStr = "<color=#FFD54F>Needs Download</color>";
+                    mapStr = "<color=#FFD54F>Needs DL</color>";
                     break;
                 case xc::protocol::MapAvailability::MissingMods:
-                    mapStr = "<color=#FF5A5A>Missing Mods</color>";
+                    mapStr = "<color=#FF5A5A>Missing mods</color>";
                     break;
                 case xc::protocol::MapAvailability::Unavailable:
-                    mapStr = "<color=#FF9800>Map Unavailable</color>";
+                    mapStr = "<color=#FF9800>No map</color>";
                     break;
                 default:
-                    mapStr = "<color=#CCCCCC>Checking Map</color>";
+                    mapStr = "<color=#AAAAAA>Checking…</color>";
                     break;
             }
         }
+        if (gHostModalStatusText.isAlive()) {
+            gHostModalStatusText->set_text("Ping: " + pingStr + "   ·   Map: " + mapStr);
+        }
 
-        std::string sugStr = "<color=#9AA5AD>None</color>";
+        std::string sugStr = "<color=#999999>No beatmap suggested</color>";
         if (auto sit = snap.suggestions.find(targetId); sit != snap.suggestions.end() && sit->second.level.has_value()) {
             const auto& sl = *sit->second.level;
             std::string title = sl.songName.empty() ? sl.level.levelId : sl.songName;
-            sugStr = escapePlayerNameForTmp(title) + " <color=#00E5FF>(" + std::string(diffLabel(sl.level.difficulty)) + ")</color>";
+            sugStr = "Suggested: <b>" + escapePlayerNameForTmp(title) +
+                     "</b>  <color=#00E5FF>(" + std::string(diffLabel(sl.level.difficulty)) + ")</color>";
         }
-
-        std::ostringstream ss;
-        ss << "<color=#9AA5AD>Ping:</color>  " << pingStr << "\n"
-           << "<color=#9AA5AD>Status:</color>  " << readyStr << "  ·  " << mapStr;
-        if (snap.violatesRules(targetId)) {
-            ss << "  <color=#FF5A5A>(Forbidden mods)</color>";
-        }
-        ss << "\n<color=#9AA5AD>Suggested:</color>  " << sugStr;
-
-        if (gHostModalDetailsText.isAlive()) {
-            gHostModalDetailsText->set_text(ss.str());
+        if (gHostModalSugText.isAlive()) {
+            gHostModalSugText->set_text(sugStr);
         }
     } catch (...) {
     }
@@ -632,7 +795,7 @@ void openHostPlayerModal(int32_t targetId) noexcept {
             auto* modal = BSML::Lite::CreateModal(
                 gLobbySetup->get_transform(),
                 UnityEngine::Vector2(0.0f, 0.0f),
-                UnityEngine::Vector2(80.0f, 50.0f),
+                UnityEngine::Vector2(86.0f, 54.0f),
                 []() {
                     gHostModalVisible = false;
                     gHostModalTargetId = 0;
@@ -640,9 +803,22 @@ void openHostPlayerModal(int32_t targetId) noexcept {
                 true);
             if (!modal) return;
             modal->moveToCenter = true;
-            auto parser = parseBsml(kHostPlayerModalBsml, modal->get_transform(), nullptr, 0.90f);
+            auto parser = parseBsml(kHostPlayerModalBsml, modal->get_transform(), nullptr, 0.0f);
+            if (auto* rootBg = findTaggedComponent<BSML::Backgroundable>(parser, "hm-root-bg")) {
+                if (rootBg->background) {
+                    rootBg->background->set_color(UnityEngine::Color(0.03f, 0.05f, 0.09f, 0.92f));
+                    rootBg->background->set_gradient(false);
+                }
+            }
+            if (auto* sugBg = findTaggedComponent<BSML::Backgroundable>(parser, "hm-sug-box")) {
+                if (sugBg->background) {
+                    sugBg->background->set_color(UnityEngine::Color(0.0f, 0.0f, 0.0f, 0.53f));
+                    sugBg->background->set_gradient(false);
+                }
+            }
             gHostModalNameText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "hm-name");
-            gHostModalDetailsText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "hm-details");
+            gHostModalStatusText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "hm-status");
+            gHostModalSugText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "hm-sug");
             bindButton(parser, "hm-btn-host", []() {
                 int32_t pid = gHostModalTargetId;
                 hideHostPlayerModal(false);
@@ -653,11 +829,20 @@ void openHostPlayerModal(int32_t targetId) noexcept {
                 hideHostPlayerModal(false);
                 if (pid != 0) MultiplayerBridge::instance().kickPlayer(pid);
             });
-            bindButton(parser, "hm-btn-ban", []() {
-                int32_t pid = gHostModalTargetId;
-                hideHostPlayerModal(false);
-                if (pid != 0) MultiplayerBridge::instance().banPlayer(pid);
-            });
+            if (auto* banBtn = bindButton(parser, "hm-btn-ban", []() {
+                    int32_t pid = gHostModalTargetId;
+                    hideHostPlayerModal(false);
+                    if (pid != 0) MultiplayerBridge::instance().banPlayer(pid);
+                })) {
+                setButtonText(banBtn, "<color=#FF5A5A><b>Ban</b></color>");
+                auto borderTr = banBtn->get_transform()->Find("Border");
+                if (!borderTr) borderTr = banBtn->get_transform()->Find("Underline");
+                if (borderTr) {
+                    if (auto* borderImg = borderTr->GetComponent<HMUI::ImageView*>()) {
+                        borderImg->set_color(UnityEngine::Color(1.0f, 0.35f, 0.35f, 0.9f));
+                    }
+                }
+            }
             bindButton(parser, "hm-btn-close", []() {
                 hideHostPlayerModal(false);
             });
@@ -772,6 +957,7 @@ void NativeLobbyUi::attachLeftMultiplayerTab() noexcept {
 
         if (auto* scrollBox = findTagged(parser, "lt-scroll-box")) {
             auto* content = createBoundedScrollContent(scrollBox->get_transform().ptr(), 84.0f, 1.2f);
+            ensureScrollRectMask(scrollBox->get_transform().ptr());
             if (content) {
                 gLtScrollContent = content;
                 auto initSnap = MultiplayerBridge::instance().roomSnapshot();
@@ -783,6 +969,8 @@ void NativeLobbyUi::attachLeftMultiplayerTab() noexcept {
                     sendSettingChange([v](auto& st) { st.isPublic = v; });
                 });
                 fixSettingRow(gLtPublic.ptr(), content, kRowH, kRowW);
+                addSettingHoverHint(gLtPublic.ptr(),
+                                    "Listed in the server browser; otherwise only joinable with the code");
 
                 static std::array<std::string_view, 3> kLayouts{"Lanes", "Front", "Gallery"};
                 gLtLayout = BSML::Lite::CreateDropdown(content, "Players in the song", layoutLabel(s.layout), kLayouts,
@@ -791,6 +979,8 @@ void NativeLobbyUi::attachLeftMultiplayerTab() noexcept {
                         sendSettingChange([l](auto& st) { st.layout = l; });
                     });
                 fixSettingRow(gLtLayout.ptr(), content, kRowH, kRowW);
+                addSettingHoverHint(gLtLayout.ptr(),
+                                    "Lanes: own lanes beside you with notes. Front: 50:50 front-left and front-right facing inward, no lanes or notes. Gallery: behind you.");
 
                 static std::array<std::string_view, 4> kPickModes{"Host picks", "Vote", "Round robin", "Random player"};
                 gLtPickMode = BSML::Lite::CreateDropdown(content, "Song choice", pickModeLabel(s.songSelection), kPickModes,
@@ -799,16 +989,22 @@ void NativeLobbyUi::attachLeftMultiplayerTab() noexcept {
                         sendSettingChange([pm](auto& st) { st.songSelection = pm; });
                     });
                 fixSettingRow(gLtPickMode.ptr(), content, kRowH, kRowW);
+                addSettingHoverHint(gLtPickMode.ptr(),
+                                    "Host picks · Vote: the most suggested song wins when the host starts · Round robin: players take turns · Random player: a random player picks each round");
 
                 gLtPerDiff = BSML::Lite::CreateToggle(content, "Own difficulty per player", s.perPlayerDifficulty, [](bool v) {
                     sendSettingChange([v](auto& st) { st.perPlayerDifficulty = v; });
                 });
                 fixSettingRow(gLtPerDiff.ptr(), content, kRowH, kRowW);
+                addSettingHoverHint(gLtPerDiff.ptr(),
+                                    "Everybody may choose their own difficulty of the song in the lobby");
 
                 gLtPerMods = BSML::Lite::CreateToggle(content, "Own modifiers per player", s.perPlayerModifiers, [](bool v) {
                     sendSettingChange([v](auto& st) { st.perPlayerModifiers = v; });
                 });
                 fixSettingRow(gLtPerMods.ptr(), content, kRowH, kRowW);
+                addSettingHoverHint(gLtPerMods.ptr(),
+                                    "Everybody may use own modifiers (song speed always stays the room's)");
 
                 gLtCountdown = BSML::Lite::CreateIncrementSetting(
                     content, "Countdown", 0, 1.0f, static_cast<float>(s.countdownSec), 0.0f, 30.0f,
@@ -822,11 +1018,14 @@ void NativeLobbyUi::attachLeftMultiplayerTab() noexcept {
                     };
                 }
                 fixSettingRow(gLtCountdown.ptr(), content, kRowH, kRowW);
+                addSettingHoverHint(gLtCountdown.ptr(), "Lobby countdown once everybody has the map");
 
                 gLtSkipResults = BSML::Lite::CreateToggle(content, "Skip results", s.skipResults, [](bool v) {
                     sendSettingChange([v](auto& st) { st.skipResults = v; });
                 });
                 fixSettingRow(gLtSkipResults.ptr(), content, kRowH, kRowW);
+                addSettingHoverHint(gLtSkipResults.ptr(),
+                                    "Go straight back to the lobby after a song instead of showing the results screen");
 
                 gLtResultsWait = BSML::Lite::CreateIncrementSetting(
                     content, "Results wait", 0, 5.0f, static_cast<float>(s.resultsTimeoutSec), 0.0f, 120.0f,
@@ -840,11 +1039,15 @@ void NativeLobbyUi::attachLeftMultiplayerTab() noexcept {
                     };
                 }
                 fixSettingRow(gLtResultsWait.ptr(), content, kRowH, kRowW);
+                addSettingHoverHint(gLtResultsWait.ptr(),
+                                    "How long to wait for slower players after the first one finished");
 
                 gLtSubmission = BSML::Lite::CreateToggle(content, "Leaderboard upload", s.allowScoreSubmission, [](bool v) {
                     sendSettingChange([v](auto& st) { st.allowScoreSubmission = v; });
                 });
                 fixSettingRow(gLtSubmission.ptr(), content, kRowH, kRowW);
+                addSettingHoverHint(gLtSubmission.ptr(),
+                                    "Allow BeatLeader/ScoreSaber uploads of normal rounds (never for jump-in, pauses or spectating)");
 
                 gLtBlockedMods = BSML::Lite::CreateStringSetting(
                     content, "Blocked mods", joinCsv(initSnap.forbiddenModIds), [](StringW val) {
@@ -854,6 +1057,8 @@ void NativeLobbyUi::attachLeftMultiplayerTab() noexcept {
                         MultiplayerBridge::instance().updateRules(splitCsv(static_cast<std::string>(val)));
                     });
                 fixSettingRow(gLtBlockedMods.ptr(), content, kRowH, kRowW);
+                addSettingHoverHint(gLtBlockedMods.ptr(),
+                                    "Mods that must be off to get ready (mod IDs, comma separated, e.g. IntroSkip)");
             }
         }
 
@@ -880,33 +1085,61 @@ void NativeLobbyUi::attachSongCardAndControls() noexcept {
             rt->set_anchorMax(UnityEngine::Vector2(0.5f, 1.0f));
             rt->set_pivot(UnityEngine::Vector2(0.5f, 0.0f));
             rt->set_anchoredPosition(UnityEngine::Vector2(0.0f, 12.0f));
-            rt->set_sizeDelta(UnityEngine::Vector2(92.0f, 22.0f));
+            rt->set_sizeDelta(UnityEngine::Vector2(92.0f, 28.0f));
             rt->set_localScale(UnityEngine::Vector3::get_one());
             rt->set_localRotation(UnityEngine::Quaternion::get_identity());
             auto* le = root->AddComponent<UnityEngine::UI::LayoutElement*>();
             if (le) le->set_ignoreLayout(true);
 
-            auto parser = parseBsml(kFloatingSongCardBsml, rt, nullptr, 0.78f);
+            auto parser = parseBsml(kFloatingSongCardBsml, rt, nullptr, 0.80f);
             gScCover = findTaggedComponent<HMUI::ImageView>(parser, "sc-cover");
+            if (gScCover.isAlive()) {
+                gScCover->set_sprite(nullptr);
+                gScCover->get_gameObject()->SetActive(false);
+            }
             gScTitle = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "sc-title");
             gScByline = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "sc-byline");
-            gScMeta = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "sc-meta");
+            gScStatLength = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "sc-stat-length");
+            gScStatBpm = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "sc-stat-bpm");
+            gScStatNps = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "sc-stat-nps");
+            gScStatNjs = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "sc-stat-njs");
+            gScStatOffset = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "sc-stat-offset");
+            gScStatNotes = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "sc-stat-notes");
+            gScStatWalls = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "sc-stat-walls");
+            gScStatBombs = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "sc-stat-bombs");
             gScDiff = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "sc-diff");
+
+            // Ensure all 8 native Beat Saber stat icons are bound cleanly via BSML::Utilities::SetImage.
+            static constexpr std::array<std::pair<const char*, const char*>, 8> kStatIcons{{
+                {"sc-icon-length", "#ClockIcon"},
+                {"sc-icon-bpm", "#MetronomeIcon"},
+                {"sc-icon-nps", "#NPSIcon"},
+                {"sc-icon-njs", "#FastNotesIcon"},
+                {"sc-icon-offset", "#NoteJumpOffsetIcon"},
+                {"sc-icon-notes", "#GameNoteIcon"},
+                {"sc-icon-walls", "#ObstacleIcon"},
+                {"sc-icon-bombs", "#BombIcon"},
+            }};
+            for (const auto& [tag, spriteName] : kStatIcons) {
+                if (auto* img = findTaggedComponent<UnityEngine::UI::Image>(parser, tag)) {
+                    BSML::Utilities::SetImage(img, spriteName);
+                }
+            }
 
             root->SetActive(false);
             gSongCardRoot = root;
         }
 
-        // 2. Compact XC status / Join / Watch controls below Beat Saber's native Start button
+        // 2. Compact XC status / Join / Watch controls dynamically positioned below Beat Saber's Start/Cancel button
         if (!gStatusBarRoot.isAlive()) {
             auto* root = UnityEngine::GameObject::New_ctor("XcLobbyStatusBar");
             auto* rt = root->AddComponent<UnityEngine::RectTransform*>();
             rt->SetParent(lobbyRt, false);
-            rt->set_anchorMin(UnityEngine::Vector2(0.5f, 0.0f));
-            rt->set_anchorMax(UnityEngine::Vector2(0.5f, 0.0f));
-            rt->set_pivot(UnityEngine::Vector2(0.5f, 0.0f));
-            rt->set_anchoredPosition(UnityEngine::Vector2(0.0f, 1.5f));
-            rt->set_sizeDelta(UnityEngine::Vector2(98.0f, 18.0f));
+            rt->set_anchorMin(UnityEngine::Vector2(0.5f, 1.0f));
+            rt->set_anchorMax(UnityEngine::Vector2(0.5f, 1.0f));
+            rt->set_pivot(UnityEngine::Vector2(0.5f, 1.0f));
+            rt->set_anchoredPosition(UnityEngine::Vector2(0.0f, -54.0f));
+            rt->set_sizeDelta(UnityEngine::Vector2(98.0f, 24.0f));
             rt->set_localScale(UnityEngine::Vector3::get_one());
             rt->set_localRotation(UnityEngine::Quaternion::get_identity());
             auto* le = root->AddComponent<UnityEngine::UI::LayoutElement*>();
@@ -1095,9 +1328,16 @@ void NativeLobbyUi::attachTitleQuickButtons() noexcept {
             MultiplayerBridge::instance().updateRoomSettings(s);
         });
         gIconTogglePublic = findTaggedComponent<BSML::ButtonIconImage>(parser, "tb-public");
+        if (gBtnTogglePublic.isAlive()) {
+            auto* hh = gBtnTogglePublic->GetComponent<HMUI::HoverHint*>();
+            if (!hh) hh = gBtnTogglePublic->GetComponentInChildren<HMUI::HoverHint*>(true);
+            if (!hh) hh = BSML::Lite::AddHoverHint(gBtnTogglePublic->get_gameObject(), "Room is private — click to make public");
+            gHintTogglePublic = hh;
+        }
         gLastPublicIconState = -1;
 
-        // Enlarge quick icons cleanly inside their 8x8 buttons (exact PC EnlargeQuickIcons!)
+        // Keep quick icons crisp and cleanly framed INSIDE their 8x8 buttons (Quest BSML icon-button
+        // already fills the button rect at scale 1.0; scaling to 1.5x overflows outside the button frame).
         auto btns = root->GetComponentsInChildren<UnityEngine::UI::Button*>(true);
         if (btns) {
             for (int i = 0; i < btns.size(); ++i) {
@@ -1108,6 +1348,10 @@ void NativeLobbyUi::attachTitleQuickButtons() noexcept {
                     if (auto* lg = content->GetComponent<UnityEngine::UI::LayoutGroup*>()) {
                         lg->set_padding(UnityEngine::RectOffset::New_ctor(1, 1, 1, 1));
                     }
+                }
+                auto icon = content ? content->Find("Icon") : b->get_transform()->Find("Icon");
+                if (icon) {
+                    icon->set_localScale(UnityEngine::Vector3(0.95f, 0.95f, 1.0f));
                 }
             }
         }
@@ -1138,25 +1382,102 @@ void NativeLobbyUi::attachRightTabBar() noexcept {
         rt->set_anchorMax(UnityEngine::Vector2(0.5f, 0.0f));
         rt->set_pivot(UnityEngine::Vector2(0.5f, 0.0f));
         rt->set_anchoredPosition(UnityEngine::Vector2(0.0f, 1.5f));
-        rt->set_sizeDelta(UnityEngine::Vector2(60.0f, 7.6f));
+        rt->set_sizeDelta(UnityEngine::Vector2(64.0f, 7.5f));
         rt->set_localScale(UnityEngine::Vector3::get_one());
         rt->set_localRotation(UnityEngine::Quaternion::get_identity());
         auto* le = root->AddComponent<UnityEngine::UI::LayoutElement*>();
         if (le) le->set_ignoreLayout(true);
 
-        auto parser = parseBsml(kRightTabBarBsml, rt, nullptr, 0.64f);
-        gRightTabLobbyBtn = bindButton(parser, "rt-lobby", []() {
-            if (gOnSelectRightTab) gOnSelectRightTab(false);
-        });
-        gRightTabGlobalBtn = bindButton(parser, "rt-global", []() {
-            if (gOnSelectRightTab) gOnSelectRightTab(true);
-        });
+        static std::array<std::string_view, 2> kInitTabs{"Lobby", "Global"};
+        auto* segs = BSML::Lite::CreateTextSegmentedControl(
+            rt, UnityEngine::Vector2(0.0f, 0.0f), UnityEngine::Vector2(64.0f, 7.5f),
+            std::span<std::string_view>(kInitTabs),
+            [](int idx) {
+                try {
+                    if (gRightTabSyncing) return;
+                    if (idx == 1) {
+                        auto snap = MultiplayerBridge::instance().roomSnapshot();
+                        if (snap.selection.has_value()) {
+                            if (gOnSelectRightTab) gOnSelectRightTab(true);
+                        } else {
+                            gRightTabSyncing = true;
+                            if (gRightTabSegs.isAlive()) {
+                                gRightTabSegs->SelectCellWithNumber(0);
+                            }
+                            gRightTabSyncing = false;
+                        }
+                    } else {
+                        if (gOnSelectRightTab) gOnSelectRightTab(false);
+                    }
+                } catch (...) {
+                    gRightTabSyncing = false;
+                }
+            });
+
+        if (segs) {
+            if (auto* srt = segs->GetComponent<UnityEngine::RectTransform*>()) {
+                srt->set_anchorMin(UnityEngine::Vector2(0.0f, 0.0f));
+                srt->set_anchorMax(UnityEngine::Vector2(1.0f, 1.0f));
+                srt->set_offsetMin(UnityEngine::Vector2(0.0f, 0.0f));
+                srt->set_offsetMax(UnityEngine::Vector2(0.0f, 0.0f));
+            }
+
+            // Exact 1:1 port of PC LobbyRightTabBar.ApplyTabStyle (clones pill prefabs from GameplaySetupViewController)
+            segs->_hideCellBackground = false;
+            HMUI::TextSegmentedControl* tmpl =
+                gGameplaySetup.isAlive() ? safePtr(gGameplaySetup->_selectionSegmentedControl) : nullptr;
+            if (tmpl) {
+                segs->_firstCellPrefab = tmpl->_firstCellPrefab;
+                segs->_middleCellPrefab = tmpl->_middleCellPrefab;
+                segs->_lastCellPrefab = tmpl->_lastCellPrefab;
+                segs->_singleCellPrefab = tmpl->_singleCellPrefab;
+                segs->_separatorPrefab = tmpl->_separatorPrefab;
+                segs->_fontSize = tmpl->_fontSize;
+                segs->_padding = tmpl->_padding;
+            }
+
+            if (auto* cells = segs->_cells) {
+                for (int i = 0; i < cells->get_Count(); ++i) {
+                    if (auto* c = safePtr(cells->get_Item(i))) {
+                        if (auto* go = safePtr(c->get_gameObject())) {
+                            UnityEngine::Object::DestroyImmediate(go);
+                        }
+                    }
+                }
+                cells->Clear();
+            }
+            if (auto* seps = segs->_separators) {
+                for (int i = 0; i < seps->get_Count(); ++i) {
+                    if (auto* go = safePtr(seps->get_Item(i))) {
+                        UnityEngine::Object::DestroyImmediate(go);
+                    }
+                }
+                seps->Clear();
+            }
+            if (auto* pools = segs->_reusableCellPools) {
+                pools->Clear();
+            }
+            if (auto* map = segs->_cellToPrefabMap) {
+                map->Clear();
+            }
+
+            auto* list = System::Collections::Generic::List_1<StringW>::New_ctor();
+            list->Add(StringW("Lobby"));
+            list->Add(StringW("Global"));
+            gRightTabSyncing = true;
+            segs->SetTexts(list->i___System__Collections__Generic__IReadOnlyList_1_T_(), nullptr);
+            segs->SelectCellWithNumber(0);
+            gRightTabSyncing = false;
+            gRightTabSegs = segs;
+        }
 
         root->SetActive(false);
         gRightTabRoot = root;
     } catch (const std::exception& e) {
+        gRightTabSyncing = false;
         UiLog.error("attachRightTabBar exception: {}", e.what());
     } catch (...) {
+        gRightTabSyncing = false;
     }
 }
 
@@ -1232,12 +1553,14 @@ void NativeLobbyUi::subscribePlayerTableEvents(bool on) noexcept {
                             if (auto* lvl = MultiplayerBridge::instance().findLevel(lid)) {
                                 chosen.songName = lvl->songName ? static_cast<std::string>(lvl->songName) : lid;
                                 chosen.songAuthor = lvl->songAuthorName ? static_cast<std::string>(lvl->songAuthorName) : "";
-                                if (lvl->allMappers && lvl->allMappers.size() > 0 && lvl->allMappers[0]) {
-                                    chosen.mapper = static_cast<std::string>(lvl->allMappers[0]);
-                                }
+                                chosen.mapper = joinStringArray(lvl->allMappers);
                             } else {
                                 chosen.songName = lid;
                             }
+                        }
+                        if (chosen.requiredCapabilities.empty()) {
+                            chosen.requiredCapabilities = MultiplayerBridge::instance().requiredCapabilities(
+                                chosen.level.levelId, chosen.level.characteristic, chosen.level.difficulty);
                         }
                         chosen.modifiers = snap.selection.has_value()
                                                ? snap.selection->modifiers
@@ -1245,7 +1568,7 @@ void NativeLobbyUi::subscribePlayerTableEvents(bool on) noexcept {
                         chosen.songSpeed = snap.selection.has_value()
                                                ? snap.selection->songSpeed
                                                : MultiplayerBridge::instance().rememberedSongSpeed();
-                        if (snap.isHost()) {
+                        if (snap.canPick()) {
                             MultiplayerBridge::instance().selectLevel(chosen);
                         } else {
                             xc::protocol::Suggestion sug;
@@ -1388,7 +1711,7 @@ void NativeLobbyUi::setRightTabHost(HMUI::ViewController* rightScreen, bool isLe
             rt->set_anchorMax(UnityEngine::Vector2(0.5f, 0.0f));
             rt->set_pivot(UnityEngine::Vector2(0.5f, 0.0f));
             rt->set_anchoredPosition(UnityEngine::Vector2(0.0f, 1.5f));
-            rt->set_sizeDelta(UnityEngine::Vector2(60.0f, 7.6f));
+            rt->set_sizeDelta(UnityEngine::Vector2(64.0f, 7.5f));
             rt->set_localScale(UnityEngine::Vector3::get_one());
             rt->set_localRotation(UnityEngine::Quaternion::get_identity());
         }
@@ -1426,6 +1749,10 @@ void NativeLobbyUi::hideHostModal(bool animated) noexcept {
 
 bool NativeLobbyUi::isCodeVisible() const noexcept {
     return gCodeVisible;
+}
+
+void resetNativeLobbyCodeVisibility() noexcept {
+    gCodeVisible = false;
 }
 
 void NativeLobbyUi::refresh(const xc::multiplayer::RoomSnapshot& snap) noexcept {
@@ -1482,7 +1809,8 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
         }
         if (snap.selection.has_value()) {
             sig << "rs:" << snap.selection->level.levelId << "|" << static_cast<uint32_t>(snap.selection->modifiers)
-                << "|" << static_cast<int>(snap.selection->songSpeed) << "|";
+                << "|" << static_cast<int>(snap.selection->songSpeed) << "|rc:"
+                << snap.selection->requiredCapabilities.size() << "|";
         }
         if (barSelection.has_value()) {
             sig << "bs:" << barSelection->level.levelId << "|" << barSelection->level.characteristic << "|"
@@ -1611,31 +1939,36 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
         }
         gLobbySetup->SetStartGameEnabled(reason);
 
-        // Missing / downloading players hint
+        // Missing / downloading / missing-mods players hint (exact 1:1 PC LobbyPresenter.cs:519-549!)
         std::vector<std::string> downloading;
+        std::vector<std::string> missingMods;
         std::vector<std::string> missing;
         for (const auto& p : snap.players) {
             if (p.mapAvailability == xc::protocol::MapAvailability::Downloading) {
                 downloading.push_back(p.info.name);
+            } else if (p.mapAvailability == xc::protocol::MapAvailability::MissingMods) {
+                missingMods.push_back(p.info.name);
             } else if (p.mapAvailability == xc::protocol::MapAvailability::Unavailable) {
                 missing.push_back(p.info.name);
             }
         }
         std::string missingText;
         if (!downloading.empty()) {
-            missingText += "Downloading: ";
-            for (std::size_t i = 0; i < downloading.size(); ++i) {
-                if (i > 0) missingText += ", ";
-                missingText += downloading[i];
+            missingText += "Downloading: " + joinCsv(downloading);
+        }
+        if (!missingMods.empty()) {
+            if (!missingText.empty()) missingText += "  ·  ";
+            missingText += "Missing mods: " + joinCsv(missingMods);
+            if (snap.selection.has_value() && !snap.selection->requiredCapabilities.empty()) {
+                auto localMissing = MultiplayerBridge::instance().missingCapabilities(snap.selection->requiredCapabilities);
+                if (!localMissing.empty()) {
+                    missingText += " (you need: " + joinCsv(localMissing) + ")";
+                }
             }
         }
         if (!missing.empty()) {
             if (!missingText.empty()) missingText += "  ·  ";
-            missingText += "Missing map: ";
-            for (std::size_t i = 0; i < missing.size(); ++i) {
-                if (i > 0) missingText += ", ";
-                missingText += missing[i];
-            }
+            missingText += "Missing map: " + joinCsv(missing);
         }
         gLobbySetup->SetPlayersMissingLevelText(missingText);
 
@@ -1720,6 +2053,7 @@ void NativeLobbyUi::applyFallbackLevelBarIfMissing(const xc::multiplayer::RoomSn
         }
         levelBar->set_hide(false);
 
+        MultiplayerBridge::instance().requestBeatSaverPreviewForLevel(sel.level.levelId);
         auto preview = MultiplayerBridge::instance().cachedPreview(sel.level.levelId);
         auto* defArt = safePtr(levelBar->_defaultArtworkImage);
         auto* artSprite = (preview && preview->coverSprite) ? preview->coverSprite : defArt;
@@ -2291,78 +2625,191 @@ void NativeLobbyUi::refreshSongCard(const xc::multiplayer::RoomSnapshot& snap) n
         gSongCardRoot->SetActive(show);
         if (!show) {
             gScLoadedCoverId.clear();
+            if (gScCover.isAlive()) {
+                gScCover->set_sprite(nullptr);
+                gScCover->get_gameObject()->SetActive(false);
+            }
             return;
         }
 
         const auto& sel = *snap.selection;
         auto* lvl = MultiplayerBridge::instance().findLevel(sel.level.levelId);
-        auto preview = (lvl == nullptr) ? MultiplayerBridge::instance().cachedPreview(sel.level.levelId) : std::nullopt;
+        auto* charSO = lvl ? findBeatmapCharacteristic(sel.level.characteristic) : nullptr;
+        auto bd = static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(sel.level.difficulty));
+        GlobalNamespace::BeatmapBasicData* basic =
+            (lvl && charSO) ? lvl->GetDifficultyBeatmapData(charSO, bd) : nullptr;
+
+        const bool missingLocalCounts =
+            (lvl == nullptr) ||
+            (basic != nullptr && basic->notesCount <= 0 && basic->obstaclesCount <= 0 && basic->bombsCount <= 0);
+        std::optional<BeatSaverPreview> preview;
+        if (missingLocalCounts) {
+            MultiplayerBridge::instance().requestBeatSaverPreviewForLevel(sel.level.levelId);
+            preview = MultiplayerBridge::instance().cachedPreview(sel.level.levelId);
+        }
+
+        // Title + SubName (escaped for TMP rich text, matching PC SongCard.cs:141-143)
+        std::string rawTitle;
+        std::string rawSubName;
+        std::string rawAuthor;
+        std::string rawMapper;
+
+        if (lvl) {
+            rawTitle = (lvl->songName && static_cast<std::string>(lvl->songName).size() > 0)
+                           ? static_cast<std::string>(lvl->songName)
+                           : (sel.songName.empty() ? sel.level.levelId : sel.songName);
+            rawSubName = lvl->songSubName ? static_cast<std::string>(lvl->songSubName) : "";
+            rawAuthor = lvl->songAuthorName ? static_cast<std::string>(lvl->songAuthorName) : sel.songAuthor;
+            if (basic && basic->mappers && basic->mappers.size() > 0) {
+                rawMapper = joinStringArray(basic->mappers);
+            }
+            if (rawMapper.empty()) {
+                rawMapper = joinStringArray(lvl->allMappers);
+            }
+            if (rawMapper.empty()) {
+                rawMapper = sel.mapper;
+            }
+        } else {
+            rawTitle = sel.songName.empty()
+                           ? ((preview && !preview->songName.empty()) ? preview->songName : sel.level.levelId)
+                           : sel.songName;
+            rawSubName = preview ? preview->songSubName : "";
+            rawAuthor = sel.songAuthor.empty()
+                            ? ((preview && !preview->songAuthor.empty()) ? preview->songAuthor : "")
+                            : sel.songAuthor;
+            rawMapper = sel.mapper.empty()
+                            ? ((preview && !preview->mapper.empty()) ? preview->mapper : "")
+                            : sel.mapper;
+        }
 
         if (gScTitle.isAlive()) {
-            std::string title = sel.songName.empty()
-                                    ? ((preview && !preview->songName.empty()) ? preview->songName : sel.level.levelId)
-                                    : sel.songName;
-            gScTitle->set_text(title);
+            std::string safeTitle = escapePlayerNameForTmp(rawTitle);
+            if (!rawSubName.empty()) {
+                safeTitle += " <size=70%><color=#AAAAAA>" + escapePlayerNameForTmp(rawSubName) + "</color></size>";
+            }
+            gScTitle->set_text(safeTitle);
         }
         if (gScByline.isAlive()) {
-            std::string by = sel.songAuthor.empty()
-                                 ? ((preview && !preview->songAuthor.empty()) ? preview->songAuthor : "")
-                                 : sel.songAuthor;
-            std::string mapper = sel.mapper.empty()
-                                     ? ((preview && !preview->mapper.empty()) ? preview->mapper : "")
-                                     : sel.mapper;
-            if (!mapper.empty()) {
+            std::string safeAuthor = escapePlayerNameForTmp(rawAuthor);
+            std::string safeMapper = escapePlayerNameForTmp(rawMapper);
+            std::string by = safeAuthor;
+            if (!safeMapper.empty()) {
                 if (!by.empty()) by += "  ·  ";
-                by += "Mapped by " + mapper;
+                by += "Mapped by <u>" + safeMapper + "</u>";
             }
             gScByline->set_text(by.empty() ? "Custom Beatmap" : by);
         }
-        if (gScMeta.isAlive()) {
-            std::ostringstream m;
-            if (lvl) {
-                m << formatDuration(lvl->songDuration) << "  ·  "
-                  << static_cast<int>(std::round(lvl->beatsPerMinute))
-                  << " BPM  ·  <color=#55FF99>Ready locally</color>";
-                loadSongCardCoverAsync(sel.level.levelId);
-            } else {
-                // Show lightweight BeatSaver cover preview if fetched; otherwise default cover (never previous song's).
-                gScLoadedCoverId.clear();
-                if (gScCover.isAlive()) {
-                    if (preview && preview->coverSprite) {
-                        gScCover->set_sprite(preview->coverSprite);
-                    } else if (gLobbySetup.isAlive()) {
-                        auto* bsv = safePtr(gLobbySetup->_beatmapSelectionView);
-                        auto* lb = bsv ? safePtr(bsv->_levelBar) : nullptr;
-                        auto* defArt = lb ? safePtr(lb->_defaultArtworkImage) : nullptr;
-                        gScCover->set_sprite(defArt);
-                    }
-                }
-                if (preview && preview->durationSec > 0) {
-                    m << formatDuration(static_cast<float>(preview->durationSec)) << "  ·  ";
-                }
-                if (preview && preview->bpm > 0.0f) {
-                    m << static_cast<int>(std::round(preview->bpm)) << " BPM  ·  ";
-                }
-                const auto* lp = snap.localPlayer();
-                if (lp && lp->mapAvailability == xc::protocol::MapAvailability::Downloading) {
-                    auto it = snap.downloadPercent.find(snap.localPlayerId);
-                    int pct = (it != snap.downloadPercent.end()) ? it->second : 0;
-                    m << "<color=#00E5FF>Downloading map... " << pct << "%</color>";
-                } else if (lp && lp->mapAvailability == xc::protocol::MapAvailability::NeedsDownload) {
-                    m << "<color=#FFD54F>Downloads on start</color>";
-                } else if (lp && lp->mapAvailability == xc::protocol::MapAvailability::Unavailable) {
-                    m << "<color=#FF6666>Map unavailable locally</color>";
+
+        // Cover art: hide image object completely while sprite is null / loading so no white square flashes!
+        if (lvl) {
+            loadSongCardCoverAsync(sel.level.levelId);
+        } else {
+            gScLoadedCoverId.clear();
+            if (gScCover.isAlive()) {
+                if (preview && preview->coverSprite) {
+                    gScCover->set_sprite(preview->coverSprite);
+                    gScCover->get_gameObject()->SetActive(true);
                 } else {
-                    m << "<color=#FFCC55>Checking local map...</color>";
+                    gScCover->set_sprite(nullptr);
+                    gScCover->get_gameObject()->SetActive(false);
                 }
             }
-            gScMeta->set_text(m.str());
         }
-        if (gScDiff.isAlive()) {
-            std::string d = diffLabel(sel.level.difficulty);
-            if (!sel.level.characteristic.empty() && sel.level.characteristic != "Standard") {
-                d += " (" + sel.level.characteristic + ")";
+
+        // All 8 beatmap metrics (exact 1:1 PC SongCard.SetStats!)
+        std::string sLen = "–";
+        std::string sBpm = "–";
+        std::string sNps = "–";
+        std::string sNjs = "–";
+        std::string sOff = "–";
+        std::string sNotes = "–";
+        std::string sWalls = "–";
+        std::string sBombs = "–";
+
+        auto findPreviewDiff = [&]() -> const xc::multiplayer::BeatSaverDiffStats* {
+            if (!preview.has_value()) return nullptr;
+            const std::string wantChar = sel.level.characteristic.empty() ? "Standard" : sel.level.characteristic;
+            for (const auto& d : preview->diffs) {
+                if (d.difficulty == sel.level.difficulty &&
+                    iequalsAscii(d.characteristic.empty() ? "Standard" : d.characteristic, wantChar)) {
+                    return &d;
+                }
             }
+            return nullptr;
+        };
+
+        if (lvl) {
+            float dur = (std::isfinite(lvl->songDuration) && lvl->songDuration >= 0.0f) ? lvl->songDuration : 0.0f;
+            sLen = formatDuration(dur);
+            if (std::isfinite(lvl->beatsPerMinute) && lvl->beatsPerMinute > 0.0f) {
+                sBpm = std::to_string(static_cast<int>(std::round(lvl->beatsPerMinute)));
+            }
+            if (basic) {
+                int notes = std::max(0, basic->notesCount);
+                int walls = std::max(0, basic->obstaclesCount);
+                int bombs = std::max(0, basic->bombsCount);
+                float njs = (basic->noteJumpMovementSpeed > 0.0f)
+                                ? basic->noteJumpMovementSpeed
+                                : GlobalNamespace::BeatmapDifficultyMethods::DefaultNoteJumpMovementSpeed(bd);
+                float off = basic->noteJumpStartBeatOffset;
+                sNjs = formatDecimalTrim(njs, 1);
+                sOff = formatDecimalTrim(off, 2);
+
+                const bool hasCounts = (notes > 0 || walls > 0 || bombs > 0);
+                if (hasCounts) {
+                    float nps = (dur > 0.0f) ? (static_cast<float>(notes) / dur) : 0.0f;
+                    sNps = formatFixed2(nps);
+                    sNotes = std::to_string(notes);
+                    sWalls = std::to_string(walls);
+                    sBombs = std::to_string(bombs);
+                } else if (const auto* matchedDiff = findPreviewDiff()) {
+                    float nps = matchedDiff->nps;
+                    if (nps <= 0.0f && dur > 0.0f && matchedDiff->notes > 0) {
+                        nps = static_cast<float>(matchedDiff->notes) / dur;
+                    }
+                    sNps = formatFixed2(nps);
+                    sNotes = std::to_string(std::max(0, matchedDiff->notes));
+                    sWalls = std::to_string(std::max(0, matchedDiff->obstacles));
+                    sBombs = std::to_string(std::max(0, matchedDiff->bombs));
+                }
+            }
+        } else if (preview.has_value()) {
+            if (preview->durationSec > 0) {
+                sLen = formatDuration(static_cast<float>(preview->durationSec));
+            }
+            if (preview->bpm > 0.0f) {
+                sBpm = std::to_string(static_cast<int>(std::round(preview->bpm)));
+            }
+            if (const auto* matchedDiff = findPreviewDiff()) {
+                float nps = matchedDiff->nps;
+                if (nps <= 0.0f && preview->durationSec > 0 && matchedDiff->notes > 0) {
+                    nps = static_cast<float>(matchedDiff->notes) / static_cast<float>(preview->durationSec);
+                }
+                sNps = formatFixed2(nps);
+                sNjs = formatDecimalTrim(matchedDiff->njs, 1);
+                sOff = formatDecimalTrim(matchedDiff->offset, 2);
+                sNotes = std::to_string(std::max(0, matchedDiff->notes));
+                sWalls = std::to_string(std::max(0, matchedDiff->obstacles));
+                sBombs = std::to_string(std::max(0, matchedDiff->bombs));
+            }
+        }
+
+        if (gScStatLength.isAlive()) gScStatLength->set_text(sLen);
+        if (gScStatBpm.isAlive()) gScStatBpm->set_text(sBpm);
+        if (gScStatNps.isAlive()) gScStatNps->set_text(sNps);
+        if (gScStatNjs.isAlive()) gScStatNjs->set_text(sNjs);
+        if (gScStatOffset.isAlive()) gScStatOffset->set_text(sOff);
+        if (gScStatNotes.isAlive()) gScStatNotes->set_text(sNotes);
+        if (gScStatWalls.isAlive()) gScStatWalls->set_text(sWalls);
+        if (gScStatBombs.isAlive()) gScStatBombs->set_text(sBombs);
+
+        if (gScDiff.isAlive()) {
+            std::string d;
+            if (!sel.level.characteristic.empty() && sel.level.characteristic != "Standard") {
+                d = sel.level.characteristic + " · ";
+            }
+            d += diffLabel(sel.level.difficulty);
+            d = toUpperAscii(std::move(d));
             std::string mods = formatModifiers(sel.modifiers, sel.songSpeed);
             if (!mods.empty()) d += "  ·  " + mods;
             gScDiff->set_text(d);
@@ -2373,6 +2820,16 @@ void NativeLobbyUi::refreshSongCard(const xc::multiplayer::RoomSnapshot& snap) n
 
 void NativeLobbyUi::refreshStatusAndTitleIcons(const xc::multiplayer::RoomSnapshot& snap) noexcept {
     try {
+        // Keep title bar icons strictly synced with whether LobbySetupViewController is actually visible
+        // (so Leave confirmation dialog, Song Selector, Modifiers, or Results hide them cleanly).
+        if (gTitleIconsRoot.isAlive()) {
+            bool lobbyVisible = gXcActive && gLobbySetup.isAlive() &&
+                                gLobbySetup->get_gameObject()->get_activeInHierarchy();
+            if (gTitleIconsRoot->get_activeSelf() != lobbyVisible) {
+                gTitleIconsRoot->SetActive(lobbyVisible);
+            }
+        }
+
         // Title bar quick icon buttons (exact PC LobbyControlsPanel.cs icons!)
         const bool isCustom = (snap.kind != xc::protocol::RoomKind::QuickPlay);
         const bool isHost = snap.isHost();
@@ -2386,9 +2843,16 @@ void NativeLobbyUi::refreshStatusAndTitleIcons(const xc::multiplayer::RoomSnapsh
             xc::quest::ui::setActive(gBtnTogglePublic->get_gameObject(), isCustom && isHost);
         }
         int pubState = snap.settings.isPublic ? 1 : 0;
-        if (gIconTogglePublic.isAlive() && pubState != gLastPublicIconState) {
+        if (pubState != gLastPublicIconState) {
             gLastPublicIconState = pubState;
-            gIconTogglePublic->SetIcon(snap.settings.isPublic ? "#GlobalIcon" : "#LockIcon");
+            if (gIconTogglePublic.isAlive()) {
+                gIconTogglePublic->SetIcon(snap.settings.isPublic ? "#GlobalIcon" : "#LockIcon");
+            }
+            if (gHintTogglePublic.isAlive()) {
+                gHintTogglePublic->set_text(snap.settings.isPublic
+                                                ? "Room is public — click to make private"
+                                                : "Room is private — click to make public");
+            }
         }
 
         // Compact status + Join / Watch controls below native Start button (exact 1:1 PC LobbyControlsPanel.cs)
@@ -2417,19 +2881,48 @@ void NativeLobbyUi::refreshStatusAndTitleIcons(const xc::multiplayer::RoomSnapsh
             line = "<color=#00E5FF>Your turn: pick the song</color>";
         } else if (snap.phase == xc::protocol::RoomPhase::Lobby &&
                    snap.pickerPlayerId != snap.hostPlayerId && snap.pickerPlayerId != 0) {
-            line = nameOfPlayer(snap, snap.pickerPlayerId) + " picks the song";
+            line = escapePlayerNameForTmp(nameOfPlayer(snap, snap.pickerPlayerId)) + " picks the song";
         } else if (snap.phase == xc::protocol::RoomPhase::Lobby &&
                    snap.settings.songSelection == xc::protocol::SongPickMode::Vote) {
             line = "Vote: suggest a song, the most wanted one is played";
         } else {
             std::string notice = MultiplayerBridge::instance().lastNotice();
             if (!notice.empty()) {
-                line = "<color=#FFAA66>" + notice + "</color>";
+                line = "<color=#FFAA66>" + escapePlayerNameForTmp(notice) + "</color>";
             }
         }
 
         const bool hasStatus = !line.empty();
-        gStatusBarRoot->SetActive(hasStatus || canJoinRound);
+        const bool showBar = hasStatus || canJoinRound;
+        gStatusBarRoot->SetActive(showBar);
+        if (showBar && gLobbySetup.isAlive()) {
+            // Dynamic placement directly below _startGameReadyButton / _cancelGameUnreadyButton (PC LobbyControlsPanel.Place)
+            auto* startBtn = safePtr(gLobbySetup->_startGameReadyButton);
+            auto* cancelBtn = safePtr(gLobbySetup->_cancelGameUnreadyButton);
+            UnityEngine::RectTransform* anchor = nullptr;
+            if (startBtn && startBtn->get_gameObject()->get_activeInHierarchy()) {
+                if (auto* srt = startBtn->GetComponent<UnityEngine::RectTransform*>()) {
+                    if (srt->get_rect().get_height() > 0.0f) anchor = srt;
+                }
+            }
+            if (!anchor && cancelBtn && cancelBtn->get_gameObject()->get_activeInHierarchy()) {
+                if (auto* crt = cancelBtn->GetComponent<UnityEngine::RectTransform*>()) {
+                    if (crt->get_rect().get_height() > 0.0f) anchor = crt;
+                }
+            }
+            auto* parent = safePtr(gStatusBarRoot->get_transform()->get_parent());
+            if (anchor && parent) {
+                auto aRect = anchor->get_rect();
+                auto bottom = parent->InverseTransformPoint(
+                    anchor->TransformPoint(UnityEngine::Vector3(aRect.get_center().x, aRect.get_yMin(), 0.0f)));
+                float y = bottom.y - 2.0f;
+                gStatusBarLastY = y;
+                gStatusBarHasLastY = true;
+                gStatusBarRoot->get_transform()->set_localPosition(UnityEngine::Vector3(0.0f, y, 0.0f));
+            } else if (gStatusBarHasLastY) {
+                gStatusBarRoot->get_transform()->set_localPosition(UnityEngine::Vector3(0.0f, gStatusBarLastY, 0.0f));
+            }
+        }
         if (gStatusBarCard.isAlive()) {
             gStatusBarCard->SetActive(hasStatus);
         }
@@ -2454,23 +2947,32 @@ void NativeLobbyUi::refreshRightTabBar(const xc::multiplayer::RoomSnapshot& snap
     try {
         if (!gRightTabRoot.isAlive()) return;
         const bool hasSong = snap.selection.has_value();
-        if (gRightTabLobbyBtn.isAlive()) {
-            setButtonText(gRightTabLobbyBtn.ptr(),
-                          !gRightIsLeaderboard ? "<color=#00E5FF>LOBBY</color>" : "<color=#AAAAAA>LOBBY</color>");
-        }
-        if (gRightTabGlobalBtn.isAlive()) {
-            gRightTabGlobalBtn->set_interactable(hasSong);
-            setButtonText(gRightTabGlobalBtn.ptr(),
-                          gRightIsLeaderboard ? "<color=#00E5FF>GLOBAL</color>" : "<color=#AAAAAA>GLOBAL</color>");
+        const int wanted = (gRightIsLeaderboard && hasSong) ? 1 : 0;
+        if (gRightTabSegs.isAlive()) {
+            gRightTabSyncing = true;
+            if (gRightTabSegs->get_selectedCellNumber() != wanted) {
+                gRightTabSegs->SelectCellWithNumber(wanted);
+            }
+            if (auto* cells = gRightTabSegs->_cells) {
+                if (cells->get_Count() > 0) {
+                    if (auto* c0 = safePtr(cells->get_Item(0))) c0->set_interactable(true);
+                }
+                if (cells->get_Count() > 1) {
+                    if (auto* c1 = safePtr(cells->get_Item(1))) c1->set_interactable(hasSong);
+                }
+            }
+            gRightTabSyncing = false;
         }
         syncLeaderboardStatsFooter();
     } catch (...) {
+        gRightTabSyncing = false;
     }
 }
 
 void NativeLobbyUi::resetHandles() noexcept {
     setActive(false);
     gNativePlayerListGuardActive = false;
+    gCodeVisible = false;
     gLobbySetup = nullptr;
     gGameplaySetup = nullptr;
     gMpPanel = nullptr;
@@ -2489,7 +2991,8 @@ void NativeLobbyUi::resetHandles() noexcept {
     gLtWasHost = false;
     gHostPlayerModal = nullptr;
     gHostModalNameText = nullptr;
-    gHostModalDetailsText = nullptr;
+    gHostModalStatusText = nullptr;
+    gHostModalSugText = nullptr;
     gHostModalTargetId = 0;
     gHostModalVisible = false;
     gPlayerRowIds.clear();
@@ -2518,7 +3021,14 @@ void NativeLobbyUi::resetHandles() noexcept {
     gScCover = nullptr;
     gScTitle = nullptr;
     gScByline = nullptr;
-    gScMeta = nullptr;
+    gScStatLength = nullptr;
+    gScStatBpm = nullptr;
+    gScStatNps = nullptr;
+    gScStatNjs = nullptr;
+    gScStatOffset = nullptr;
+    gScStatNotes = nullptr;
+    gScStatWalls = nullptr;
+    gScStatBombs = nullptr;
     gScDiff = nullptr;
     gScLoadedCoverId.clear();
 
@@ -2528,17 +3038,20 @@ void NativeLobbyUi::resetHandles() noexcept {
     gRunningBtnsRow = nullptr;
     gBtnJoinRound = nullptr;
     gBtnWatchRound = nullptr;
+    gStatusBarHasLastY = false;
+    gStatusBarLastY = 0.0f;
 
     gTitleIconsRoot = nullptr;
     gBtnToggleCode = nullptr;
     gBtnRerollCode = nullptr;
     gBtnTogglePublic = nullptr;
     gIconTogglePublic = nullptr;
+    gHintTogglePublic = nullptr;
     gLastPublicIconState = -1;
 
     gRightTabRoot = nullptr;
-    gRightTabLobbyBtn = nullptr;
-    gRightTabGlobalBtn = nullptr;
+    gRightTabSegs = nullptr;
+    gRightTabSyncing = false;
 
     gLastLobbySig.clear();
     gLastPlayerListSig.clear();

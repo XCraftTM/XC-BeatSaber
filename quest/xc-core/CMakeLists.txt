@@ -62,6 +62,9 @@ add_library(
     ${SOURCE_DIR}/quest/dev_harness.cpp
     ${SOURCE_DIR}/quest/web_utils_http.cpp
     ${SOURCE_DIR}/quest/voice_bridge.cpp
+    ${SOURCE_DIR}/quest/xc_saber_models.cpp
+    ${SOURCE_DIR}/quest/xc_lane_notes.cpp
+    ${SOURCE_DIR}/quest/xc_lobby_audio.cpp
     ${SOURCE_DIR}/quest/multiplayer_bridge.cpp
     ${SOURCE_DIR}/quest/ui/xc_hub_and_settings.cpp
     ${SOURCE_DIR}/quest/ui/xc_multiplayer_views.cpp

@@ -16,12 +16,14 @@ namespace xc::quest {
 struct BeatSaverPreview {
     std::string hash;
     std::string songName;
+    std::string songSubName;
     std::string songAuthor;
     std::string mapper;
     std::string downloadUrl;
     std::string coverUrl;
     float bpm = 0.0f;
     int durationSec = 0;
+    std::vector<xc::multiplayer::BeatSaverDiffStats> diffs;
     UnityEngine::Sprite* coverSprite = nullptr;  // Main-thread only; valid while cached
 };
 
@@ -84,7 +86,7 @@ public:
     std::optional<DisconnectNotice> consumePendingDisconnectNotice() noexcept;
 
     void createRoom() noexcept;
-    void quickPlay() noexcept;
+    void quickPlay(xc::protocol::DifficultyMask difficulties = xc::protocol::DifficultyMask::All) noexcept;
     void joinRoom(const std::string& code) noexcept;
     void leaveRoom() noexcept;
     void toggleReady() noexcept;
@@ -115,6 +117,9 @@ public:
 
     std::vector<xc::protocol::Difficulty> availableDifficulties(
         const std::string& levelId, const std::string& characteristic) const noexcept;
+    std::vector<std::string> requiredCapabilities(
+        const std::string& levelId, const std::string& characteristic, xc::protocol::Difficulty diff) const noexcept;
+    std::vector<std::string> missingCapabilities(const std::vector<std::string>& required) const noexcept;
     std::vector<std::string> installedModIds() const noexcept;
 
     /// Persisted modifiers remembered across songs, rounds, and rooms (initialized from PlayerData).
@@ -129,6 +134,8 @@ public:
 
     /// Returns cached BeatSaver preview metadata + cover sprite for an unowned custom map (main-thread only).
     std::optional<BeatSaverPreview> cachedPreview(const std::string& levelId) const noexcept;
+    /// Requests a lightweight BeatSaver preview fetch for a custom levelId (no-op if cached or non-custom).
+    void requestBeatSaverPreviewForLevel(const std::string& levelId) noexcept;
 
     // Dev test harness triggers (only called when explicit local XC_TestCmd.txt is present).
     std::string harnessSelectSong(int index, bool withNoFail) noexcept;

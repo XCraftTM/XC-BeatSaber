@@ -27,6 +27,8 @@ DECLARE_CLASS_CODEGEN(XCQuestUI, XcLevelSelectionFlowCoordinator, GlobalNamespac
                                   &GlobalNamespace::LevelSelectionFlowCoordinator::get_actionButtonText);
     DECLARE_OVERRIDE_METHOD_MATCH(StringW, get_mainTitle,
                                   &GlobalNamespace::LevelSelectionFlowCoordinator::get_mainTitle);
+    DECLARE_OVERRIDE_METHOD_MATCH(UnityW<HMUI::ViewController>, get_initialRightScreenViewController,
+                                  &GlobalNamespace::LevelSelectionFlowCoordinator::get_initialRightScreenViewController);
     DECLARE_OVERRIDE_METHOD_MATCH(void, LevelSelectionFlowCoordinatorDidActivate,
                                   &GlobalNamespace::LevelSelectionFlowCoordinator::LevelSelectionFlowCoordinatorDidActivate,
                                   bool firstActivation, bool addedToHierarchy);
@@ -100,6 +102,12 @@ DECLARE_CLASS_CODEGEN(XCQuestUI, XcResultsViewController, HMUI::ViewController) 
     DECLARE_INSTANCE_METHOD(void, RefreshContent);
 };
 
+DECLARE_CLASS_CODEGEN(XCQuestUI, XcConnectingViewController, HMUI::ViewController) {
+    DECLARE_OVERRIDE_METHOD_MATCH(void, DidActivate, &HMUI::ViewController::DidActivate,
+                                  bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling);
+    DECLARE_INSTANCE_METHOD(void, RefreshContent);
+};
+
 DECLARE_CLASS_CODEGEN(XCQuestUI, XcMainFlowCoordinator, HMUI::FlowCoordinator) {
     DECLARE_OVERRIDE_METHOD_MATCH(void, DidActivate, &HMUI::FlowCoordinator::DidActivate,
                                   bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling);
@@ -116,6 +124,8 @@ enum class XcPage {
     VoiceSettings,
     MpSettings,
     MpHome,       // Native MultiplayerModeSelectionViewController + Left XC Settings
+    MpQuickPlay,  // Native JoinQuickPlayViewController (difficulty picker)
+    MpConnecting, // Connecting / Loading spinner with Cancel button
     MpCodeEntry,  // Native ServerCodeEntryViewController
     MpBrowser,    // Native GameServerBrowserViewController (with BSML fallback)
     MpLobby,      // Native 3-screen Active Lobby (Left GameplaySetup/RoomSettings, Center LobbySetup, Right Players/Leaderboard)
@@ -125,13 +135,14 @@ enum class XcPage {
 
 /// Navigation & lifecycle hooks (main-thread only).
 void openXcFlowFromMainMenu() noexcept;
-void openXcFlowToPage(XcPage page) noexcept;
+void openXcFlowToPage(XcPage page, bool fromOnlineButton = false) noexcept;
 void dismissXcFlowToMainMenu() noexcept;
 void navigateTo(XcPage page) noexcept;
 XcPage currentPage() noexcept;
 void openNativeSongSelector() noexcept;
 void toggleLobbyRightLeaderboard() noexcept;
 bool isShowingLobbyLeaderboard() noexcept;
+void resetNativeLobbyCodeVisibility() noexcept;
 void refreshActiveViews() noexcept;
 void tickUiMainThread() noexcept;
 void tickServerBrowserAutoRefresh() noexcept;

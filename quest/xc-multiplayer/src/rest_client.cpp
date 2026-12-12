@@ -48,6 +48,30 @@ std::string toLowerCopy(std::string_view s) {
     return out;
 }
 
+bool parseBeatSaverDifficulty(std::string_view text, xc::protocol::Difficulty& out) noexcept {
+    if (iequals(text, "Easy")) {
+        out = xc::protocol::Difficulty::Easy;
+        return true;
+    }
+    if (iequals(text, "Normal")) {
+        out = xc::protocol::Difficulty::Normal;
+        return true;
+    }
+    if (iequals(text, "Hard")) {
+        out = xc::protocol::Difficulty::Hard;
+        return true;
+    }
+    if (iequals(text, "Expert")) {
+        out = xc::protocol::Difficulty::Expert;
+        return true;
+    }
+    if (iequals(text, "ExpertPlus") || iequals(text, "Expert+")) {
+        out = xc::protocol::Difficulty::ExpertPlus;
+        return true;
+    }
+    return false;
+}
+
 // Bounds-checked zero-dependency JSON cursor for XC Server & BeatSaver responses.
 struct JsonCursor {
     const std::string& s;
@@ -959,6 +983,7 @@ RestResult<BeatSaverMapInfo> RestClient::parseBeatSaverMapJson(const std::string
             std::string hash;
             std::string downloadUrl;
             std::string coverUrl;
+            std::vector<BeatSaverDiffStats> diffs;
         };
         std::vector<VersionEntry> versions;
 
@@ -980,6 +1005,8 @@ RestResult<BeatSaverMapInfo> RestClient::parseBeatSaverMapJson(const std::string
                                 }
                                 if (mKey == "songName") {
                                     if (!cur.parseNullableString(info.songName)) return RestResult<BeatSaverMapInfo>::failure("Invalid songName");
+                                } else if (mKey == "songSubName") {
+                                    if (!cur.parseNullableString(info.songSubName)) return RestResult<BeatSaverMapInfo>::failure("Invalid songSubName");
                                 } else if (mKey == "songAuthorName") {
                                     if (!cur.parseNullableString(info.songAuthorName)) return RestResult<BeatSaverMapInfo>::failure("Invalid songAuthorName");
                                 } else if (mKey == "levelAuthorName") {
@@ -1028,6 +1055,86 @@ RestResult<BeatSaverMapInfo> RestClient::parseBeatSaverMapJson(const std::string
                                             if (!cur.parseNullableString(ve.downloadUrl)) return RestResult<BeatSaverMapInfo>::failure("Invalid downloadURL");
                                         } else if (vKey == "coverURL") {
                                             if (!cur.parseNullableString(ve.coverUrl)) return RestResult<BeatSaverMapInfo>::failure("Invalid coverURL");
+                                        } else if (vKey == "diffs") {
+                                            if (cur.consume('[')) {
+                                                if (!cur.consume(']')) {
+                                                    while (cur.pos < json.size()) {
+                                                        if (!cur.consume('{')) {
+                                                            return RestResult<BeatSaverMapInfo>::failure("Expected diff object");
+                                                        }
+                                                        BeatSaverDiffStats ds;
+                                                        bool hasDiff = false;
+                                                        if (!cur.consume('}')) {
+                                                            while (cur.pos < json.size()) {
+                                                                std::string dKey;
+                                                                if (!cur.parseString(dKey) || !cur.consume(':')) {
+                                                                    return RestResult<BeatSaverMapInfo>::failure("Malformed diff object");
+                                                                }
+                                                                if (dKey == "characteristic") {
+                                                                    if (!cur.parseNullableString(ds.characteristic)) return RestResult<BeatSaverMapInfo>::failure("Invalid diff characteristic");
+                                                                } else if (dKey == "difficulty") {
+                                                                    std::string diffStr;
+                                                                    if (!cur.parseNullableString(diffStr)) return RestResult<BeatSaverMapInfo>::failure("Invalid diff difficulty");
+                                                                    hasDiff = parseBeatSaverDifficulty(diffStr, ds.difficulty);
+                                                                } else if (dKey == "nps") {
+                                                                    double val = 0.0;
+                                                                    if (cur.parseNumber(val)) {
+                                                                        ds.nps = static_cast<float>(val);
+                                                                    } else if (!cur.consumeNull()) {
+                                                                        return RestResult<BeatSaverMapInfo>::failure("Invalid diff nps");
+                                                                    }
+                                                                } else if (dKey == "njs") {
+                                                                    double val = 0.0;
+                                                                    if (cur.parseNumber(val)) {
+                                                                        ds.njs = static_cast<float>(val);
+                                                                    } else if (!cur.consumeNull()) {
+                                                                        return RestResult<BeatSaverMapInfo>::failure("Invalid diff njs");
+                                                                    }
+                                                                } else if (dKey == "offset") {
+                                                                    double val = 0.0;
+                                                                    if (cur.parseNumber(val)) {
+                                                                        ds.offset = static_cast<float>(val);
+                                                                    } else if (!cur.consumeNull()) {
+                                                                        return RestResult<BeatSaverMapInfo>::failure("Invalid diff offset");
+                                                                    }
+                                                                } else if (dKey == "notes") {
+                                                                    double val = 0.0;
+                                                                    if (cur.parseNumber(val)) {
+                                                                        ds.notes = static_cast<int>(val);
+                                                                    } else if (!cur.consumeNull()) {
+                                                                        return RestResult<BeatSaverMapInfo>::failure("Invalid diff notes");
+                                                                    }
+                                                                } else if (dKey == "obstacles") {
+                                                                    double val = 0.0;
+                                                                    if (cur.parseNumber(val)) {
+                                                                        ds.obstacles = static_cast<int>(val);
+                                                                    } else if (!cur.consumeNull()) {
+                                                                        return RestResult<BeatSaverMapInfo>::failure("Invalid diff obstacles");
+                                                                    }
+                                                                } else if (dKey == "bombs") {
+                                                                    double val = 0.0;
+                                                                    if (cur.parseNumber(val)) {
+                                                                        ds.bombs = static_cast<int>(val);
+                                                                    } else if (!cur.consumeNull()) {
+                                                                        return RestResult<BeatSaverMapInfo>::failure("Invalid diff bombs");
+                                                                    }
+                                                                } else {
+                                                                    if (!cur.skipValue()) return RestResult<BeatSaverMapInfo>::failure("Failed skipping diff field");
+                                                                }
+                                                                if (cur.consume('}')) break;
+                                                                if (!cur.consume(',')) return RestResult<BeatSaverMapInfo>::failure("Expected comma in diff");
+                                                            }
+                                                        }
+                                                        if (hasDiff) {
+                                                            ve.diffs.push_back(std::move(ds));
+                                                        }
+                                                        if (cur.consume(']')) break;
+                                                        if (!cur.consume(',')) return RestResult<BeatSaverMapInfo>::failure("Expected comma in diffs array");
+                                                    }
+                                                }
+                                            } else if (!cur.skipValue()) {
+                                                return RestResult<BeatSaverMapInfo>::failure("Invalid diffs field");
+                                            }
                                         } else {
                                             if (!cur.skipValue()) return RestResult<BeatSaverMapInfo>::failure("Failed skipping version field");
                                         }
@@ -1051,9 +1158,9 @@ RestResult<BeatSaverMapInfo> RestClient::parseBeatSaverMapJson(const std::string
             }
         }
 
-        const VersionEntry* matched = nullptr;
+        VersionEntry* matched = nullptr;
         if (!expectedHash.empty()) {
-            for (const auto& v : versions) {
+            for (auto& v : versions) {
                 if (iequals(v.hash, expectedHash)) {
                     matched = &v;
                     break;
@@ -1070,9 +1177,10 @@ RestResult<BeatSaverMapInfo> RestClient::parseBeatSaverMapJson(const std::string
             return RestResult<BeatSaverMapInfo>::failure("BeatSaver response missing downloadURL");
         }
 
-        info.hash = matched->hash;
-        info.downloadUrl = matched->downloadUrl;
-        info.coverUrl = matched->coverUrl;
+        info.hash = std::move(matched->hash);
+        info.downloadUrl = std::move(matched->downloadUrl);
+        info.coverUrl = std::move(matched->coverUrl);
+        info.diffs = std::move(matched->diffs);
         return RestResult<BeatSaverMapInfo>::success(std::move(info));
     } catch (...) {
         return RestResult<BeatSaverMapInfo>::failure("Exception parsing BeatSaver JSON");

@@ -51,6 +51,7 @@ bool gBooted = false;
 bool gModuleEnabled = false;
 bool gPrevTogglePressed = false;
 bool gPttHeld = false;
+bool gHudPreviewActive = false;
 
 // Main-thread-only Unity references (ALWAYS check isAlive(), reset onGameDidRestart!).
 // Exact 1:1 port of PC VoiceHudIndicator.cs (WorldSpace Canvas + Material Design MicOn/MicOff icons).
@@ -288,6 +289,10 @@ bool VoiceBridge::isEnabled() const noexcept {
     return gModuleEnabled;
 }
 
+void VoiceBridge::setHudPreviewActive(bool active) noexcept {
+    gHudPreviewActive = active;
+}
+
 void VoiceBridge::tickMainThread() noexcept {
     try {
         if (!gSession || !gModuleEnabled) {
@@ -311,13 +316,31 @@ void VoiceBridge::onGameDidRestart() noexcept {
         gMicOnSprite = nullptr;
         gMicOffSprite = nullptr;
         gPttHeld = false;
+        gPrevTogglePressed = false;
+        gHudPreviewActive = false;
     } catch (...) {
     }
 }
 
 void VoiceBridge::pollControllerInput() noexcept {
     if (!gSession) return;
+    auto snap = gSession->statusSnapshot();
+    // Match PC VoiceInputController.cs:32 — do not poll or toggle mute unless connected in a channel.
+    if (!snap.inChannel) {
+        gPttHeld = false;
+        gPrevTogglePressed = false;
+        gSession->setPttHeld(false);
+        return;
+    }
+
     auto cfg = gSession->configSnapshot();
+    if (cfg.activationMode == xc::voice::VoiceActivationMode::VoiceActivity) {
+        gPttHeld = false;
+        gPrevTogglePressed = false;
+        gSession->setPttHeld(false);
+        return;
+    }
+
     bool pressed = isQuestButtonDown(cfg.keybind, cfg.keybindController);
 
     if (cfg.activationMode == xc::voice::VoiceActivationMode::Hold) {
@@ -328,9 +351,6 @@ void VoiceBridge::pollControllerInput() noexcept {
         if (pressed && !gPrevTogglePressed) {
             gSession->toggleMute();
         }
-        gSession->setPttHeld(false);
-    } else {
-        gPttHeld = false;
         gSession->setPttHeld(false);
     }
     gPrevTogglePressed = pressed;
@@ -360,12 +380,36 @@ void VoiceBridge::updateVisorHud() noexcept {
     const float dt = std::clamp(UnityEngine::Time::get_unscaledDeltaTime(), 0.0f, 0.1f);
     const float step = std::clamp(dt * kTransitionSpeed, 0.0f, 1.0f);
 
-    if (!cfg.showHudIndicator || !snap.inChannel) {
+    auto updateHudTransform = [](const xc::voice::VoiceConfig& c) noexcept -> bool {
+        try {
+            if (!gHudRoot.isAlive()) return false;
+            auto cam = UnityEngine::Camera::get_main();
+            if (!cam) return false;
+            gHudCamera = cam.ptr();
+            const float vx = std::clamp(c.hudOffsetCamX, 0.05f, 0.95f);
+            const float vy = std::clamp(c.hudOffsetCamY, 0.05f, 0.95f);
+            const float vz = std::clamp(c.hudOffsetCamZ, 0.25f, 2.0f);
+            auto worldPos = cam->ViewportToWorldPoint(UnityEngine::Vector3(vx, vy, vz));
+            auto camRot = cam->get_transform()->get_rotation();
+            auto baseTilt = UnityEngine::Quaternion::Euler(12.0f, 15.0f, 0.0f);
+            auto hudTr = gHudRoot->get_transform();
+            hudTr->set_position(worldPos);
+            hudTr->set_rotation(UnityEngine::Quaternion::op_Multiply(camRot, baseTilt));
+            return true;
+        } catch (...) {
+            return false;
+        }
+    };
+
+    const bool shouldShow = cfg.showHudIndicator && (snap.inChannel || gHudPreviewActive);
+    if (!shouldShow) {
         if (gHudRoot.isAlive() && gHudCanvasGroup.isAlive()) {
             float a = gHudCanvasGroup->get_alpha();
-            if (a <= 0.01f) {
+            if (a <= 0.001f) {
                 destroyVisorHud();
             } else {
+                // Keep head-locked transform updated during fade-out so HUD never freezes mid-air!
+                updateHudTransform(cfg);
                 gHudCanvasGroup->set_alpha(a + (0.0f - a) * step);
             }
         } else {
@@ -459,41 +503,40 @@ void VoiceBridge::updateVisorHud() noexcept {
         return;
     }
 
-    gHudCamera = cam.ptr();
-
-    // Exact PC VoiceHudIndicator.cs positioning via Camera.ViewportToWorldPoint + gentle inward tilt!
-    const float vx = std::clamp(cfg.hudOffsetCamX, 0.05f, 0.95f);
-    const float vy = std::clamp(cfg.hudOffsetCamY, 0.05f, 0.95f);
-    const float vz = std::clamp(cfg.hudOffsetCamZ, 0.25f, 2.0f);
-
-    auto worldPos = cam->ViewportToWorldPoint(UnityEngine::Vector3(vx, vy, vz));
-    auto camRot = cam->get_transform()->get_rotation();
-    auto baseTilt = UnityEngine::Quaternion::Euler(12.0f, 15.0f, 0.0f);
+    if (!updateHudTransform(cfg)) {
+        return;
+    }
     auto hudTr = gHudRoot->get_transform();
-    hudTr->set_position(worldPos);
-    hudTr->set_rotation(UnityEngine::Quaternion::op_Multiply(camRot, baseTilt));
 
-    // Exact PC color, opacity, and speaking scale transitions!
-    const bool effectivelyMuted =
-        snap.micPermissionDenied || snap.isMuted ||
-        (cfg.activationMode == xc::voice::VoiceActivationMode::Hold && !gPttHeld);
-
+    // Exact PC color, opacity, and speaking scale transitions (plus live preview mode when not in a channel).
     const float maxOpacity = std::clamp(cfg.hudOpacity, 0.05f, 1.0f);
     float targetOpacity = maxOpacity * 0.62f;
     UnityEngine::Color targetColor(39.0f / 255.0f, 174.0f / 255.0f, 96.0f / 255.0f, 1.0f);  // Soft green idle
     float targetScale = kBaseWorldScale;
     bool wantMutedSprite = false;
 
-    if (effectivelyMuted) {
-        targetOpacity = maxOpacity * 0.45f;
-        targetColor = UnityEngine::Color(231.0f / 255.0f, 76.0f / 255.0f, 60.0f / 255.0f, 1.0f);  // Red muted
+    if (!snap.inChannel && gHudPreviewActive) {
+        // Preview mode: show active mic sprite directly at configured hudOpacity for live slider feedback.
+        targetOpacity = maxOpacity;
+        targetColor = UnityEngine::Color(39.0f / 255.0f, 174.0f / 255.0f, 96.0f / 255.0f, 1.0f);
         targetScale = kBaseWorldScale;
-        wantMutedSprite = true;
-    } else if (snap.isTransmitting) {
-        targetOpacity = std::min(1.0f, maxOpacity * 1.3f);
-        targetColor = UnityEngine::Color(92.0f / 255.0f, 1.0f, 157.0f / 255.0f, 1.0f);  // Vivid bright green speaking
-        targetScale = kBaseWorldScale * kSpeakingScaleMult;
         wantMutedSprite = false;
+    } else {
+        const bool effectivelyMuted =
+            snap.micPermissionDenied || snap.isMuted ||
+            (cfg.activationMode == xc::voice::VoiceActivationMode::Hold && !gPttHeld);
+
+        if (effectivelyMuted) {
+            targetOpacity = maxOpacity * 0.45f;
+            targetColor = UnityEngine::Color(231.0f / 255.0f, 76.0f / 255.0f, 60.0f / 255.0f, 1.0f);  // Red muted
+            targetScale = kBaseWorldScale;
+            wantMutedSprite = true;
+        } else if (snap.isTransmitting) {
+            targetOpacity = std::min(1.0f, maxOpacity * 1.3f);
+            targetColor = UnityEngine::Color(92.0f / 255.0f, 1.0f, 157.0f / 255.0f, 1.0f);  // Vivid bright green speaking
+            targetScale = kBaseWorldScale * kSpeakingScaleMult;
+            wantMutedSprite = false;
+        }
     }
 
     float curAlpha = gHudCanvasGroup->get_alpha();

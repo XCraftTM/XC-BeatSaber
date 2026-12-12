@@ -321,25 +321,68 @@ void testRestJsonParsers() {
     {
         const std::string targetHash = "0123456789abcdef0123456789abcdef01234567";
         const std::string json =
-            R"({
+            R"json({
                 "id": "25f",
                 "name": "Test Song",
                 "metadata": {
                     "songName": "Test: Song / *Name*",
+                    "songSubName": "(VIP Remix)",
                     "songAuthorName": "Artist",
-                    "levelAuthorName": "Mapper"
+                    "levelAuthorName": "Mapper",
+                    "bpm": 175.5,
+                    "duration": 212
                 },
                 "versions": [
-                    {"hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "downloadURL": "https://cdn.example/old.zip"},
-                    {"hash": "0123456789ABCDEF0123456789ABCDEF01234567", "downloadURL": "https://cdn.example/new.zip"}
+                    {
+                        "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                        "downloadURL": "https://cdn.example/old.zip",
+                        "diffs": [
+                            {"characteristic": "Standard", "difficulty": "Easy", "nps": 1.0, "njs": 10.0, "offset": 0.0, "notes": 100, "obstacles": 2, "bombs": 0}
+                        ]
+                    },
+                    {
+                        "hash": "0123456789ABCDEF0123456789ABCDEF01234567",
+                        "downloadURL": "https://cdn.example/new.zip",
+                        "coverURL": "https://cdn.example/cover.jpg",
+                        "diffs": [
+                            {"characteristic": "Standard", "difficulty": "Hard", "nps": 4.25, "njs": 16.5, "offset": -0.25, "notes": 512, "obstacles": 14, "bombs": 8},
+                            {"characteristic": "OneSaber", "difficulty": "ExpertPlus", "nps": 7.75, "njs": 20.0, "offset": 0.5, "notes": 980, "obstacles": 32, "bombs": 19}
+                        ]
+                    }
                 ]
-            })";
+            })json";
         auto res = RestClient::parseBeatSaverMapJson(json, targetHash);
         CHECK(res.ok, "BeatSaver JSON parses cleanly");
         CHECK(res.value.id == "25f", "BeatSaver id");
         CHECK(res.value.songName == "Test: Song / *Name*", "BeatSaver songName");
+        CHECK(res.value.songSubName == "(VIP Remix)", "BeatSaver songSubName");
         CHECK(res.value.levelAuthorName == "Mapper", "BeatSaver mapper");
+        CHECK(std::fabs(res.value.bpm - 175.5f) < 0.01f, "BeatSaver bpm");
+        CHECK(res.value.durationSec == 212, "BeatSaver durationSec");
         CHECK(res.value.downloadUrl == "https://cdn.example/new.zip", "BeatSaver matched version URL");
+        CHECK(res.value.coverUrl == "https://cdn.example/cover.jpg", "BeatSaver matched version coverURL");
+        CHECK(res.value.diffs.size() == 2, "BeatSaver matched version diffs count == 2");
+        if (res.value.diffs.size() == 2) {
+            const auto& d0 = res.value.diffs[0];
+            CHECK(d0.characteristic == "Standard", "BeatSaver diff 0 characteristic");
+            CHECK(d0.difficulty == Difficulty::Hard, "BeatSaver diff 0 difficulty Hard");
+            CHECK(std::fabs(d0.nps - 4.25f) < 0.01f, "BeatSaver diff 0 nps");
+            CHECK(std::fabs(d0.njs - 16.5f) < 0.01f, "BeatSaver diff 0 njs");
+            CHECK(std::fabs(d0.offset - (-0.25f)) < 0.01f, "BeatSaver diff 0 offset");
+            CHECK(d0.notes == 512, "BeatSaver diff 0 notes");
+            CHECK(d0.obstacles == 14, "BeatSaver diff 0 obstacles");
+            CHECK(d0.bombs == 8, "BeatSaver diff 0 bombs");
+
+            const auto& d1 = res.value.diffs[1];
+            CHECK(d1.characteristic == "OneSaber", "BeatSaver diff 1 characteristic");
+            CHECK(d1.difficulty == Difficulty::ExpertPlus, "BeatSaver diff 1 difficulty ExpertPlus");
+            CHECK(std::fabs(d1.nps - 7.75f) < 0.01f, "BeatSaver diff 1 nps");
+            CHECK(std::fabs(d1.njs - 20.0f) < 0.01f, "BeatSaver diff 1 njs");
+            CHECK(std::fabs(d1.offset - 0.5f) < 0.01f, "BeatSaver diff 1 offset");
+            CHECK(d1.notes == 980, "BeatSaver diff 1 notes");
+            CHECK(d1.obstacles == 32, "BeatSaver diff 1 obstacles");
+            CHECK(d1.bombs == 19, "BeatSaver diff 1 bombs");
+        }
 
         std::string folder = RestClient::buildBeatSaverFolderName(res.value);
         CHECK(folder.find('/') == std::string::npos && folder.find(':') == std::string::npos &&
@@ -355,6 +398,10 @@ void testRestJsonParsers() {
 
 void testZipSlipAndArchives() {
     std::cout << "=== Test 3: Zip-Slip protection & ZIP archive streaming ===\n";
+
+    // Default uncompressed limit matches PC SharedMapArchive.MaxUnpackedBytes (150 MB)
+    CHECK(ZipExtractOptions{}.maxTotalUncompressedBytes == 150ULL * 1024 * 1024,
+          "default maxTotalUncompressedBytes is 150 MB");
 
     // Path sanitization unit checks
     CHECK(!isSafeZipEntryPath("../evil"), "reject ../evil");
@@ -627,6 +674,179 @@ void testSameBatchBanAndDisconnect() {
     stopServer.store(true, std::memory_order_release);
     if (serverThread.joinable()) serverThread.join();
     enet_host_destroy(server);
+    enet_deinitialize();
+}
+
+void testFatalErrorCodesAndRestFailures() {
+    std::cout << "=== Test 3c: All 6 fatal ErrorCodes + REST Connection Failed notices ===\n";
+
+    class FailingHttp final : public IHttpTransport {
+    public:
+        HttpResponse getText(const std::string&, int) noexcept override {
+            return {0, "", "Could not resolve host"};
+        }
+        HttpResponse postJson(const std::string&, const std::string&, int) noexcept override {
+            return {503, "Service Unavailable", "HTTP 503"};
+        }
+        HttpResponse downloadToFile(const std::string&, const std::string&, uint64_t,
+                                    ProgressCallback, int, const std::atomic<bool>*) noexcept override {
+            return {500, "", "unused"};
+        }
+        HttpResponse uploadFile(const std::string&, const std::string&, const std::string&,
+                                int, const std::atomic<bool>*) noexcept override {
+            return {500, "", "unused"};
+        }
+    };
+
+    // 1. REST failure populates lastDisconnectTitle="Connection Failed" and lastError
+    {
+        MultiplayerConfig cfg;
+        cfg.serverUrl = "https://unreachable.invalid";
+        MultiplayerSession s(cfg, std::make_shared<FailingHttp>(), nullptr);
+        CHECK(s.createRoom(), "createRoom with failing HTTP starts async work");
+        bool done = waitUntil(
+            [&]() { return s.snapshot().connectionState == ConnectionState::Disconnected && !s.snapshot().lastError.empty(); },
+            [&]() { s.tick(); }, 3000);
+        CHECK(done, "REST createRoom failure transitions to Disconnected");
+        CHECK(s.snapshot().lastDisconnectTitle == "Connection Failed",
+              "REST createRoom failure sets lastDisconnectTitle='Connection Failed'");
+        CHECK(s.snapshot().lastError.find("Could not create room") != std::string::npos,
+              "REST createRoom failure sets clear lastError");
+
+        CHECK(s.joinRoom("ABCD"), "joinRoom with failing HTTP starts async work");
+        done = waitUntil(
+            [&]() { return s.snapshot().connectionState == ConnectionState::Disconnected && !s.snapshot().lastError.empty(); },
+            [&]() { s.tick(); }, 3000);
+        CHECK(done && s.snapshot().lastDisconnectTitle == "Connection Failed",
+              "REST joinRoom failure sets lastDisconnectTitle='Connection Failed'");
+
+        CHECK(s.quickPlay(DifficultyMask::All), "quickPlay with failing HTTP starts async work");
+        done = waitUntil(
+            [&]() { return s.snapshot().connectionState == ConnectionState::Disconnected && !s.snapshot().lastError.empty(); },
+            [&]() { s.tick(); }, 3000);
+        CHECK(done && s.snapshot().lastDisconnectTitle == "Connection Failed",
+              "REST quickPlay failure sets lastDisconnectTitle='Connection Failed'");
+    }
+
+    // 2. All 6 fatal ErrorCodes over loopback ENet
+    struct FatalCase {
+        ErrorCode code;
+        const char* rawMsg;
+        const char* expectedTitle;
+        const char* expectedMsg;
+    };
+    const FatalCase cases[] = {
+        {ErrorCode::RoomFull, "", "Room Full", "This room is full."},
+        {ErrorCode::Replaced, "", "Disconnected", "Another connection signed in with your account."},
+        {ErrorCode::RoomNotFound, "", "Room Not Found", "The room no longer exists."},
+        {ErrorCode::Banned, "Banned", "Banned by Host", "You were banned from this lobby by the host."},
+        {ErrorCode::Kicked, "Kicked", "Kicked by Host", "You were kicked from the lobby by the host."},
+        {ErrorCode::Timeout, "", "Connection Timed Out", "Lost connection to the server (20s health check timeout)."},
+    };
+
+    class MockStatusHttp2 final : public IHttpTransport {
+    public:
+        explicit MockStatusHttp2(uint16_t port) : port_(port) {}
+        HttpResponse getText(const std::string&, int) noexcept override {
+            HttpResponse r;
+            r.statusCode = 200;
+            r.body = R"({"name":"Test","version":"0.1.0","protocolVersion":)" +
+                     std::to_string(ProtocolInfo::kProtocolVersion) +
+                     R"(,"udpPort":)" + std::to_string(port_) + R"(,"rooms":1,"players":1})";
+            return r;
+        }
+        HttpResponse postJson(const std::string&, const std::string&, int) noexcept override { return {500, "", ""}; }
+        HttpResponse downloadToFile(const std::string&, const std::string&, uint64_t, ProgressCallback, int,
+                                    const std::atomic<bool>*) noexcept override { return {500, "", ""}; }
+        HttpResponse uploadFile(const std::string&, const std::string&, const std::string&, int,
+                                const std::atomic<bool>*) noexcept override { return {500, "", ""}; }
+    private:
+        uint16_t port_;
+    };
+
+    CHECK(enet_initialize() == 0, "enet_initialize for fatal ErrorCode test");
+    for (const auto& tc : cases) {
+        ENetHost* server = nullptr;
+        uint16_t boundPort = 0;
+        for (uint16_t p = 27800; p < 27900; ++p) {
+            ENetAddress addr{};
+            enet_address_set_hostname(&addr, "127.0.0.1");
+            addr.port = p;
+            server = enet_host_create(&addr, 4, 4, 0, 0, 0);
+            if (server) {
+                boundPort = p;
+                break;
+            }
+        }
+        CHECK(server != nullptr && boundPort != 0, "loopback server bound for fatal ErrorCode");
+        if (!server) continue;
+
+        std::atomic<bool> stop{false};
+        std::thread srv([&]() {
+            PacketSerializer ser;
+            auto sendPkt = [&](ENetPeer* peer, const auto& pkt) {
+                auto enc = ser.Encode(pkt);
+                if (!enc) return;
+                ENetPacket* ep = enet_packet_create(enc.value.data(), enc.value.size(), ENET_PACKET_FLAG_RELIABLE);
+                if (ep) enet_peer_send(peer, static_cast<uint8_t>(std::decay_t<decltype(pkt)>::kChannel), ep);
+            };
+            while (!stop.load(std::memory_order_acquire)) {
+                ENetEvent ev{};
+                while (enet_host_service(server, &ev, 5) > 0) {
+                    if (ev.type == ENET_EVENT_TYPE_RECEIVE && ev.packet) {
+                        auto dec = ser.Decode(std::span<const uint8_t>(ev.packet->data, ev.packet->dataLength));
+                        enet_packet_destroy(ev.packet);
+                        if (dec) {
+                            if (std::get_if<HelloPacket>(&dec.value)) {
+                                WelcomePacket w;
+                                w.playerId = 2;
+                                w.serverVersion = "0.1.0";
+                                w.serverTimeMs = 1000;
+                                sendPkt(ev.peer, w);
+                            } else if (std::get_if<JoinRoomPacket>(&dec.value)) {
+                                ErrorPacket err;
+                                err.code = tc.code;
+                                err.message = tc.rawMsg;
+                                err.isFatal = false;  // Verify terminal even if server leaves isFatal=false
+                                sendPkt(ev.peer, err);
+                                enet_host_flush(server);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        {
+            MultiplayerConfig cfg;
+            cfg.serverUrl = "http://127.0.0.1:80";
+            MultiplayerSession session(cfg, std::make_shared<MockStatusHttp2>(boundPort), nullptr);
+            PlayerIdentity id;
+            id.userId = "fatal-test";
+            id.userName = "Guest";
+            id.platform = Platform::Oculus;
+            session.setIdentity(id);
+
+            CHECK(session.joinRoom("FULL"), "joinRoom started for fatal ErrorCode case");
+            bool disconnected = waitUntil(
+                [&]() {
+                    auto snap = session.snapshot();
+                    return snap.connectionState == ConnectionState::Disconnected && !snap.lastDisconnectTitle.empty();
+                },
+                [&]() { session.tick(); }, 5000);
+            RoomSnapshot snap = session.snapshot();
+            CHECK(disconnected, std::string("fatal code disconnects cleanly: ") + tc.expectedTitle);
+            CHECK(!snap.inRoom, std::string("fatal code clears inRoom: ") + tc.expectedTitle);
+            CHECK(snap.lastDisconnectTitle == tc.expectedTitle,
+                  std::string("fatal code title matches: ") + tc.expectedTitle);
+            CHECK(snap.lastError == tc.expectedMsg,
+                  std::string("fatal code message matches: ") + tc.expectedMsg);
+        }
+
+        stop.store(true, std::memory_order_release);
+        if (srv.joinable()) srv.join();
+        enet_host_destroy(server);
+    }
     enet_deinitialize();
 }
 
@@ -963,6 +1183,7 @@ int main() {
     testRestJsonParsers();
     testZipSlipAndArchives();
     testSameBatchBanAndDisconnect();
+    testFatalErrorCodesAndRestFailures();
     testLiveE2EAgainstProductionServer();
 
     std::cout << "\n========================================\n"

@@ -200,6 +200,14 @@ std::string executeCommand(const std::string& line) noexcept {
         ui::navigateTo(ui::XcPage::MpBrowser);
         return "OK open_browser";
     }
+    if (cmd == "open_quickplay") {
+        ui::navigateTo(ui::XcPage::MpQuickPlay);
+        return "OK open_quickplay";
+    }
+    if (cmd == "open_voice") {
+        ui::navigateTo(ui::XcPage::VoiceSettings);
+        return "OK open_voice";
+    }
     if (cmd == "create_room") {
         MultiplayerBridge::instance().createRoom();
         return "OK create_room";

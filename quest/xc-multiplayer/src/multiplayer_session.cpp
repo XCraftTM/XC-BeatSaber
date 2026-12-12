@@ -53,6 +53,23 @@ const char* errorCodeName(xc::protocol::ErrorCode code) noexcept {
     return "Error";
 }
 
+bool isBlankText(const std::string& s) noexcept {
+    for (unsigned char c : s) {
+        if (!std::isspace(c)) return false;
+    }
+    return true;
+}
+
+bool isTerminalErrorCode(xc::protocol::ErrorCode code) noexcept {
+    using xc::protocol::ErrorCode;
+    return code == ErrorCode::Kicked ||
+           code == ErrorCode::Banned ||
+           code == ErrorCode::Timeout ||
+           code == ErrorCode::RoomNotFound ||
+           code == ErrorCode::RoomFull ||
+           code == ErrorCode::Replaced;
+}
+
 std::pair<std::string, std::string> formatDisconnectNotice(xc::protocol::ErrorCode code,
                                                            const std::string& rawMessage) {
     using xc::protocol::ErrorCode;
@@ -62,11 +79,22 @@ std::pair<std::string, std::string> formatDisconnectNotice(xc::protocol::ErrorCo
         case ErrorCode::Banned:
             return {"Banned by Host", "You were banned from this lobby by the host."};
         case ErrorCode::Timeout:
-            return {"Connection Timed Out", "Lost connection to the server (20s health check timeout)."};
+            return {"Connection Timed Out",
+                    isBlankText(rawMessage)
+                        ? "Lost connection to the server (20s health check timeout)."
+                        : rawMessage};
+        case ErrorCode::Replaced:
+            return {"Disconnected", "Another connection signed in with your account."};
+        case ErrorCode::RoomNotFound:
+            return {"Room Not Found",
+                    isBlankText(rawMessage) ? "The room no longer exists." : rawMessage};
+        case ErrorCode::RoomFull:
+            return {"Room Full",
+                    isBlankText(rawMessage) ? "This room is full." : rawMessage};
         default: {
-            std::string msg = rawMessage.empty()
-                                  ? (std::string("Disconnected: ") + errorCodeName(code))
-                                  : (std::string(errorCodeName(code)) + ": " + rawMessage);
+            std::string msg = isBlankText(rawMessage)
+                                  ? (std::string(errorCodeName(code)) + ".")
+                                  : rawMessage;
             return {"Disconnected", std::move(msg)};
         }
     }
@@ -183,6 +211,7 @@ bool MultiplayerSession::createRoom() noexcept {
         const std::string serverUrl = config_.serverUrl;
         auto transport = restClient_.transport();
         if (!transport) {
+            state_.lastDisconnectTitle = "Connection Failed";
             state_.lastError = "HTTP transport not configured";
             publishSnapshot();
             notifyError(state_.lastError);
@@ -225,6 +254,7 @@ bool MultiplayerSession::joinRoom(const std::string& code) noexcept {
         reapFinishedWorkers();
         std::string cleanCode = normalizeRoomCode(code);
         if (cleanCode.empty()) {
+            state_.lastDisconnectTitle = "Connection Failed";
             state_.lastError = "Room code is empty";
             publishSnapshot();
             notifyError(state_.lastError);
@@ -236,6 +266,7 @@ bool MultiplayerSession::joinRoom(const std::string& code) noexcept {
         const std::string serverUrl = config_.serverUrl;
         auto transport = restClient_.transport();
         if (!transport) {
+            state_.lastDisconnectTitle = "Connection Failed";
             state_.lastError = "HTTP transport not configured";
             publishSnapshot();
             notifyError(state_.lastError);
@@ -286,6 +317,7 @@ bool MultiplayerSession::quickPlay(xc::protocol::DifficultyMask diffMask) noexce
         const std::string serverUrl = config_.serverUrl;
         auto transport = restClient_.transport();
         if (!transport) {
+            state_.lastDisconnectTitle = "Connection Failed";
             state_.lastError = "HTTP transport not configured";
             publishSnapshot();
             notifyError(state_.lastError);
@@ -669,6 +701,7 @@ void MultiplayerSession::handleRestCompletion(const PendingRestResult& res) noex
     if (!res.ok) {
         state_ = RoomSnapshot{};
         state_.connectionState = ConnectionState::Disconnected;
+        state_.lastDisconnectTitle = "Connection Failed";
         state_.lastError = res.error;
         publishSnapshot();
         clearRoomContext();
@@ -688,6 +721,7 @@ void MultiplayerSession::connectAndJoin(const std::string& serverUrl,
         xc::core::ParsedServerUrl parsed;
         if (!xc::core::parseServerUrl(serverUrl, parsed) || parsed.host.empty()) {
             state_ = RoomSnapshot{};
+            state_.lastDisconnectTitle = "Connection Failed";
             state_.lastError = "Invalid server URL: " + serverUrl;
             publishSnapshot();
             notifyError(state_.lastError);
@@ -720,6 +754,7 @@ void MultiplayerSession::connectAndJoin(const std::string& serverUrl,
             pendingJoinCode_.clear();
             pendingJoinHostKey_.clear();
             state_.connectionState = ConnectionState::Disconnected;
+            state_.lastDisconnectTitle = "Connection Failed";
             state_.lastError = "Could not start ENet connection to " + parsed.host + ":" + std::to_string(udpPort);
             publishSnapshot();
             notifyError(state_.lastError);
@@ -795,8 +830,9 @@ void MultiplayerSession::handleEnetEvent(const xc::core::EnetEvent& ev) noexcept
                 title = "Connection Timed Out";
                 reason = "Lost connection to the server (20s health check timeout).";
             } else {
-                title = wasInRoomOrConnected ? "Disconnected" : "";
-                reason = "Disconnected from the server.";
+                title = wasInRoomOrConnected ? "Disconnected" : "Connection Failed";
+                reason = wasInRoomOrConnected ? "Disconnected from the server."
+                                              : "Could not connect to the game server.";
             }
 
             connectAttemptId_.fetch_add(1, std::memory_order_acq_rel);
@@ -815,11 +851,14 @@ void MultiplayerSession::handleEnetEvent(const xc::core::EnetEvent& ev) noexcept
         }
 
         case EnetEventType::Error: {
+            const bool wasInRoomOrConnected =
+                state_.inRoom || state_.connectionState == ConnectionState::Connected;
             std::string err = ev.message.empty() ? "ENet transport error" : ev.message;
             connectAttemptId_.fetch_add(1, std::memory_order_acq_rel);
             disconnectInternal(false);
             state_ = RoomSnapshot{};
             state_.connectionState = ConnectionState::Disconnected;
+            state_.lastDisconnectTitle = wasInRoomOrConnected ? "Disconnected" : "Connection Failed";
             state_.lastError = err;
             localMapAvailability_ = xc::protocol::MapAvailability::Unknown;
             resultSentForCurrentRound_ = false;
@@ -1105,24 +1144,12 @@ void MultiplayerSession::handleWelcome(const xc::protocol::WelcomePacket& pkt) n
 }
 
 void MultiplayerSession::handleErrorPacket(const xc::protocol::ErrorPacket& pkt) noexcept {
-    const std::string formatted = std::string(errorCodeName(pkt.code)) + ": " + pkt.message;
-    if (pkt.isFatal) {
+    if (pkt.isFatal || isTerminalErrorCode(pkt.code)) {
         pendingFatalError_ = pkt;
     }
 
-    if (pkt.code == xc::protocol::ErrorCode::Kicked ||
-        pkt.code == xc::protocol::ErrorCode::Banned ||
-        pkt.code == xc::protocol::ErrorCode::Timeout ||
-        pkt.code == xc::protocol::ErrorCode::RoomNotFound) {
-        std::string title;
-        std::string msg = formatted;
-        if (pkt.code == xc::protocol::ErrorCode::Kicked ||
-            pkt.code == xc::protocol::ErrorCode::Banned ||
-            pkt.code == xc::protocol::ErrorCode::Timeout) {
-            auto [t, human] = formatDisconnectNotice(pkt.code, pkt.message);
-            title = std::move(t);
-            msg = std::move(human);
-        }
+    if (isTerminalErrorCode(pkt.code)) {
+        auto [title, msg] = formatDisconnectNotice(pkt.code, pkt.message);
 
         connectAttemptId_.fetch_add(1, std::memory_order_acq_rel);
         disconnectInternal(false);
@@ -1139,6 +1166,7 @@ void MultiplayerSession::handleErrorPacket(const xc::protocol::ErrorPacket& pkt)
         return;
     }
 
+    const std::string formatted = std::string(errorCodeName(pkt.code)) + ": " + pkt.message;
     state_.lastError = formatted;
     publishSnapshot();
     notifyError(formatted);

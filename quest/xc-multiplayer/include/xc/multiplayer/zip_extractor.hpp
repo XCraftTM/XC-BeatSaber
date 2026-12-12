@@ -12,8 +12,8 @@ struct ZipExtractOptions {
     /// Maximum number of file entries permitted in the archive.
     size_t maxEntries = 256;
 
-    /// Maximum total uncompressed bytes across all entries (default 100 MB).
-    uint64_t maxTotalUncompressedBytes = 100ULL * 1024 * 1024;
+    /// Maximum total uncompressed bytes across all entries (default 150 MB, matching PC SharedMapArchive.MaxUnpackedBytes).
+    uint64_t maxTotalUncompressedBytes = 150ULL * 1024 * 1024;
 
     /// If true, rejects subdirectories (flat archive only).
     bool flatOnly = false;

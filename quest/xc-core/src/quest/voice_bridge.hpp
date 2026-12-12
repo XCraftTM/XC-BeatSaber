@@ -45,6 +45,7 @@ public:
     void requestMicPermission() noexcept;
     bool hasMicPermission() const noexcept;
     bool isEnabled() const noexcept;
+    void setHudPreviewActive(bool active) noexcept;
 
 private:
     VoiceBridge() = default;

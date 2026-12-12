@@ -96,10 +96,23 @@ struct PublicRoomInfo {
     xc::protocol::DifficultyMask difficulties = xc::protocol::DifficultyMask::None;
 };
 
+/// Per-difficulty beatmap metrics parsed from BeatSaver API response.
+struct BeatSaverDiffStats {
+    std::string characteristic;
+    xc::protocol::Difficulty difficulty = xc::protocol::Difficulty::Normal;
+    float nps = 0.0f;
+    float njs = 0.0f;
+    float offset = 0.0f;
+    int notes = 0;
+    int obstacles = 0;
+    int bombs = 0;
+};
+
 /// Parsed metadata from GET https://api.beatsaver.com/maps/hash/{hash}.
 struct BeatSaverMapInfo {
     std::string id;
     std::string songName;
+    std::string songSubName;
     std::string songAuthorName;
     std::string levelAuthorName;
     std::string hash;
@@ -107,6 +120,7 @@ struct BeatSaverMapInfo {
     std::string coverUrl;
     float bpm = 0.0f;
     int durationSec = 0;
+    std::vector<BeatSaverDiffStats> diffs;
 };
 
 /// Pure-C++20 REST client for XC Server and BeatSaver endpoints.
