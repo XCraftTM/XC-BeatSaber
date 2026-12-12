@@ -160,6 +160,7 @@ void testMultiplayerConfig() {
     CHECK(def.showOtherPlayersNotes == true, "default showOtherPlayersNotes");
     CHECK(def.replaceOnlineButton == true, "default replaceOnlineButton");
     CHECK(def.spectateView == SpectateViewMode::FromRight, "default spectateView");
+    CHECK(def.hideSpectateAvatars == false, "default hideSpectateAvatars");
     CHECK(def.quickPlayDifficulties == 0, "default quickPlayDifficulties");
 
     // Save custom values and reload
@@ -173,7 +174,8 @@ void testMultiplayerConfig() {
     custom.showAvatars = false;
     custom.showOtherPlayersNotes = false;
     custom.replaceOnlineButton = false;
-    custom.spectateView = SpectateViewMode::Behind;
+    custom.spectateView = SpectateViewMode::Pov;
+    custom.hideSpectateAvatars = true;
     custom.quickPlayDifficulties = 0x15;
 
     CHECK(saveMultiplayerConfig(cfgPath, custom), "saveMultiplayerConfig succeeded");
@@ -189,7 +191,8 @@ void testMultiplayerConfig() {
     CHECK(loaded.showAvatars == false, "loaded showAvatars matches");
     CHECK(loaded.showOtherPlayersNotes == false, "loaded showOtherPlayersNotes matches");
     CHECK(loaded.replaceOnlineButton == false, "loaded replaceOnlineButton matches");
-    CHECK(loaded.spectateView == SpectateViewMode::Behind, "loaded spectateView matches");
+    CHECK(loaded.spectateView == SpectateViewMode::Pov, "loaded spectateView matches");
+    CHECK(loaded.hideSpectateAvatars == true, "loaded hideSpectateAvatars matches");
     CHECK(loaded.quickPlayDifficulties == 0x15, "loaded quickPlayDifficulties matches");
 
     // Corrupt JSON -> safe fallback to defaults

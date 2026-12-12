@@ -1844,23 +1844,33 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
                     }
                     fixSettingRow(musicSlider, content, kRowH, kRowW);
 
-                    static std::array<std::string_view, 3> kSpecViewOpts{"From Right", "From Left", "Behind"};
+                    static std::array<std::string_view, 4> kSpecViewOpts{"Right", "Left", "Back", "POV"};
                     const std::string_view curSpecView =
                         mpCfg.spectateView == xc::multiplayer::SpectateViewMode::FromLeft
                             ? kSpecViewOpts[1]
                             : mpCfg.spectateView == xc::multiplayer::SpectateViewMode::Behind
                                 ? kSpecViewOpts[2]
-                                : kSpecViewOpts[0];
+                                : mpCfg.spectateView == xc::multiplayer::SpectateViewMode::Pov
+                                    ? kSpecViewOpts[3]
+                                    : kSpecViewOpts[0];
                     fixSettingRow(BSML::Lite::CreateDropdown(content, "Spectate view", curSpecView, kSpecViewOpts, [](StringW val) {
                         std::string s = static_cast<std::string>(val);
                         auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
-                        if (s == "From Left") {
+                        if (s == "Left") {
                             c.spectateView = xc::multiplayer::SpectateViewMode::FromLeft;
-                        } else if (s == "Behind") {
+                        } else if (s == "Back") {
                             c.spectateView = xc::multiplayer::SpectateViewMode::Behind;
+                        } else if (s == "POV") {
+                            c.spectateView = xc::multiplayer::SpectateViewMode::Pov;
                         } else {
                             c.spectateView = xc::multiplayer::SpectateViewMode::FromRight;
                         }
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                    }), content, kRowH, kRowW);
+
+                    fixSettingRow(BSML::Lite::CreateToggle(content, "Hide spectate avatars", mpCfg.hideSpectateAvatars, [](bool v) {
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        c.hideSpectateAvatars = v;
                         xc::quest::MultiplayerBridge::instance().saveConfig(c);
                     }), content, kRowH, kRowW);
 

@@ -75,8 +75,17 @@ std::string renderVirtualSnapshot(const std::string& view, const std::string& fi
             fov = 80.0f;
         } else if (view == "gameplay") {
             pos = UnityEngine::Vector3(0.0f, 1.70f, 0.0f);
-            target = UnityEngine::Vector3(0.0f, 1.80f, 5.0f);
+            target = UnityEngine::Vector3(0.0f, 1.60f, 5.0f);
             fov = 82.0f;
+            float rx = 0.0f, ry = 0.0f, rz = 0.0f, ryaw = 0.0f;
+            if (MultiplayerBridge::instance().spectateRigPose(rx, ry, rz, ryaw)) {
+                auto rigRot = UnityEngine::Quaternion::Euler(0.0f, ryaw, 0.0f);
+                UnityEngine::Vector3 rigPos(rx, ry, rz);
+                auto offsetPos = UnityEngine::Quaternion::op_Multiply(rigRot, pos);
+                auto offsetTgt = UnityEngine::Quaternion::op_Multiply(rigRot, target);
+                pos = UnityEngine::Vector3(rigPos.x + offsetPos.x, rigPos.y + offsetPos.y, rigPos.z + offsetPos.z);
+                target = UnityEngine::Vector3(rigPos.x + offsetTgt.x, rigPos.y + offsetTgt.y, rigPos.z + offsetTgt.z);
+            }
         } else if (view == "pause") {
             pos = UnityEngine::Vector3(0.0f, 1.65f, 0.0f);
             target = UnityEngine::Vector3(0.0f, 1.50f, 3.0f);
@@ -268,6 +277,11 @@ std::string executeCommand(const std::string& line) noexcept {
         std::string mode;
         iss >> mode;
         return MultiplayerBridge::instance().harnessSetSpectateView(mode);
+    }
+    if (cmd == "spectate_avatars") {
+        std::string arg;
+        iss >> arg;
+        return MultiplayerBridge::instance().harnessSetHideSpectateAvatars(arg);
     }
     if (cmd == "set_rules") {
         std::string csv;

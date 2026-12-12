@@ -71,6 +71,17 @@ namespace XC.Multiplayer.Gameplay
         {
             _screen = FloatingScreen.CreateFloatingScreen(ScreenSize, false, ScreenPosition, ScreenRotation);
             _screen.name = "XC.Multiplayer.LiveScoreboard";
+            if (_session.Round?.IsSpectating == true)
+            {
+                GameObject? rig = GameObject.Find(Game.V1_40_8.SpectatorView.RigObjectName);
+                if (rig != null)
+                {
+                    _screen.transform.SetParent(rig.transform, false);
+                    _screen.transform.localPosition = ScreenPosition;
+                    _screen.transform.localRotation = ScreenRotation;
+                }
+            }
+
             _text = BeatSaberUI.CreateText((RectTransform)_screen.transform, string.Empty, Vector2.zero, TextSize);
             _text.fontSize = FontSize;
             _text.alignment = TextAlignmentOptions.TopLeft;

@@ -289,10 +289,15 @@ SafePtrUnity<HMUI::CurvedTextMeshPro> gWaitingBannerText;
 SafePtrUnity<UnityEngine::GameObject> gLiveHudRoot;
 SafePtrUnity<HMUI::CurvedTextMeshPro> gLiveHudText;
 
-// Spectator controls FloatingScreen (exact 1:1 PC SpectatorView.cs + SpectatorControlsView.bsml)
+// Spectator controls FloatingScreen & camera rig (exact 1:1 PC SpectatorView.cs + SpectatorControlsView.bsml)
 SafePtrUnity<UnityEngine::GameObject> gSpectateHudRoot;
 SafePtrUnity<TMPro::TextMeshProUGUI> gSpectateTargetText;
 SafePtrUnity<TMPro::TextMeshProUGUI> gSpectateViewBtnText;
+SafePtrUnity<TMPro::TextMeshProUGUI> gSpectateAvatarsBtnText;
+SafePtrUnity<UnityEngine::GameObject> gSpectatorRig;
+SafePtrUnity<UnityEngine::Transform> gSpectatorOrigin;
+SafePtrUnity<UnityEngine::Transform> gSpectatorOrigOriginParent;
+int gSpectatorRigAppliedView = -1;
 
 // Real Beat Saber Multiplayer Avatar System (1:1 port of PC VanillaAvatars.cs)
 SafePtr<BeatSaber::AvatarCore::AvatarSystemCollection> gAvatarSystemCollection;
@@ -545,25 +550,42 @@ std::pair<UnityEngine::Vector3, UnityEngine::Quaternion> computeLevelAnchor(
 
 const char* spectateViewName(xc::multiplayer::SpectateViewMode mode) noexcept {
     switch (mode) {
-        case xc::multiplayer::SpectateViewMode::FromLeft: return "FromLeft";
-        case xc::multiplayer::SpectateViewMode::Behind: return "Behind";
-        default: return "FromRight";
+        case xc::multiplayer::SpectateViewMode::FromLeft: return "Left";
+        case xc::multiplayer::SpectateViewMode::Behind: return "Back";
+        case xc::multiplayer::SpectateViewMode::Pov: return "POV";
+        default: return "Right";
     }
 }
 
 const char* spectateViewButtonLabel(xc::multiplayer::SpectateViewMode mode) noexcept {
     switch (mode) {
         case xc::multiplayer::SpectateViewMode::FromLeft: return "View: Left";
-        case xc::multiplayer::SpectateViewMode::Behind: return "View: Behind";
+        case xc::multiplayer::SpectateViewMode::Behind: return "View: Back";
+        case xc::multiplayer::SpectateViewMode::Pov: return "View: POV";
         default: return "View: Right";
     }
 }
 
-UnityEngine::Vector3 spectateViewAnchor(xc::multiplayer::SpectateViewMode mode) noexcept {
+void computeSpectateRigPose(xc::multiplayer::SpectateViewMode mode,
+                            UnityEngine::Vector3& outPos,
+                            float& outYawDeg) noexcept {
     switch (mode) {
-        case xc::multiplayer::SpectateViewMode::FromLeft: return UnityEngine::Vector3(0.75f, 0.0f, 1.15f);
-        case xc::multiplayer::SpectateViewMode::Behind: return UnityEngine::Vector3(0.0f, 0.0f, 1.35f);
-        default: return UnityEngine::Vector3(-0.75f, 0.0f, 1.15f);
+        case xc::multiplayer::SpectateViewMode::FromLeft:
+            outPos = UnityEngine::Vector3(-1.85f, 0.0f, -0.75f);
+            outYawDeg = 35.0f;
+            break;
+        case xc::multiplayer::SpectateViewMode::Behind:
+            outPos = UnityEngine::Vector3(0.0f, 0.0f, -1.75f);
+            outYawDeg = 0.0f;
+            break;
+        case xc::multiplayer::SpectateViewMode::Pov:
+            outPos = UnityEngine::Vector3(0.0f, 0.0f, 0.0f);
+            outYawDeg = 0.0f;
+            break;
+        default:  // FromRight
+            outPos = UnityEngine::Vector3(1.85f, 0.0f, -0.75f);
+            outYawDeg = -35.0f;
+            break;
     }
 }
 
@@ -1606,6 +1628,7 @@ void MultiplayerBridge::setSpectateView(xc::multiplayer::SpectateViewMode mode) 
     cfg.spectateView = mode;
     saveConfig(cfg);
     MLog.info("Spectate view changed to {}", spectateViewName(mode));
+    applySpectatorRigView();
     refreshSpectatorControls();
 }
 
@@ -1617,8 +1640,36 @@ void MultiplayerBridge::cycleSpectateView() noexcept {
         next = xc::multiplayer::SpectateViewMode::FromLeft;
     } else if (cur == xc::multiplayer::SpectateViewMode::FromLeft) {
         next = xc::multiplayer::SpectateViewMode::Behind;
+    } else if (cur == xc::multiplayer::SpectateViewMode::Behind) {
+        next = xc::multiplayer::SpectateViewMode::Pov;
     }
     setSpectateView(next);
+}
+
+void MultiplayerBridge::setHideSpectateAvatars(bool hide) noexcept {
+    if (!gMpSession) return;
+    auto cfg = gMpSession->config();
+    cfg.hideSpectateAvatars = hide;
+    saveConfig(cfg);
+    MLog.info("Hide spectate avatars set to {}", hide ? "true" : "false");
+    refreshSpectatorControls();
+}
+
+void MultiplayerBridge::toggleHideSpectateAvatars() noexcept {
+    if (!gMpSession) return;
+    setHideSpectateAvatars(!gMpSession->config().hideSpectateAvatars);
+}
+
+bool MultiplayerBridge::spectateRigPose(float& outPosX, float& outPosY, float& outPosZ, float& outYawDeg) const noexcept {
+    if (!gInGameplay || !gIsSpectating || !gMpSession) return false;
+    UnityEngine::Vector3 pos(0.0f, 0.0f, 0.0f);
+    float yaw = 0.0f;
+    computeSpectateRigPose(gMpSession->config().spectateView, pos, yaw);
+    outPosX = pos.x;
+    outPosY = pos.y;
+    outPosZ = pos.z;
+    outYawDeg = yaw;
+    return true;
 }
 
 bool MultiplayerBridge::isSpectating() const noexcept {
@@ -1950,10 +2001,27 @@ std::string MultiplayerBridge::harnessSetSpectateView(const std::string& mode) n
         setSpectateView(xc::multiplayer::SpectateViewMode::FromLeft);
     } else if (lower == "behind" || lower == "back") {
         setSpectateView(xc::multiplayer::SpectateViewMode::Behind);
+    } else if (lower == "pov" || lower == "firstperson") {
+        setSpectateView(xc::multiplayer::SpectateViewMode::Pov);
     } else {
         setSpectateView(xc::multiplayer::SpectateViewMode::FromRight);
     }
     return std::string("OK spectateView=") + spectateViewName(gMpSession->config().spectateView);
+}
+
+std::string MultiplayerBridge::harnessSetHideSpectateAvatars(const std::string& arg) noexcept {
+    if (!gMpSession) return "No session";
+    std::string lower;
+    lower.reserve(arg.size());
+    for (char ch : arg) lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+    if (lower == "off" || lower == "hide" || lower == "true" || lower == "1") {
+        setHideSpectateAvatars(true);
+    } else if (lower == "on" || lower == "show" || lower == "false" || lower == "0") {
+        setHideSpectateAvatars(false);
+    } else {
+        toggleHideSpectateAvatars();
+    }
+    return std::string("OK hideSpectateAvatars=") + (gMpSession->config().hideSpectateAvatars ? "true" : "false");
 }
 
 std::string MultiplayerBridge::harnessSetRules(const std::string& csv) noexcept {
@@ -1988,7 +2056,8 @@ std::string MultiplayerBridge::harnessStateSummary() const noexcept {
        << " inGameplay=" << (gInGameplay ? "true" : "false")
        << " spectating=" << (gIsSpectating ? "true" : "false")
        << " spectateTarget=" << (gIsSpectating ? spectateTargetName() : "")
-       << " spectateView=" << (gMpSession ? spectateViewName(gMpSession->config().spectateView) : "FromRight")
+       << " spectateView=" << (gMpSession ? spectateViewName(gMpSession->config().spectateView) : "Right")
+       << " hideSpecAvatars=" << ((gMpSession && gMpSession->config().hideSpectateAvatars) ? "true" : "false")
        << " lobbyMusic=" << (gLobbyMusicActive ? "true" : "false")
        << " avatarSys=" << ((gAvatarSystemCollection.isHandleValid() && gAvatarSystemCollection.ptr()) ? "true" : "false")
        << " localAvatar=" << (gLocalAvatarLookSent ? "true" : "false")
@@ -3055,12 +3124,72 @@ void MultiplayerBridge::createLiveScoreboard() noexcept {
     }
 }
 
+void MultiplayerBridge::ensureSpectatorRigAttached() noexcept {
+    try {
+        if (!gIsSpectating || !gGameplaySceneLoaded || gSpectatorRig.isAlive()) return;
+        UnityEngine::Transform* origin = nullptr;
+        if (gPlayerTransforms.isAlive()) {
+            origin = xc::quest::ui::safePtr(gPlayerTransforms->_originTransform);
+        }
+        if (!origin) {
+            if (auto mainCam = UnityEngine::Camera::get_main()) {
+                origin = mainCam->get_transform()->get_parent().ptr();
+            }
+        }
+        if (!origin) return;
+
+        auto* origParent = origin->get_parent().ptr();
+        auto* rig = UnityEngine::GameObject::New_ctor("XC_SpectatorRig");
+        if (!rig) return;
+        rig->get_transform()->SetParent(origParent, false);
+        rig->get_transform()->set_localPosition(UnityEngine::Vector3(0.0f, 0.0f, 0.0f));
+        rig->get_transform()->set_localRotation(UnityEngine::Quaternion::get_identity());
+        origin->SetParent(rig->get_transform(), false);
+
+        gSpectatorRig = rig;
+        gSpectatorOrigin = origin;
+        gSpectatorOrigOriginParent = origParent;
+        gSpectatorRigAppliedView = -1;
+
+        if (gSpectateHudRoot.isAlive()) {
+            gSpectateHudRoot->get_transform()->SetParent(rig->get_transform(), false);
+            gSpectateHudRoot->get_transform()->set_localPosition(UnityEngine::Vector3(0.0f, 0.9f, 1.6f));
+            gSpectateHudRoot->get_transform()->set_localRotation(UnityEngine::Quaternion::Euler(35.0f, 0.0f, 0.0f));
+        }
+        if (gLiveHudRoot.isAlive()) {
+            gLiveHudRoot->get_transform()->SetParent(rig->get_transform(), false);
+            gLiveHudRoot->get_transform()->set_localPosition(UnityEngine::Vector3(-2.35f, 1.75f, 2.75f));
+            gLiveHudRoot->get_transform()->set_localRotation(UnityEngine::Quaternion::Euler(0.0f, -32.0f, 0.0f));
+        }
+        applySpectatorRigView();
+        MLog.info("Spectator camera rig attached to Origin");
+    } catch (const std::exception& e) {
+        MLog.warn("ensureSpectatorRigAttached exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void MultiplayerBridge::applySpectatorRigView() noexcept {
+    try {
+        if (!gIsSpectating || !gSpectatorRig.isAlive() || !gMpSession) return;
+        const auto view = gMpSession->config().spectateView;
+        if (gSpectatorRigAppliedView == static_cast<int>(view)) return;
+        gSpectatorRigAppliedView = static_cast<int>(view);
+        UnityEngine::Vector3 pos(0.0f, 0.0f, 0.0f);
+        float yaw = 0.0f;
+        computeSpectateRigPose(view, pos, yaw);
+        gSpectatorRig->get_transform()->set_localPosition(pos);
+        gSpectatorRig->get_transform()->set_localRotation(UnityEngine::Quaternion::Euler(0.0f, yaw, 0.0f));
+    } catch (...) {
+    }
+}
+
 void MultiplayerBridge::createSpectatorControls() noexcept {
     try {
         if (gSpectateHudRoot.isAlive()) return;
         // Exact 1:1 PC SpectatorView.cs placement: low center panel angled toward viewer.
         auto* screen = BSML::FloatingScreen::CreateFloatingScreen(
-            UnityEngine::Vector2(114.0f, 12.0f),
+            UnityEngine::Vector2(138.0f, 12.0f),
             false,
             UnityEngine::Vector3(0.0f, 0.9f, 1.6f),
             UnityEngine::Quaternion::Euler(35.0f, 0.0f, 0.0f),
@@ -3072,11 +3201,12 @@ void MultiplayerBridge::createSpectatorControls() noexcept {
         static constexpr std::string_view kSpecControlsBsml = R"xml(
 <horizontal bg='round-rect-panel' background-color='#000000' background-alpha='0.73'
             pad-left='3' pad-right='3' pad-top='2' pad-bottom='2'
-            spacing='2' child-expand-width='false' child-align='MiddleCenter' pref-width='114' pref-height='12'>
-  <button tags='spec-prev' text='Previous' pref-width='20' pref-height='7.5' font-size='3.3' />
-  <text tags='spec-target' text='' font-size='3.6' align='Center' pref-width='42' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
-  <button tags='spec-view' text='View: Right' pref-width='24' pref-height='7.5' font-size='3.2' />
-  <button tags='spec-next' text='Next' pref-width='20' pref-height='7.5' font-size='3.3' />
+            spacing='2' child-expand-width='false' child-align='MiddleCenter' pref-width='138' pref-height='12'>
+  <button tags='spec-prev' text='Previous' pref-width='19' pref-height='7.5' font-size='3.2' />
+  <text tags='spec-target' text='' font-size='3.5' align='Center' pref-width='40' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
+  <button tags='spec-view' text='View: Right' pref-width='22' pref-height='7.5' font-size='3.1' />
+  <button tags='spec-avatars' text='Avatars: On' pref-width='24' pref-height='7.5' font-size='3.1' />
+  <button tags='spec-next' text='Next' pref-width='19' pref-height='7.5' font-size='3.2' />
 </horizontal>
 )xml";
 
@@ -3085,17 +3215,28 @@ void MultiplayerBridge::createSpectatorControls() noexcept {
         if (auto* viewBtn = xc::quest::ui::findTagged(parser, "spec-view")) {
             gSpectateViewBtnText = viewBtn->GetComponentInChildren<TMPro::TextMeshProUGUI*>();
         }
+        if (auto* avBtn = xc::quest::ui::findTagged(parser, "spec-avatars")) {
+            gSpectateAvatarsBtnText = avBtn->GetComponentInChildren<TMPro::TextMeshProUGUI*>();
+        }
         xc::quest::ui::bindButton(parser, "spec-prev", []() {
             MultiplayerBridge::instance().cycleSpectateTarget(-1);
         });
         xc::quest::ui::bindButton(parser, "spec-view", []() {
             MultiplayerBridge::instance().cycleSpectateView();
         });
+        xc::quest::ui::bindButton(parser, "spec-avatars", []() {
+            MultiplayerBridge::instance().toggleHideSpectateAvatars();
+        });
         xc::quest::ui::bindButton(parser, "spec-next", []() {
             MultiplayerBridge::instance().cycleSpectateTarget(1);
         });
 
         gSpectateHudRoot = screen->get_gameObject();
+        if (gSpectatorRig.isAlive()) {
+            gSpectateHudRoot->get_transform()->SetParent(gSpectatorRig->get_transform(), false);
+            gSpectateHudRoot->get_transform()->set_localPosition(UnityEngine::Vector3(0.0f, 0.9f, 1.6f));
+            gSpectateHudRoot->get_transform()->set_localRotation(UnityEngine::Quaternion::Euler(35.0f, 0.0f, 0.0f));
+        }
         refreshSpectatorControls();
     } catch (const std::exception& e) {
         MLog.warn("createSpectatorControls exception: {}", e.what());
@@ -3111,6 +3252,10 @@ void MultiplayerBridge::refreshSpectatorControls() noexcept {
         }
         if (gSpectateViewBtnText.isAlive() && gMpSession) {
             gSpectateViewBtnText->set_text(spectateViewButtonLabel(gMpSession->config().spectateView));
+        }
+        if (gSpectateAvatarsBtnText.isAlive() && gMpSession) {
+            gSpectateAvatarsBtnText->set_text(
+                gMpSession->config().hideSpectateAvatars ? "Avatars: Off" : "Avatars: On");
         }
     } catch (...) {
     }
@@ -3703,6 +3848,7 @@ void MultiplayerBridge::launchSynchronizedLevel(float joinOffsetSec,
                         gSpectateHideSabersUntilMs = xc::multiplayer::MultiplayerSession::nowMonoMs() + 5000;
                         gSpectateNextHideCheckMs = 0;
                         MultiplayerBridge::instance().createSpectatorControls();
+                        MultiplayerBridge::instance().ensureSpectatorRigAttached();
                     } else if (gWaitingForStart && !gSongStarted && gLocalStartMonoMs == 0) {
                         MultiplayerBridge::instance().showWaitingBanner();
                     }
@@ -3913,11 +4059,25 @@ void MultiplayerBridge::cleanupGameplayObjects() noexcept {
 
     hideWaitingBanner();
     destroyCountdownAnim();
+    // Restore VR Origin parent BEFORE destroying XC_SpectatorRig & HUDs!
+    try {
+        if (gSpectatorOrigin.isAlive() && gSpectatorRig.isAlive() &&
+            gSpectatorOrigin->get_parent().ptr() == gSpectatorRig->get_transform().ptr()) {
+            gSpectatorOrigin->SetParent(
+                gSpectatorOrigOriginParent.isAlive() ? gSpectatorOrigOriginParent.ptr() : nullptr, false);
+        }
+    } catch (...) {
+    }
+    gSpectatorOrigin = nullptr;
+    gSpectatorOrigOriginParent = nullptr;
+    gSpectatorRigAppliedView = -1;
     destroyObjectSafe(gLiveHudRoot);
     gLiveHudText = nullptr;
     destroyObjectSafe(gSpectateHudRoot);
     gSpectateTargetText = nullptr;
     gSpectateViewBtnText = nullptr;
+    gSpectateAvatarsBtnText = nullptr;
+    destroyObjectSafe(gSpectatorRig);
 
     destroyAvatarMap(gRemoteAvatars);
 
@@ -3998,7 +4158,8 @@ void MultiplayerBridge::updateLiveLeaderboardHud() noexcept {
 
 void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
     auto& avatarMap = inLevel ? gRemoteAvatars : gLobbyAvatars;
-    if (!gMpSession || !gMpSession->config().showAvatars) {
+    if (!gMpSession || !gMpSession->config().showAvatars ||
+        (inLevel && gIsSpectating && gMpSession->config().hideSpectateAvatars)) {
         if (!avatarMap.empty()) destroyAvatarMap(avatarMap);
         return;
     }
@@ -4292,11 +4453,11 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
         }
         if (!fresh || !av.root.isAlive()) continue;
 
-        // Place using exact PC RingLayout (or configured SpectateView anchor when spectating target!).
+        // Place using exact PC RingLayout (watched player always stays centered ON the platform at 0,0,0!).
         UnityEngine::Vector3 anchorPos(0.0f, 0.0f, 0.0f);
         UnityEngine::Quaternion anchorRot = UnityEngine::Quaternion::get_identity();
         if (inLevel && pid == spectateTarget) {
-            anchorPos = spectateViewAnchor(cfg.spectateView);
+            anchorPos = UnityEngine::Vector3(0.0f, 0.0f, 0.0f);
             anchorRot = UnityEngine::Quaternion::get_identity();
         } else if (inLevel) {
             auto [pos, rot] = computeLevelAnchor(snap.settings.layout, sortedIds, snap.localPlayerId, pid);
@@ -4309,6 +4470,20 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
         }
         av.root->get_transform()->set_position(anchorPos);
         av.root->get_transform()->set_rotation(anchorRot);
+
+        // In POV spectating, hide the watched player's head/body & nametag so they never clip your visor
+        // while keeping their swinging red & blue sabers visible!
+        const bool hideBodyForPov =
+            (inLevel && pid == spectateTarget && cfg.spectateView == xc::multiplayer::SpectateViewMode::Pov);
+        if (av.head.isAlive() && av.head->get_gameObject()->get_activeSelf() == hideBodyForPov) {
+            av.head->get_gameObject()->SetActive(!hideBodyForPov);
+        }
+        if (av.gameAvatar.isAlive() && av.gameAvatar->get_gameObject()->get_activeSelf() == hideBodyForPov) {
+            av.gameAvatar->get_gameObject()->SetActive(!hideBodyForPov);
+        }
+        if (av.nameTag.isAlive() && av.nameTag->get_gameObject()->get_activeSelf() == hideBodyForPov) {
+            av.nameTag->get_gameObject()->SetActive(!hideBodyForPov);
+        }
 
         // Live side-by-side play & lobby use real-time poses; spectating target uses ReplayDelaySec buffer!
         xc::protocol::PlayerPose pose = poseIt->second.pose;
@@ -4411,6 +4586,11 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
 
 void MultiplayerBridge::tickGameplay() noexcept {
     int64_t nowMs = xc::multiplayer::MultiplayerSession::nowMonoMs();
+
+    if (gIsSpectating && gGameplaySceneLoaded) {
+        ensureSpectatorRigAttached();
+        applySpectatorRigView();
+    }
 
     // Spectator mode: disable & hide local player's own sabers (never remote avatars' sabers!) during startup window.
     if (gIsSpectating && nowMs < gSpectateHideSabersUntilMs && nowMs >= gSpectateNextHideCheckMs) {

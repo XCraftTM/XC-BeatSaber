@@ -195,6 +195,14 @@ namespace XC.Multiplayer.Game.V1_40_8
                 }
             }
 
+            public void SetVisible(bool visible)
+            {
+                if (_avatar != null && _avatar.gameObject.activeSelf != visible)
+                {
+                    _avatar.gameObject.SetActive(visible);
+                }
+            }
+
             public void Destroy()
             {
                 if (_avatar != null)

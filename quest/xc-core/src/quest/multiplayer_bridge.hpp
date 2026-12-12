@@ -93,6 +93,9 @@ public:
     void cycleSpectateTarget(int delta) noexcept;
     void cycleSpectateView() noexcept;
     void setSpectateView(xc::multiplayer::SpectateViewMode mode) noexcept;
+    void toggleHideSpectateAvatars() noexcept;
+    void setHideSpectateAvatars(bool hide) noexcept;
+    bool spectateRigPose(float& outPosX, float& outPosY, float& outPosZ, float& outYawDeg) const noexcept;
     bool isSpectating() const noexcept;
     bool isInGameplay() const noexcept;
     std::string spectateTargetName() const noexcept;
@@ -128,6 +131,7 @@ public:
     std::string harnessSpectate() noexcept;
     std::string harnessCycleSpectate(int delta) noexcept;
     std::string harnessSetSpectateView(const std::string& mode) noexcept;
+    std::string harnessSetHideSpectateAvatars(const std::string& arg) noexcept;
     std::string harnessSetRules(const std::string& csv) noexcept;
     std::string harnessStateSummary() const noexcept;
 
@@ -156,6 +160,8 @@ private:
     void createLiveScoreboard() noexcept;
     void createSpectatorControls() noexcept;
     void refreshSpectatorControls() noexcept;
+    void ensureSpectatorRigAttached() noexcept;
+    void applySpectatorRigView() noexcept;
     void tickGameplay() noexcept;
     void tickLobbyMusic() noexcept;
     void stopLobbyMusic() noexcept;

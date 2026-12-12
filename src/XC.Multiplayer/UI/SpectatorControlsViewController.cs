@@ -7,7 +7,7 @@ using Zenject;
 
 namespace XC.Multiplayer.UI
 {
-    /// <summary>Floating panel in a spectated level: who is watched, view angle, previous/next player (#3).</summary>
+    /// <summary>Floating panel in a spectated level: who is watched, view angle, avatars toggle, previous/next player (#3).</summary>
     [ViewDefinition("XC.Multiplayer.UI.SpectatorControlsView.bsml")]
     internal sealed class SpectatorControlsViewController : BSMLAutomaticViewController
     {
@@ -23,6 +23,7 @@ namespace XC.Multiplayer.UI
             _session.Changed += OnSessionChanged;
             NotifyPropertyChanged(nameof(TargetText));
             NotifyPropertyChanged(nameof(ViewText));
+            NotifyPropertyChanged(nameof(AvatarsText));
         }
 
         protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
@@ -49,6 +50,7 @@ namespace XC.Multiplayer.UI
         {
             NotifyPropertyChanged(nameof(TargetText));
             NotifyPropertyChanged(nameof(ViewText));
+            NotifyPropertyChanged(nameof(AvatarsText));
         }
 
         [UIValue("target-text")]
@@ -60,9 +62,13 @@ namespace XC.Multiplayer.UI
         public string ViewText => _session.Config.SpectateView switch
         {
             SpectateViewMode.FromLeft => "View: Left",
-            SpectateViewMode.Behind => "View: Behind",
+            SpectateViewMode.Behind => "View: Back",
+            SpectateViewMode.Pov => "View: POV",
             _ => "View: Right",
         };
+
+        [UIValue("avatars-text")]
+        public string AvatarsText => _session.Config.HideSpectateAvatars ? "Avatars: Off" : "Avatars: On";
 
         [UIAction("previous")]
         private void Previous() => _session.CycleSpectateTarget(-1);
@@ -77,10 +83,19 @@ namespace XC.Multiplayer.UI
             {
                 SpectateViewMode.FromRight => SpectateViewMode.FromLeft,
                 SpectateViewMode.FromLeft => SpectateViewMode.Behind,
+                SpectateViewMode.Behind => SpectateViewMode.Pov,
                 _ => SpectateViewMode.FromRight,
             };
             _session.SaveConfig();
             NotifyPropertyChanged(nameof(ViewText));
+        }
+
+        [UIAction("toggle-avatars")]
+        private void ToggleAvatars()
+        {
+            _session.Config.HideSpectateAvatars = !_session.Config.HideSpectateAvatars;
+            _session.SaveConfig();
+            NotifyPropertyChanged(nameof(AvatarsText));
         }
     }
 }

@@ -18,7 +18,7 @@ namespace XC.Multiplayer.UI
     internal sealed class MultiplayerSettingsViewController : BSMLAutomaticViewController
     {
         private const float PercentPerUnit = 100f;
-        private static readonly string[] SpectateViewLabels = { "From Right", "From Left", "Behind" };
+        private static readonly string[] SpectateViewLabels = { "Right", "Left", "Back", "POV" };
 
         private MultiplayerSession _session = null!;
 
@@ -63,13 +63,23 @@ namespace XC.Multiplayer.UI
             {
                 SpectateViewMode.FromLeft => SpectateViewLabels[1],
                 SpectateViewMode.Behind => SpectateViewLabels[2],
+                SpectateViewMode.Pov => SpectateViewLabels[3],
                 _ => SpectateViewLabels[0],
             };
             set => Change(() => _session.Config.SpectateView = value == SpectateViewLabels[1]
                 ? SpectateViewMode.FromLeft
                 : value == SpectateViewLabels[2]
                     ? SpectateViewMode.Behind
-                    : SpectateViewMode.FromRight);
+                    : value == SpectateViewLabels[3]
+                        ? SpectateViewMode.Pov
+                        : SpectateViewMode.FromRight);
+        }
+
+        [UIValue("hide-spectate-avatars")]
+        public bool HideSpectateAvatars
+        {
+            get => _session.Config.HideSpectateAvatars;
+            set => Change(() => _session.Config.HideSpectateAvatars = value);
         }
 
         [UIValue("protocol-options")]
@@ -132,6 +142,7 @@ namespace XC.Multiplayer.UI
             NotifyPropertyChanged(nameof(ShowNotes));
             NotifyPropertyChanged(nameof(MusicVolume));
             NotifyPropertyChanged(nameof(SpectateView));
+            NotifyPropertyChanged(nameof(HideSpectateAvatars));
             NotifyPropertyChanged(nameof(ServerProtocol));
             NotifyPropertyChanged(nameof(ServerHost));
             NotifyPropertyChanged(nameof(ServerPort));

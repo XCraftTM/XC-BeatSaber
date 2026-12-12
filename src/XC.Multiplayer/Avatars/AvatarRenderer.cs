@@ -28,10 +28,6 @@ namespace XC.Multiplayer.Avatars
         // Players without avatar data (test bots, other clients) get a random game avatar after this.
         private const float RandomLookAfterSec = 1.5f;
 
-        // Spectating (#3): watched player placement per configured viewing angle.
-        private static readonly Vector3 SpectateFromRightAnchor = new Vector3(-0.75f, 0f, 1.15f);
-        private static readonly Vector3 SpectateFromLeftAnchor = new Vector3(0.75f, 0f, 1.15f);
-        private static readonly Vector3 SpectateBehindAnchor = new Vector3(0f, 0f, 1.35f);
         private static readonly string[] ShaderCandidates = { "Custom/SimpleLit", "Custom/Glowing", "Unlit/Color", "Sprites/Default", "UI/Default" };
 
         private readonly MultiplayerSession _session;
@@ -65,7 +61,9 @@ namespace XC.Multiplayer.Avatars
         {
             RoomModel? room = _session.Room;
             Camera? viewer = Camera.main;
-            if (!_active || room == null || viewer == null || !_session.Config.ShowAvatars)
+            bool spectating = _inLevel && _session.Round?.IsSpectating == true;
+            if (!_active || room == null || viewer == null || !_session.Config.ShowAvatars
+                || (spectating && _session.Config.HideSpectateAvatars))
             {
                 Clear();
                 return;
@@ -177,6 +175,8 @@ namespace XC.Multiplayer.Avatars
                 // ReplayDelaySec is applied only to the spectated player while spectating.
                 PlayerPose pose = sample.Pose;
                 bool isSpectateTarget = _inLevel && _session.Round?.IsSpectating == true && playerId == _session.Round.SpectateTargetId;
+                // In POV mode, hide the watched player's head/body so it never clips the viewer's visor while keeping sabers visible!
+                avatar.SetHeadAndBodyVisible(!(isSpectateTarget && _session.Config.SpectateView == SpectateViewMode.Pov));
                 if (isSpectateTarget && room.TryGetDelayedPose(playerId, _session.Config.ReplayDelaySec, Time.unscaledTime, out PlayerPose delayed))
                 {
                     pose = delayed;
@@ -236,13 +236,9 @@ namespace XC.Multiplayer.Avatars
         {
             if (slot < 0)
             {
-                Vector3 spectatePos = _session.Config.SpectateView switch
-                {
-                    SpectateViewMode.FromLeft => SpectateFromLeftAnchor,
-                    SpectateViewMode.Behind => SpectateBehindAnchor,
-                    _ => SpectateFromRightAnchor,
-                };
-                return (spectatePos, Quaternion.identity);
+                // Watched player always stands centered ON the platform so their sabers slice the real notes!
+                // SpectatorView moves the spectator's own camera rig around them (Right / Left / Back / POV).
+                return (Vector3.zero, Quaternion.identity);
             }
 
             if (_inLevel)

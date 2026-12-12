@@ -36,6 +36,7 @@ namespace XC.Multiplayer.Avatars
         private bool _sabersRequested;
         private bool _inLevel;
         private bool _gameAvatarRequested;
+        private bool _headAndBodyVisible = true;
 
         public RemoteAvatar(string name, Material material, Color headColor, Color leftColor, Color rightColor, bool inLevel)
         {
@@ -72,11 +73,28 @@ namespace XC.Multiplayer.Avatars
         public void AttachGameAvatar(Game.Abstractions.IAvatarView view)
         {
             _gameAvatar = view;
+            _gameAvatar.SetVisible(_headAndBodyVisible);
             _head.GetChild(0).gameObject.SetActive(false);
             if (!_inLevel)
             {
                 // Lobby: hands only, like the vanilla lobby.
                 ShowBars(false);
+            }
+        }
+
+        /// <summary>Shows or hides head/torso/nametag while keeping sabers visible (for POV spectating).</summary>
+        public void SetHeadAndBodyVisible(bool visible)
+        {
+            _headAndBodyVisible = visible;
+            _gameAvatar?.SetVisible(visible);
+            if (_head.gameObject.activeSelf != visible)
+            {
+                _head.gameObject.SetActive(visible);
+            }
+
+            if (_nameScreen != null && _nameScreen.gameObject.activeSelf != visible)
+            {
+                _nameScreen.gameObject.SetActive(visible);
             }
         }
 

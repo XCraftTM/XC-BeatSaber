@@ -226,7 +226,7 @@ void MultiplayerConfig::sanitize() noexcept {
     if (!std::isfinite(lobbyMusicVolume)) lobbyMusicVolume = 0.8f;
     lobbyMusicVolume = std::clamp(lobbyMusicVolume, 0.0f, 1.0f);
 
-    if (static_cast<uint8_t>(spectateView) > static_cast<uint8_t>(SpectateViewMode::Behind)) {
+    if (static_cast<uint8_t>(spectateView) > static_cast<uint8_t>(SpectateViewMode::Pov)) {
         spectateView = SpectateViewMode::FromRight;
     }
 
@@ -336,6 +336,8 @@ MultiplayerConfig loadMultiplayerConfig(const std::string& filePath) noexcept {
                             parsed.spectateView = SpectateViewMode::FromLeft;
                         } else if (lower == "behind" || lower == "back") {
                             parsed.spectateView = SpectateViewMode::Behind;
+                        } else if (lower == "pov" || lower == "firstperson" || lower == "first person") {
+                            parsed.spectateView = SpectateViewMode::Pov;
                         } else {
                             parsed.spectateView = SpectateViewMode::FromRight;
                         }
@@ -345,9 +347,18 @@ MultiplayerConfig loadMultiplayerConfig(const std::string& filePath) noexcept {
                             parsed.spectateView = SpectateViewMode::FromLeft;
                         } else if (v == 2) {
                             parsed.spectateView = SpectateViewMode::Behind;
+                        } else if (v == 3) {
+                            parsed.spectateView = SpectateViewMode::Pov;
                         } else {
                             parsed.spectateView = SpectateViewMode::FromRight;
                         }
+                    } else if (!cur.skipValue()) {
+                        return defaults;
+                    }
+                } else if (key == "HideSpectateAvatars" || key == "hideSpectateAvatars") {
+                    bool b = false;
+                    if (cur.parseBool(b)) {
+                        parsed.hideSpectateAvatars = b;
                     } else if (!cur.skipValue()) {
                         return defaults;
                     }
@@ -423,9 +434,12 @@ bool saveMultiplayerConfig(const std::string& filePath, const MultiplayerConfig&
             spectateViewStr = "FromLeft";
         } else if (sanitized.spectateView == SpectateViewMode::Behind) {
             spectateViewStr = "Behind";
+        } else if (sanitized.spectateView == SpectateViewMode::Pov) {
+            spectateViewStr = "Pov";
         }
         out << "  \"ReplaceOnlineButton\": " << (sanitized.replaceOnlineButton ? "true" : "false") << ",\n";
         out << "  \"SpectateView\": \"" << spectateViewStr << "\",\n";
+        out << "  \"HideSpectateAvatars\": " << (sanitized.hideSpectateAvatars ? "true" : "false") << ",\n";
         out << "  \"QuickPlayDifficulties\": " << static_cast<unsigned>(sanitized.quickPlayDifficulties) << "\n";
         out << "}\n";
 

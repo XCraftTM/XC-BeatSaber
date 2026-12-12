@@ -5,18 +5,21 @@ using XC.Core.Config;
 
 namespace XC.Multiplayer.Config
 {
-    /// <summary>Viewing perspective relative to the watched player while spectating.</summary>
+    /// <summary>Spectator camera position relative to the watched player's platform.</summary>
     [JsonConverter(typeof(StringEnumConverter))]
     internal enum SpectateViewMode
     {
-        /// <summary>Watched player stands front-left; viewer looks from the right.</summary>
+        /// <summary>Spectator stands right-rear of the platform looking diagonally forward-left.</summary>
         FromRight = 0,
 
-        /// <summary>Watched player stands front-right; viewer looks from the left.</summary>
+        /// <summary>Spectator stands left-rear of the platform looking diagonally forward-right.</summary>
         FromLeft = 1,
 
-        /// <summary>Watched player stands straight ahead; viewer looks from behind.</summary>
+        /// <summary>Spectator stands behind the platform looking straight forward down the lane.</summary>
         Behind = 2,
+
+        /// <summary>First-person POV inside the watched player's position (head/body hidden, sabers kept).</summary>
+        Pov = 3,
     }
 
     /// <summary>Settings of XC Multiplayer, stored in UserData/XC/XC.Multiplayer.json.</summary>
@@ -58,8 +61,11 @@ namespace XC.Multiplayer.Config
         /// <summary>The main menu's "Online" button opens XC Multiplayer (instead of vanilla multiplayer).</summary>
         public bool ReplaceOnlineButton { get; set; } = true;
 
-        /// <summary>Viewing angle on the watched player while spectating (FromRight, FromLeft, Behind).</summary>
+        /// <summary>Spectator camera position while watching a round (Right, Left, Back, POV).</summary>
         public SpectateViewMode SpectateView { get; set; } = SpectateViewMode.FromRight;
+
+        /// <summary>Hide all multiplayer avatars while spectating a round.</summary>
+        public bool HideSpectateAvatars { get; set; } = false;
 
         /// <summary>Last Quick Play difficulty filter (bit mask Easy = 1 … Expert+ = 16, 0 = all).</summary>
         public byte QuickPlayDifficulties { get; set; }

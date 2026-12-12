@@ -34,6 +34,9 @@ namespace XC.Multiplayer.Game.Abstractions
         /// <summary>Sets head and hands, local to the parent given at creation.</summary>
         void SetPose(Vector3 headPosition, Quaternion headRotation, Vector3 leftPosition, Quaternion leftRotation, Vector3 rightPosition, Quaternion rightRotation);
 
+        /// <summary>Shows or hides the game avatar visual (used to hide head/body in POV spectating).</summary>
+        void SetVisible(bool visible);
+
         void Destroy();
     }
 }

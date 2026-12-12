@@ -7,11 +7,12 @@
 
 namespace xc::multiplayer {
 
-/// Viewing perspective relative to the watched player while spectating.
+/// Spectator camera position relative to the watched player's platform.
 enum class SpectateViewMode : uint8_t {
     FromRight = 0,
     FromLeft = 1,
     Behind = 2,
+    Pov = 3,
 };
 
 /// Persisted XC Multiplayer settings (mirrors PC XC.Multiplayer.Config.MultiplayerConfig).
@@ -46,8 +47,11 @@ struct MultiplayerConfig {
     /// Main menu "Online" button opens XC Multiplayer instead of vanilla multiplayer.
     bool replaceOnlineButton = true;
 
-    /// Viewing angle on the watched player while spectating (FromRight, FromLeft, Behind).
+    /// Spectator camera position while watching a round (Right, Left, Back, POV).
     SpectateViewMode spectateView = SpectateViewMode::FromRight;
+
+    /// Hide all multiplayer avatars while spectating a round.
+    bool hideSpectateAvatars = false;
 
     /// Last Quick Play difficulty filter bitmask (Easy=1 .. Expert+=16, 0=all).
     uint8_t quickPlayDifficulties = 0;
