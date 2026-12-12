@@ -260,7 +260,7 @@ namespace XC.Server.Rooms
             {
                 error = ErrorCode.NoLevelSelected;
             }
-            else if (wantsReady && availability != MapAvailability.Ready && Kind == RoomKind.Custom)
+            else if (wantsReady && availability != MapAvailability.Ready && availability != MapAvailability.NeedsDownload && Kind == RoomKind.Custom)
             {
                 error = ErrorCode.MapNotReady;
             }

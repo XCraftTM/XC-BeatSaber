@@ -2,7 +2,7 @@
 
 > **Project:** Modular mod framework **XC Core** + first module **XC Multiplayer** with **dedicated server infrastructure**
 > **Target versions:** PC **1.40.8** & **1.44.1** (BSIPA) · Meta Quest **1.40.8** & **1.45.3** (Scotland2, C++)
-> **Status:** 2026-12-10 – v0.1.0: PC 1.40.8 (XC.Core + XC.Multiplayer) and XC.Server are running and verified via harness (18 scenarios) & 318 unit tests. Code audit completed; next focus areas: stabilization/security, unified transport (Option A / ENet), `XC.Voice`, PC 1.44.1, Quest 1.40.8 & 1.45.3.
+> **Status:** 2026-12-12 – v0.1.0: All 4 target platforms built and packaged (**PC 1.40.8**, **PC 1.44.1**, **Meta Quest 1.40.8**, **Meta Quest 1.45.3**) plus **XC.Server** (.NET 10, ENet UDP + REST, GHCR). Verified with 416 .NET unit tests, 4,845 C++20 golden-vector assertions + 20,000 fuzz frames, live PC `fpfc` harness runs on 1.40.8 & 1.44.1, and on-device Meta Quest 3 verification on 1.40.8 (Quest 1.45.3 VR playtest pending).
 > **Companion file:** [`AGENTS.md`](./AGENTS.md) – binding rules for code, comments, and updates (humans *and* AI assistants)
 
 ---
@@ -87,17 +87,17 @@ These touchpoints are consolidated inside **per-version game adapters** (see 3.6
 │  XC.Multiplayer.dll   (module)     XC.<Future>.dll  (module)    │
 │        │ uses public XC Core API only                           │
 │  XC.Core.dll  ─ Module system · Menu/UI/Theme · Config · Logging│
-│               ─ Network client (XC.LiteNetLib) · Time sync      │
-│               ─ Game adapter (V1_40_8)                          │
+│               ─ Network client (ENet / xc_enet.dll) · Time sync │
+│               ─ Game adapters (1.40.8 / 1.44.1)                 │
 │  BSIPA · SiraUtil · BSML · SongCore                             │
 └───────────────┬──────────────────────────────┬──────────────────┘
-                │ HTTPS (REST)                 │ UDP (LiteNetLib)
-                │ Rooms, status, version       │ Real-time: lobby, sync, poses, scores
+                │ HTTPS (REST)                 │ UDP (ENet)
+                │ Rooms, status, version       │ Real-time: lobby, sync, poses, scores, voice
 ┌───────────────▼──────────────────────────────▼──────────────────┐
 │ XC.Server (.NET 10, Docker, root server)                        │
-│  API · Room management · Session/Relay · Clock · Rules          │
+│  API · Room management · Session/Relay · Clock · Rules · Voice  │
 └─────────────────────────────────────────────────────────────────┘
-        XC.Protocol (netstandard2.0) ← shared by client AND server
+        XC.Protocol (netstandard2.0 + C++20 Quest) ← shared by clients AND server
 ```
 
 ### 3.2 XC Core (Framework)
@@ -125,7 +125,7 @@ Core building blocks:
 - **Avatars:** MVP = simple heads/sabers rendered from pose data. Optional Custom Avatars integration later.
 
 ### 3.4 XC Server
-- **.NET 10**, single process, Docker image; ASP.NET Core Minimal API (HTTPS behind your reverse proxy) + LiteNetLib UDP port.
+- **.NET 10**, single process, Docker image (`ghcr.io/xcrafttm/xc-server`); ASP.NET Core Minimal API (HTTPS behind reverse proxy) + ENet UDP port.
 - **Server-authoritative** for: room state, host permissions, ready/start, start time, rules, results wait time. Clients send requests; the server decides.
 - **Relay** for real-time data (poses, scores, note events). In-memory state, no database in MVP.
 - Endpoints (MVP): `GET /status` (version, protocol), `POST /rooms`, `GET /rooms/{code}`; everything else runs over UDP.
@@ -203,15 +203,15 @@ XC-BeatSaber/
 ### 6.1 Current Status (2026-12-12)
 | Area | Status |
 |---|---|
-| `XC.Protocol` | ✅ 57 packets (incl. Voice 90–96), 28 models, serialization, time-sync estimator, 265 tests + 122 golden binary vectors |
-| `XC.Server` | ✅ REST + ENet UDP, lobby (host, kick, transfer, map, ready, song modes), Quick Play + song pool, round (loading, synced start, live scores, note events, results), Force Start, instant return, map sharing, voice chat SFU (`VoiceChannelRegistry`), rate limits, 119 tests, Docker image (GHCR) |
+| `XC.Protocol` | ✅ 58 packets (incl. Voice 90–96 & Ban), 28 models, serialization, time-sync estimator, 270 tests + 124 golden binary vectors |
+| `XC.Server` | ✅ REST + ENet UDP, lobby (host, kick/ban, transfer, map, ready, song modes), Quick Play + song pool, round (loading, synced start, live scores, note events, results), Force Start, instant return, map sharing, 20 s heartbeat health check, voice chat SFU (`VoiceChannelRegistry`), rate limits, 146 tests, Docker image (GHCR) |
 | `XC.FakeClient` | ✅ `idle` + `smoke` + `--note-map` + `--voice-code`/`--voice-tone` (Opus test bot) |
-| `XC.Core` (PC 1.40.8) | 🟢 Running in-game (1.40.8, fpfc): module system (auto-discovery, live on/off, fault isolation), `IXcRoomContext`, XC menu with module list, status line, and per-module settings views, JSON config, ENet network client |
+| `XC.Core` (PC 1.40.8 & 1.44.1) | 🟢 Running in-game (1.40.8 & 1.44.1, fpfc): module system (auto-discovery, live on/off, fault isolation), `IXcRoomContext`, shared `IXcPlatformUserProvider` (`IPlatformUserModel` / `OculusStudios.Platform.Core.IPlatform`), XC menu with module list, status line, per-module settings views, JSON config, ENet network client |
 | `XC.Sample` | 🟡 Builds, sample module |
-| `XC.Multiplayer` (PC 1.40.8) | 🟢 Running in-game (fpfc + live crossplay) with **UI built from the original multiplayer screens**: MP+-style lobby, server browser, Quick Play, join by code, song browser/BetterSongSearch, BeatSaver cover preview + deferred download on start, map sharing, synced start with 3D `READY · SET · GO`, original pause menu (song keeps running), live leaderboard (also as a Counters+ counter), results, jump-in, real game avatars + real sabers with lanes/notes, spectating with live replay, song modes, per-player difficulty/modifiers. **18 automated scenarios green**, packaged via `tools/scripts/package_release.py` |
-| `XC.Voice` (PC 1.40.8) | 🟢 **Running in-game (1.40.8, fpfc, `voice-chat` 33/33 green)** – `LobbyCode` (auto-connect), `MultiplayerOnly`, `AutoSwitch`, `Concentus 2.2.3` Opus, microphone capture + VAD, jitter buffer + PLC, BSML settings, visor HUD indicator |
-| Meta Quest `1.40.8` | 🟢 **Full PC feature parity** (`libxc-core.so` unified Scotland2 C++20 mod + `.qmod` packaging via `tools/scripts/package_qmod.py`): native multiplayer lobby UI, Difficulty Picker bar, BeatSaver cover preview + deferred download on start, MapShare download & streaming HTTP PUT upload, synchronized Lobby Music, Room Rules (`ClientMods` + `Blocked mods`), Main Menu `Online` button redirect, Jump-In, Live-Replay Spectating (`NoteReplay` + `SpectatorControls`), Lobby & Level `RingLayout` avatars/sabers/note events, 3D `READY · SET · GO`, Live Scoreboard, and Opus+AAudio Voice Chat with Visor HUD |
-| Quest `1.45.3` & PC `1.44.1` | 📋 Planned (Phases 13 & 14b); architecture in [`docs/quest-architecture.md`](./docs/quest-architecture.md) |
+| `XC.Multiplayer` (PC 1.40.8 & 1.44.1) | 🟢 Running in-game (1.40.8 & 1.44.1 fpfc + live crossplay) with **UI built from the original multiplayer screens**: MP+-style lobby, server browser, Quick Play, join by code, song browser/BetterSongSearch, BeatSaver cover preview + deferred download on start (incl. mid-round Watch/Jump-In), map sharing, synced start with 3D `READY · SET · GO`, original pause menu (song keeps running), live leaderboard (also as a Counters+ counter), native results, jump-in, real game avatars + real sabers with straight lanes/notes, spectating with configurable VR rig (`Right`/`Left`/`Back`/`POV`) & live replay, host Kick/Ban modal, song modes, per-player difficulty/modifiers. Automated harness scenarios green on 1.40.8 & 1.44.1; packaged via `tools/scripts/package_release.py` |
+| `XC.Voice` (PC 1.40.8 & 1.44.1) | 🟢 **Running in-game (1.40.8 & 1.44.1, fpfc, `voice-chat` 33/33 green)** – `LobbyCode` (auto-connect), `MultiplayerOnly`, `AutoSwitch`, `Concentus 2.2.3` Opus, Unity 6-safe microphone capture + VAD, jitter buffer + PLC, BSML settings, visor HUD indicator |
+| Meta Quest `1.40.8` | 🟢 **Full PC parity verified on Quest 3** (`XC-0.1.0-Quest-1.40.8.qmod`, Scotland2 C++20, NDK r27d): native `GameServerBrowserViewController` / `LobbySetupViewController` / `MultiplayerResultsViewController`, real `SaberModelController` sabers + trails, cloned lane notes/walls, vanilla multiplayer avatars, native lobby gong + 4-clip countdown audio, BeatSaver cover preview + deferred download, MapShare download & streaming HTTP PUT upload, synchronized Lobby Music, Room Rules (`ClientMods` + `Blocked mods`), Kick/Ban modal, Main Menu `Online` redirect, Jump-In, Live-Replay Spectating (`Right`/`Left`/`Back`/`POV`), 3D `READY · SET · GO`, Live Scoreboard, and Opus+AAudio Voice Chat with Visor HUD |
+| Meta Quest `1.45.3` | 🟢 **Built, ELF-verified & packaged** (`XC-0.1.0-Quest-1.45.3.qmod`, Scotland2 Unity 6.3 / NDK r29 / C++23, pure-JNI `HttpURLConnection` without `WebUtils`, 556/556 ELF symbols resolved; on-device VR playtest pending) |
 | Root server deployment | ✅ Deployed at `https://xcbsmp.xcrafttm.dev` (UDP `7650`, GHCR + Portainer `deploy/stack.yml`) |
 
 **Workflow:** Development and testing on the homelab. Beat Saber 1.40.8 is installed there (DepotDownloader, QR login), and `game-hooks.md` is verified. Erik runs game tests on Windows (VR or fpfc). The server moves to the root server last.
@@ -312,16 +312,16 @@ To be upfront: this is a large project. The **first real milestone is the MVP (P
 - [x] PC module `src/XC.Voice/` (`Concentus 2.2.3` Opus, microphone selection + resampling + VAD, jitter buffer + PLC, mute toggle, BSML settings, HUD indicator, `LobbyCode` auto-connect, `MultiplayerOnly` & `AutoSwitch`)
 - [x] In-game harness scenario `voice-chat.json` (31/31 steps green: live ENet connect, live Opus decoding, HUD speaker indicator, mute sync, live toggle off/on) *(real-world VR microphone test by Erik still pending)*
 
-### Phase 13 – PC Port Beat Saber 1.44.1
-- [ ] Multi-version build (`-p:GameVersion=1.40.8|1.44.1`) + `Game/V1_44_1/` adapters
-- [ ] Verify `docs/game-hooks.md` and `docs/version-matrix.md` for 1.44.1
+### Phase 13 – PC Port Beat Saber 1.44.1 (Unity 6)
+- [x] Multi-version build (`-p:GameVersion=1.40.8|1.44.1`, `BS_1_44_1`, auto-rewritten `manifest.json`) + `IXcPlatformUserProvider` (`OculusStudios.Platform.Core.IPlatform`) + Unity 6 `AudioClip.GetData` delegate fix
+- [x] Verified `docs/game-hooks.md`, `docs/version-matrix.md`, live `fpfc` harness scenarios on `1.44.1_20239`, and packaged `XC-0.1.0-BeatSaber-1.44.1.zip`
 
 ### Phase 14 – Meta Quest (`1.40.8` → `1.45.3`, [`docs/quest-architecture.md`](./docs/quest-architecture.md))
-- [x] Golden protocol test vectors (`protocol/vectors/vectors.bin`, 122 vectors) + `quest/xc-protocol` (C++20, no-throw, 4,839 assertions + 20,000 fuzz frames under ASan+UBSan & `-fno-exceptions`)
-- [x] `quest/xc-core` (Scotland2 unified `libxc-core.so` with zero game hooks, `RoomContext`, ENet, BSML XC Hub, verified on Meta Quest 3 `1.40.8_7379`)
+- [x] Golden protocol test vectors (`protocol/vectors/vectors.bin`, 124 vectors) + `quest/xc-protocol` (C++20, no-throw, 4,845 assertions + 20,000 fuzz frames under ASan+UBSan & `-fno-exceptions`)
+- [x] `quest/xc-core` (Scotland2 unified `libxc-core.so` with `RoomContext`, ENet, BSML XC Hub, verified on Meta Quest 3 `1.40.8_7379`)
 - [x] `quest/xc-voice` (Opus 1.5.2 NEON + Android AAudio API 29, lock-free SPSC ring buffers, RMS VAD + PTT/Toggle + Visor HUD, live ASan+UBSan E2E verified against `https://xcbsmp.xcrafttm.dev`)
-- [x] `quest/xc-multiplayer` for Quest `1.40.8` (full PC parity: native Lobby UI + Difficulty Picker bar + BeatSaver cover preview + deferred downloads + MapShare download & HTTP PUT upload + SongCore + synchronized Lobby Music + Room Rules & `ClientMods` + Main Menu Online button + Jump-In + Live-Replay Spectating + `RingLayout` Lobby & Level Avatars/Sabers/NoteEvents + 3D `READY · SET · GO` + Live Scores + `.qmod` packaging via `tools/scripts/package_qmod.py`)
-- [ ] Quest `1.45.3` adapter port (`game/v1_45_3/`) & full VR playtest on Quest 3
+- [x] `quest/xc-multiplayer` for Quest `1.40.8` (full PC parity verified live on Meta Quest 3 with real `SaberModelController` sabers + trails, cloned lane notes/walls, vanilla multiplayer avatars, native Browser/Lobby/Results UI, native lobby gong + countdown audio, BeatSaver cover preview + deferred downloads, MapShare upload/download, SongCore, Lobby Music, Room Rules, Kick/Ban modal, Jump-In, Live-Replay Spectating, and `.qmod` packaging via `tools/scripts/package_qmod.py`)
+- [x] Quest `1.45.3` (Unity 6.3 / NDK r29 / C++23) multi-version profile (`versions/1.45.3/`, `bs_compat.hpp`, pure-JNI `HttpURLConnection`, 556/556 ELF symbols verified, packaged `XC-0.1.0-Quest-1.45.3.qmod`) — *(on-device Quest 3 VR playtest pending)*
 
 ### Later
 - Steam ticket auth, democracy/voting extensions, saving replays (almost free to derive from spectating), optional 3D spatial audio in multiplayer.

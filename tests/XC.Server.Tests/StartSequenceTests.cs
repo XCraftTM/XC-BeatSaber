@@ -161,6 +161,33 @@ namespace XC.Server.Tests
         }
 
         [Fact]
+        public void CustomRoom_ReadyWithNeedsDownload_AllowedAndEntersWaitingForMaps()
+        {
+            HubFixture f = RoomWithSelection(out _);
+            f.MakeReady(1);
+            f.Send(2, new SetPlayerStatePacket { IsReady = true, MapAvailability = MapAvailability.NeedsDownload });
+            Assert.Empty(f.ErrorsTo(2));
+
+            PlayerStateChangedPacket state = f.Sink.LastTo<PlayerStateChangedPacket>(1);
+            Assert.Equal(2, state.PlayerId);
+            Assert.True(state.IsReady);
+            Assert.Equal(MapAvailability.NeedsDownload, state.MapAvailability);
+
+            // Non-forced start now succeeds because every player is ready, and waits for player 2's download.
+            f.Send(1, new StartRequestPacket { Force = false });
+            Assert.Empty(f.ErrorsTo(1));
+            Assert.Equal(StartStage.WaitingForMaps, f.Sink.LastTo<RoomCountdownPacket>(2).Stage);
+
+            // Once player 2 downloads and reports Ready, the countdown begins.
+            f.Send(2, new SetPlayerStatePacket { IsReady = false, MapAvailability = MapAvailability.Downloading });
+            Assert.Empty(f.ErrorsTo(2));
+            f.Send(2, new SetPlayerStatePacket { IsReady = false, MapAvailability = MapAvailability.Ready });
+            f.Hub.Tick();
+
+            Assert.Equal(StartStage.Countdown, f.Sink.LastTo<RoomCountdownPacket>(2).Stage);
+        }
+
+        [Fact]
         public void Start_MissingModsPlayer_NotWaitedOnAndExcluded()
         {
             HubFixture f = RoomWithSelection(out _);

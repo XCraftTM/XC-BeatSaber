@@ -4,7 +4,7 @@
   "steps": [
     {
       "name": "remove test map from earlier runs",
-      "delete_custom_level": "43a1f"
+      "delete_custom_level": "d4a5"
     },
     {
       "name": "restart so SongCore forgets it",
@@ -18,9 +18,9 @@
         "name": "Host",
         "args": [
           "--level",
-          "custom_level_D265D40935983502AD6F05DDEB5417F3E37C2290",
+          "custom_level_D7CB32F23041DEC272DE3DA0AC141DD8F91478CA",
           "--song-name",
-          "Simplifi - you",
+          "Shiawase No Monosashi",
           "--min-players",
           "3"
         ]
@@ -67,20 +67,31 @@
       "text": "Ok"
     },
     {
-      "name": "in the room",
+      "name": "in the room with deferred download status",
       "expect": {
         "texts_contain": [
-          "Players"
+          "Players",
+          "Needs DL"
         ],
         "texts_match": [
           "XC Multiplayer · Private"
-        ]
+        ],
+        "buttons_contain": "Ready"
       },
       "timeout": 20
     },
     {
-      "name": "download starts",
-      "expect_log": "Downloading missing map D265D409",
+      "do": "screenshot",
+      "file": "lobby-as-client"
+    },
+    {
+      "name": "get ready (triggers download when host starts)",
+      "do": "click",
+      "text": "Ready"
+    },
+    {
+      "name": "download starts during WaitingForMaps",
+      "expect_log": "Downloading missing map D7CB32F2",
       "timeout": 20
     },
     {
@@ -89,29 +100,14 @@
     },
     {
       "name": "map downloaded and loaded",
-      "expect_log": "Map D265D409\\w+ is ready",
+      "expect_log": "Map D7CB32F2\\w+ is ready",
       "timeout": 120
     },
     {
       "name": "the others saw the download progress",
-      "bots": "Host", "expect_bot_log": "Download progress of player \\d+: 100%",
-      "timeout": 10
-    },
-    {
-      "name": "ready button",
-      "expect": {
-        "buttons_contain": "Ready"
-      },
-      "timeout": 10
-    },
-    {
-      "do": "screenshot",
-      "file": "lobby-as-client"
-    },
-    {
-      "name": "get ready",
-      "do": "click",
-      "text": "Ready"
+      "bots": "Host",
+      "expect_bot_log": "Download progress of player \\d+: 100%",
+      "timeout": 15
     },
     {
       "name": "bot host starts the round",

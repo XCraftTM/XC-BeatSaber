@@ -1,6 +1,6 @@
 # Game Hooks
 
-> Verified on 2026-11-25 against **Beat Saber 1.40.8_7379** (Unity 2022.3.33f1) with SiraUtil 3.2.1, BSML 1.12.5, SongCore 3.15.3, BSIPA 4.3.6.
+> Verified on 2026-11-25 against **Beat Saber 1.40.8_7379** (Unity 2022.3.33f1; BSIPA 4.3.6, SiraUtil 3.2.1, BSML 1.12.5, SongCore 3.15.3) and on 2026-12-12 against **Beat Saber 1.44.1_20239** (Unity 6 `6000.0.40f1`; BSIPA 4.3.7, SiraUtil 3.3.1, BSML 1.14.1, SongCore 3.16.0 — see [Beat Saber 1.44.1 Verified Deltas](#beat-saber-1441-unity-6-6000040f1-verified-deltas) below).
 > Source: ILSpy decompilation, local only at `/home/CodeProjects/tools/decompiled/1.40.8` (never committed to the repo, Rule 9).
 > For `private`/`internal` fields and methods, XC selectively uses `IPA.Utilities.FieldAccessor`, reflection, or Affinity/Harmony; an assembly publicizer is not needed.
 > Game types without a namespace live in the global namespace.
