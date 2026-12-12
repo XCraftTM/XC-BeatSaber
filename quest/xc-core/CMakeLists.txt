@@ -65,7 +65,9 @@ add_library(
     ${SOURCE_DIR}/quest/multiplayer_bridge.cpp
     ${SOURCE_DIR}/quest/ui/xc_hub_and_settings.cpp
     ${SOURCE_DIR}/quest/ui/xc_multiplayer_views.cpp
+    ${SOURCE_DIR}/quest/ui/xc_native_browser.cpp
     ${SOURCE_DIR}/quest/ui/xc_native_lobby.cpp
+    ${SOURCE_DIR}/quest/ui/xc_native_results.cpp
 )
 
 target_compile_options(${COMPILE_ID} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${XC_CXX_FLAGS}>)

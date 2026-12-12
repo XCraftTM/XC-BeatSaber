@@ -2,40 +2,196 @@
   "name": "mp-sync",
   "description": "Sync with other players: two bots host the BeatSaver map Gloom (d7fa, Hard) and actually play it (they swing at their notes at the notes' times and send note events). The game plays along: the song stays on the round clock (drift measured and logged), the bots' lanes show the level with the game's note models, their sabers and swings line up with their notes. Also the game's own pause menu while the song keeps running.",
   "steps": [
-    {"name": "map for the bots", "download_map": {"key": "d7fa", "var": "mapzip"}},
-    {"name": "two bots host and play Gloom", "spawn_bots": {"count": 2, "song_sec": 70, "name": "Host", "args": ["--level", "custom_level_823B4E880BAAC024728AE96A7C20E28026C4585D", "--song-name", "Gloom", "--note-map", "${mapzip}", "--note-difficulty", "Hard", "--min-players", "3"]}},
-    {"name": "read room code", "capture_bot_log": {"bots": "Host", "regex": "Created room ([A-Z0-9]{5})", "var": "code"}, "timeout": 30},
-    {"do": "click", "text": "XC"},
-    {"do": "click", "text": "Multiplayer"},
-    {"do": "click", "text": "Join via Code"},
-    {"do": "set-input", "value": "${code}"},
-    {"do": "click", "text": "Ok"},
-    {"name": "in the room", "expect": {"texts_contain": ["Players"]}, "timeout": 20},
-    {"name": "ready button (map present or downloaded)", "expect": {"buttons_contain": "Ready"}, "timeout": 90},
-    {"do": "click", "text": "Ready"},
-    {"name": "level loads", "expect": {"context": "gameplay"}, "timeout": 60},
-    {"name": "song released in sync", "expect_log": "Releasing song start \\(\\d+ ms late\\)", "timeout": 30},
-    {"name": "bots' lanes show the level", "expect_log": "Lane of Host\\d shows the game's note models", "timeout": 20},
-    {"name": "drift measured", "expect_log": "Sync: song [+-]\\d+ ms from the round clock", "timeout": 20},
-    {"sleep": 4},
-    {"do": "screenshot", "file": "sync-front"},
-    {"do": "screenshot", "file": "sync-left", "yaw": -40},
-    {"do": "screenshot", "file": "sync-right", "yaw": 40},
-    {"sleep": 1},
-    {"do": "screenshot", "file": "sync-left-2", "yaw": -40},
-    {"do": "screenshot", "file": "sync-right-2", "yaw": 40},
-    {"do": "pause"},
-    {"name": "game's own pause menu, song keeps running", "expect_log": "Multiplayer pause menu shown \\(the song keeps running\\)", "timeout": 5},
-    {"name": "no restart in multiplayer", "expect": {"buttons_contain": ["Continue", "Menu"], "buttons_not_contain": ["Restart"]}, "timeout": 5},
-    {"do": "screenshot", "file": "sync-pause-menu"},
-    {"do": "click", "text": "Continue"},
-    {"name": "menu closed", "expect_log": "Multiplayer pause menu closed", "timeout": 10},
-    {"sleep": 8},
-    {"name": "still in sync after the pause", "expect_log": "Sync: song [+-]\\d+ ms from the round clock", "timeout": 15},
-    {"do": "pause"},
-    {"sleep": 1},
-    {"do": "click", "text": "Menu"},
-    {"name": "back in menu", "expect": {"context": "menu"}, "timeout": 40},
-    {"name": "no errors", "expect_no_errors": true}
+    {
+      "name": "map for the bots",
+      "download_map": {
+        "key": "d7fa",
+        "var": "mapzip"
+      }
+    },
+    {
+      "name": "two bots host and play Gloom",
+      "spawn_bots": {
+        "count": 2,
+        "song_sec": 70,
+        "name": "Host",
+        "args": [
+          "--level",
+          "custom_level_823B4E880BAAC024728AE96A7C20E28026C4585D",
+          "--song-name",
+          "Gloom",
+          "--note-map",
+          "${mapzip}",
+          "--note-difficulty",
+          "Hard",
+          "--min-players",
+          "3"
+        ]
+      }
+    },
+    {
+      "name": "read room code",
+      "capture_bot_log": {
+        "bots": "Host",
+        "regex": "Created room ([A-Z0-9]{5})",
+        "var": "code"
+      },
+      "timeout": 30
+    },
+    {
+      "do": "click",
+      "text": "XC"
+    },
+    {
+      "do": "click",
+      "text": "Multiplayer"
+    },
+    {
+      "do": "click",
+      "text": "Join via Code"
+    },
+    {
+      "do": "set-input",
+      "value": "${code}"
+    },
+    {
+      "do": "click",
+      "text": "Ok"
+    },
+    {
+      "name": "in the room",
+      "expect": {
+        "texts_contain": [
+          "Players"
+        ]
+      },
+      "timeout": 20
+    },
+    {
+      "name": "ready button (map present or downloaded)",
+      "expect": {
+        "buttons_contain": "Ready"
+      },
+      "timeout": 90
+    },
+    {
+      "do": "click",
+      "text": "Ready"
+    },
+    {
+      "name": "level loads",
+      "expect": {
+        "context": "gameplay"
+      },
+      "timeout": 60
+    },
+    {
+      "name": "song released in sync",
+      "expect_log": "Releasing song start \\([+-]?\\d+ ms (?:late|from level start)\\)",
+      "timeout": 30
+    },
+    {
+      "name": "bots' lanes show the level",
+      "expect_log": "Lane of Host\\d shows the game's note models",
+      "timeout": 20
+    },
+    {
+      "name": "drift measured",
+      "expect_log": "Sync: song [+-]\\d+ ms from the round clock",
+      "timeout": 20
+    },
+    {
+      "sleep": 4
+    },
+    {
+      "do": "screenshot",
+      "file": "sync-front"
+    },
+    {
+      "do": "screenshot",
+      "file": "sync-left",
+      "yaw": -40
+    },
+    {
+      "do": "screenshot",
+      "file": "sync-right",
+      "yaw": 40
+    },
+    {
+      "sleep": 1
+    },
+    {
+      "do": "screenshot",
+      "file": "sync-left-2",
+      "yaw": -40
+    },
+    {
+      "do": "screenshot",
+      "file": "sync-right-2",
+      "yaw": 40
+    },
+    {
+      "do": "pause"
+    },
+    {
+      "name": "game's own pause menu, song keeps running",
+      "expect_log": "Multiplayer pause menu shown \\(the song keeps running\\)",
+      "timeout": 5
+    },
+    {
+      "name": "no restart in multiplayer",
+      "expect": {
+        "buttons_contain": [
+          "Continue",
+          "Menu"
+        ],
+        "buttons_not_contain": [
+          "Restart"
+        ]
+      },
+      "timeout": 5
+    },
+    {
+      "do": "screenshot",
+      "file": "sync-pause-menu"
+    },
+    {
+      "do": "click",
+      "text": "Continue"
+    },
+    {
+      "name": "menu closed",
+      "expect_log": "Multiplayer pause menu closed",
+      "timeout": 10
+    },
+    {
+      "sleep": 8
+    },
+    {
+      "name": "still in sync after the pause",
+      "expect_log": "Sync: song [+-]\\d+ ms from the round clock",
+      "timeout": 15
+    },
+    {
+      "do": "pause"
+    },
+    {
+      "sleep": 1
+    },
+    {
+      "do": "click",
+      "text": "Menu"
+    },
+    {
+      "name": "back in menu",
+      "expect": {
+        "context": "menu"
+      },
+      "timeout": 40
+    },
+    {
+      "name": "no errors",
+      "expect_no_errors": true
+    }
   ]
 }

@@ -16,6 +16,7 @@
 #include "GlobalNamespace/BeatmapKey.hpp"
 #include "GlobalNamespace/BeatmapLevel.hpp"
 #include "GlobalNamespace/BeatmapLevelPack.hpp"
+#include "GlobalNamespace/GameServerBrowserViewController.hpp"
 #include "GlobalNamespace/GameServerLobbyFlowCoordinator.hpp"
 #include "GlobalNamespace/GameplaySetupViewController.hpp"
 #include "GlobalNamespace/LevelSearchViewController.hpp"
@@ -25,6 +26,7 @@
 #include "GlobalNamespace/MainFlowCoordinator.hpp"
 #include "GlobalNamespace/MultiplayerModeSelectionFlowCoordinator.hpp"
 #include "GlobalNamespace/MultiplayerModeSelectionViewController.hpp"
+#include "GlobalNamespace/MultiplayerResultsViewController.hpp"
 #include "GlobalNamespace/PlatformLeaderboardViewController.hpp"
 #include "GlobalNamespace/PlayerDataModel.hpp"
 #include "GlobalNamespace/PlayerSettingsPanelController.hpp"
@@ -46,6 +48,7 @@
 #include "System/Nullable_1.hpp"
 #include "TMPro/TextMeshProUGUI.hpp"
 #include "UnityEngine/Resources.hpp"
+#include "UnityEngine/SceneManagement/Scene.hpp"
 #include "UnityEngine/UI/Button.hpp"
 #include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
@@ -59,7 +62,9 @@
 
 #include "quest/multiplayer_bridge.hpp"
 #include "quest/ui/bsml_helpers.hpp"
+#include "quest/ui/xc_native_browser.hpp"
 #include "quest/ui/xc_native_lobby.hpp"
+#include "quest/ui/xc_native_results.hpp"
 #include "quest/voice_bridge.hpp"
 #include "xc/core/runtime.hpp"
 
@@ -102,6 +107,8 @@ SafePtrUnity<GlobalNamespace::PlatformLeaderboardViewController> gNativeLeaderbo
 SafePtrUnity<GlobalNamespace::LobbySetupViewController> gNativeLobbySetup;
 SafePtrUnity<GlobalNamespace::GameplaySetupViewController> gNativeGameplaySetup;
 SafePtrUnity<GlobalNamespace::ServerPlayerListViewController> gNativePlayerList;
+SafePtrUnity<GlobalNamespace::MultiplayerResultsViewController> gNativeResults;
+SafePtrUnity<GlobalNamespace::GameServerBrowserViewController> gNativeBrowser;
 
 // Keep exact delegate handles so we unsubscribe cleanly on DidDeactivate!
 SafePtr<System::Action_2<UnityW<GlobalNamespace::MultiplayerModeSelectionViewController>,
@@ -299,9 +306,11 @@ void maybeShowDisconnectNoticeModal() noexcept {
                                 ? static_cast<HMUI::ViewController*>(gServerBrowserVc.ptr())
                                 : nullptr);
         } else if (gCurrentPage == XcPage::MpBrowser) {
-            hostVc = gServerBrowserVc.isAlive()
-                         ? static_cast<HMUI::ViewController*>(gServerBrowserVc.ptr())
-                         : nullptr;
+            hostVc = gNativeBrowser.isAlive()
+                         ? static_cast<HMUI::ViewController*>(gNativeBrowser.ptr())
+                         : (gServerBrowserVc.isAlive()
+                                ? static_cast<HMUI::ViewController*>(gServerBrowserVc.ptr())
+                                : nullptr);
         } else if (gCurrentPage == XcPage::MpCodeEntry) {
             hostVc = gNativeCodeEntry.isAlive()
                          ? static_cast<HMUI::ViewController*>(gNativeCodeEntry.ptr())
@@ -378,9 +387,21 @@ T* findSceneObject() noexcept {
         }
         auto all = UnityEngine::Resources::FindObjectsOfTypeAll<T*>();
         if (all) {
+            T* fallback = nullptr;
             for (int i = 0; i < all.size(); ++i) {
-                if (all[i]) return all[i];
+                auto* obj = all[i];
+                if (!obj) continue;
+                if (!fallback) fallback = obj;
+                if constexpr (std::is_base_of_v<UnityEngine::Component, T>) {
+                    auto* go = safePtr(obj->get_gameObject());
+                    if (go && go->get_scene().IsValid()) {
+                        return obj;
+                    }
+                } else {
+                    return obj;
+                }
             }
+            return fallback;
         }
     } catch (...) {
     }
@@ -408,6 +429,9 @@ void resolveNativeViews() noexcept {
                     if (!gNativePlayerList.isAlive()) {
                         gNativePlayerList = safePtr(lobbyFlow->_serverPlayerListViewController);
                     }
+                    if (!gNativeResults.isAlive()) {
+                        gNativeResults = safePtr(lobbyFlow->_multiplayerResultsViewController);
+                    }
                 }
             }
         }
@@ -418,6 +442,8 @@ void resolveNativeViews() noexcept {
         if (!gNativeLobbySetup.isAlive()) gNativeLobbySetup = findSceneObject<GlobalNamespace::LobbySetupViewController>();
         if (!gNativeGameplaySetup.isAlive()) gNativeGameplaySetup = findSceneObject<GlobalNamespace::GameplaySetupViewController>();
         if (!gNativePlayerList.isAlive()) gNativePlayerList = findSceneObject<GlobalNamespace::ServerPlayerListViewController>();
+        if (!gNativeResults.isAlive()) gNativeResults = findSceneObject<GlobalNamespace::MultiplayerResultsViewController>();
+        if (!gNativeBrowser.isAlive()) gNativeBrowser = findSceneObject<GlobalNamespace::GameServerBrowserViewController>();
     } catch (const std::exception& e) {
         UiLog.warn("resolveNativeViews exception: {}", e.what());
     } catch (...) {
@@ -610,8 +636,28 @@ void subscribeNativeDelegates(bool on) noexcept {
                 gNativeLobbySetup->add_startGameOrReadyEvent(startReadyDel);
                 gNativeLobbySetup->add_cancelGameOrUnreadyEvent(cancelUnreadyDel);
             }
+            if (gNativeResults.isAlive()) {
+                NativeResultsPresenter::instance().subscribe(
+                    gNativeResults.ptr(), true,
+                    []() {
+                        if (!gFlowActive || gCurrentPage != XcPage::MpResults) return;
+                        MultiplayerBridge::instance().clearPendingResults();
+                        navigateTo(XcPage::MpLobby);
+                    },
+                    []() {
+                        if (!gFlowActive || gCurrentPage != XcPage::MpResults) return;
+                        MultiplayerBridge::instance().clearPendingResults();
+                        MultiplayerBridge::instance().leaveRoom();
+                        if (gCurrentPage != XcPage::MpHome) {
+                            navigateTo(XcPage::MpHome);
+                        }
+                    });
+            }
             gNativeEventsSubscribed = true;
         } else {
+            NativeResultsPresenter::instance().subscribe(
+                gNativeResults.isAlive() ? gNativeResults.ptr() : nullptr, false);
+            NativeServerBrowser::instance().setXcActive(nullptr, false);
             if (gNativeModeSelect.isAlive() && gModeSelectDelegate.isHandleValid() && gModeSelectDelegate.ptr()) {
                 gNativeModeSelect->remove_didFinishEvent(gModeSelectDelegate.ptr());
             }
@@ -828,6 +874,8 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
         auto snap = MultiplayerBridge::instance().roomSnapshot();
         const bool useNativeLobby = gNativeLobbySetup.isAlive() && gNativeGameplaySetup.isAlive();
         bool wantLobbyLeaderboard = false;
+        bool useNativeResults = false;
+        bool useNativeBrowser = false;
 
         switch (page) {
             case XcPage::Hub:
@@ -856,7 +904,14 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
                 break;
             case XcPage::MpBrowser:
                 title = "Server Browser";
-                center = gServerBrowserVc.isAlive() ? gServerBrowserVc.ptr() : nullptr;
+                if (gNativeBrowser.isAlive()) {
+                    useNativeBrowser = true;
+                    center = gNativeBrowser.ptr();
+                } else {
+                    center = gServerBrowserVc.isAlive() ? gServerBrowserVc.ptr() : nullptr;
+                }
+                left = nullptr;
+                right = nullptr;
                 break;
             case XcPage::MpLobby:
                 title = buildLobbyTitle(snap);
@@ -887,7 +942,12 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
                 title = snap.roomCode.empty()
                             ? "<color=#00E5FF>XC</color> Multiplayer"
                             : ("<color=#00E5FF>XC</color> Multiplayer · " + snap.roomCode);
-                center = gResultsVc.isAlive() ? gResultsVc.ptr() : nullptr;
+                if (gNativeResults.isAlive() && snap.lastResults.has_value() && !snap.lastResults->results.empty()) {
+                    useNativeResults = true;
+                    center = gNativeResults.ptr();
+                } else {
+                    center = gResultsVc.isAlive() ? gResultsVc.ptr() : nullptr;
+                }
                 left = nullptr;
                 right = nullptr;
                 break;
@@ -916,9 +976,35 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
         if (page != XcPage::MpLobby) {
             NativeLobbyUi::instance().hideHostModal(false);
         }
+        if (page != XcPage::MpBrowser) {
+            NativeServerBrowser::instance().setXcActive(nullptr, false);
+        }
 
         if (page == XcPage::MpHome) {
             configureModeSelectionForXc(true);
+        } else if (page == XcPage::MpBrowser && useNativeBrowser) {
+            NativeServerBrowser::instance().setXcActive(gNativeBrowser.ptr(), true);
+        } else if (page == XcPage::MpResults && useNativeResults) {
+            NativeResultsPresenter::instance().subscribe(
+                gNativeResults.ptr(), true,
+                []() {
+                    if (!gFlowActive || gCurrentPage != XcPage::MpResults) return;
+                    MultiplayerBridge::instance().clearPendingResults();
+                    navigateTo(XcPage::MpLobby);
+                },
+                []() {
+                    if (!gFlowActive || gCurrentPage != XcPage::MpResults) return;
+                    MultiplayerBridge::instance().clearPendingResults();
+                    MultiplayerBridge::instance().leaveRoom();
+                    if (gCurrentPage != XcPage::MpHome) {
+                        navigateTo(XcPage::MpHome);
+                    }
+                });
+            if (!NativeResultsPresenter::instance().prepare(gNativeResults.ptr(), snap)) {
+                useNativeResults = false;
+                center = gResultsVc.isAlive() ? gResultsVc.ptr() : nullptr;
+                if (!center) return;
+            }
         } else if (page == XcPage::MpLobby) {
             if (useNativeLobby) {
                 NativeLobbyUi::instance().setPlayerListGuard(true);
@@ -997,6 +1083,19 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
             // Release DidDeactivate guard AFTER SetRightScreenViewController has deactivated ServerPlayerListViewController!
             NativeLobbyUi::instance().setActive(false);
             NativeLobbyUi::instance().setPlayerListGuard(false);
+        }
+
+        if (page == XcPage::MpBrowser && useNativeBrowser) {
+            if (initial) {
+                BSML::MainThreadScheduler::Schedule([]() {
+                    if (gFlowActive && gCurrentPage == XcPage::MpBrowser &&
+                        NativeServerBrowser::instance().isActive()) {
+                        NativeServerBrowser::instance().prepareAndReload();
+                    }
+                });
+            } else {
+                NativeServerBrowser::instance().prepareAndReload();
+            }
         }
     } catch (const std::exception& e) {
         UiLog.error("applyPageLayout exception: {}", e.what());
@@ -1324,7 +1423,11 @@ void tickUiMainThread() noexcept {
         }
     }
     if (gCurrentPage == XcPage::MpBrowser) {
-        tickServerBrowserAutoRefresh();
+        if (NativeServerBrowser::instance().isActive()) {
+            NativeServerBrowser::instance().tickAutoRefresh();
+        } else {
+            tickServerBrowserAutoRefresh();
+        }
     }
     auto now = std::chrono::steady_clock::now();
     if (now - gLastPeriodicRefresh < std::chrono::milliseconds(350)) return;
@@ -1335,6 +1438,8 @@ void tickUiMainThread() noexcept {
 void resetAllUiHandles() noexcept {
     subscribeNativeDelegates(false);
     NativeLobbyUi::instance().resetHandles();
+    NativeResultsPresenter::instance().resetHandles();
+    NativeServerBrowser::instance().resetHandles();
     resetMultiplayerViewsHandles();
     gFlowActive = false;
     gLobbyShowingLeaderboard = false;
@@ -1367,6 +1472,8 @@ void resetAllUiHandles() noexcept {
     gNativeLobbySetup = nullptr;
     gNativeGameplaySetup = nullptr;
     gNativePlayerList = nullptr;
+    gNativeResults = nullptr;
+    gNativeBrowser = nullptr;
 
     gHubMpStatus = nullptr;
     gHubVoiceStatus = nullptr;

@@ -117,10 +117,10 @@ enum class XcPage {
     MpSettings,
     MpHome,       // Native MultiplayerModeSelectionViewController + Left XC Settings
     MpCodeEntry,  // Native ServerCodeEntryViewController
-    MpBrowser,    // Translucent Public Rooms Browser
-    MpLobby,      // 3-screen Active Lobby (Left RoomSettings, Center SongCard+Controls, Right Players/Leaderboard)
+    MpBrowser,    // Native GameServerBrowserViewController (with BSML fallback)
+    MpLobby,      // Native 3-screen Active Lobby (Left GameplaySetup/RoomSettings, Center LobbySetup, Right Players/Leaderboard)
     MpModifiers,  // Native SelectModifiersViewController
-    MpResults,    // Full Center Results Screen (PC MultiplayerResultsViewController parity)
+    MpResults,    // Native MultiplayerResultsViewController (with BSML fallback)
 };
 
 /// Navigation & lifecycle hooks (main-thread only).

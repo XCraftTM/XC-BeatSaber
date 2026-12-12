@@ -123,7 +123,7 @@
     },
     {
       "name": "song released in sync",
-      "expect_log": "Releasing song start \\(\\d+ ms late\\)",
+      "expect_log": "Releasing song start \\([+-]?\\d+ ms (?:late|from level start)\\)",
       "timeout": 30
     },
     {

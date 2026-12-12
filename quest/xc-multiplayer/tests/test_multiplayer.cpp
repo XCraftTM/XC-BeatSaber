@@ -197,6 +197,32 @@ void testMultiplayerConfig() {
     CHECK(loaded.hideSpectateAvatars == true, "loaded hideSpectateAvatars matches");
     CHECK(loaded.quickPlayDifficulties == 0x15, "loaded quickPlayDifficulties matches");
 
+    // Legacy timing defaults migration (6.0s -> 1.5s, 0.75s -> 0.35s)
+    {
+        std::ofstream legacy(cfgPath, std::ios::binary | std::ios::trunc);
+        legacy << "{\n"
+               << "  \"ServerUrl\": \"https://example.xcrafttm.dev\",\n"
+               << "  \"JumpInLoadBufferSec\": 6.0,\n"
+               << "  \"ReplayDelaySec\": 0.75\n"
+               << "}\n";
+    }
+    MultiplayerConfig migrated = loadMultiplayerConfig(cfgPath);
+    CHECK(migrated.serverUrl == "https://example.xcrafttm.dev", "legacy migration preserves serverUrl");
+    CHECK(std::fabs(migrated.jumpInLoadBufferSec - 1.5f) < 0.001f, "legacy migration 6.0f -> 1.5f");
+    CHECK(std::fabs(migrated.replayDelaySec - 0.35f) < 0.001f, "legacy migration 0.75f -> 0.35f");
+
+    // Non-legacy custom timing values are preserved without migration
+    {
+        std::ofstream nonLegacy(cfgPath, std::ios::binary | std::ios::trunc);
+        nonLegacy << "{\n"
+                  << "  \"JumpInLoadBufferSec\": 2.25,\n"
+                  << "  \"ReplayDelaySec\": 0.5\n"
+                  << "}\n";
+    }
+    MultiplayerConfig preserved = loadMultiplayerConfig(cfgPath);
+    CHECK(std::fabs(preserved.jumpInLoadBufferSec - 2.25f) < 0.001f, "non-legacy jumpInLoadBufferSec preserved");
+    CHECK(std::fabs(preserved.replayDelaySec - 0.5f) < 0.001f, "non-legacy replayDelaySec preserved");
+
     // Corrupt JSON -> safe fallback to defaults
     {
         std::ofstream corrupt(cfgPath, std::ios::binary | std::ios::trunc);

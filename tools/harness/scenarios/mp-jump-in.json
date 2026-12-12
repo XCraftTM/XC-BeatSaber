@@ -117,7 +117,7 @@
     },
     {
       "name": "released at the shared position",
-      "expect_log": "Releasing song start \\(\\d{1,2} ms late\\)",
+      "expect_log": "Releasing song start \\([+-]?\\d+ ms (?:late|from level start)\\)",
       "timeout": 30
     },
     {

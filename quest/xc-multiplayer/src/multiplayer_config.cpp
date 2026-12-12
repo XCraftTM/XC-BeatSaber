@@ -392,6 +392,15 @@ MultiplayerConfig loadMultiplayerConfig(const std::string& filePath) noexcept {
             return defaults;
         }
 
+        // Migrate legacy un-tuned defaults from older XC configs to the snappier timings
+        // (1:1 parity with PC MultiplayerSession.cs).
+        if (std::fabs(parsed.jumpInLoadBufferSec - 6.0f) < 0.01f) {
+            parsed.jumpInLoadBufferSec = 1.5f;
+        }
+        if (std::fabs(parsed.replayDelaySec - 0.75f) < 0.01f) {
+            parsed.replayDelaySec = 0.35f;
+        }
+
         parsed.sanitize();
         return parsed;
     } catch (...) {

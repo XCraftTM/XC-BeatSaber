@@ -159,6 +159,7 @@ bool gMpEnabled = true;
 std::string gUiNotice;
 std::function<void()> gUiChangedCb;
 bool gShowResultsPending = false;
+std::optional<xc::protocol::LevelRef> gLastPlayedLevel;
 std::string gPendingDisconnectTitle;
 std::string gPendingDisconnectMessage;
 std::string gLastCapturedDisconnectSig;
@@ -1591,6 +1592,10 @@ void MultiplayerBridge::clearPendingResults() noexcept {
     gShowResultsPending = false;
 }
 
+std::optional<xc::protocol::LevelRef> MultiplayerBridge::lastPlayedLevel() const noexcept {
+    return gLastPlayedLevel;
+}
+
 bool MultiplayerBridge::hasPendingDisconnectNotice() const noexcept {
     return !gPendingDisconnectTitle.empty();
 }
@@ -1611,6 +1616,7 @@ void MultiplayerBridge::createRoom() noexcept {
     if (!gMpSession) return;
     preloadCountdownAssets();
     gShowResultsPending = false;
+    gLastPlayedLevel.reset();
     gPendingDisconnectTitle.clear();
     gPendingDisconnectMessage.clear();
     gLastCapturedDisconnectSig.clear();
@@ -1624,6 +1630,7 @@ void MultiplayerBridge::quickPlay() noexcept {
     if (!gMpSession) return;
     preloadCountdownAssets();
     gShowResultsPending = false;
+    gLastPlayedLevel.reset();
     gPendingDisconnectTitle.clear();
     gPendingDisconnectMessage.clear();
     gLastCapturedDisconnectSig.clear();
@@ -1642,6 +1649,7 @@ void MultiplayerBridge::joinRoom(const std::string& code) noexcept {
     }
     preloadCountdownAssets();
     gShowResultsPending = false;
+    gLastPlayedLevel.reset();
     gPendingDisconnectTitle.clear();
     gPendingDisconnectMessage.clear();
     gLastCapturedDisconnectSig.clear();
@@ -1657,6 +1665,7 @@ void MultiplayerBridge::leaveRoom() noexcept {
     stopLobbyMusic();
     cleanupLobbyAvatars();
     gShowResultsPending = false;
+    gLastPlayedLevel.reset();
     gPendingDisconnectTitle.clear();
     gPendingDisconnectMessage.clear();
     gLastCapturedDisconnectSig.clear();
@@ -2401,6 +2410,7 @@ void MultiplayerBridge::onGameDidRestart() noexcept {
         gPreviewCacheOrder.clear();
         gPreviewInFlight.clear();
         gShowResultsPending = false;
+        gLastPlayedLevel.reset();
         gPendingDisconnectTitle.clear();
         gPendingDisconnectMessage.clear();
         gLastCapturedDisconnectSig.clear();
@@ -2783,6 +2793,7 @@ void MultiplayerBridge::onRoomStateChanged() noexcept {
         }
     } else {
         gShowResultsPending = false;
+        gLastPlayedLevel.reset();
         if (!snap.lastDisconnectTitle.empty()) {
             std::string sig = snap.lastDisconnectTitle + "|" + snap.lastError;
             if (sig != gLastCapturedDisconnectSig) {
@@ -4162,6 +4173,7 @@ void MultiplayerBridge::onLoadLevel(const void* loadPacketPtr) noexcept {
     if (!loadPacketPtr || !gMpSession) return;
     const auto& pkt = *static_cast<const xc::protocol::LoadLevelPacket*>(loadPacketPtr);
     auto snap = gMpSession->snapshot();
+    gLastPlayedLevel = pkt.selection.level;
 
     bool participating = false;
     for (int32_t id : pkt.participantIds) {
@@ -4253,6 +4265,10 @@ void MultiplayerBridge::launchSynchronizedLevel(float joinOffsetSec,
 
         auto diff = toBeatmapDifficulty(sel.level.difficulty);
         GlobalNamespace::BeatmapKey key(charSO, diff, level->levelID);
+        gLastPlayedLevel = sel.level;
+        if (level->levelID) {
+            gLastPlayedLevel->levelId = static_cast<std::string>(level->levelID);
+        }
         auto* modifiers = buildModifiers(sel.modifiers, sel.songSpeed);
         const float speedMul = songSpeedTimeScale(sel.songSpeed);
         GlobalNamespace::PracticeSettings* practiceSettings = nullptr;

@@ -78,6 +78,7 @@ public:
 
     bool shouldShowResults() const noexcept;
     void clearPendingResults() noexcept;
+    std::optional<xc::protocol::LevelRef> lastPlayedLevel() const noexcept;
 
     bool hasPendingDisconnectNotice() const noexcept;
     std::optional<DisconnectNotice> consumePendingDisconnectNotice() noexcept;

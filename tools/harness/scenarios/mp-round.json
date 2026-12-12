@@ -221,7 +221,7 @@
     },
     {
       "name": "Ready-Set-Go countdown",
-      "expect_log": "Intro countdown shown",
+      "expect_log": "(?:Intro countdown shown|Vanilla 3D intro countdown started)",
       "timeout": 30
     },
     {
@@ -237,7 +237,7 @@
     },
     {
       "name": "song released in sync",
-      "expect_log": "Releasing song start \\(\\d+ ms late\\)",
+      "expect_log": "Releasing song start \\([+-]?\\d+ ms (?:late|from level start)\\)",
       "timeout": 30
     },
     {

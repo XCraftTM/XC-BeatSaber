@@ -107,7 +107,7 @@
     },
     {
       "name": "Host1's notes are replayed",
-      "expect_log": "Spectator replay: \\d+ note event\\(s\\) of Host1 applied",
+      "expect_log": "Spectator replay: \\d+ note event\\(s\\) of Host1 (?:applied|queued)",
       "timeout": 40
     },
     {
