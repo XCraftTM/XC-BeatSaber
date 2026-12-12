@@ -379,7 +379,7 @@ std::vector<std::string> collectInstalledModIds() noexcept {
         if (loaded.array && loaded.size > 0) {
             for (std::size_t i = 0; i < loaded.size; ++i) {
                 const char* rawId = loaded.array[i].info.id;
-                if (!rawId || rawId[0] == '\0') continue;
+                if (!rawId || rawId[0] == '\0' || rawId[0] == '/') continue;
                 std::string id(rawId);
                 if (id.size() > 64) id.resize(64);
                 if (seen.insert(id).second) {
@@ -1942,7 +1942,10 @@ void MultiplayerBridge::tickLobbyMusic() noexcept {
                     if (!gSongPreviewPlayer.isAlive()) {
                         gSongPreviewPlayer = UnityEngine::Object::FindObjectOfType<GlobalNamespace::SongPreviewPlayer*>();
                     }
-                    if (clip && gSongPreviewPlayer.isAlive()) {
+                    if (!gSongPreviewPlayer.isAlive()) {
+                        // Menu scene may still be activating; allow retry on next 500ms tick.
+                        gLobbyMusicPlayingRoundStartMs = 0;
+                    } else if (clip) {
                         const float len = clip->get_length();
                         if (gLobbyMusicPendingPosSec < len) {
                             const float maxStart = std::max(0.0f, len - 0.1f);
@@ -1951,10 +1954,15 @@ void MultiplayerBridge::tickLobbyMusic() noexcept {
                             const float dur = std::max(0.0f, len - start);
                             gSongPreviewPlayer->CrossfadeTo(clip, gLobbyMusicPendingVolume, start, dur, nullptr);
                             gLobbyMusicActive = true;
-                            MLog.info("Lobby music: playing '{}' at {:.1f}s (vol={:.0f}%)",
-                                      gLobbyMusicPendingSongName, start, gLobbyMusicPendingVolume * 100.0f);
+                            MLog.info("Lobby music: playing '{}' at {:.1f}s/{:.1f}s (vol={:.0f}%)",
+                                      gLobbyMusicPendingSongName, start, len, gLobbyMusicPendingVolume * 100.0f);
+                        } else {
+                            MLog.info("Lobby music: '{}' clip length {:.1f}s <= round pos {:.1f}s (skipping)",
+                                      gLobbyMusicPendingSongName, len, gLobbyMusicPendingPosSec);
                         }
                     }
+                } else if (gLobbyMusicTaskVersion == gLobbyMusicVersion) {
+                    MLog.warn("Lobby music: preview audio task did not succeed for '{}'", gLobbyMusicPendingSongName);
                 }
             }
         }
@@ -1980,19 +1988,23 @@ void MultiplayerBridge::tickLobbyMusic() noexcept {
         }
 
         if (gLobbyMusicPlayingRoundStartMs != snap.roundStartTimeServerMs) {
-            gLobbyMusicPlayingRoundStartMs = snap.roundStartTimeServerMs;
             auto* lvl = findBeatmapLevel(snap.selection->level.levelId);
             if (!lvl || !lvl->previewMediaData) {
+                gLobbyMusicPlayingRoundStartMs = snap.roundStartTimeServerMs;
                 MLog.info("Lobby music: '{}' is not available locally", snap.selection->songName);
                 return;
             }
             if (!gSongPreviewPlayer.isAlive()) {
                 gSongPreviewPlayer = UnityEngine::Object::FindObjectOfType<GlobalNamespace::SongPreviewPlayer*>();
             }
-            if (!gSongPreviewPlayer.isAlive()) return;
+            if (!gSongPreviewPlayer.isAlive()) {
+                // Menu scene has not finished restoring SongPreviewPlayer yet; retry next tick.
+                return;
+            }
 
             auto* task = lvl->previewMediaData->GetPreviewAudioClip();
             if (!task) return;
+            gLobbyMusicPlayingRoundStartMs = snap.roundStartTimeServerMs;
             gLobbyMusicTask = task;
             gLobbyMusicTaskVersion = ++gLobbyMusicVersion;
             gLobbyMusicPendingPosSec = std::max(
@@ -3358,6 +3370,11 @@ void MultiplayerBridge::launchSynchronizedLevel(float joinOffsetSec,
                         gIsSpectating = false;
                         gSpectateTargetId = 0;
                         gSpectateParticipants.clear();
+                        // Menu scene re-activates SongPreviewPlayer and fades back to default music;
+                        // refresh our reference and wait briefly before resuming synchronized lobby music.
+                        gSongPreviewPlayer = nullptr;
+                        gLobbyMusicPlayingRoundStartMs = 0;
+                        gLobbyMusicNextCheckMs = xc::multiplayer::MultiplayerSession::nowMonoMs() + 800;
                         gWaitingForStart = false;
                         gSongHeld = false;
                         gSongStarted = false;
@@ -3817,35 +3834,60 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
 void MultiplayerBridge::tickGameplay() noexcept {
     int64_t nowMs = xc::multiplayer::MultiplayerSession::nowMonoMs();
 
-    // Spectator mode: hide local player's own sabers (never remote avatars' sabers!) during startup window.
+    // Spectator mode: disable & hide local player's own sabers (never remote avatars' sabers!) during startup window.
     if (gIsSpectating && nowMs < gSpectateHideSabersUntilMs && nowMs >= gSpectateNextHideCheckMs) {
         gSpectateNextHideCheckMs = nowMs + 400;
         try {
+            if (!gSaberManager.isAlive()) {
+                gSaberManager = UnityEngine::Object::FindObjectOfType<GlobalNamespace::SaberManager*>();
+            }
+            bool disabledViaManager = false;
             int hiddenOwn = 0;
-            auto models = UnityEngine::Object::FindObjectsOfType<GlobalNamespace::SaberModelController*>();
-            if (models) {
-                for (int i = 0; i < static_cast<int>(models.size()); ++i) {
-                    auto* m = models[i];
-                    if (!m) continue;
-                    if (m->GetComponentInParent<GlobalNamespace::Saber*>() != nullptr) {
-                        m->get_gameObject()->SetActive(false);
-                        ++hiddenOwn;
+            if (gSaberManager.isAlive()) {
+                gSaberManager->set_disableSabers(true);
+                disabledViaManager = true;
+                auto hideUnderSaber = [&hiddenOwn](UnityW<GlobalNamespace::Saber> saberW) {
+                    auto* s = xc::quest::ui::safePtr(saberW);
+                    if (!s) return;
+                    auto models = s->GetComponentsInChildren<GlobalNamespace::SaberModelController*>(true);
+                    if (models) {
+                        for (int i = 0; i < static_cast<int>(models.size()); ++i) {
+                            if (auto* m = models[i]) {
+                                m->get_gameObject()->SetActive(false);
+                                ++hiddenOwn;
+                            }
+                        }
+                    }
+                };
+                hideUnderSaber(gSaberManager->_leftSaber);
+                hideUnderSaber(gSaberManager->_rightSaber);
+            }
+            if (hiddenOwn < 2) {
+                auto models = UnityEngine::Object::FindObjectsOfType<GlobalNamespace::SaberModelController*>();
+                if (models) {
+                    for (int i = 0; i < static_cast<int>(models.size()); ++i) {
+                        auto* m = models[i];
+                        if (!m) continue;
+                        if (m->GetComponentInParent<GlobalNamespace::Saber*>() != nullptr) {
+                            m->get_gameObject()->SetActive(false);
+                            ++hiddenOwn;
+                        }
                     }
                 }
             }
-            if (hiddenOwn >= 2) {
+            if (disabledViaManager && (hiddenOwn >= 2 || nowMs + 500 >= gSpectateHideSabersUntilMs)) {
                 gSpectateHideSabersUntilMs = 0;
-                MLog.info("Spectator mode: hid {} local saber model(s)", hiddenOwn);
+                MLog.info("Spectator mode: disabled local sabers via SaberManager (hiddenModels={})", hiddenOwn);
             }
         } catch (...) {
         }
     }
 
-    // Re-enable sabers the exact frame Beat Saber finishes closing the multiplayer pause menu.
+    // Re-enable sabers the exact frame Beat Saber finishes closing the multiplayer pause menu (never while spectating).
     if (gSabersDisabledByPause && gPauseController.isAlive() &&
         gPauseController->_paused == GlobalNamespace::PauseController_PauseState::Playing) {
         gSabersDisabledByPause = false;
-        if (gSaberManager.isAlive()) {
+        if (gSaberManager.isAlive() && !gIsSpectating) {
             gSaberManager->set_disableSabers(false);
             MLog.info("Multiplayer pause menu closed -> sabers re-enabled");
         }
@@ -3888,15 +3930,17 @@ void MultiplayerBridge::tickGameplay() noexcept {
         tickIntroCountdown(nowMs);
     }
 
-    // Drift resync check every 2.5s using exact PC SongStartGate math (works for normal, Jump-In & Spectate!).
+    // Drift resync check every 2.5s using Beat Saber's exact SeekTo invariant:
+    // AudioTimeSyncController.SeekTo(offset) sets _songTime = _startSongTime + offset * timeScale
+    // and shifts _audioSource.time by +(_songTimeOffset + _audioLatency); Update() subtracts that
+    // same offset + latency back out so songTime itself always tracks expected directly.
     if (gSongStarted && gLocalStartMonoMs > 0 && nowMs >= gNextDriftCheckMonoMs &&
         gAudioSync.isAlive() && gGameSongController.isAlive() &&
         gAudioSync->state == GlobalNamespace::AudioTimeSyncController_State::Playing) {
         gNextDriftCheckMonoMs = nowMs + 2500;
         float roundSec = static_cast<float>(nowMs - gLocalStartMonoMs) / 1000.0f;
         float expected = gLevelStartSongTime + (gHeldStartOffsetSec + roundSec - levelStartRoundSec) * gLevelTimeScale;
-        float audioTime = gAudioSync->songTime + gAudioSync->get_songTimeOffset() + gAudioSync->_audioLatency;
-        float driftSec = (audioTime - expected) / gLevelTimeScale;
+        float driftSec = (gAudioSync->songTime - expected) / gLevelTimeScale;
         if (std::fabs(driftSec) > 0.08f && (roundSec - levelStartRoundSec) > 0.5f) {
             gGameSongController->SeekTo(gHeldStartOffsetSec + std::max(0.0f, roundSec - levelStartRoundSec));
             MLog.info("Resynced song clock (drift={:.0f} ms)", driftSec * 1000.0f);

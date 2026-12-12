@@ -1,6 +1,5 @@
 #nullable enable
 using System;
-using IPA.Utilities;
 using SiraUtil.Logging;
 using XC.Multiplayer.Game.Abstractions;
 using Zenject;
@@ -98,13 +97,12 @@ namespace XC.Multiplayer.Game.V1_40_8
                 return null;
             }
 
-            // StartSong/SeekTo(offset): the audio plays startSongTime + offset * timeScale, offset = held + round − level start.
-            // songTime (what notes use) trails the audio by the map's song offset and the player's audio latency
-            // calibration (AudioTimeSyncController: songTime = audioTime − (songTimeOffset + _audioLatency)); that is
-            // intended per player, so it is added back to compare the audio itself with the round clock.
+            // StartSong/SeekTo(offset) sets _songTime = _startSongTime + offset * timeScale and shifts
+            // _audioSource.time by +(_songTimeOffset + _audioLatency); Update() subtracts that same
+            // offset + latency back out so songTime itself stays aligned with the round clock regardless
+            // of each player's audio latency calibration or the map's songTimeOffset.
             float expected = _levelStartSongTime + (_heldOffsetSec + roundSec - LevelStartRoundSec) * _timeScale;
-            float audioTime = _audio.songTime + _audio.songTimeOffset + FieldAccessor<AudioTimeSyncController, float>.Get(_audio, "_audioLatency");
-            return (audioTime - expected) / _timeScale;
+            return (_audio.songTime - expected) / _timeScale;
         }
 
         /// <summary>Hooks the pause controller of this level (called once the scene exists).</summary>

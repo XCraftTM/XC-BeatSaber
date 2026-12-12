@@ -195,6 +195,13 @@ std::string executeCommand(const std::string& line) noexcept {
         MultiplayerBridge::instance().createRoom();
         return "OK create_room";
     }
+    if (cmd == "join_room") {
+        std::string code;
+        iss >> code;
+        if (code.empty()) return "ERR missing code";
+        MultiplayerBridge::instance().joinRoom(code);
+        return "OK join_room " + code;
+    }
     if (cmd == "leave_room") {
         MultiplayerBridge::instance().leaveRoom();
         return "OK leave_room";

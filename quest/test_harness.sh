@@ -21,7 +21,7 @@ if [ "$1" = "pull" ]; then
 fi
 
 CMD_LINE="$*"
-"$ADB" -s "$SERIAL" shell "rm -f '$RES_PATH' && printf '%s\n' '$CMD_LINE' > '$CMD_PATH'"
+"$ADB" -s "$SERIAL" shell "rm -f '$RES_PATH' && printf '%s\n' '$CMD_LINE' > '${CMD_PATH}.tmp' && mv '${CMD_PATH}.tmp' '$CMD_PATH'"
 
 for _ in $(seq 1 30); do
     if "$ADB" -s "$SERIAL" shell "[ -f '$RES_PATH' ]" 2>/dev/null; then
