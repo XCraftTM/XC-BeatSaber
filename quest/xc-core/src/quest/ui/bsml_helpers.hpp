@@ -10,9 +10,12 @@
 #include "GlobalNamespace/BeatmapCharacteristicCollection.hpp"
 #include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
 #include "GlobalNamespace/GameplayModifiers.hpp"
+#include "GlobalNamespace/UIKeyboardManager.hpp"
 #include "HMUI/CurvedTextMeshPro.hpp"
 #include "HMUI/ImageView.hpp"
+#include "HMUI/InputFieldView.hpp"
 #include "HMUI/ScrollView.hpp"
+#include "HMUI/UIKeyboard.hpp"
 #include "TMPro/TextMeshProUGUI.hpp"
 #include "UnityEngine/Color.hpp"
 #include "UnityEngine/Component.hpp"
@@ -149,6 +152,30 @@ inline void setButtonText(UnityEngine::UI::Button* btn, const std::string& text)
 inline void setActive(UnityEngine::GameObject* go, bool active) noexcept {
     try {
         if (go) go->SetActive(active);
+    } catch (...) {
+    }
+}
+
+/// Dismisses any active Beat Saber UIKeyboard attached to `input` (e.g. on Host -> Guest transfer).
+inline void dismissInputFieldKeyboard(HMUI::InputFieldView* input) noexcept {
+    try {
+        if (!input) return;
+        bool closed = false;
+        if (auto allMgrs = UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::UIKeyboardManager*>()) {
+            for (int i = 0; i < static_cast<int>(allMgrs.size()); ++i) {
+                auto* mgr = allMgrs[i];
+                if (!mgr) continue;
+                if (safePtr(mgr->_selectedInput) == input) {
+                    mgr->CloseKeyboard();
+                    closed = true;
+                }
+            }
+        }
+        if (!closed && input->_hasKeyboardAssigned) {
+            if (auto* kb = UnityEngine::Object::FindObjectOfType<HMUI::UIKeyboard*>()) {
+                input->DeactivateKeyboard(kb);
+            }
+        }
     } catch (...) {
     }
 }

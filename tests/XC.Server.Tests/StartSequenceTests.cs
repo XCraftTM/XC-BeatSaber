@@ -175,5 +175,30 @@ namespace XC.Server.Tests
 
             Assert.Equal(new[] { 1 }, f.Sink.LastTo<LoadLevelPacket>(1).ParticipantIds);
         }
+
+        [Fact]
+        public void Countdown_CancelsImmediately_WhenLastReadyPlayerLeavesAndOnlyUnavailableRemains()
+        {
+            HubFixture f = RoomWithSelection(out XcServerOptions options);
+            f.Send(2, new SetPlayerStatePacket { MapAvailability = MapAvailability.Unavailable });
+            f.Send(1, new StartRequestPacket { Force = true });
+
+            RoomCountdownPacket countdown = f.Sink.LastTo<RoomCountdownPacket>(2);
+            Assert.Equal(StartStage.Countdown, countdown.Stage);
+
+            // Last Ready player (player 1) drops mid-countdown while only Unavailable player 2 remains.
+            f.Clock.Advance(1_000);
+            f.Hub.OnDisconnected(1);
+
+            // Countdown must cancel immediately instead of fizzling out at EndServerMs.
+            RoomCountdownPacket cancelled = f.Sink.LastTo<RoomCountdownPacket>(2);
+            Assert.Equal(StartStage.None, cancelled.Stage);
+            Assert.Equal(0, cancelled.EndServerMs);
+
+            // Advancing past the original countdown end must not start a round.
+            f.Clock.Advance(options.StartCountdownSec * 1000L + 1_000L);
+            f.Hub.Tick();
+            Assert.Empty(f.Sink.To<LoadLevelPacket>(2));
+        }
     }
 }

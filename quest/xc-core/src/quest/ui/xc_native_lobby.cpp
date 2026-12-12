@@ -44,6 +44,7 @@
 #include "HMUI/CurvedTextMeshPro.hpp"
 #include "HMUI/ImageView.hpp"
 #include "HMUI/InputFieldView.hpp"
+#include "HMUI/Screen.hpp"
 #include "HMUI/TableView.hpp"
 #include "HMUI/TableViewSelectionType.hpp"
 #include "HMUI/TextSegmentedControl.hpp"
@@ -218,6 +219,7 @@ SafePtrUnity<BSML::IncrementSetting> gLtResultsWait;
 SafePtrUnity<BSML::ToggleSetting> gLtSubmission;
 SafePtrUnity<HMUI::InputFieldView> gLtBlockedMods;
 bool gLtSyncing = false;
+bool gLtWasHost = false;
 
 // --- Center Difficulty Picker bar (exact 1:1 PC DifficultyPicker.cs) ---
 SafePtrUnity<UnityEngine::GameObject> gDiffPickerRoot;
@@ -358,6 +360,9 @@ void setDropdownValueSafe(BSML::DropdownListSetting* dd, const std::string& labe
             if (static_cast<std::string>(obj->ToString()) == label) {
                 if (dd->index != i) {
                     dd->index = i;
+                    if (dd->dropdown) {
+                        dd->dropdown->SelectCellWithIdx(i);
+                    }
                     dd->UpdateState();
                 }
                 break;
@@ -516,12 +521,15 @@ constexpr std::string_view kRightTabBarBsml = R"xml(
 </horizontal>
 )xml";
 
-void hideHostPlayerModal(bool animated = true) noexcept {
+void hideHostPlayerModal(bool animated = false) noexcept {
     try {
         gHostModalVisible = false;
         gHostModalTargetId = 0;
         if (gHostPlayerModal.isAlive()) {
-            static_cast<HMUI::ModalView*>(gHostPlayerModal.ptr())->Hide(animated, nullptr);
+            auto* hmModal = static_cast<HMUI::ModalView*>(gHostPlayerModal.ptr());
+            if (hmModal && hmModal->_isShown) {
+                hmModal->Hide(animated, nullptr);
+            }
         }
     } catch (...) {
     }
@@ -611,13 +619,18 @@ void openHostPlayerModal(int32_t targetId) noexcept {
         if (!snap.inRoom || !snap.isHost() || targetId == 0 || targetId == snap.localPlayerId) {
             return;
         }
-        if (!snap.findPlayer(targetId) || !gNativePlayerList.isAlive()) {
+        if (!snap.findPlayer(targetId) || !gLobbySetup.isAlive()) {
+            return;
+        }
+        auto* parentVc = static_cast<HMUI::ViewController*>(gLobbySetup.ptr());
+        if (!parentVc || !parentVc->get_isActiveAndEnabled() || parentVc->get_isInTransition() ||
+            safePtr(parentVc->get_screen()) == nullptr) {
             return;
         }
 
         if (!gHostPlayerModal.isAlive()) {
             auto* modal = BSML::Lite::CreateModal(
-                gNativePlayerList->get_transform(),
+                gLobbySetup->get_transform(),
                 UnityEngine::Vector2(0.0f, 0.0f),
                 UnityEngine::Vector2(80.0f, 50.0f),
                 []() {
@@ -632,29 +645,36 @@ void openHostPlayerModal(int32_t targetId) noexcept {
             gHostModalDetailsText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "hm-details");
             bindButton(parser, "hm-btn-host", []() {
                 int32_t pid = gHostModalTargetId;
-                hideHostPlayerModal(true);
+                hideHostPlayerModal(false);
                 if (pid != 0) MultiplayerBridge::instance().transferHost(pid);
             });
             bindButton(parser, "hm-btn-kick", []() {
                 int32_t pid = gHostModalTargetId;
-                hideHostPlayerModal(true);
+                hideHostPlayerModal(false);
                 if (pid != 0) MultiplayerBridge::instance().kickPlayer(pid);
             });
             bindButton(parser, "hm-btn-ban", []() {
                 int32_t pid = gHostModalTargetId;
-                hideHostPlayerModal(true);
+                hideHostPlayerModal(false);
                 if (pid != 0) MultiplayerBridge::instance().banPlayer(pid);
             });
             bindButton(parser, "hm-btn-close", []() {
-                hideHostPlayerModal(true);
+                hideHostPlayerModal(false);
             });
             gHostPlayerModal = modal;
         }
 
+        auto* hmModal = static_cast<HMUI::ModalView*>(gHostPlayerModal.ptr());
+        if (!hmModal) return;
+
         gHostModalTargetId = targetId;
         updateHostPlayerModalContent(snap, targetId);
-        gHostModalVisible = true;
-        static_cast<HMUI::ModalView*>(gHostPlayerModal.ptr())->Show(true, true, nullptr);
+        if (!hmModal->_isShown) {
+            gHostModalVisible = true;
+            hmModal->Show(true, true, nullptr);
+        } else {
+            gHostModalVisible = true;
+        }
     } catch (const std::exception& e) {
         UiLog.error("openHostPlayerModal exception: {}", e.what());
     } catch (...) {
@@ -1282,7 +1302,9 @@ void NativeLobbyUi::subscribePlayerTableEvents(bool on) noexcept {
             table->add_selectSuggestedLevelEvent(useLvlDel);
             table->add_selectSuggestedGameplayModifiersEvent(useModsDel);
             if (auto* tv = safePtr(table->_tableView)) {
-                tv->set_selectionType(HMUI::TableViewSelectionType::Single);
+                auto curSnap = MultiplayerBridge::instance().roomSnapshot();
+                tv->set_selectionType(curSnap.isHost() ? HMUI::TableViewSelectionType::Single
+                                                       : HMUI::TableViewSelectionType::None);
                 tv->add_didSelectCellWithIdxEvent(selectRowDel);
             }
             gTableEventsSubscribed = true;
@@ -1297,6 +1319,7 @@ void NativeLobbyUi::subscribePlayerTableEvents(bool on) noexcept {
                 if (auto* tv = safePtr(table->_tableView)) {
                     if (gTableSelectRowDel.isHandleValid() && gTableSelectRowDel.ptr())
                         tv->remove_didSelectCellWithIdxEvent(gTableSelectRowDel.ptr());
+                    tv->set_selectionType(HMUI::TableViewSelectionType::None);
                 }
             }
             gTableKickDel = nullptr;
@@ -1397,12 +1420,19 @@ void NativeLobbyUi::invalidate() noexcept {
     gSetupAsHost = -1;
 }
 
+void NativeLobbyUi::hideHostModal(bool animated) noexcept {
+    hideHostPlayerModal(animated);
+}
+
 bool NativeLobbyUi::isCodeVisible() const noexcept {
     return gCodeVisible;
 }
 
 void NativeLobbyUi::refresh(const xc::multiplayer::RoomSnapshot& snap) noexcept {
     if (!gXcActive) return;
+    if (gHostModalVisible && (!snap.inRoom || !snap.isHost() || !snap.findPlayer(gHostModalTargetId))) {
+        hideHostPlayerModal(false);
+    }
     refreshLobbySetup(snap);
     refreshPlayerList(snap);
     refreshLeftMultiplayerTab(snap);
@@ -1975,31 +2005,78 @@ void NativeLobbyUi::refreshPlayerList(const xc::multiplayer::RoomSnapshot& snap)
             true,
             true);
         if (auto* tv = safePtr(table->_tableView)) {
-            tv->set_selectionType(HMUI::TableViewSelectionType::Single);
+            tv->set_selectionType(snap.isHost() ? HMUI::TableViewSelectionType::Single
+                                                : HMUI::TableViewSelectionType::None);
         }
 
-        // Keep Host Player Info Modal live-updated (or auto-closed if target left / host changed).
+        // Keep Host Player Info Modal live-updated (or auto-closed non-animated if target left / host changed).
         if (gHostModalVisible && gHostModalTargetId != 0) {
             if (!snap.isHost() || !snap.findPlayer(gHostModalTargetId)) {
-                hideHostPlayerModal(true);
+                hideHostPlayerModal(false);
             } else {
                 updateHostPlayerModalContent(snap, gHostModalTargetId);
             }
         }
 
-        // Fill in network-provided song names for any row whose beatmap is not installed locally yet.
+        // Configure each active GameServerPlayerTableCell:
+        // 1. Inject transparent full-row HMUI::ImageView hitbox on remote rows for host so clicking row body fires didSelectCellWithIdxEvent.
+        // 2. Keep _kickPlayerButton interactable on remote rows for host even during active phases.
+        // 3. Fill in network-provided song names for any row whose beatmap is not installed locally yet.
         auto cells = table->GetComponentsInChildren<GlobalNamespace::GameServerPlayerTableCell*>(false);
         if (cells) {
             for (int i = 0; i < static_cast<int>(cells.size()); ++i) {
                 auto* cell = cells[i];
                 if (!cell) continue;
                 int idx = cell->get_idx();
-                if (idx < 0 || idx >= static_cast<int>(fallbackSongNames.size())) continue;
-                if (fallbackSongNames[idx].empty()) continue;
-                if (auto* sugTxt = safePtr(cell->_suggestedLevelText)) {
-                    auto cur = sugTxt->get_text();
-                    if (!cur || static_cast<std::string>(cur).empty()) {
-                        sugTxt->set_text(fallbackSongNames[idx]);
+                if (idx < 0 || idx >= static_cast<int>(gPlayerRowIds.size())) continue;
+
+                const int32_t rowPid = gPlayerRowIds[static_cast<std::size_t>(idx)];
+                const bool isMe = (rowPid == snap.localPlayerId);
+                const bool wantHitbox = snap.isHost() && !isMe;
+
+                cell->set_interactable(wantHitbox);
+                auto hitboxTr = cell->get_transform()->Find("XcRowHitbox");
+                HMUI::ImageView* hitboxImg = nullptr;
+                if (!hitboxTr && wantHitbox) {
+                    if (auto* hbGo = UnityEngine::GameObject::New_ctor("XcRowHitbox")) {
+                        auto* rt = hbGo->AddComponent<UnityEngine::RectTransform*>();
+                        rt->SetParent(cell->get_transform(), false);
+                        rt->set_anchorMin(UnityEngine::Vector2(0.0f, 0.0f));
+                        rt->set_anchorMax(UnityEngine::Vector2(1.0f, 1.0f));
+                        rt->set_offsetMin(UnityEngine::Vector2(0.0f, 0.0f));
+                        rt->set_offsetMax(UnityEngine::Vector2(0.0f, 0.0f));
+                        rt->set_sizeDelta(UnityEngine::Vector2(0.0f, 0.0f));
+                        rt->SetAsFirstSibling();
+                        hitboxImg = hbGo->AddComponent<HMUI::ImageView*>();
+                        if (hitboxImg) {
+                            hitboxImg->set_color(UnityEngine::Color(0.0f, 0.0f, 0.0f, 0.0f));
+                            hitboxImg->set_raycastTarget(true);
+                        }
+                        hitboxTr = rt;
+                    }
+                } else if (hitboxTr) {
+                    hitboxImg = hitboxTr->GetComponent<HMUI::ImageView*>();
+                }
+                if (hitboxTr) {
+                    hitboxTr->SetAsFirstSibling();
+                    hitboxTr->get_gameObject()->SetActive(wantHitbox);
+                    if (hitboxImg) {
+                        hitboxImg->set_raycastTarget(wantHitbox);
+                    }
+                }
+
+                if (snap.isHost()) {
+                    if (auto* kickBtn = safePtr(cell->_kickPlayerButton)) {
+                        kickBtn->set_interactable(!isMe);
+                    }
+                }
+
+                if (idx < static_cast<int>(fallbackSongNames.size()) && !fallbackSongNames[idx].empty()) {
+                    if (auto* sugTxt = safePtr(cell->_suggestedLevelText)) {
+                        auto cur = sugTxt->get_text();
+                        if (!cur || static_cast<std::string>(cur).empty()) {
+                            sugTxt->set_text(fallbackSongNames[idx]);
+                        }
                     }
                 }
             }
@@ -2036,6 +2113,20 @@ void NativeLobbyUi::refreshLeftMultiplayerTab(const xc::multiplayer::RoomSnapsho
             xc::quest::ui::setActive(gLtReadOnlyHintObj.ptr(), !isHost);
         }
 
+        const bool lostHost = gLtWasHost && !isHost;
+        gLtWasHost = isHost;
+        if (lostHost || !isHost) {
+            if (gLtLayout.isAlive() && gLtLayout->dropdown) {
+                gLtLayout->dropdown->Hide(false);
+            }
+            if (gLtPickMode.isAlive() && gLtPickMode->dropdown) {
+                gLtPickMode->dropdown->Hide(false);
+            }
+            if (gLtBlockedMods.isAlive()) {
+                dismissInputFieldKeyboard(gLtBlockedMods.ptr());
+            }
+        }
+
         gLtSyncing = true;
         if (gLtPublic.isAlive()) { gLtPublic->set_Value(s.isPublic); gLtPublic->set_interactable(isHost); }
         if (gLtLayout.isAlive()) { setDropdownValueSafe(gLtLayout.ptr(), layoutLabel(s.layout)); gLtLayout->set_interactable(isHost); }
@@ -2067,8 +2158,11 @@ void NativeLobbyUi::refreshLeftMultiplayerTab(const xc::multiplayer::RoomSnapsho
                 gLtBlockedMods->SetText(csv);
             }
             gLtBlockedMods->set_interactable(isHost);
+            if (auto* clearBtn = safePtr(gLtBlockedMods->_clearSearchButton)) {
+                clearBtn->set_interactable(isHost && !csv.empty());
+            }
         }
-        // Apply per-row read-only CanvasGroup for guests, keeping XC Settings button & ScrollView scrollbar 100% interactive!
+        // Apply per-row read-only CanvasGroup for guests while keeping blocksRaycasts=true so VR thumbstick scrolling works!
         if (gLtScrollContent.isAlive()) {
             int count = gLtScrollContent->get_childCount();
             for (int i = 0; i < count; ++i) {
@@ -2080,7 +2174,7 @@ void NativeLobbyUi::refreshLeftMultiplayerTab(const xc::multiplayer::RoomSnapsho
                 if (!cg) cg = rowObj->AddComponent<UnityEngine::CanvasGroup*>();
                 if (cg) {
                     cg->set_interactable(isHost);
-                    cg->set_blocksRaycasts(isHost);
+                    cg->set_blocksRaycasts(true);
                     cg->set_alpha(isHost ? 1.0f : 0.45f);
                 }
             }
@@ -2392,6 +2486,7 @@ void NativeLobbyUi::resetHandles() noexcept {
     gLeftTabRoot = nullptr;
     gLtReadOnlyHintObj = nullptr;
     gLtScrollContent = nullptr;
+    gLtWasHost = false;
     gHostPlayerModal = nullptr;
     gHostModalNameText = nullptr;
     gHostModalDetailsText = nullptr;

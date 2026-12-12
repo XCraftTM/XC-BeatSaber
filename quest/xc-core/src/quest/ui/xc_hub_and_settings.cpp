@@ -35,6 +35,7 @@
 #include "GlobalNamespace/ServerPlayerListViewController.hpp"
 #include "GlobalNamespace/SoloFreePlayFlowCoordinator.hpp"
 #include "HMUI/FlowCoordinator.hpp"
+#include "HMUI/Screen.hpp"
 #include "HMUI/ScreenSystem.hpp"
 #include "HMUI/TitleViewController.hpp"
 #include "HMUI/ViewController.hpp"
@@ -266,11 +267,18 @@ constexpr std::string_view kDisconnectNoticeModalBsml = R"xml(
 </vertical>
 )xml";
 
+bool isDisconnectNoticeHostPage(XcPage page) noexcept {
+    return page == XcPage::MpHome || page == XcPage::MpBrowser || page == XcPage::MpCodeEntry;
+}
+
 void hideDisconnectNoticeModal(bool animated = true) noexcept {
     try {
         gDisconnectModalVisible = false;
         if (gDisconnectModal.isAlive()) {
-            static_cast<HMUI::ModalView*>(gDisconnectModal.ptr())->Hide(animated, nullptr);
+            auto* hmModal = static_cast<HMUI::ModalView*>(gDisconnectModal.ptr());
+            if (hmModal && hmModal->_isShown) {
+                hmModal->Hide(animated, nullptr);
+            }
         }
     } catch (...) {
     }
@@ -278,25 +286,35 @@ void hideDisconnectNoticeModal(bool animated = true) noexcept {
 
 void maybeShowDisconnectNoticeModal() noexcept {
     try {
-        if (!gFlow.isAlive() || !gFlowActive || gCurrentPage != XcPage::MpHome) return;
+        if (!gFlow.isAlive() || !gFlowActive || !isDisconnectNoticeHostPage(gCurrentPage)) return;
         if (gFlow->get_isInTransition() || gPendingPage.has_value()) return;
         if (gDisconnectModalVisible) return;
         if (!MultiplayerBridge::instance().hasPendingDisconnectNotice()) return;
 
-        HMUI::ViewController* hostVc = gNativeModeSelect.isAlive()
-                                           ? static_cast<HMUI::ViewController*>(gNativeModeSelect.ptr())
-                                           : (gServerBrowserVc.isAlive()
-                                                  ? static_cast<HMUI::ViewController*>(gServerBrowserVc.ptr())
-                                                  : nullptr);
-        if (!hostVc || !hostVc->get_isActiveAndEnabled() || hostVc->get_isInTransition()) {
-            return;  // Wait until MpHome center ViewController is fully active!
+        HMUI::ViewController* hostVc = nullptr;
+        if (gCurrentPage == XcPage::MpHome) {
+            hostVc = gNativeModeSelect.isAlive()
+                         ? static_cast<HMUI::ViewController*>(gNativeModeSelect.ptr())
+                         : (gServerBrowserVc.isAlive()
+                                ? static_cast<HMUI::ViewController*>(gServerBrowserVc.ptr())
+                                : nullptr);
+        } else if (gCurrentPage == XcPage::MpBrowser) {
+            hostVc = gServerBrowserVc.isAlive()
+                         ? static_cast<HMUI::ViewController*>(gServerBrowserVc.ptr())
+                         : nullptr;
+        } else if (gCurrentPage == XcPage::MpCodeEntry) {
+            hostVc = gNativeCodeEntry.isAlive()
+                         ? static_cast<HMUI::ViewController*>(gNativeCodeEntry.ptr())
+                         : nullptr;
         }
-
-        auto notice = MultiplayerBridge::instance().consumePendingDisconnectNotice();
-        if (!notice.has_value()) return;
+        if (!hostVc || !hostVc->get_isActiveAndEnabled() || hostVc->get_isInTransition() ||
+            safePtr(hostVc->get_screen()) == nullptr) {
+            return;  // Wait until center ViewController is fully active and attached to a Screen!
+        }
 
         if (!gDisconnectModal.isAlive() || gDisconnectModalParentVc.ptr() != hostVc) {
             if (gDisconnectModal.isAlive()) {
+                hideDisconnectNoticeModal(false);
                 UnityEngine::Object::Destroy(gDisconnectModal->get_gameObject());
                 gDisconnectModal = nullptr;
             }
@@ -318,6 +336,12 @@ void maybeShowDisconnectNoticeModal() noexcept {
             gDisconnectModalParentVc = hostVc;
         }
 
+        auto* hmModal = static_cast<HMUI::ModalView*>(gDisconnectModal.ptr());
+        if (!hmModal || hmModal->_isShown) return;
+
+        auto notice = MultiplayerBridge::instance().consumePendingDisconnectNotice();
+        if (!notice.has_value()) return;
+
         std::string titleColor = "#FFAA44";
         if (notice->title == "Banned by Host") {
             titleColor = "#FF5A5A";
@@ -333,7 +357,7 @@ void maybeShowDisconnectNoticeModal() noexcept {
             gDisconnectModalBody->set_text(notice->message);
         }
         gDisconnectModalVisible = true;
-        static_cast<HMUI::ModalView*>(gDisconnectModal.ptr())->Show(true, true, nullptr);
+        hmModal->Show(true, true, nullptr);
     } catch (const std::exception& e) {
         UiLog.error("maybeShowDisconnectNoticeModal exception: {}", e.what());
     } catch (...) {
@@ -450,12 +474,17 @@ void subscribeNativeDelegates(bool on) noexcept {
                            GlobalNamespace::MultiplayerModeSelectionViewController_MenuButton btn) {
                             using MB = GlobalNamespace::MultiplayerModeSelectionViewController_MenuButton;
                             try {
+                                auto curSnap = MultiplayerBridge::instance().roomSnapshot();
+                                const bool busyConn =
+                                    curSnap.inRoom ||
+                                    curSnap.connectionState == xc::multiplayer::ConnectionState::Connecting ||
+                                    curSnap.connectionState == xc::multiplayer::ConnectionState::Handshaking;
                                 if (btn == MB::CreateServer) {
-                                    MultiplayerBridge::instance().createRoom();
+                                    if (!busyConn) MultiplayerBridge::instance().createRoom();
                                 } else if (btn == MB::JoinWithCode) {
                                     navigateTo(XcPage::MpCodeEntry);
                                 } else if (btn == MB::QuickPlay) {
-                                    MultiplayerBridge::instance().quickPlay();
+                                    if (!busyConn) MultiplayerBridge::instance().quickPlay();
                                 } else if (btn == MB::GameBrowser) {
                                     navigateTo(XcPage::MpBrowser);
                                 }
@@ -739,6 +768,7 @@ HMUI::ViewController* activeLobbyPlayersView() noexcept {
 void setRightScreenTab(bool showLeaderboard) noexcept {
     try {
         if (!gFlow.isAlive() || !gFlowActive || gCurrentPage != XcPage::MpLobby) return;
+        NativeLobbyUi::instance().hideHostModal(false);
         auto snap = MultiplayerBridge::instance().roomSnapshot();
         if (showLeaderboard && gNativeLeaderboard.isAlive() && snap.selection.has_value()) {
             gLobbyShowingLeaderboard = true;
@@ -789,7 +819,6 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
     try {
         if (!flow) return;
         ensureViewControllersCreated();
-        gCurrentPage = page;
 
         HMUI::ViewController* center = nullptr;
         HMUI::ViewController* left = nullptr;
@@ -798,15 +827,7 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
 
         auto snap = MultiplayerBridge::instance().roomSnapshot();
         const bool useNativeLobby = gNativeLobbySetup.isAlive() && gNativeGameplaySetup.isAlive();
-
-        // Enable ServerPlayerListViewController DidActivate guard BEFORE presenting it!
-        if (page == XcPage::MpLobby && useNativeLobby) {
-            NativeLobbyUi::instance().setPlayerListGuard(true);
-        }
-
-        if (page != XcPage::MpHome) {
-            hideDisconnectNoticeModal(false);
-        }
+        bool wantLobbyLeaderboard = false;
 
         switch (page) {
             case XcPage::Hub:
@@ -823,7 +844,6 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
                 break;
             case XcPage::MpHome:
                 title = "<color=#00E5FF>XC</color> Multiplayer";
-                configureModeSelectionForXc(true);
                 center = gNativeModeSelect.isAlive() ? static_cast<HMUI::ViewController*>(gNativeModeSelect.ptr())
                                                      : (gServerBrowserVc.isAlive() ? static_cast<HMUI::ViewController*>(gServerBrowserVc.ptr()) : nullptr);
                 left = gMpSettingsVc.isAlive() ? gMpSettingsVc.ptr() : nullptr;
@@ -841,10 +861,6 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
             case XcPage::MpLobby:
                 title = buildLobbyTitle(snap);
                 if (useNativeLobby) {
-                    ensureNativeLobbyAttached(flow);
-                    gNativeGameplaySetup->Setup(
-                        false, false, true, true,
-                        GlobalNamespace::PlayerSettingsPanelController_PlayerSettingsPanelLayout::Multiplayer);
                     center = gNativeLobbySetup.ptr();
                     left = gNativeGameplaySetup.ptr();
                 } else {
@@ -852,37 +868,15 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
                     left = gRoomSettingsVc.isAlive() ? gRoomSettingsVc.ptr() : nullptr;
                 }
                 if (gLobbyShowingLeaderboard && gNativeLeaderboard.isAlive() && snap.selection.has_value()) {
-                    updateLeaderboardForSelection(snap);
+                    wantLobbyLeaderboard = true;
                     right = gNativeLeaderboard.ptr();
                 } else {
-                    gLobbyShowingLeaderboard = false;
                     right = activeLobbyPlayersView();
                 }
                 break;
             case XcPage::MpModifiers:
                 title = "Modifiers";
                 if (gNativeModifiers.isAlive()) {
-                    auto flags = xc::protocol::ModifierFlags::None;
-                    auto speed = xc::protocol::SongSpeed::Normal;
-                    if (snap.isHost()) {
-                        flags = snap.selection.has_value()
-                                    ? snap.selection->modifiers
-                                    : MultiplayerBridge::instance().rememberedModifiers();
-                        speed = snap.selection.has_value()
-                                    ? snap.selection->songSpeed
-                                    : MultiplayerBridge::instance().rememberedSongSpeed();
-                    } else if (snap.settings.perPlayerModifiers) {
-                        if (auto oit = snap.playerOptions.find(snap.localPlayerId);
-                            oit != snap.playerOptions.end() && oit->second.hasModifiers) {
-                            flags = oit->second.modifiers;
-                        }
-                        if (snap.selection.has_value()) speed = snap.selection->songSpeed;
-                    } else if (auto sit = snap.suggestions.find(snap.localPlayerId);
-                               sit != snap.suggestions.end() && sit->second.hasModifiers) {
-                        flags = sit->second.modifiers;
-                        speed = sit->second.songSpeed;
-                    }
-                    gNativeModifiers->Setup(toGameModifiers(flags, speed));
                     center = gNativeModifiers.ptr();
                 } else {
                     center = useNativeLobby ? static_cast<HMUI::ViewController*>(gNativeLobbySetup.ptr())
@@ -901,13 +895,76 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
 
         if (!center) return;
 
+        HMUI::ViewController* currentTop = nullptr;
+        if (!initial) {
+            currentTop = safePtr(flow->get_topViewController());
+            const bool busy = flow->get_isInTransition() ||
+                              (currentTop && (currentTop->get_isInTransition() ||
+                                              !currentTop->get_gameObject()->get_activeInHierarchy()));
+            if (busy || currentTop == nullptr) {
+                // Defer without mutating gCurrentPage until the active transition finishes!
+                gPendingPage = page;
+                return;
+            }
+        }
+
+        // Only mutate gCurrentPage & commit side effects AFTER both !center and !busy checks succeed!
+        const XcPage prevPage = gCurrentPage;
+        if (prevPage != page || !isDisconnectNoticeHostPage(page)) {
+            hideDisconnectNoticeModal(false);
+        }
+        if (page != XcPage::MpLobby) {
+            NativeLobbyUi::instance().hideHostModal(false);
+        }
+
+        if (page == XcPage::MpHome) {
+            configureModeSelectionForXc(true);
+        } else if (page == XcPage::MpLobby) {
+            if (useNativeLobby) {
+                NativeLobbyUi::instance().setPlayerListGuard(true);
+                ensureNativeLobbyAttached(flow);
+                gNativeGameplaySetup->Setup(
+                    false, false, true, true,
+                    GlobalNamespace::PlayerSettingsPanelController_PlayerSettingsPanelLayout::Multiplayer);
+            }
+            if (wantLobbyLeaderboard) {
+                updateLeaderboardForSelection(snap);
+            } else {
+                gLobbyShowingLeaderboard = false;
+            }
+        } else if (page == XcPage::MpModifiers && gNativeModifiers.isAlive()) {
+            auto flags = xc::protocol::ModifierFlags::None;
+            auto speed = xc::protocol::SongSpeed::Normal;
+            if (snap.isHost()) {
+                flags = snap.selection.has_value()
+                            ? snap.selection->modifiers
+                            : MultiplayerBridge::instance().rememberedModifiers();
+                speed = snap.selection.has_value()
+                            ? snap.selection->songSpeed
+                            : MultiplayerBridge::instance().rememberedSongSpeed();
+            } else if (snap.settings.perPlayerModifiers) {
+                if (auto oit = snap.playerOptions.find(snap.localPlayerId);
+                    oit != snap.playerOptions.end() && oit->second.hasModifiers) {
+                    flags = oit->second.modifiers;
+                }
+                if (snap.selection.has_value()) speed = snap.selection->songSpeed;
+            } else if (auto sit = snap.suggestions.find(snap.localPlayerId);
+                       sit != snap.suggestions.end() && sit->second.hasModifiers) {
+                flags = sit->second.modifiers;
+                speed = sit->second.songSpeed;
+            }
+            gNativeModifiers->Setup(toGameModifiers(flags, speed));
+        }
+
+        gCurrentPage = page;
+        gPendingPage.reset();
+
         flow->SetTitle(title, HMUI::ViewController_AnimationType::None);
         flow->set_showBackButton(true);
 
         if (initial) {
             // Inside DidActivate(addedToHierarchy=true): PresentFlowCoordinator immediately applies
             // _providedMainViewController / _providedLeftScreenViewController / _providedRightScreenViewController.
-            gPendingPage.reset();
             flow->ProvideInitialViewControllers(center, left, right, nullptr, nullptr);
             UiLog.info("applyPageLayout(initial) page={} center={} left={} right={} -> providedL={} providedR={}",
                        static_cast<int>(page),
@@ -923,16 +980,6 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
             flow->_providedBottomScreenViewController = nullptr;
             flow->_providedTopScreenViewController = nullptr;
         } else {
-            auto* currentTop = safePtr(flow->get_topViewController());
-            const bool busy = flow->get_isInTransition() ||
-                              (currentTop && (currentTop->get_isInTransition() ||
-                                              !currentTop->get_gameObject()->get_activeInHierarchy()));
-            if (busy || currentTop == nullptr) {
-                // Defer until the active transition finishes (1:1 PC XcLobbyFlowCoordinator._syncPending!).
-                gPendingPage = page;
-                return;
-            }
-            gPendingPage.reset();
             flow->SetLeftScreenViewController(left, HMUI::ViewController_AnimationType::None);
             flow->SetRightScreenViewController(right, HMUI::ViewController_AnimationType::None);
             if (currentTop != center) {
@@ -1001,7 +1048,9 @@ void commitNativeModifiers() noexcept {
 
 void dismissSongSelector() noexcept {
     try {
-        if (gFlow.isAlive() && gSongSelectFlow.isAlive()) {
+        if (gFlow.isAlive() && gSongSelectFlow.isAlive() &&
+            safePtr(gFlow->get_childFlowCoordinator()) ==
+                static_cast<HMUI::FlowCoordinator*>(gSongSelectFlow.ptr())) {
             gFlow->DismissFlowCoordinator(gSongSelectFlow.ptr(),
                                           HMUI::ViewController_AnimationDirection::Horizontal,
                                           nullptr, false);
@@ -1010,6 +1059,22 @@ void dismissSongSelector() noexcept {
         }
     } catch (const std::exception& e) {
         UiLog.error("dismissSongSelector exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void maybeDismissSongSelectorOnDisconnect() noexcept {
+    try {
+        if (!gFlow.isAlive() || !gSongSelectFlow.isAlive()) return;
+        if (safePtr(gFlow->get_childFlowCoordinator()) !=
+            static_cast<HMUI::FlowCoordinator*>(gSongSelectFlow.ptr())) {
+            return;
+        }
+        auto snap = MultiplayerBridge::instance().roomSnapshot();
+        if (snap.inRoom) return;
+        if (gFlow->get_isInTransition() || gSongSelectFlow->get_isInTransition()) return;
+        UiLog.info("Disconnected while song selector open -> dismissing XcLevelSelectionFlowCoordinator");
+        dismissSongSelector();
     } catch (...) {
     }
 }
@@ -1100,9 +1165,14 @@ void navigateTo(XcPage page) noexcept {
     }
 }
 
+XcPage currentPage() noexcept {
+    return gCurrentPage;
+}
+
 void openNativeSongSelector() noexcept {
     try {
         if (!gFlow.isAlive() || !gFlowActive) return;
+        NativeLobbyUi::instance().hideHostModal(false);
         ensureSongSelectionFlowCreated();
         if (!gSongSelectFlow.isAlive() || !gSongSelectFlow->levelSelectionNavigationController) {
             UiLog.error("Cannot open native SongCore browser: LevelSelectionNavigationController missing");
@@ -1157,23 +1227,34 @@ bool isShowingLobbyLeaderboard() noexcept {
 
 void refreshActiveViews() noexcept {
     try {
+        maybeDismissSongSelectorOnDisconnect();
         if (!gFlow.isAlive() || !gFlowActive) return;
 
         auto snap = MultiplayerBridge::instance().roomSnapshot();
+        const bool showResults = MultiplayerBridge::instance().shouldShowResults();
+        const bool onRoomPage =
+            gCurrentPage == XcPage::MpLobby ||
+            gCurrentPage == XcPage::MpModifiers ||
+            gCurrentPage == XcPage::MpResults ||
+            (gCurrentPage == XcPage::MpSettings && gMpSettingsReturnPage == XcPage::MpLobby);
+
         if ((gCurrentPage == XcPage::MpHome || gCurrentPage == XcPage::MpCodeEntry || gCurrentPage == XcPage::MpBrowser) &&
             snap.inRoom) {
             gLobbyShowingLeaderboard = false;
-            applyPageLayout(gFlow.ptr(),
-                            MultiplayerBridge::instance().shouldShowResults() ? XcPage::MpResults : XcPage::MpLobby,
-                            false);
-        } else if ((gCurrentPage == XcPage::MpLobby || gCurrentPage == XcPage::MpModifiers || gCurrentPage == XcPage::MpResults) &&
-                   !snap.inRoom) {
+            applyPageLayout(gFlow.ptr(), showResults ? XcPage::MpResults : XcPage::MpLobby, false);
+        } else if (onRoomPage && !snap.inRoom) {
             MultiplayerBridge::instance().clearPendingResults();
             gLobbyShowingLeaderboard = false;
+            if (gCurrentPage == XcPage::MpSettings && gMpSettingsReturnPage == XcPage::MpLobby) {
+                gMpSettingsReturnPage = XcPage::Hub;
+            }
             applyPageLayout(gFlow.ptr(), XcPage::MpHome, false);
-        } else if (gCurrentPage == XcPage::MpLobby && snap.inRoom &&
-                   MultiplayerBridge::instance().shouldShowResults()) {
+        } else if ((gCurrentPage == XcPage::MpLobby || gCurrentPage == XcPage::MpModifiers ||
+                    gCurrentPage == XcPage::MpSettings) &&
+                   snap.inRoom && showResults) {
             applyPageLayout(gFlow.ptr(), XcPage::MpResults, false);
+        } else if (gCurrentPage == XcPage::MpResults && snap.inRoom && !showResults) {
+            applyPageLayout(gFlow.ptr(), XcPage::MpLobby, false);
         }
 
         if (gCurrentPage == XcPage::MpLobby) {
@@ -1182,7 +1263,7 @@ void refreshActiveViews() noexcept {
             if (gLobbyShowingLeaderboard) {
                 updateLeaderboardForSelection(snap);
             }
-        } else if (gCurrentPage == XcPage::MpHome) {
+        } else if (isDisconnectNoticeHostPage(gCurrentPage)) {
             maybeShowDisconnectNoticeModal();
         }
 
@@ -1200,11 +1281,42 @@ void refreshActiveViews() noexcept {
 }
 
 void tickUiMainThread() noexcept {
+    maybeDismissSongSelectorOnDisconnect();
     if (!gFlowActive || !gFlow.isAlive()) return;
     if (gPendingPage.has_value() && !gFlow->get_isInTransition()) {
         auto target = *gPendingPage;
         auto* top = safePtr(gFlow->get_topViewController());
         if (top && !top->get_isInTransition() && top->get_gameObject()->get_activeInHierarchy()) {
+            // Re-validate queued page against live room & results state before applying!
+            auto snap = MultiplayerBridge::instance().roomSnapshot();
+            const bool showResults = MultiplayerBridge::instance().shouldShowResults();
+            if (target == XcPage::MpResults) {
+                if (!snap.inRoom) {
+                    MultiplayerBridge::instance().clearPendingResults();
+                    target = XcPage::MpHome;
+                } else if (!showResults) {
+                    target = XcPage::MpLobby;
+                }
+            } else if (target == XcPage::MpLobby || target == XcPage::MpModifiers) {
+                if (!snap.inRoom) {
+                    MultiplayerBridge::instance().clearPendingResults();
+                    target = XcPage::MpHome;
+                } else if (showResults) {
+                    target = XcPage::MpResults;
+                }
+            } else if (target == XcPage::MpHome || target == XcPage::MpBrowser || target == XcPage::MpCodeEntry) {
+                if (snap.inRoom) {
+                    target = showResults ? XcPage::MpResults : XcPage::MpLobby;
+                }
+            } else if (target == XcPage::MpSettings && gMpSettingsReturnPage == XcPage::MpLobby) {
+                if (!snap.inRoom) {
+                    MultiplayerBridge::instance().clearPendingResults();
+                    gMpSettingsReturnPage = XcPage::Hub;
+                    target = XcPage::MpHome;
+                } else if (showResults) {
+                    target = XcPage::MpResults;
+                }
+            }
             gPendingPage.reset();
             applyPageLayout(gFlow.ptr(), target, false);
             refreshActiveViews();
@@ -1445,12 +1557,13 @@ void XCQuestUI::XcMainFlowCoordinator::DidActivate(bool firstActivation,
         });
 
         auto snap = xc::quest::MultiplayerBridge::instance().roomSnapshot();
+        const bool hasNotice = xc::quest::MultiplayerBridge::instance().hasPendingDisconnectNotice();
         XcPage startPage = snap.inRoom
                                ? (xc::quest::MultiplayerBridge::instance().shouldShowResults() ? XcPage::MpResults
                                                                                                : XcPage::MpLobby)
-                               : XcPage::Hub;
+                               : (hasNotice ? XcPage::MpHome : XcPage::Hub);
         if (gRequestedInitialPage.has_value()) {
-            if (!snap.inRoom) {
+            if (!snap.inRoom && !hasNotice) {
                 startPage = *gRequestedInitialPage;
             }
             gRequestedInitialPage.reset();
@@ -1476,6 +1589,7 @@ void XCQuestUI::XcMainFlowCoordinator::DidDeactivate(bool removedFromHierarchy,
         xc::quest::ui::gFlowActive = false;
         xc::quest::ui::gPendingPage.reset();
         xc::quest::ui::hideDisconnectNoticeModal(false);
+        xc::quest::ui::NativeLobbyUi::instance().hideHostModal(false);
         if (removedFromHierarchy) {
             xc::quest::ui::UiLog.info("XcMainFlowCoordinator::DidDeactivate(removed=true)");
             this->_providedLeftScreenViewController = nullptr;
@@ -1500,6 +1614,8 @@ void XCQuestUI::XcMainFlowCoordinator::DidDeactivate(bool removedFromHierarchy,
 void XCQuestUI::XcMainFlowCoordinator::BackButtonWasPressed(HMUI::ViewController* /*topViewController*/) {
     try {
         using namespace xc::quest::ui;
+        hideDisconnectNoticeModal(false);
+        NativeLobbyUi::instance().hideHostModal(false);
         switch (gCurrentPage) {
             case XcPage::MpModifiers:
                 commitNativeModifiers();
@@ -1519,7 +1635,9 @@ void XCQuestUI::XcMainFlowCoordinator::BackButtonWasPressed(HMUI::ViewController
                     return;  // Match starting in seconds; match vanilla/PC behavior
                 }
                 xc::quest::MultiplayerBridge::instance().leaveRoom();
-                navigateTo(XcPage::MpHome);
+                if (gCurrentPage != XcPage::MpHome) {
+                    navigateTo(XcPage::MpHome);
+                }
                 return;
             }
             case XcPage::MpSettings:

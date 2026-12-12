@@ -357,6 +357,9 @@ void MultiplayerSession::tick() noexcept {
         enetClient_.drainEvents(events);
         for (const auto& ev : events) {
             handleEnetEvent(ev);
+            if (state_.connectionState == ConnectionState::Disconnected) {
+                break;
+            }
         }
 
         // 3. Periodic clock-sync Ping burst + steady 2s pings + 20s server health check timeout.
@@ -770,6 +773,9 @@ void MultiplayerSession::handleEnetEvent(const xc::core::EnetEvent& ev) noexcept
         }
 
         case EnetEventType::Disconnected: {
+            if (state_.connectionState == ConnectionState::Disconnected) {
+                break;
+            }
             const bool wasInRoomOrConnected =
                 state_.inRoom ||
                 state_.connectionState == ConnectionState::Connected ||
@@ -944,6 +950,9 @@ void MultiplayerSession::handleDecodedPacket(const xc::protocol::Packet& packet)
         state_.ruleViolatorIds.erase(
             std::remove(state_.ruleViolatorIds.begin(), state_.ruleViolatorIds.end(), pid),
             state_.ruleViolatorIds.end());
+        state_.currentParticipants.erase(
+            std::remove(state_.currentParticipants.begin(), state_.currentParticipants.end(), pid),
+            state_.currentParticipants.end());
         state_.liveScores.erase(pid);
         state_.playerPingsMs.erase(pid);
         state_.downloadPercent.erase(pid);

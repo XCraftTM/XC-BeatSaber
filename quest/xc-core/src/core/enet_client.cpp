@@ -77,6 +77,11 @@ void EnetClient::disconnect() noexcept {
     connected_.store(false, std::memory_order_release);
     rttMs_.store(0, std::memory_order_relaxed);
     try {
+        std::lock_guard<std::mutex> lock(inMutex_);
+        inQueue_.clear();
+    } catch (...) {
+    }
+    try {
         std::lock_guard<std::mutex> lock(outMutex_);
         outQueue_.clear();
     } catch (...) {

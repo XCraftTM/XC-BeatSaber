@@ -106,6 +106,12 @@ namespace XC.Server.Rooms
                 SetStage(StartStage.Countdown, targetEndMs);
             }
 
+            if (Stage == StartStage.Countdown && !Participants().Any())
+            {
+                Cancel("nobody has the level");
+                return;
+            }
+
             if (Stage == StartStage.Countdown && nowMs >= EndServerMs)
             {
                 List<int> participants = Participants().ToList();

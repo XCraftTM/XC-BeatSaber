@@ -181,6 +181,11 @@ namespace XC.Multiplayer.Session
             _roundTripsMs.Remove(playerId);
             _options.Remove(playerId);
             _downloadPercent.Remove(playerId);
+            if (CurrentParticipants.Count > 0 && CurrentParticipants.Contains(playerId))
+            {
+                CurrentParticipants = CurrentParticipants.Where(id => id != playerId).ToList();
+            }
+
             RebuildSortedPlayers();
         }
 

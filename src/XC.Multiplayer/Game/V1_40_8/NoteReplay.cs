@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using XC.Multiplayer.Game.Abstractions;
 using XC.Multiplayer.Gameplay;
+using XC.Multiplayer.Session;
 using XC.Protocol.Models;
 using Zenject;
 
@@ -24,10 +25,16 @@ namespace XC.Multiplayer.Game.V1_40_8
         private const float CutDissolveSec = 0.12f;
 
         private readonly BeatmapObjectManager _objects;
+        private readonly MultiplayerSession? _session;
         private readonly List<NoteController> _active = new List<NoteController>();
+        private readonly HashSet<(int TimeMs, byte Line, byte Layer, byte Color)> _spawnedKeys = new HashSet<(int TimeMs, byte Line, byte Layer, byte Color)>();
         private readonly NoteReplayQueue _queue = new NoteReplayQueue();
 
-        public NoteReplay(BeatmapObjectManager objects) => _objects = objects;
+        public NoteReplay(BeatmapObjectManager objects, [InjectOptional] MultiplayerSession? session = null)
+        {
+            _objects = objects;
+            _session = session;
+        }
 
         /// <summary>Notes removed so far (logs/tests).</summary>
         public int Applied { get; private set; }
@@ -43,6 +50,8 @@ namespace XC.Multiplayer.Game.V1_40_8
             _objects.noteWasSpawnedEvent -= OnSpawned;
             _objects.noteWasDespawnedEvent -= OnDespawned;
             _queue.Clear();
+            _active.Clear();
+            _spawnedKeys.Clear();
         }
 
         public void Enqueue(NoteEvent noteEvent) => _queue.Enqueue(noteEvent);
@@ -56,15 +65,25 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         private bool TryDissolveMatchingNote(NoteEvent noteEvent)
         {
-            NoteController? note = _active.Find(n => n != null && Matches(n.noteData, noteEvent));
-            if (note == null)
+            bool matched = false;
+            for (int i = _active.Count - 1; i >= 0; i--)
             {
-                return false;
+                NoteController? note = _active[i];
+                if (note == null)
+                {
+                    _active.RemoveAt(i);
+                    continue;
+                }
+
+                if (Matches(note.noteData, noteEvent))
+                {
+                    _active.RemoveAt(i);
+                    note.Dissolve(CutDissolveSec);
+                    matched = true;
+                }
             }
 
-            _active.Remove(note);
-            note.Dissolve(CutDissolveSec);
-            return true;
+            return matched;
         }
 
         private static bool Matches(NoteData data, NoteEvent e)
@@ -74,7 +93,34 @@ namespace XC.Multiplayer.Game.V1_40_8
                 && local.LineIndex == e.LineIndex && local.LineLayer == e.LineLayer && local.Color == e.Color;
         }
 
-        private void OnSpawned(NoteController note) => _active.Add(note);
+        private static (int TimeMs, byte Line, byte Layer, byte Color) NoteKey(NoteData data)
+        {
+            NoteEvent described = NoteEventSource.Describe(data, NoteResult.GoodCut);
+            return ((int)Math.Round(described.NoteTimeSec * 1000f), described.LineIndex, described.LineLayer, described.Color);
+        }
+
+        private void OnSpawned(NoteController note)
+        {
+            if (note == null)
+            {
+                return;
+            }
+
+            // BeatmapCallbacksController rewinds and re-emits already-spawned notes after a
+            // backwards Resync()/SeekTo(); immediately dissolve duplicates in multiplayer rounds.
+            if (_session?.Round != null && note.noteData != null)
+            {
+                (int TimeMs, byte Line, byte Layer, byte Color) key = NoteKey(note.noteData);
+                if (!_spawnedKeys.Add(key))
+                {
+                    note.Hide(true);
+                    note.Dissolve(0f);
+                    return;
+                }
+            }
+
+            _active.Add(note);
+        }
 
         private void OnDespawned(NoteController note) => _active.Remove(note);
     }

@@ -71,6 +71,8 @@ DECLARE_CLASS_CODEGEN(XCQuestUI, XcMpSettingsViewController, HMUI::ViewControlle
 DECLARE_CLASS_CODEGEN(XCQuestUI, XcServerBrowserViewController, HMUI::ViewController) {
     DECLARE_OVERRIDE_METHOD_MATCH(void, DidActivate, &HMUI::ViewController::DidActivate,
                                   bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling);
+    DECLARE_OVERRIDE_METHOD_MATCH(void, DidDeactivate, &HMUI::ViewController::DidDeactivate,
+                                  bool removedFromHierarchy, bool screenSystemDisabling);
     DECLARE_INSTANCE_METHOD(void, RefreshRooms);
 };
 
@@ -126,6 +128,7 @@ void openXcFlowFromMainMenu() noexcept;
 void openXcFlowToPage(XcPage page) noexcept;
 void dismissXcFlowToMainMenu() noexcept;
 void navigateTo(XcPage page) noexcept;
+XcPage currentPage() noexcept;
 void openNativeSongSelector() noexcept;
 void toggleLobbyRightLeaderboard() noexcept;
 bool isShowingLobbyLeaderboard() noexcept;

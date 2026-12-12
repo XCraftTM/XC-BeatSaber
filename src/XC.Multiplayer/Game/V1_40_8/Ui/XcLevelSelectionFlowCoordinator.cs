@@ -20,6 +20,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         [Inject]
         private PlatformLeaderboardViewController _leaderboard = null!;
 
+        private bool _hasPreselection;
+
         /// <summary>Raised with the chosen level (key + level) when the host presses "Select".</summary>
         public event Action<BeatmapKey, BeatmapLevel>? LevelChosen;
 
@@ -36,7 +38,11 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         protected override string mainTitle => "Select Song";
 
-        protected override ViewController initialRightScreenViewController => _leaderboard;
+        protected override ViewController? initialRightScreenViewController =>
+            _hasPreselection && selectedBeatmapKey != default ? _leaderboard : null;
+
+        /// <summary>Synchronously clears the right-screen leaderboard before dismissing this flow coordinator.</summary>
+        public void ClearRightScreen() => SetRightScreenViewController(null, ViewController.AnimationType.None);
 
         /// <summary>Opens the browser on "All songs", optionally with a level preselected.</summary>
         /// <remarks>
@@ -49,6 +55,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 ? SongCore.Loader.CustomLevelsPack
                 : null;
             BeatmapKey key = preselected?.GetBeatmapKeys().FirstOrDefault() ?? default;
+            _hasPreselection = preselected != null && key != default;
             Setup(new State(SelectLevelCategoryViewController.LevelCategory.All, pack!, in key, preselected!));
         }
 
@@ -58,10 +65,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         {
             if (IsMainViewController(topViewController) && selectedBeatmapKey != default)
             {
-                // initialRightScreenViewController already attaches _leaderboard during PresentFlowCoordinator;
-                // only populate data here to avoid a double right-screen transition.
                 _leaderboard.SetData(selectedBeatmapKey);
-                if (!addedToHierarchy && rightScreenViewController != _leaderboard)
+                if (rightScreenViewController != _leaderboard)
                 {
                     SetRightScreenViewController(_leaderboard, ViewController.AnimationType.None);
                 }

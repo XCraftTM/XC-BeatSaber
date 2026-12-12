@@ -48,6 +48,9 @@ namespace XC.Multiplayer.Session
                 case RoomCodeChangedPacket code:
                     session.HandleRoomCodeChanged(code.RoomCode);
                     return;
+                case PlayerLeftPacket left:
+                    session.HandlePlayerLeft(left.PlayerId);
+                    return;
             }
 
             if (room == null)
@@ -65,9 +68,6 @@ namespace XC.Multiplayer.Session
             {
                 case PlayerJoinedPacket joined:
                     room.AddOrUpdate(joined.Player);
-                    break;
-                case PlayerLeftPacket left:
-                    room.Remove(left.PlayerId);
                     break;
                 case PlayerStateChangedPacket changed:
                     room.ApplyPlayerState(changed);

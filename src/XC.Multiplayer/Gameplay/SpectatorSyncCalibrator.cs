@@ -43,9 +43,8 @@ namespace XC.Multiplayer.Gameplay
             }
 
             float expectedLocalAtArrival = noteTimeSec - replayDelaySec * timeScale;
-            float cutError = currentLocalSongTimeSec - expectedLocalAtArrival;
             float measuredBias = unadjustedLocalSongTimeSec - expectedLocalAtArrival;
-            if (Math.Abs(cutError) > MaxOutlierSec || Math.Abs(measuredBias) > MaxOutlierSec)
+            if (Math.Abs(measuredBias) > MaxOutlierSec)
             {
                 return false;
             }

@@ -48,6 +48,7 @@ namespace XC.Multiplayer.UI
 
         private MultiplayerSession _session = null!;
         private BSMLScrollView? _scrollView;
+        private RectTransform? _scrollContent;
         private RectTransform? _rowsContainer;
 
         [UIObject("controls")]
@@ -233,6 +234,7 @@ namespace XC.Multiplayer.UI
         }
 
         private bool? _lastAppliedIsHost;
+        private bool _scrollLayoutDirty = true;
 
         /// <summary>Re-reads the room (call on room changes while shown).</summary>
         public void Refresh()
@@ -249,7 +251,8 @@ namespace XC.Multiplayer.UI
             }
 
             // Never disable CanvasGroup on the outer controls container (that blocks guests from
-            // scrolling); dim and lock only the individual host-only setting rows inside the list.
+            // scrolling); dim and lock only the individual host-only setting rows inside the list,
+            // keeping blocksRaycasts = true so hover hints and thumbstick scrolling keep working.
             bool host = IsHost;
             if (_rowsContainer != null)
             {
@@ -267,7 +270,7 @@ namespace XC.Multiplayer.UI
                     }
 
                     group.interactable = host;
-                    group.blocksRaycasts = host;
+                    group.blocksRaycasts = true;
                     group.alpha = host ? 1f : ReadOnlyAlpha;
                 }
             }
@@ -275,16 +278,10 @@ namespace XC.Multiplayer.UI
             if (_lastAppliedIsHost != host)
             {
                 _lastAppliedIsHost = host;
-                if (_rowsContainer != null)
-                {
-                    LayoutRebuilder.ForceRebuildLayoutImmediate(_rowsContainer);
-                }
-
-                if (_scrollView != null && _scrollView.isActiveAndEnabled)
-                {
-                    _scrollView.UpdateContentSize();
-                }
+                _scrollLayoutDirty = true;
             }
+
+            FlushScrollLayoutIfDirty();
         }
 
         protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
@@ -292,6 +289,29 @@ namespace XC.Multiplayer.UI
             base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
             EnsureScrollContainerResolved();
             Refresh();
+        }
+
+        private void OnEnable() => FlushScrollLayoutIfDirty();
+
+        private void FlushScrollLayoutIfDirty()
+        {
+            if (!_scrollLayoutDirty || _scrollView == null || !_scrollView.isActiveAndEnabled)
+            {
+                return;
+            }
+
+            if (_rowsContainer != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_rowsContainer);
+            }
+
+            if (_scrollContent != null && _scrollContent != _rowsContainer)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_scrollContent);
+            }
+
+            _scrollView.UpdateContentSize();
+            _scrollLayoutDirty = false;
         }
 
         private void EnsureScrollContainerResolved()
@@ -306,6 +326,8 @@ namespace XC.Multiplayer.UI
                     {
                         viewport.gameObject.AddComponent<RectMask2D>();
                     }
+
+                    _scrollContent = FieldAccessor<HMUI.ScrollView, RectTransform>.Get(_scrollView, "_contentRectTransform");
                 }
             }
 
@@ -315,12 +337,9 @@ namespace XC.Multiplayer.UI
                 {
                     _rowsContainer = _guestNoticeRow.transform.parent as RectTransform;
                 }
-                else if (_scrollView != null)
+                else if (_scrollContent != null)
                 {
-                    RectTransform? content = FieldAccessor<HMUI.ScrollView, RectTransform>.Get(_scrollView, "_contentRectTransform");
-                    _rowsContainer = content != null
-                        ? (content.Find("BSMLScrollViewContentContainer") as RectTransform ?? content)
-                        : null;
+                    _rowsContainer = _scrollContent.Find("BSMLScrollViewContentContainer") as RectTransform ?? _scrollContent;
                 }
             }
         }

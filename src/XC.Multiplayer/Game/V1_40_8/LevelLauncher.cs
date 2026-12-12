@@ -34,7 +34,7 @@ namespace XC.Multiplayer.Game.V1_40_8
             _log = log;
         }
 
-        public bool Start(LevelSelection selection, float startTimeSec, Action<LevelOutcome> finished)
+        public bool Start(LevelSelection selection, float startTimeSec, Action<LevelOutcome> finished, bool startInAdvanceAndClearNotes = true)
         {
             BeatmapLevel? level = _catalog.Find(selection.Level.LevelId);
             BeatmapCharacteristicSO? characteristic = _characteristics.GetBeatmapCharacteristicBySerializedName(selection.Level.Characteristic);
@@ -47,16 +47,28 @@ namespace XC.Multiplayer.Game.V1_40_8
             var difficulty = (BeatmapDifficulty)(int)selection.Level.Difficulty;
             var key = new BeatmapKey(level.levelID, characteristic, difficulty);
             PlayerData playerData = _playerDataModel.playerData;
+            GameplayModifiers modifiers = ModifierMapper.ToGame(selection.Modifiers, selection.SongSpeed);
+            PracticeSettings? practice = null;
+            if (startTimeSec > 0f)
+            {
+                // GameplayCoreInstaller overwrites songSpeedMul with practiceSettings.songSpeedMul,
+                // so forward modifiers.songSpeedMul and convert wall-clock startTimeSec to map time.
+                float speedMul = modifiers.songSpeedMul > 0f ? modifiers.songSpeedMul : 1f;
+                practice = new PracticeSettings(startTimeSec * speedMul, speedMul)
+                {
+                    startInAdvanceAndClearNotes = startInAdvanceAndClearNotes,
+                };
+            }
+
             _transitions.StartStandardLevel(
                 GameMode, key, level,
                 playerData.overrideEnvironmentSettings,
                 playerData.colorSchemesSettings.GetOverrideColorScheme(),
                 playerData.colorSchemesSettings.ShouldOverrideLightshowColors(),
                 level.GetColorScheme(characteristic, difficulty),
-                ModifierMapper.ToGame(selection.Modifiers, selection.SongSpeed),
+                modifiers,
                 playerData.playerSpecificSettings,
-                // Joining mid-song uses the practice start; speed comes from the room modifiers.
-                startTimeSec > 0f ? new PracticeSettings(startTimeSec, 1f) : null,
+                practice,
                 _environments,
                 BackButtonText,
                 false,

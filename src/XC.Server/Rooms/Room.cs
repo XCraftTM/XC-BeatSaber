@@ -110,7 +110,7 @@ namespace XC.Server.Rooms
         public long? EmptySinceMs { get; private set; }
 
         /// <summary>True if the session matches a player previously banned from this room.</summary>
-        public bool IsBanned(PlayerSession session)
+        public bool IsBanned(PlayerSession session, bool hasHostKey = false)
         {
             string userId = session.Info.UserId.Trim();
             bool hasUniqueUserId = HasUniqueUserId(userId);
@@ -119,14 +119,17 @@ namespace XC.Server.Rooms
                 return true;
             }
 
-            string normalizedIp = PlayerSession.NormalizeRemoteIp(session.RemoteIp);
-            bool hasRealIp = normalizedIp.Length > 0 && !IsLoopbackIp(normalizedIp);
-            if (hasRealIp && _bannedIps.Contains(normalizedIp))
+            if (!hasHostKey)
             {
-                return true;
+                string normalizedIp = PlayerSession.NormalizeRemoteIp(session.RemoteIp);
+                bool hasRealIp = normalizedIp.Length > 0 && !IsLoopbackIp(normalizedIp);
+                if (hasRealIp && _bannedIps.Contains(normalizedIp))
+                {
+                    return true;
+                }
             }
 
-            if (!hasUniqueUserId && !hasRealIp && _bannedFallbackNames.Contains(session.Info.Name))
+            if (!hasUniqueUserId && _bannedFallbackNames.Contains(session.Info.Name))
             {
                 return true;
             }
@@ -137,7 +140,8 @@ namespace XC.Server.Rooms
         /// <summary>Adds a player. The first player, or whoever presents the host key, becomes host.</summary>
         public ErrorCode? Join(PlayerSession session, string hostKey, long nowMs)
         {
-            if (IsBanned(session))
+            bool hasHostKey = hostKey.Length > 0 && ConstantTimeEquals(hostKey, HostKey);
+            if (IsBanned(session, hasHostKey))
             {
                 return ErrorCode.Banned;
             }
@@ -152,7 +156,6 @@ namespace XC.Server.Rooms
             session.RoomCode = Code;
             EmptySinceMs = null;
 
-            bool hasHostKey = hostKey.Length > 0 && ConstantTimeEquals(hostKey, HostKey);
             bool becomesHost = Kind == RoomKind.Custom && (HostPlayerId == 0 || hasHostKey);
 
             Broadcast(new PlayerJoinedPacket { Player = member.ToRoomPlayer() }, exceptPlayerId: member.PlayerId);
@@ -790,7 +793,10 @@ namespace XC.Server.Rooms
             }
 
             string normalizedIp = PlayerSession.NormalizeRemoteIp(session.RemoteIp);
-            if (normalizedIp.Length > 0 && !IsLoopbackIp(normalizedIp))
+            bool sharedWithAnotherMember = normalizedIp.Length > 0
+                && _members.Any(m => m.PlayerId != session.SessionId
+                    && string.Equals(PlayerSession.NormalizeRemoteIp(m.Session.RemoteIp), normalizedIp, StringComparison.OrdinalIgnoreCase));
+            if (normalizedIp.Length > 0 && !IsLoopbackIp(normalizedIp) && !sharedWithAnotherMember)
             {
                 _bannedIps.Add(normalizedIp);
                 recordedIdentity = true;

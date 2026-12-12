@@ -53,9 +53,15 @@ SafePtrUnity<TMPro::TextMeshProUGUI> gBrowserStatusText;
 SafePtrUnity<TMPro::TextMeshProUGUI> gBrowserEmptyText;
 SafePtrUnity<UnityEngine::GameObject> gBrowserEmptyObj;
 SafePtrUnity<UnityEngine::Transform> gBrowserListHost;
+SafePtrUnity<UnityEngine::UI::Button> gBrowserCreateBtn;
+SafePtrUnity<UnityEngine::UI::Button> gBrowserQuickPlayBtn;
+std::vector<std::pair<SafePtrUnity<UnityEngine::UI::Button>, bool>> gBrowserJoinBtns;
 std::string gBrowserShownSignature;
+uint64_t gBrowserReqGen = 0;
 bool gBrowserLoading = false;
 bool gBrowserHasLoadedOnce = false;
+bool gBrowserActionInFlight = false;
+std::string gBrowserActionLabel;
 std::chrono::steady_clock::time_point gBrowserLastFetchAt{};
 
 // --- Room Settings cached widgets ---
@@ -74,6 +80,7 @@ SafePtrUnity<HMUI::InputFieldView> gRsBlockedMods;
 SafePtrUnity<UnityEngine::GameObject> gRsHostActionsRow;
 SafePtrUnity<UnityEngine::GameObject> gRsCancelStartObj;
 bool gRoomSetSyncing = false;
+bool gRsWasHost = false;
 
 // --- Lobby Center cached widgets ---
 SafePtrUnity<TMPro::TextMeshProUGUI> gLobbyCodeText;
@@ -514,6 +521,59 @@ void sendUpdatedSettings(std::function<void(xc::protocol::RoomSettings&)> mutato
     MultiplayerBridge::instance().updateRoomSettings(s);
 }
 
+void applyBrowserActionButtons(bool busy) noexcept {
+    try {
+        if (gBrowserCreateBtn.isAlive()) {
+            gBrowserCreateBtn->set_interactable(!busy);
+        }
+        if (gBrowserQuickPlayBtn.isAlive()) {
+            gBrowserQuickPlayBtn->set_interactable(!busy);
+        }
+        for (auto& [btn, isFull] : gBrowserJoinBtns) {
+            if (btn.isAlive()) {
+                btn->set_interactable(!busy && !isFull);
+            }
+        }
+    } catch (...) {
+    }
+}
+
+bool beginBrowserAction(const std::string& statusLabel) noexcept {
+    auto snap = MultiplayerBridge::instance().roomSnapshot();
+    if (gBrowserActionInFlight || snap.inRoom ||
+        snap.connectionState == xc::multiplayer::ConnectionState::Connecting ||
+        snap.connectionState == xc::multiplayer::ConnectionState::Handshaking) {
+        return false;
+    }
+    gBrowserActionInFlight = true;
+    gBrowserActionLabel = statusLabel;
+    if (gBrowserStatusText.isAlive()) {
+        gBrowserStatusText->set_text(statusLabel);
+    }
+    applyBrowserActionButtons(true);
+    return true;
+}
+
+void syncBrowserActionState() noexcept {
+    try {
+        auto snap = MultiplayerBridge::instance().roomSnapshot();
+        const bool busyConn =
+            snap.connectionState == xc::multiplayer::ConnectionState::Connecting ||
+            snap.connectionState == xc::multiplayer::ConnectionState::Handshaking;
+        if (gBrowserActionInFlight && !busyConn && !snap.inRoom) {
+            gBrowserActionInFlight = false;
+            gBrowserActionLabel.clear();
+            applyBrowserActionButtons(false);
+            if (gBrowserStatusText.isAlive() && !snap.lastError.empty()) {
+                gBrowserStatusText->set_text(snap.lastError);
+            }
+        } else {
+            applyBrowserActionButtons(gBrowserActionInFlight || busyConn);
+        }
+    } catch (...) {
+    }
+}
+
 void setDropdownValueSafe(BSML::DropdownListSetting* dd, const std::string& label) noexcept {
     try {
         if (!dd || !dd->values) return;
@@ -525,6 +585,9 @@ void setDropdownValueSafe(BSML::DropdownListSetting* dd, const std::string& labe
             if (s == label) {
                 if (dd->index != i) {
                     dd->index = i;
+                    if (dd->dropdown) {
+                        dd->dropdown->SelectCellWithIdx(i);
+                    }
                     dd->UpdateState();
                 }
                 break;
@@ -606,11 +669,18 @@ void resetMultiplayerViewsHandles() noexcept {
     gBrowserEmptyText = nullptr;
     gBrowserEmptyObj = nullptr;
     gBrowserListHost = nullptr;
+    gBrowserCreateBtn = nullptr;
+    gBrowserQuickPlayBtn = nullptr;
+    gBrowserJoinBtns.clear();
     gBrowserShownSignature.clear();
+    ++gBrowserReqGen;
     gBrowserLoading = false;
     gBrowserHasLoadedOnce = false;
+    gBrowserActionInFlight = false;
+    gBrowserActionLabel.clear();
     gRoomSetHintText = nullptr;
     gRsScrollContent = nullptr;
+    gRsWasHost = false;
     gRsPublic = nullptr;
     gRsLayout = nullptr;
     gRsPickMode = nullptr;
@@ -662,7 +732,8 @@ void resetMultiplayerViewsHandles() noexcept {
 void tickServerBrowserAutoRefresh() noexcept {
     try {
         if (!gBrowserVcRef.isAlive() || !gBrowserVcRef->get_isActiveAndEnabled()) return;
-        if (gBrowserLoading) return;
+        syncBrowserActionState();
+        if (gBrowserLoading || gBrowserActionInFlight) return;
         auto now = std::chrono::steady_clock::now();
         if (now - gBrowserLastFetchAt >= std::chrono::seconds(5)) {
             gBrowserVcRef->RefreshRooms();
@@ -705,21 +776,28 @@ void XCQuestUI::XcServerBrowserViewController::DidActivate(bool firstActivation,
                 }
                 gBrowserEmptyObj->get_transform()->SetAsLastSibling();
             }
-            bindButton(parser, "browser-btn-refresh", [self = this]() {
-                if (self) {
-                    xc::quest::ui::gBrowserShownSignature.clear();
-                    self->RefreshRooms();
+            bindButton(parser, "browser-btn-refresh", []() {
+                if (gBrowserVcRef.isAlive()) {
+                    gBrowserShownSignature.clear();
+                    gBrowserVcRef->RefreshRooms();
                 }
             });
-            bindButton(parser, "browser-btn-create", []() {
-                xc::quest::MultiplayerBridge::instance().createRoom();
+            gBrowserCreateBtn = bindButton(parser, "browser-btn-create", []() {
+                if (beginBrowserAction("Creating room...")) {
+                    xc::quest::MultiplayerBridge::instance().createRoom();
+                }
             });
-            bindButton(parser, "browser-btn-quickplay", []() {
-                xc::quest::MultiplayerBridge::instance().quickPlay();
+            gBrowserQuickPlayBtn = bindButton(parser, "browser-btn-quickplay", []() {
+                if (beginBrowserAction("Connecting...")) {
+                    xc::quest::MultiplayerBridge::instance().quickPlay();
+                }
             });
         }
         gBrowserShownSignature.clear();
         gBrowserHasLoadedOnce = false;
+        gBrowserActionInFlight = false;
+        gBrowserActionLabel.clear();
+        syncBrowserActionState();
         gBrowserLastFetchAt = std::chrono::steady_clock::now();
         RefreshRooms();
     } catch (const std::exception& e) {
@@ -728,15 +806,28 @@ void XCQuestUI::XcServerBrowserViewController::DidActivate(bool firstActivation,
     }
 }
 
+void XCQuestUI::XcServerBrowserViewController::DidDeactivate(bool, bool) {
+    using namespace xc::quest::ui;
+    ++gBrowserReqGen;
+    gBrowserLoading = false;
+    gBrowserActionInFlight = false;
+    gBrowserActionLabel.clear();
+}
+
 void XCQuestUI::XcServerBrowserViewController::RefreshRooms() {
     try {
         using namespace xc::quest::ui;
         if (gBrowserLoading) return;
         gBrowserLoading = true;
+        const uint64_t reqGen = ++gBrowserReqGen;
         gBrowserLastFetchAt = std::chrono::steady_clock::now();
 
         if (!gBrowserHasLoadedOnce || gBrowserShownSignature.empty()) {
-            if (gBrowserStatusText.isAlive()) {
+            gBrowserJoinBtns.clear();
+            if (gBrowserListHost.isAlive()) {
+                clearChildren(gBrowserListHost.ptr());
+            }
+            if (gBrowserStatusText.isAlive() && !gBrowserActionInFlight) {
                 gBrowserStatusText->set_text("Loading public rooms...");
             }
             if (gBrowserEmptyObj.isAlive() && gBrowserEmptyText.isAlive()) {
@@ -746,8 +837,11 @@ void XCQuestUI::XcServerBrowserViewController::RefreshRooms() {
         }
 
         xc::quest::MultiplayerBridge::instance().fetchPublicRoomsAsync(
-            [](std::vector<xc::multiplayer::PublicRoomInfo> rooms, std::string err) {
+            [reqGen](std::vector<xc::multiplayer::PublicRoomInfo> rooms, std::string err) {
                 try {
+                    if (reqGen != gBrowserReqGen) {
+                        return;  // Stale response from prior activation/request generation!
+                    }
                     gBrowserLoading = false;
                     gBrowserHasLoadedOnce = true;
                     gBrowserLastFetchAt = std::chrono::steady_clock::now();
@@ -757,9 +851,10 @@ void XCQuestUI::XcServerBrowserViewController::RefreshRooms() {
 
                     if (!err.empty()) {
                         gBrowserShownSignature.clear();
+                        gBrowserJoinBtns.clear();
                         clearChildren(gBrowserListHost.ptr());
                         std::string errMsg = "Could not load the rooms: " + err;
-                        if (gBrowserStatusText.isAlive()) {
+                        if (gBrowserStatusText.isAlive() && !gBrowserActionInFlight) {
                             gBrowserStatusText->set_text(errMsg);
                         }
                         if (gBrowserEmptyObj.isAlive() && gBrowserEmptyText.isAlive()) {
@@ -771,8 +866,9 @@ void XCQuestUI::XcServerBrowserViewController::RefreshRooms() {
 
                     if (rooms.empty()) {
                         gBrowserShownSignature.clear();
+                        gBrowserJoinBtns.clear();
                         clearChildren(gBrowserListHost.ptr());
-                        if (gBrowserStatusText.isAlive()) {
+                        if (gBrowserStatusText.isAlive() && !gBrowserActionInFlight) {
                             gBrowserStatusText->set_text("No public rooms right now.");
                         }
                         if (gBrowserEmptyObj.isAlive() && gBrowserEmptyText.isAlive()) {
@@ -785,7 +881,7 @@ void XCQuestUI::XcServerBrowserViewController::RefreshRooms() {
                     if (gBrowserEmptyObj.isAlive()) {
                         gBrowserEmptyObj->SetActive(false);
                     }
-                    if (gBrowserStatusText.isAlive()) {
+                    if (gBrowserStatusText.isAlive() && !gBrowserActionInFlight) {
                         gBrowserStatusText->set_text(
                             std::to_string(rooms.size()) +
                             (rooms.size() == 1 ? " public room online" : " public rooms online"));
@@ -801,9 +897,11 @@ void XCQuestUI::XcServerBrowserViewController::RefreshRooms() {
                     }
                     std::string newSig = sig.str();
                     if (newSig == gBrowserShownSignature) {
+                        syncBrowserActionState();
                         return;
                     }
                     gBrowserShownSignature = std::move(newSig);
+                    gBrowserJoinBtns.clear();
                     clearChildren(gBrowserListHost.ptr());
 
                     for (const auto& r : rooms) {
@@ -919,14 +1017,20 @@ void XCQuestUI::XcServerBrowserViewController::RefreshRooms() {
                             std::string joinCode = r.code;
                             const bool isFull = (r.maxPlayers > 0 && r.playerCount >= r.maxPlayers);
                             if (auto* joinBtn = bindButton(cardParser, "rm-join", [joinCode]() {
-                                    xc::quest::MultiplayerBridge::instance().joinRoom(joinCode);
+                                    if (beginBrowserAction("Connecting...")) {
+                                        xc::quest::MultiplayerBridge::instance().joinRoom(joinCode);
+                                    }
                                 })) {
-                                joinBtn->set_interactable(!isFull);
+                                joinBtn->set_interactable(!isFull && !gBrowserActionInFlight);
+                                gBrowserJoinBtns.emplace_back(joinBtn, isFull);
                             }
                         }
                     }
+                    syncBrowserActionState();
                 } catch (...) {
-                    gBrowserLoading = false;
+                    if (reqGen == gBrowserReqGen) {
+                        gBrowserLoading = false;
+                    }
                 }
             });
     } catch (...) {
@@ -1080,6 +1184,20 @@ void XCQuestUI::XcRoomSettingsViewController::RefreshContent() {
             setActive(gRsCancelStartObj.ptr(), isHost && snap.startStage != xc::protocol::StartStage::None);
         }
 
+        const bool lostHost = gRsWasHost && !isHost;
+        gRsWasHost = isHost;
+        if (lostHost || !isHost) {
+            if (gRsLayout.isAlive() && gRsLayout->dropdown) {
+                gRsLayout->dropdown->Hide(false);
+            }
+            if (gRsPickMode.isAlive() && gRsPickMode->dropdown) {
+                gRsPickMode->dropdown->Hide(false);
+            }
+            if (gRsBlockedMods.isAlive()) {
+                dismissInputFieldKeyboard(gRsBlockedMods.ptr());
+            }
+        }
+
         gRoomSetSyncing = true;
         if (gRsPublic.isAlive()) { gRsPublic->set_Value(s.isPublic); gRsPublic->set_interactable(isHost); }
         if (gRsLayout.isAlive()) { setDropdownValueSafe(gRsLayout.ptr(), layoutLabel(s.layout)); gRsLayout->set_interactable(isHost); }
@@ -1115,6 +1233,9 @@ void XCQuestUI::XcRoomSettingsViewController::RefreshContent() {
                 gRsBlockedMods->SetText(csv);
             }
             gRsBlockedMods->set_interactable(isHost);
+            if (auto* clearBtn = safePtr(gRsBlockedMods->_clearSearchButton)) {
+                clearBtn->set_interactable(isHost && !csv.empty());
+            }
         }
         if (gRsScrollContent.isAlive()) {
             int count = gRsScrollContent->get_childCount();
@@ -1127,7 +1248,7 @@ void XCQuestUI::XcRoomSettingsViewController::RefreshContent() {
                 if (!cg) cg = rowObj->AddComponent<UnityEngine::CanvasGroup*>();
                 if (cg) {
                     cg->set_interactable(isHost);
-                    cg->set_blocksRaycasts(isHost);
+                    cg->set_blocksRaycasts(true);
                     cg->set_alpha(isHost ? 1.0f : 0.45f);
                 }
             }
@@ -1430,7 +1551,9 @@ void XCQuestUI::XcResultsViewController::DidActivate(bool firstActivation, bool,
             bindButton(parser, "res-btn-exit", []() {
                 xc::quest::MultiplayerBridge::instance().clearPendingResults();
                 xc::quest::MultiplayerBridge::instance().leaveRoom();
-                navigateTo(XcPage::MpHome);
+                if (currentPage() != XcPage::MpHome) {
+                    navigateTo(XcPage::MpHome);
+                }
             });
         }
         gLastResultsSignature.clear();

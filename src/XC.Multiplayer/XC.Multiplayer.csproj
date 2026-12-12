@@ -28,6 +28,7 @@
     <Reference Include="Colors" HintPath="$(BeatSaberManaged)/Colors.dll" Private="false" />
     <Reference Include="AdditionalContentModel.Interfaces" HintPath="$(BeatSaberManaged)/AdditionalContentModel.Interfaces.dll" Private="false" />
     <Reference Include="PlatformUserModel" HintPath="$(BeatSaberManaged)/PlatformUserModel.dll" Private="false" />
+    <Reference Include="BGLib.AppFlow" HintPath="$(BeatSaberManaged)/BGLib.AppFlow.dll" Private="false" />
     <Reference Include="BGLib.UnityExtension" HintPath="$(BeatSaberManaged)/BGLib.UnityExtension.dll" Private="false" />
     <Reference Include="HMUI" HintPath="$(BeatSaberManaged)/HMUI.dll" Private="false" />
     <Reference Include="VRUI" HintPath="$(BeatSaberManaged)/VRUI.dll" Private="false" />

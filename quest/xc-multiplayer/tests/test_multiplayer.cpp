@@ -13,12 +13,14 @@
 #include <thread>
 #include <vector>
 
+#include "enet.h"
 #include "xc/core/room_context.hpp"
 #include "xc/multiplayer/http_transport.hpp"
 #include "xc/multiplayer/multiplayer_config.hpp"
 #include "xc/multiplayer/multiplayer_session.hpp"
 #include "xc/multiplayer/rest_client.hpp"
 #include "xc/multiplayer/zip_extractor.hpp"
+#include "xc/protocol/serializer.hpp"
 
 using namespace xc::multiplayer;
 using namespace xc::protocol;
@@ -433,6 +435,175 @@ bool waitUntil(const std::function<bool()>& pred,
     return pred();
 }
 
+void testSameBatchBanAndDisconnect() {
+    std::cout << "=== Test 3b: Same-batch ErrorPacket(Banned) + Disconnected preserves 'Banned by Host' ===\n";
+
+    class MockStatusHttp final : public IHttpTransport {
+    public:
+        explicit MockStatusHttp(uint16_t port) : port_(port) {}
+        HttpResponse getText(const std::string&, int) noexcept override {
+            HttpResponse r;
+            r.statusCode = 200;
+            r.body = R"({"name":"Test","version":"0.1.0","protocolVersion":)" +
+                     std::to_string(ProtocolInfo::kProtocolVersion) +
+                     R"(,"udpPort":)" + std::to_string(port_) + R"(,"rooms":1,"players":1})";
+            return r;
+        }
+        HttpResponse postJson(const std::string&, const std::string&, int) noexcept override {
+            return {500, "", "unused"};
+        }
+        HttpResponse downloadToFile(const std::string&, const std::string&, uint64_t,
+                                    ProgressCallback, int, const std::atomic<bool>*) noexcept override {
+            return {500, "", "unused"};
+        }
+        HttpResponse uploadFile(const std::string&, const std::string&, const std::string&,
+                                int, const std::atomic<bool>*) noexcept override {
+            return {500, "", "unused"};
+        }
+
+    private:
+        uint16_t port_;
+    };
+
+    CHECK(enet_initialize() == 0, "enet_initialize for local ban test");
+
+    ENetHost* server = nullptr;
+    uint16_t boundPort = 0;
+    for (uint16_t p = 27650; p < 27750; ++p) {
+        ENetAddress addr{};
+        enet_address_set_hostname(&addr, "127.0.0.1");
+        addr.port = p;
+        server = enet_host_create(&addr, 4, 4, 0, 0, 0);
+        if (server) {
+            boundPort = p;
+            break;
+        }
+    }
+    CHECK(server != nullptr && boundPort != 0, "local loopback ENet server bound");
+    if (!server) {
+        enet_deinitialize();
+        return;
+    }
+
+    std::atomic<bool> stopServer{false};
+    std::atomic<bool> triggerBan{false};
+    std::atomic<bool> banDisconnectDone{false};
+
+    std::thread serverThread([&]() {
+        PacketSerializer ser;
+        ENetPeer* clientPeer = nullptr;
+        bool banSent = false;
+        auto sendPkt = [&](ENetPeer* peer, const auto& pkt) {
+            auto enc = ser.Encode(pkt);
+            if (!enc) return;
+            ENetPacket* ep = enet_packet_create(enc.value.data(), enc.value.size(), ENET_PACKET_FLAG_RELIABLE);
+            if (ep) {
+                enet_peer_send(peer, static_cast<uint8_t>(std::decay_t<decltype(pkt)>::kChannel), ep);
+            }
+        };
+
+        while (!stopServer.load(std::memory_order_acquire)) {
+            if (triggerBan.load(std::memory_order_acquire) && clientPeer && !banSent) {
+                banSent = true;
+                ErrorPacket err;
+                err.code = ErrorCode::Banned;
+                err.message = "Banned by host";
+                err.isFatal = true;
+                sendPkt(clientPeer, err);
+                // Disconnect immediately with data=0 so client ENet worker queues
+                // PacketReceived(ErrorPacket(Banned)) followed by Disconnected(data=0) in one batch!
+                enet_peer_disconnect_later(clientPeer, 0);
+                enet_host_flush(server);
+            }
+
+            ENetEvent ev{};
+            while (enet_host_service(server, &ev, 5) > 0) {
+                if (ev.type == ENET_EVENT_TYPE_CONNECT) {
+                    clientPeer = ev.peer;
+                } else if (ev.type == ENET_EVENT_TYPE_RECEIVE && ev.packet) {
+                    auto dec = ser.Decode(std::span<const uint8_t>(ev.packet->data, ev.packet->dataLength));
+                    enet_packet_destroy(ev.packet);
+                    if (dec) {
+                        if (std::get_if<HelloPacket>(&dec.value)) {
+                            WelcomePacket w;
+                            w.playerId = 2;
+                            w.serverVersion = "0.1.0";
+                            w.serverTimeMs = 1000;
+                            sendPkt(ev.peer, w);
+                        } else if (std::get_if<JoinRoomPacket>(&dec.value)) {
+                            RoomStatePacket rs;
+                            rs.roomCode = "ABCD";
+                            rs.hostPlayerId = 1;
+                            rs.phase = RoomPhase::Lobby;
+                            RoomPlayer hostP;
+                            hostP.info.playerId = 1;
+                            hostP.info.name = "Host";
+                            RoomPlayer guestP;
+                            guestP.info.playerId = 2;
+                            guestP.info.name = "Guest";
+                            rs.players = {hostP, guestP};
+                            sendPkt(ev.peer, rs);
+                        }
+                    }
+                } else if (ev.type == ENET_EVENT_TYPE_DISCONNECT ||
+                           ev.type == ENET_EVENT_TYPE_DISCONNECT_TIMEOUT) {
+                    if (banSent) {
+                        banDisconnectDone.store(true, std::memory_order_release);
+                    }
+                    clientPeer = nullptr;
+                }
+            }
+        }
+    });
+
+    {
+        MultiplayerConfig cfg;
+        cfg.serverUrl = "http://127.0.0.1:80";
+        auto http = std::make_shared<MockStatusHttp>(boundPort);
+        MultiplayerSession session(cfg, http, nullptr);
+
+        PlayerIdentity id;
+        id.userId = "ban-test-guest";
+        id.userName = "Guest";
+        id.platform = Platform::Oculus;
+        id.modVersion = "0.1.0";
+        session.setIdentity(id);
+
+        CHECK(session.joinRoom("ABCD"), "ban test joinRoom started");
+        bool joined = waitUntil([&]() { return session.snapshot().inRoom; },
+                                [&]() { session.tick(); }, 5000);
+        CHECK(joined, "ban test guest entered loopback room");
+
+        if (joined) {
+            // Stop ticking while server sends ErrorPacket(Banned) + Disconnected(data=0)
+            // so BOTH land in EnetClient::inQueue_ before a single session.tick() drains them!
+            triggerBan.store(true, std::memory_order_release);
+            auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+            while (!banDisconnectDone.load(std::memory_order_acquire) &&
+                   std::chrono::steady_clock::now() < deadline) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            // Give client ENet worker thread time to push both PacketReceived and Disconnected into inQueue_.
+            std::this_thread::sleep_for(std::chrono::milliseconds(60));
+
+            session.tick();
+            RoomSnapshot after = session.snapshot();
+            CHECK(after.connectionState == ConnectionState::Disconnected,
+                  "same-batch ban transitions to Disconnected");
+            CHECK(!after.inRoom, "same-batch ban leaves room");
+            CHECK(after.lastDisconnectTitle == "Banned by Host",
+                  "same-batch ErrorPacket(Banned) + Disconnected preserves 'Banned by Host'");
+            CHECK(after.lastError == "You were banned from this lobby by the host.",
+                  "same-batch ErrorPacket(Banned) + Disconnected preserves human ban message");
+        }
+    }
+
+    stopServer.store(true, std::memory_order_release);
+    if (serverThread.joinable()) serverThread.join();
+    enet_host_destroy(server);
+    enet_deinitialize();
+}
+
 void testLiveE2EAgainstProductionServer() {
     std::cout << "=== Test 4: LIVE E2E against https://xcbsmp.xcrafttm.dev ===\n";
 
@@ -765,6 +936,7 @@ int main() {
     testMultiplayerConfig();
     testRestJsonParsers();
     testZipSlipAndArchives();
+    testSameBatchBanAndDisconnect();
     testLiveE2EAgainstProductionServer();
 
     std::cout << "\n========================================\n"

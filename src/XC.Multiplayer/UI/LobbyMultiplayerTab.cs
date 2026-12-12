@@ -268,6 +268,8 @@ namespace XC.Multiplayer.UI
             rect.anchoredPosition = new Vector2(0f, -2.5f);
             rect.localScale = new Vector3(0.80f, 0.80f, 1f);
             _root.AddComponent<LayoutElement>().ignoreLayout = true;
+            XcEnableRelay enableRelay = _root.AddComponent<XcEnableRelay>();
+            enableRelay.Enabled = FlushScrollLayoutIfDirty;
 
             BSMLParser.Instance.Parse(Utilities.GetResourceContent(typeof(LobbyMultiplayerTab).Assembly, "XC.Multiplayer.UI.LobbyMultiplayerTabView.bsml"), _root, this);
             FixScrollContentPadding(_root);
@@ -320,16 +322,10 @@ namespace XC.Multiplayer.UI
                     rowsLayout.childForceExpandWidth = true;
                     rowsLayout.padding = new RectOffset(2, 2, 1, 2);
                 }
-
-                LayoutRebuilder.ForceRebuildLayoutImmediate(_rowsContainer);
             }
 
-            if (_scrollContent != null)
-            {
-                LayoutRebuilder.ForceRebuildLayoutImmediate(_scrollContent);
-            }
-
-            _scrollView.UpdateContentSize();
+            _scrollLayoutDirty = true;
+            FlushScrollLayoutIfDirty();
         }
 
         /// <summary>Replaces vanilla's multiplayer tab content while in an XC lobby; restores vanilla otherwise.</summary>
@@ -350,6 +346,7 @@ namespace XC.Multiplayer.UI
         }
 
         private bool? _lastAppliedIsHost;
+        private bool _scrollLayoutDirty = true;
 
         /// <summary>Re-reads all bound values and host editability (call on room/panel changes).</summary>
         public void Refresh()
@@ -380,32 +377,51 @@ namespace XC.Multiplayer.UI
                         group = row.AddComponent<CanvasGroup>();
                     }
 
+                    // Keep blocksRaycasts = true so guests retain hover hints and thumbstick scrolling.
                     group.interactable = host;
-                    group.blocksRaycasts = host;
+                    group.blocksRaycasts = true;
                     group.alpha = host ? 1f : ReadOnlyAlpha;
                 }
             }
 
             // Only rebuild scroll content size when host/guest state changes (so live ping/ready
-            // refreshes never snap the user's scroll position back to the top).
+            // refreshes never snap the user's scroll position back to the top), and defer until
+            // the scroll view is actually active in hierarchy.
             if (_lastAppliedIsHost != host)
             {
                 _lastAppliedIsHost = host;
-                if (_rowsContainer != null)
-                {
-                    LayoutRebuilder.ForceRebuildLayoutImmediate(_rowsContainer);
-                }
-
-                if (_scrollContent != null)
-                {
-                    LayoutRebuilder.ForceRebuildLayoutImmediate(_scrollContent);
-                }
-
-                if (_scrollView != null && _scrollView.isActiveAndEnabled)
-                {
-                    _scrollView.UpdateContentSize();
-                }
+                _scrollLayoutDirty = true;
             }
+
+            FlushScrollLayoutIfDirty();
+        }
+
+        private void FlushScrollLayoutIfDirty()
+        {
+            if (!_scrollLayoutDirty || _scrollView == null || !_scrollView.isActiveAndEnabled)
+            {
+                return;
+            }
+
+            if (_rowsContainer != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_rowsContainer);
+            }
+
+            if (_scrollContent != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_scrollContent);
+            }
+
+            _scrollView.UpdateContentSize();
+            _scrollLayoutDirty = false;
+        }
+
+        private sealed class XcEnableRelay : MonoBehaviour
+        {
+            public Action? Enabled;
+
+            private void OnEnable() => Enabled?.Invoke();
         }
 
         private bool EnsureHostEditable(string propertyName)

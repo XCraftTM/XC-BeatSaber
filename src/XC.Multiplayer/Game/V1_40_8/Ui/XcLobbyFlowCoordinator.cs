@@ -122,7 +122,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _rightTabBar.SetVisible(false);
                 _songCard.Show(null, false);
                 _difficulties.Hide();
-                _playerInfoModal.Hide();
+                _playerInfoModal.Hide(immediate: true);
                 _browser?.SetXcActive(false);
                 RestoreQuickPlayView();
                 SetVanillaOnlyButtonsVisible(true);
@@ -157,7 +157,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             else if (newViewController == _modeSelection)
             {
                 // XC settings on the left of the mode selection (empty in vanilla).
-                _playerInfoModal.Hide();
+                _playerInfoModal.Hide(immediate: true);
                 _multiplayerTab.SetXcActive(false);
                 _rightTabBar.SetVisible(false);
                 SetLeftScreenViewController(_settings, animationType);
@@ -169,7 +169,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
             else
             {
-                _playerInfoModal.Hide();
+                _playerInfoModal.Hide(immediate: true);
                 _multiplayerTab.SetXcActive(false);
                 _rightTabBar.SetVisible(false);
                 SetLeftScreenViewController(null, animationType);
@@ -296,7 +296,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 TableView? playerTableView = PlayerTableView();
                 if (playerTableView != null)
                 {
-                    playerTableView.selectionType = TableViewSelectionType.Single;
+                    playerTableView.selectionType = _session.Room?.IsHost == true ? TableViewSelectionType.Single : TableViewSelectionType.None;
                     playerTableView.didSelectCellWithIdxEvent += OnPlayerRowSelected;
                 }
             }
@@ -339,8 +339,22 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         private void Update()
         {
-            if (_syncPending && !_session.IsInLevel && isActivated && gameObject.activeInHierarchy
-                && (topViewController == null || topViewController.gameObject.activeInHierarchy))
+            if (!_syncPending || _session.IsInLevel || !gameObject.activeInHierarchy)
+            {
+                return;
+            }
+
+            if (childFlowCoordinator == _levelSelection)
+            {
+                if (!isInTransition && !_levelSelection.isInTransition)
+                {
+                    SyncScreens();
+                }
+
+                return;
+            }
+
+            if (isActivated && !isInTransition && (topViewController == null || topViewController.gameObject.activeInHierarchy))
             {
                 SyncScreens();
             }
@@ -359,8 +373,44 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             // ReplaceTopViewController / SetLeftScreenViewController then fails to start Unity
             // coroutines and leaves the FlowCoordinator stuck in a broken transition state.
             // Defer until the menu scene is active again (Update / OnLevelEnded).
-            if (_session.IsInLevel || !isActivated || !gameObject.activeInHierarchy
-                || (topViewController != null && !topViewController.gameObject.activeInHierarchy))
+            if (_session.IsInLevel || !gameObject.activeInHierarchy)
+            {
+                _syncPending = true;
+                return;
+            }
+
+            ViewController wanted = RootForStatus();
+
+            // When _levelSelection is presented as a child flow coordinator, this coordinator's
+            // isActivated is false — handle leaving/disconnecting BEFORE the !isActivated check.
+            if (childFlowCoordinator == _levelSelection)
+            {
+                if (wanted == _lobbySetup)
+                {
+                    return;
+                }
+
+                if (isInTransition || _levelSelection.isInTransition)
+                {
+                    _syncPending = true;
+                    return;
+                }
+
+                _syncPending = false;
+                _playerInfoModal.Hide(immediate: true);
+                if (wanted == _status)
+                {
+                    ShowStatus(_lastStatus);
+                }
+
+                _lastStatus = _session.Status;
+                _leaderboardLevel = string.Empty;
+                _levelSelection.ClearRightScreen();
+                DismissFlowCoordinator(_levelSelection);
+                return;
+            }
+
+            if (!isActivated || (topViewController != null && !topViewController.gameObject.activeInHierarchy))
             {
                 _syncPending = true;
                 return;
@@ -369,22 +419,45 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _syncPending = false;
             SessionStatus previous = _lastStatus;
             _lastStatus = _session.Status;
-            ViewController wanted = RootForStatus();
             if (wanted == _status)
             {
-                _playerInfoModal.Hide();
+                _playerInfoModal.Hide(immediate: true);
                 ShowStatus(previous);
-                if (childFlowCoordinator == _levelSelection && !isInTransition)
+            }
+
+            bool rootIsShown = topViewController == _modeSelection || topViewController == _status || topViewController == _lobbySetup;
+            if (wanted == _status && !rootIsShown)
+            {
+                if (isInTransition)
                 {
-                    _leaderboardLevel = string.Empty;
-                    DismissFlowCoordinator(_levelSelection);
+                    _syncPending = true;
+                    return;
+                }
+
+                if (topViewController != null)
+                {
+                    if (topViewController == _quickPlay)
+                    {
+                        RestoreQuickPlayView();
+                    }
+                    else if (_browser != null && topViewController == _browser.View)
+                    {
+                        _browser.SetXcActive(false);
+                    }
+
+                    DismissViewController(topViewController);
                     return;
                 }
             }
 
-            bool rootIsShown = topViewController == _modeSelection || topViewController == _status || topViewController == _lobbySetup;
-            if (rootIsShown && topViewController != wanted && !isInTransition)
+            if (rootIsShown && topViewController != wanted)
             {
+                if (isInTransition)
+                {
+                    _syncPending = true;
+                    return;
+                }
+
                 ReplaceTopViewController(wanted, null, ViewController.AnimationType.In, ViewController.AnimationDirection.Vertical);
             }
 
@@ -662,7 +735,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             // Synchronously clear the right screen before presenting the child flow coordinator:
             // otherwise HMUI.Screen's animated fade-out of _playerList is cancelled on the same
             // frame when _leaderboard attaches, leaving _playerList active behind BeatLeader.
-            _playerInfoModal.Hide();
+            _playerInfoModal.Hide(immediate: true);
             _rightTabBar.SetVisible(false);
             _rightTabBar.SetHost(_playerList.rectTransform);
             SetRightScreenViewController(null, ViewController.AnimationType.None);
@@ -877,6 +950,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         {
             _leaderboardLevel = string.Empty;
             _pendingRightScreenRestore = true;
+            _levelSelection.ClearRightScreen();
             DismissFlowCoordinator(_levelSelection, ViewController.AnimationDirection.Horizontal, RestoreRightScreenAfterLevelSelection);
         }
 

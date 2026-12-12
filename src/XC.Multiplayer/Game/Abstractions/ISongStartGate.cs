@@ -52,6 +52,9 @@ namespace XC.Multiplayer.Game.Abstractions
         /// <summary>Raised when the player resumes after a pause.</summary>
         event Action? Resumed;
 
+        /// <summary>True while Beat Saber's scene manager is mid-transition (e.g. level load fade).</summary>
+        bool IsSceneInTransition { get; }
+
         /// <summary>Returns the player straight to the lobby (e.g. when the host ended the round).</summary>
         void ReturnToMenu();
     }

@@ -46,6 +46,7 @@ namespace XC.Core.Networking
         private int _pingsSent;
         private long _nextPingLocalMs;
         private long _lastActivityOrPongLocalMs;
+        private bool _disconnecting;
         private bool _disposed;
 
         /// <summary>Creates an unconnected client.</summary>
@@ -123,6 +124,7 @@ namespace XC.Core.Networking
                 _hasPeer = true;
                 _pendingHello = hello;
                 _pendingFatalError = null;
+                _disconnecting = false;
                 _lastActivityOrPongLocalMs = _nowMs();
                 Clock.Reset();
                 State = ConnectionState.Connecting;
@@ -141,7 +143,7 @@ namespace XC.Core.Networking
         /// <summary>Sends a packet on its channel. Ignored when not connected.</summary>
         public void Send(IXcPacket packet)
         {
-            if (!_hasPeer || State != ConnectionState.Connected)
+            if (!_hasPeer || State != ConnectionState.Connected || _disconnecting)
             {
                 _log.Warn($"Dropped {packet.Id}: not connected.");
                 return;
@@ -169,9 +171,13 @@ namespace XC.Core.Networking
                 }
 
                 HandleEvent(ev);
+                if (ev.Type == EventType.Disconnect || ev.Type == EventType.Timeout)
+                {
+                    break;
+                }
             }
 
-            if (State == ConnectionState.Connected)
+            if (State == ConnectionState.Connected && !_disconnecting)
             {
                 long nowMs = _nowMs();
                 if (nowMs - _lastActivityOrPongLocalMs > HealthCheckTimeoutMs)
@@ -190,11 +196,12 @@ namespace XC.Core.Networking
         /// <summary>Closes the connection gracefully.</summary>
         public void Disconnect()
         {
-            if (!_hasPeer || _host == null)
+            if (!_hasPeer || _host == null || _disconnecting)
             {
                 return;
             }
 
+            _disconnecting = true;
             _peer.Disconnect(0);
             _host.Flush();
         }
@@ -208,6 +215,7 @@ namespace XC.Core.Networking
             }
 
             _disposed = true;
+            _disconnecting = false;
             if (_hasPeer && _peer.IsSet)
             {
                 _peer.Reset();
@@ -278,14 +286,17 @@ namespace XC.Core.Networking
                 reason = new ErrorPacket
                 {
                     Code = ErrorCode.Timeout,
-                    Message = "Connection timed out (no response from server for 20s).",
+                    Message = "Connection timed out (lost connection to server).",
                     IsFatal = true,
                 };
             }
 
+            _disconnecting = false;
             _pendingFatalError = null;
             _pendingHello = null;
             _hasPeer = false;
+            _host?.Dispose();
+            _host = null;
             State = ConnectionState.Disconnected;
             PlayerId = 0;
             ServerVersion = string.Empty;
@@ -301,9 +312,12 @@ namespace XC.Core.Networking
                 _peer.Reset();
             }
 
+            _disconnecting = false;
             _pendingFatalError = null;
             _pendingHello = null;
             _hasPeer = false;
+            _host?.Dispose();
+            _host = null;
             State = ConnectionState.Disconnected;
             PlayerId = 0;
             ServerVersion = string.Empty;

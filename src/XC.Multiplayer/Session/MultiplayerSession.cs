@@ -302,6 +302,8 @@ namespace XC.Multiplayer.Session
 
             // Spectators run ReplayDelaySec behind the players: the watched player's note
             // events are there before their notes reach the spectator (buffer).
+            // Do not add JumpInLoadBufferSec: spectators release immediately on scene load, so
+            // shifting startSongTime forward would filter out the first ~1.5 s of notes.
             long delayedStartMs = room.RoundStartTimeServerMs + (long)(Config.ReplayDelaySec * 1000f);
             float nowSec = (ServerTimeMs - delayedStartMs) / 1000f;
             Round = new ActiveRound(room.Selection, participants, allowScoreSubmission: false)
@@ -309,7 +311,7 @@ namespace XC.Multiplayer.Session
                 IsSpectating = true,
                 SpectateTargetId = participants[0],
                 StartTimeServerMs = delayedStartMs,
-                JoinOffsetSec = System.Math.Max(0f, nowSec + Config.JumpInLoadBufferSec),
+                JoinOffsetSec = System.Math.Max(0f, nowSec),
             };
             _log.Info($"Spectating {room.NameOf(Round.SpectateTargetId)} from {Round.JoinOffsetSec:F1} s.");
             NotifyChanged();
@@ -587,6 +589,32 @@ namespace XC.Multiplayer.Session
 
             Room.Code = roomCode;
             _roomContext?.SetRoom(roomCode, string.IsNullOrEmpty(Room.VoiceToken) ? null : Room.VoiceToken, Config.ServerUrl);
+            NotifyChanged();
+        }
+
+        internal void HandlePlayerLeft(int playerId)
+        {
+            if (Room == null)
+            {
+                return;
+            }
+
+            Room.Remove(playerId);
+            if (Round?.IsSpectating == true)
+            {
+                List<int> previous = Round.Participants.ToList();
+                int oldIndex = previous.IndexOf(playerId);
+                List<int> remaining = previous.Where(id => id != playerId).ToList();
+                Round.Participants = remaining;
+                if (Round.SpectateTargetId == playerId && remaining.Count > 0)
+                {
+                    int nextIndex = oldIndex >= 0 ? oldIndex % remaining.Count : 0;
+                    int nextTarget = remaining[nextIndex];
+                    Round.SpectateTargetId = nextTarget;
+                    _log.Info($"Spectated player left — auto-switched spectate target to {Room.NameOf(nextTarget)}.");
+                }
+            }
+
             NotifyChanged();
         }
 

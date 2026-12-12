@@ -31,6 +31,7 @@ namespace XC.Multiplayer.Gameplay
         private bool _countdownShown;
         private bool _released;
         private bool _loadedReported;
+        private bool _pendingForcedExit;
         private long _nextScoreSendServerMs;
         private long _nextDriftCheckServerMs;
         private int _driftChecks;
@@ -56,6 +57,18 @@ namespace XC.Multiplayer.Gameplay
 
         public void Tick()
         {
+            if (_pendingForcedExit)
+            {
+                if (!_gate.IsSceneInTransition)
+                {
+                    _pendingForcedExit = false;
+                    _log.Info("Session or round ended during level load — returning to menu.");
+                    _gate.ReturnToMenu();
+                }
+
+                return;
+            }
+
             if (_round == null)
             {
                 return;
@@ -69,10 +82,17 @@ namespace XC.Multiplayer.Gameplay
                 _round = null;
                 if (shouldReturnToLobby || forcedDisconnect)
                 {
-                    _log.Info(forcedDisconnect
-                        ? "Session ended by kick/ban/timeout while in level — returning to menu."
-                        : "Round ended by server while in level — returning to lobby.");
-                    _gate.ReturnToMenu();
+                    if (_gate.IsSceneInTransition)
+                    {
+                        _pendingForcedExit = true;
+                    }
+                    else
+                    {
+                        _log.Info(forcedDisconnect
+                            ? "Session ended by kick/ban/timeout while in level — returning to menu."
+                            : "Round ended by server while in level — returning to lobby.");
+                        _gate.ReturnToMenu();
+                    }
                 }
                 else
                 {
@@ -187,6 +207,11 @@ namespace XC.Multiplayer.Gameplay
             _round = _session.Round;
             if (_round == null)
             {
+                if (_session.ForcedDisconnect || (_session.IsInLevel && _session.Room?.Phase == RoomPhase.Lobby))
+                {
+                    _pendingForcedExit = true;
+                }
+
                 return;
             }
 
@@ -206,6 +231,7 @@ namespace XC.Multiplayer.Gameplay
             _gate.Held -= OnSongHeld;
             _gate.Resumed -= OnResumed;
             ReleaseGateIfHolding();
+            _pendingForcedExit = false;
             _round = null;
         }
 

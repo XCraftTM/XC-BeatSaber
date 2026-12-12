@@ -214,6 +214,19 @@ namespace XC.Server.Tests
 
             Assert.Equal(SpectatorSyncCalibrator.MaxBiasSec, cal.BiasSec, 4);
 
+            // Recovery from large bias flip: even when |cutError| > MaxOutlierSec (e.g. BiasSec = +1.5s
+            // and true bias flips to -1.0s -> |cutError| = 2.5s), a valid measuredBias (-1.0s) is accepted
+            // so the calibrator recovers smoothly instead of locking out permanently.
+            for (int i = 0; i < 30; i++)
+            {
+                float noteT = 60.0f + i;
+                float unadjusted = noteT - delay - 1.0f;
+                float current = unadjusted - cal.BiasSec;
+                Assert.True(cal.RecordCut(noteT, unadjusted, current, delay, 1f));
+            }
+
+            Assert.InRange(cal.BiasSec, -1.02f, -0.98f);
+
             // Reset returns to clean state when switching targets.
             cal.Reset();
             Assert.Equal(0f, cal.BiasSec);
@@ -295,6 +308,105 @@ namespace XC.Server.Tests
             Assert.NotNull(disconnectReason);
             Assert.Equal(ErrorCode.Timeout, disconnectReason!.Code);
             Assert.Contains("20s", disconnectReason.Message);
+        }
+
+        [Fact]
+        public async Task XcConnection_GracefulDisconnect_SuppressesHealthCheckWatchdogAndDisposesHost()
+        {
+            EnetRuntime.EnsureInitialized(new SilentLog());
+            int port = PickFreeUdpPort();
+            var serializer = new PacketSerializer();
+
+            using var server = new Host();
+            var addr = new Address { Port = (ushort)port };
+            addr.SetIP("127.0.0.1");
+            server.Create(addr, 4, ProtocolInfo.ChannelCount);
+
+            long fakeNowMs = 1_000;
+            using var conn = new XcConnection(new SilentLog(), () => fakeNowMs);
+
+            bool connected = false;
+            int disconnectEvents = 0;
+            ErrorPacket? disconnectReason = null;
+            conn.Connected += () => connected = true;
+            conn.Disconnected += reason => { disconnectEvents++; disconnectReason = reason; };
+
+            conn.Connect("127.0.0.1", port, new HelloPacket
+            {
+                ProtocolVersion = ProtocolInfo.ProtocolVersion,
+                ModVersion = "test",
+                UserId = "graceful-user",
+                UserName = "GracefulBot",
+            });
+
+            DateTime deadline = DateTime.UtcNow.AddSeconds(5);
+            bool sentWelcome = false;
+            while (!connected && DateTime.UtcNow < deadline)
+            {
+                if (server.Service(0, out Event ev) > 0 && ev.Type == EventType.Receive)
+                {
+                    ev.Packet.Dispose();
+                    if (!sentWelcome)
+                    {
+                        sentWelcome = true;
+                        byte[] bytes = serializer.Encode(new WelcomePacket
+                        {
+                            PlayerId = 8,
+                            ServerVersion = "test",
+                            ServerTimeMs = fakeNowMs,
+                        });
+                        Packet pkt = default;
+                        pkt.Create(bytes, PacketFlags.Reliable);
+                        ev.Peer.Send((byte)DeliveryChannel.ReliableOrdered, ref pkt);
+                        server.Flush();
+                    }
+                }
+
+                conn.Poll();
+                await Task.Delay(5);
+            }
+
+            Assert.True(connected);
+
+            // Start graceful disconnect; advancing clock past 20s must NOT trigger the health check watchdog.
+            conn.Disconnect();
+            fakeNowMs += XcConnection.HealthCheckTimeoutMs + 5_000;
+            conn.Poll();
+            Assert.Null(disconnectReason);
+
+            // Let server process the ENet disconnect ack so client receives clean Disconnect event.
+            deadline = DateTime.UtcNow.AddSeconds(5);
+            while (disconnectEvents == 0 && DateTime.UtcNow < deadline)
+            {
+                server.Service(0, out Event sev);
+                if (sev.Type == EventType.Receive)
+                {
+                    sev.Packet.Dispose();
+                }
+
+                conn.Poll();
+                await Task.Delay(5);
+            }
+
+            Assert.Equal(1, disconnectEvents);
+            Assert.Equal(ConnectionState.Disconnected, conn.State);
+            Assert.Null(disconnectReason);
+        }
+
+        [Fact]
+        public void RoomModel_Remove_PrunesCurrentParticipants()
+        {
+            var state = new RoomStatePacket { RoomCode = "SPEC" };
+            state.Players.Add(new RoomPlayer { Info = new PlayerInfo { PlayerId = 1, Name = "Spec" } });
+            state.Players.Add(new RoomPlayer { Info = new PlayerInfo { PlayerId = 2, Name = "Alice" } });
+            state.Players.Add(new RoomPlayer { Info = new PlayerInfo { PlayerId = 3, Name = "Bob" } });
+            var room = new RoomModel(state, localPlayerId: 1)
+            {
+                CurrentParticipants = new[] { 2, 3 },
+            };
+
+            room.Remove(2);
+            Assert.Equal(new[] { 3 }, room.CurrentParticipants);
         }
 
         private static int PickFreeUdpPort()

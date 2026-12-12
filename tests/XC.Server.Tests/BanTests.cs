@@ -177,6 +177,84 @@ namespace XC.Server.Tests
         }
 
         [Fact]
+        public void Ban_SharedNatIp_BlocksGuestWithoutLockingOutHostOrThirdPlayer()
+        {
+            var f = new HubFixture();
+            var room = f.Hub.CreateRoom()!;
+            const string sharedNatIp = "203.0.113.42";
+
+            f.Connect(1, name: "Host", userId: "host-uid", remoteIp: sharedNatIp);
+            f.Send(1, new JoinRoomPacket { RoomCode = room.Code, HostKey = room.HostKey });
+
+            f.Connect(2, name: "Guest", userId: "guest-uid", remoteIp: sharedNatIp);
+            f.Send(2, new JoinRoomPacket { RoomCode = room.Code });
+
+            f.Send(1, new BanPlayerPacket { PlayerId = 2 });
+            Assert.Equal(new[] { ErrorCode.Banned }, f.ErrorsTo(2));
+
+            // Banned guest cannot rejoin from the same NAT IP (matched by unique UserId).
+            f.Connect(3, name: "GuestRenamed", userId: "guest-uid", remoteIp: sharedNatIp);
+            f.Send(3, new JoinRoomPacket { RoomCode = room.Code });
+            Assert.Equal(new[] { ErrorCode.Banned }, f.ErrorsTo(3));
+            Assert.Empty(f.Sink.To<RoomStatePacket>(3));
+
+            // Host disconnects and reconnects cleanly from the exact same NAT IP.
+            f.Hub.OnDisconnected(1);
+            f.Connect(4, name: "Host", userId: "host-uid", remoteIp: sharedNatIp);
+            f.Send(4, new JoinRoomPacket { RoomCode = room.Code, HostKey = room.HostKey });
+            Assert.Single(f.Sink.To<RoomStatePacket>(4));
+            Assert.Empty(f.ErrorsTo(4));
+
+            // A 3rd player behind the same NAT router with a distinct UserId can still join cleanly.
+            f.Connect(5, name: "ThirdPlayer", userId: "third-uid", remoteIp: sharedNatIp);
+            f.Send(5, new JoinRoomPacket { RoomCode = room.Code });
+            Assert.Single(f.Sink.To<RoomStatePacket>(5));
+            Assert.Empty(f.ErrorsTo(5));
+        }
+
+        [Fact]
+        public void Ban_SharedNatIp_GenericQuestUserId_BlocksByFallbackName_AndHostKeyBypassesIpBan()
+        {
+            var f = new HubFixture();
+            var room = f.Hub.CreateRoom()!;
+            const string sharedNatIp = "203.0.113.55";
+
+            f.Connect(1, name: "Host", userId: "host-uid", remoteIp: sharedNatIp);
+            f.Send(1, new JoinRoomPacket { RoomCode = room.Code, HostKey = room.HostKey });
+
+            f.Connect(2, name: "QuestGuest", userId: "quest-player", remoteIp: sharedNatIp);
+            f.Send(2, new JoinRoomPacket { RoomCode = room.Code });
+
+            // Shared NAT IP is NOT added to _bannedIps; generic-UserId guest falls back to name ban.
+            f.Send(1, new BanPlayerPacket { PlayerId = 2 });
+            Assert.Equal(new[] { ErrorCode.Banned }, f.ErrorsTo(2));
+
+            // Same generic Quest guest cannot rejoin even from a real IP (fallback name blocks it).
+            f.Connect(3, name: "questguest", userId: "quest-player", remoteIp: sharedNatIp);
+            f.Send(3, new JoinRoomPacket { RoomCode = room.Code });
+            Assert.Equal(new[] { ErrorCode.Banned }, f.ErrorsTo(3));
+            Assert.Empty(f.Sink.To<RoomStatePacket>(3));
+
+            // Another Quest player on the same shared NAT IP with a different name CAN still join.
+            f.Connect(4, name: "QuestFriend", userId: "quest-player", remoteIp: sharedNatIp);
+            f.Send(4, new JoinRoomPacket { RoomCode = room.Code });
+            Assert.Single(f.Sink.To<RoomStatePacket>(4));
+            Assert.Empty(f.ErrorsTo(4));
+
+            // Even if a distinct IP WAS IP-banned (not shared at ban time), a host presenting HostKey bypasses IP bans.
+            f.Connect(5, name: "RemoteTroll", userId: "troll-uid", remoteIp: "198.51.100.99");
+            f.Send(5, new JoinRoomPacket { RoomCode = room.Code });
+            f.Send(1, new BanPlayerPacket { PlayerId = 5 });
+            Assert.Equal(new[] { ErrorCode.Banned }, f.ErrorsTo(5));
+
+            f.Hub.OnDisconnected(1);
+            f.Connect(6, name: "HostOnSameIp", userId: "host-uid", remoteIp: "198.51.100.99");
+            f.Send(6, new JoinRoomPacket { RoomCode = room.Code, HostKey = room.HostKey });
+            Assert.Single(f.Sink.To<RoomStatePacket>(6));
+            Assert.Empty(f.ErrorsTo(6));
+        }
+
+        [Fact]
         public void QuickPlay_DoesNotAllowNonHostBan()
         {
             var f = new HubFixture();

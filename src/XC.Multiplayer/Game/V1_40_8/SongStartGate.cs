@@ -16,6 +16,7 @@ namespace XC.Multiplayer.Game.V1_40_8
     {
         private readonly SiraLog _log;
         private readonly IReturnToMenuController? _returnToMenu;
+        private readonly GameScenesManager? _gameScenesManager;
         private bool _armed;
         private bool _releasing;
         private bool _returningToMenu;
@@ -26,10 +27,12 @@ namespace XC.Multiplayer.Game.V1_40_8
         private float _timeScale = 1f;
         private AudioTimeSyncController? _audio;
 
-        public SongStartGate(SiraLog log, [InjectOptional] IReturnToMenuController? returnToMenu = null)
+        public SongStartGate(SiraLog log, [InjectOptional] IReturnToMenuController? returnToMenu = null,
+            [InjectOptional] GameScenesManager? gameScenesManager = null)
         {
             _log = log;
             _returnToMenu = returnToMenu;
+            _gameScenesManager = gameScenesManager;
         }
 
         public event Action? Held;
@@ -39,6 +42,8 @@ namespace XC.Multiplayer.Game.V1_40_8
         public bool IsHolding => _controller != null && !_releasing;
 
         public bool IsPlaying => _releasing && _audio != null && _audio.state == AudioTimeSyncController.State.Playing;
+
+        public bool IsSceneInTransition => _gameScenesManager != null && _gameScenesManager.isInTransition;
 
         public float CurrentSongTimeSec => _audio != null ? _audio.songTime : 0f;
 

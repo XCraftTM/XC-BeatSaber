@@ -111,6 +111,7 @@
 #include "UnityEngine/ResourceManagement/AsyncOperations/AsyncOperationHandle_1.hpp"
 #include "UnityEngine/ResourceManagement/AsyncOperations/AsyncOperationStatus.hpp"
 #include "UnityEngine/Resources.hpp"
+#include "UnityEngine/SceneManagement/Scene.hpp"
 #include "UnityEngine/Shader.hpp"
 #include "UnityEngine/Sprite.hpp"
 #include "UnityEngine/Texture2D.hpp"
@@ -288,8 +289,30 @@ SafePtr<System::Action_1<UnityW<GlobalNamespace::NoteController>>> gNoteWasSpawn
 SafePtr<System::Action_1<UnityW<GlobalNamespace::NoteController>>> gNoteWasDespawnedDel;
 std::list<SafePtrUnity<GlobalNamespace::NoteController>> gActiveReplayNotes;
 std::deque<xc::protocol::NoteEvent> gPendingReplayNotes;
+struct ReplayNoteKey {
+    int32_t timeMs = 0;
+    uint8_t lineIndex = 0;
+    uint8_t lineLayer = 0;
+    uint8_t color = 0;
+
+    bool operator==(const ReplayNoteKey& o) const noexcept {
+        return timeMs == o.timeMs && lineIndex == o.lineIndex &&
+               lineLayer == o.lineLayer && color == o.color;
+    }
+};
+struct ReplayNoteKeyHash {
+    std::size_t operator()(const ReplayNoteKey& k) const noexcept {
+        const uint64_t v = (static_cast<uint64_t>(static_cast<uint32_t>(k.timeMs)) << 24) |
+                           (static_cast<uint64_t>(k.lineIndex) << 16) |
+                           (static_cast<uint64_t>(k.lineLayer) << 8) |
+                           static_cast<uint64_t>(k.color);
+        return std::hash<uint64_t>{}(v);
+    }
+};
+std::unordered_set<ReplayNoteKey, ReplayNoteKeyHash> gSeenSpawnedNotes;
 float gSpectateClockBiasSec = 0.0f;
 bool gSpectateClockBiasHasSample = false;
+float gLastCalibratedNoteTimeSec = -9999.0f;
 std::vector<xc::protocol::NoteEvent> gPendingNoteEvents;
 int64_t gLastNoteEventsSendMs = 0;
 int gReplayAppliedCount = 0;
@@ -299,6 +322,13 @@ SafePtrUnity<VRUIControls::VRInputModule> gSpectateVrInputModule;
 SafePtrUnity<VRUIControls::VRPointer> gSpectateVrPointer;
 SafePtrUnity<UnityEngine::EventSystems::EventSystem> gSpectateEventSystem;
 SafePtr<VRUIControls::PhysicsRaycasterWithCache> gSpectatePhysicsRaycaster;
+SafePtrUnity<UnityEngine::Transform> gSpectateMenuControllers;
+SafePtrUnity<UnityEngine::Transform> gSpectateMenuControllersOrigParent;
+UnityEngine::Vector3 gSpectateMenuControllersOrigLocalPos{0.0f, 0.0f, 0.0f};
+UnityEngine::Quaternion gSpectateMenuControllersOrigLocalRot{0.0f, 0.0f, 0.0f, 1.0f};
+bool gSpectateMenuControllersOrigActive = false;
+bool gSpectateMenuControllersReparented = false;
+bool gSpectatePointerVerifiedGameplay = false;
 bool gSpectatePointersSearched = false;
 bool gSpectatePointersActive = false;
 
@@ -806,11 +836,24 @@ void destroyAvatarMap(std::unordered_map<int32_t, RemoteAvatarObjects>& map) noe
     map.clear();
 }
 
-void replayNoteEvent(const xc::protocol::NoteEvent& ev) noexcept {
-    if (ev.result == xc::protocol::NoteResult::Miss) return;
+ReplayNoteKey makeReplayNoteKey(GlobalNamespace::NoteData* data) noexcept {
+    ReplayNoteKey key;
+    key.timeMs = static_cast<int32_t>(std::lround(data->get_time() * 1000.0f));
+    key.lineIndex = static_cast<uint8_t>(std::clamp(data->get_lineIndex(), 0, 255));
+    key.lineLayer = static_cast<uint8_t>(std::clamp(static_cast<int>(data->get_noteLineLayer()), 0, 255));
+    const bool isBomb = (data->get_gameplayType() == GlobalNamespace::NoteData_GameplayType::Bomb);
+    key.color = isBomb ? static_cast<uint8_t>(255)
+                       : static_cast<uint8_t>(std::clamp(static_cast<int>(data->get_colorType()), 0, 255));
+    return key;
+}
+
+bool replayNoteEvent(const xc::protocol::NoteEvent& ev) noexcept {
+    if (ev.result == xc::protocol::NoteResult::Miss) return true;
     constexpr float kTimeToleranceSec = 0.015f;
     constexpr float kCutDissolveSec = 0.12f;
-    for (auto it = gActiveReplayNotes.begin(); it != gActiveReplayNotes.end();) {
+    bool matched = false;
+    for (auto it = gActiveReplayNotes.end(); it != gActiveReplayNotes.begin();) {
+        --it;
         if (!it->isAlive()) {
             it = gActiveReplayNotes.erase(it);
             continue;
@@ -818,7 +861,6 @@ void replayNoteEvent(const xc::protocol::NoteEvent& ev) noexcept {
         auto* note = it->ptr();
         auto* data = note->get_noteData();
         if (!data) {
-            ++it;
             continue;
         }
         const bool isBomb = (data->get_gameplayType() == GlobalNamespace::NoteData_GameplayType::Bomb);
@@ -832,15 +874,15 @@ void replayNoteEvent(const xc::protocol::NoteEvent& ev) noexcept {
                 note->Dissolve(kCutDissolveSec);
             } catch (...) {
             }
-            gActiveReplayNotes.erase(it);
+            it = gActiveReplayNotes.erase(it);
             ++gReplayAppliedCount;
             if (gReplayAppliedCount == 1 || (gReplayAppliedCount % 50) == 0) {
                 MLog.info("Spectator replay: {} note event(s) dissolved", gReplayAppliedCount);
             }
-            return;
+            matched = true;
         }
-        ++it;
     }
+    return matched;
 }
 
 int64_t gLastScoreSendMs = 0;
@@ -1354,24 +1396,33 @@ void MultiplayerBridge::registerModule(const std::string& configDir) noexcept {
                     const float baseExpected =
                         gLevelStartSongTime + (gHeldStartOffsetSec + roundSec - levelStartRoundSec) * gLevelTimeScale;
 
+                    const xc::protocol::NoteEvent* calEv = nullptr;
                     for (const auto& ev : pkt.events) {
-                        while (gPendingReplayNotes.size() >= 256) {
-                            gPendingReplayNotes.pop_front();
-                        }
-                        gPendingReplayNotes.push_back(ev);
-
-                        if (canCalibrate &&
-                            (ev.result == xc::protocol::NoteResult::GoodCut ||
-                             ev.result == xc::protocol::NoteResult::BadCut)) {
-                            const float idealSongTime = ev.noteTimeSec - replayDelaySec * gLevelTimeScale;
-                            const float cutError = baseExpected - idealSongTime;
-                            if (std::fabs(cutError) <= 2.0f) {
-                                const float alpha = gSpectateClockBiasHasSample ? 0.25f : 0.6f;
-                                gSpectateClockBiasSec = std::clamp(
-                                    gSpectateClockBiasSec + alpha * (cutError - gSpectateClockBiasSec),
-                                    -1.5f, 1.5f);
-                                gSpectateClockBiasHasSample = true;
+                        if (ev.result != xc::protocol::NoteResult::Miss) {
+                            while (gPendingReplayNotes.size() >= 256) {
+                                gPendingReplayNotes.pop_front();
                             }
+                            gPendingReplayNotes.push_back(ev);
+                        }
+                        if (ev.result == xc::protocol::NoteResult::GoodCut ||
+                            ev.result == xc::protocol::NoteResult::BadCut) {
+                            calEv = &ev;
+                        }
+                    }
+
+                    // Calibrate at most once per packet (and deduplicated per noteTimeSec) so multi-note chords
+                    // do not overweight EMA, and reject >2s outliers.
+                    if (canCalibrate && calEv != nullptr &&
+                        std::fabs(calEv->noteTimeSec - gLastCalibratedNoteTimeSec) > 0.005f) {
+                        const float idealSongTime = calEv->noteTimeSec - replayDelaySec * gLevelTimeScale;
+                        const float cutError = baseExpected - idealSongTime;
+                        if (std::fabs(cutError) <= 2.0f) {
+                            gLastCalibratedNoteTimeSec = calEv->noteTimeSec;
+                            const float alpha = gSpectateClockBiasHasSample ? 0.25f : 0.6f;
+                            gSpectateClockBiasSec = std::clamp(
+                                gSpectateClockBiasSec + alpha * (cutError - gSpectateClockBiasSec),
+                                -1.5f, 1.5f);
+                            gSpectateClockBiasHasSample = true;
                         }
                     }
                 }
@@ -1721,11 +1772,15 @@ void MultiplayerBridge::startSpectating() noexcept {
 
         auto cfg = gMpSession->config();
         const float speedMul = songSpeedTimeScale(snap.selection->songSpeed);
-        const int64_t delayedStartServerMs =
-            snap.roundStartTimeServerMs + static_cast<int64_t>(cfg.replayDelaySec * 1000.0f);
-        const float nowSec =
-            static_cast<float>(gMpSession->serverTimeMs() - delayedStartServerMs) / 1000.0f;
-        const float joinOffsetSec = std::max(0.0f, (nowSec + cfg.jumpInLoadBufferSec) * speedMul);
+        float joinOffsetSec = 0.0f;
+        int64_t delayedStartServerMs = 0;
+        if (snap.roundStartTimeServerMs > 0) {
+            delayedStartServerMs =
+                snap.roundStartTimeServerMs + static_cast<int64_t>(cfg.replayDelaySec * 1000.0f);
+            const float nowSec =
+                static_cast<float>(gMpSession->serverTimeMs() - delayedStartServerMs) / 1000.0f;
+            joinOffsetSec = std::max(0.0f, nowSec) * speedMul;
+        }
 
         gSpectateParticipants = targets;
         gSpectateTargetId = targets.front();
@@ -1734,11 +1789,13 @@ void MultiplayerBridge::startSpectating() noexcept {
         gPendingLoadLevel->participantIds = targets;
         gPendingLoadLevel->allowScoreSubmission = false;
 
-        MLog.info("Starting Spectate (live replay) targeting player {} from {:.1f}s",
-                  gSpectateTargetId, joinOffsetSec);
+        MLog.info("Starting Spectate (live replay) targeting player {} from {:.1f}s (speedMul={:.2f})",
+                  gSpectateTargetId, joinOffsetSec, speedMul);
         launchSynchronizedLevel(joinOffsetSec, true, gSpectateTargetId);
         // Set delayed spectator start clock AFTER launchSynchronizedLevel resets state!
-        gLocalStartMonoMs = gMpSession->toLocalMonoMs(delayedStartServerMs);
+        gLocalStartMonoMs = (delayedStartServerMs > 0)
+                                ? gMpSession->toLocalMonoMs(delayedStartServerMs)
+                                : xc::multiplayer::MultiplayerSession::nowMonoMs();
     } catch (const std::exception& e) {
         MLog.error("startSpectating exception: {}", e.what());
     } catch (...) {
@@ -1759,7 +1816,9 @@ void MultiplayerBridge::cycleSpectateTarget(int delta) noexcept {
     gSpectateTargetId = gSpectateParticipants[static_cast<std::size_t>(nextIdx)];
     gSpectateClockBiasSec = 0.0f;
     gSpectateClockBiasHasSample = false;
+    gLastCalibratedNoteTimeSec = -9999.0f;
     gPendingReplayNotes.clear();
+    gSeenSpawnedNotes.clear();
     MLog.info("Spectate target switched to {} ({})", gSpectateTargetId, spectateTargetName());
     refreshSpectatorControls();
 }
@@ -1913,33 +1972,51 @@ void MultiplayerBridge::setRememberedModifiers(xc::protocol::ModifierFlags flags
 
 void MultiplayerBridge::fetchPublicRoomsAsync(
     std::function<void(std::vector<xc::multiplayer::PublicRoomInfo>, std::string)> cb) noexcept {
-    if (!gMpSession || !cb) return;
-    std::string serverUrl = gMpSession->config().serverUrl;
-    std::thread([serverUrl = std::move(serverUrl), cb = std::move(cb)]() mutable {
-        std::vector<xc::multiplayer::PublicRoomInfo> rooms;
-        std::string err;
-        try {
-            auto http = createWebUtilsHttpTransport();
-            xc::multiplayer::RestClient rest(http);
-            auto res = rest.getPublicRooms(serverUrl);
-            if (res) {
-                rooms = std::move(res.value);
-            } else {
-                err = res.error;
+    if (!cb) return;
+    if (!gMpSession) {
+        BSML::MainThreadScheduler::Schedule([cb = std::move(cb)]() mutable {
+            try {
+                cb({}, "Multiplayer session not initialized");
+            } catch (...) {
             }
-        } catch (const std::exception& e) {
-            err = e.what();
-        } catch (...) {
-            err = "Failed loading rooms";
-        }
-        BSML::MainThreadScheduler::Schedule(
-            [cb = std::move(cb), rooms = std::move(rooms), err = std::move(err)]() mutable {
-                try {
-                    cb(std::move(rooms), std::move(err));
-                } catch (...) {
+        });
+        return;
+    }
+    try {
+        std::string serverUrl = gMpSession->config().serverUrl;
+        std::thread([serverUrl = std::move(serverUrl), cb = std::move(cb)]() mutable {
+            std::vector<xc::multiplayer::PublicRoomInfo> rooms;
+            std::string err;
+            try {
+                auto http = createWebUtilsHttpTransport();
+                xc::multiplayer::RestClient rest(http);
+                auto res = rest.getPublicRooms(serverUrl);
+                if (res) {
+                    rooms = std::move(res.value);
+                } else {
+                    err = res.error;
                 }
-            });
-    }).detach();
+            } catch (const std::exception& e) {
+                err = e.what();
+            } catch (...) {
+                err = "Failed loading rooms";
+            }
+            BSML::MainThreadScheduler::Schedule(
+                [cb = std::move(cb), rooms = std::move(rooms), err = std::move(err)]() mutable {
+                    try {
+                        cb(std::move(rooms), std::move(err));
+                    } catch (...) {
+                    }
+                });
+        }).detach();
+    } catch (...) {
+        BSML::MainThreadScheduler::Schedule([cb = std::move(cb)]() mutable {
+            try {
+                cb({}, "Failed to start room fetch");
+            } catch (...) {
+            }
+        });
+    }
 }
 
 GlobalNamespace::BeatmapLevel* MultiplayerBridge::findLevel(const std::string& levelId) const noexcept {
@@ -2747,6 +2824,45 @@ void MultiplayerBridge::onRoomStateChanged() noexcept {
     if (gInGameplay && snap.inRoom && snap.phase == xc::protocol::RoomPhase::Lobby) {
         MLog.info("Room returned to Lobby during gameplay -> returning cleanly to lobby");
         exitGameplayToMenu();
+    } else if (gInGameplay && gIsSpectating && snap.inRoom && snap.phase == xc::protocol::RoomPhase::Playing) {
+        // Keep spectate participants list synced with live players and auto-switch if watched target left!
+        std::vector<int32_t> liveTargets;
+        if (!snap.currentParticipants.empty()) {
+            for (int32_t id : snap.currentParticipants) {
+                if (id != snap.localPlayerId && snap.findPlayer(id) != nullptr) {
+                    liveTargets.push_back(id);
+                }
+            }
+        }
+        if (liveTargets.empty()) {
+            for (const auto& p : snap.players) {
+                if (p.info.playerId != snap.localPlayerId) {
+                    liveTargets.push_back(p.info.playerId);
+                }
+            }
+        }
+        gSpectateParticipants = std::move(liveTargets);
+        if (gSpectateTargetId != 0 && snap.findPlayer(gSpectateTargetId) == nullptr) {
+            if (!gSpectateParticipants.empty()) {
+                gSpectateTargetId = gSpectateParticipants.front();
+                gSpectateClockBiasSec = 0.0f;
+                gSpectateClockBiasHasSample = false;
+                gLastCalibratedNoteTimeSec = -9999.0f;
+                gPendingReplayNotes.clear();
+                gSeenSpawnedNotes.clear();
+                MLog.info("Spectate target left room -> auto-switched to {} ({})",
+                          gSpectateTargetId, spectateTargetName());
+                refreshSpectatorControls();
+            } else {
+                gSpectateTargetId = 0;
+                gSpectateClockBiasSec = 0.0f;
+                gSpectateClockBiasHasSample = false;
+                gLastCalibratedNoteTimeSec = -9999.0f;
+                gPendingReplayNotes.clear();
+                gSeenSpawnedNotes.clear();
+                refreshSpectatorControls();
+            }
+        }
     } else if (gInGameplay && (!snap.inRoom || snap.connectionState == xc::multiplayer::ConnectionState::Disconnected)) {
         if (!snap.lastDisconnectTitle.empty()) {
             // Kicked, banned, or timed out while playing -> cleanly return to menu so notice modal shows!
@@ -3363,31 +3479,57 @@ void MultiplayerBridge::ensureSpectatorPointersEnabled() noexcept {
         }
 
         if (!gSpectatePointersSearched) {
-            gSpectatePointersSearched = true;
-            if (auto allMods = UnityEngine::Resources::FindObjectsOfTypeAll<VRUIControls::VRInputModule*>()) {
-                VRUIControls::VRInputModule* bestMod = nullptr;
-                for (int i = 0; i < static_cast<int>(allMods.size()); ++i) {
-                    auto* m = allMods[i];
-                    if (!m) continue;
-                    auto* ptr = xc::quest::ui::safePtr(m->_vrPointer);
-                    const bool hasActiveCtrls =
-                        ptr &&
-                        ((xc::quest::ui::safePtr(ptr->_leftVRController) &&
-                          ptr->_leftVRController->get_gameObject()->get_activeInHierarchy()) ||
-                         (xc::quest::ui::safePtr(ptr->_rightVRController) &&
-                          ptr->_rightVRController->get_gameObject()->get_activeInHierarchy()));
-                    if (hasActiveCtrls) {
-                        bestMod = m;
-                        break;
-                    }
-                    if (!bestMod || m->get_gameObject()->get_activeInHierarchy()) {
-                        bestMod = m;
-                    }
+            bool hasGameplayScene = false;
+            int32_t gameplaySceneHandle = -1;
+            if (gAudioSync.isAlive() && gAudioSync->get_gameObject()) {
+                auto sc = gAudioSync->get_gameObject()->get_scene();
+                if (sc.IsValid()) {
+                    hasGameplayScene = true;
+                    gameplaySceneHandle = sc.get_handle();
                 }
-                if (bestMod) {
-                    gSpectateVrInputModule = bestMod;
-                    if (auto* p = xc::quest::ui::safePtr(bestMod->_vrPointer)) {
-                        gSpectateVrPointer = p;
+            }
+            if (!hasGameplayScene) {
+                // Wait until gAudioSync is resolved so we NEVER fall back onto MainMenu's VRInputModule/VRPointer!
+                return;
+            }
+            auto inGameplayScene = [gameplaySceneHandle](UnityEngine::Component* comp) -> bool {
+                if (!comp || !comp->get_gameObject()) return false;
+                auto sc = comp->get_gameObject()->get_scene();
+                return sc.IsValid() && sc.get_handle() == gameplaySceneHandle;
+            };
+
+            gSpectatePointersSearched = true;
+            if (!gSpectateVrInputModule.isAlive()) {
+                if (auto allMods = UnityEngine::Resources::FindObjectsOfTypeAll<VRUIControls::VRInputModule*>()) {
+                    VRUIControls::VRInputModule* bestMod = nullptr;
+                    for (int i = 0; i < static_cast<int>(allMods.size()); ++i) {
+                        auto* m = allMods[i];
+                        if (!m || !inGameplayScene(m)) continue;
+                        auto* ptr = xc::quest::ui::safePtr(m->_vrPointer);
+                        const bool hasActiveCtrls =
+                            ptr && inGameplayScene(ptr) &&
+                            ((xc::quest::ui::safePtr(ptr->_leftVRController) &&
+                              ptr->_leftVRController->get_gameObject()->get_activeInHierarchy()) ||
+                             (xc::quest::ui::safePtr(ptr->_rightVRController) &&
+                              ptr->_rightVRController->get_gameObject()->get_activeInHierarchy()));
+                        if (hasActiveCtrls) {
+                            bestMod = m;
+                            break;
+                        }
+                        if (!bestMod || m->get_gameObject()->get_activeInHierarchy()) {
+                            bestMod = m;
+                        }
+                    }
+                    if (bestMod) {
+                        gSpectateVrInputModule = bestMod;
+                        if (!gSpectateVrPointer.isAlive()) {
+                            if (auto* p = xc::quest::ui::safePtr(bestMod->_vrPointer)) {
+                                if (inGameplayScene(p)) {
+                                    gSpectateVrPointer = p;
+                                    gSpectatePointerVerifiedGameplay = true;
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -3397,7 +3539,7 @@ void MultiplayerBridge::ensureSpectatorPointersEnabled() noexcept {
                     VRUIControls::VRPointer* bestPtr = nullptr;
                     for (int i = 0; i < static_cast<int>(allPtrs.size()); ++i) {
                         auto* p = allPtrs[i];
-                        if (!p) continue;
+                        if (!p || !inGameplayScene(p)) continue;
                         const bool hasActiveCtrls =
                             (xc::quest::ui::safePtr(p->_leftVRController) &&
                              p->_leftVRController->get_gameObject()->get_activeInHierarchy()) ||
@@ -3413,24 +3555,26 @@ void MultiplayerBridge::ensureSpectatorPointersEnabled() noexcept {
                     }
                     if (bestPtr) {
                         gSpectateVrPointer = bestPtr;
+                        gSpectatePointerVerifiedGameplay = true;
                     }
                 }
             }
 
             if (!gSpectateEventSystem.isAlive()) {
-                if (gSpectateVrPointer.isAlive() && xc::quest::ui::safePtr(gSpectateVrPointer->_eventSystem)) {
+                if (gSpectateVrPointer.isAlive() && xc::quest::ui::safePtr(gSpectateVrPointer->_eventSystem) &&
+                    inGameplayScene(gSpectateVrPointer->_eventSystem.ptr())) {
                     gSpectateEventSystem = gSpectateVrPointer->_eventSystem.ptr();
                 } else if (gSpectateVrInputModule.isAlive()) {
-                    gSpectateEventSystem = gSpectateVrInputModule->GetComponent<UnityEngine::EventSystems::EventSystem*>();
-                }
-                if (!gSpectateEventSystem.isAlive()) {
-                    auto curEs = UnityEngine::EventSystems::EventSystem::get_current();
-                    if (curEs) gSpectateEventSystem = curEs.ptr();
+                    if (auto* es = gSpectateVrInputModule->GetComponent<UnityEngine::EventSystems::EventSystem*>()) {
+                        if (inGameplayScene(es)) {
+                            gSpectateEventSystem = es;
+                        }
+                    }
                 }
                 if (!gSpectateEventSystem.isAlive()) {
                     if (auto allEs = UnityEngine::Resources::FindObjectsOfTypeAll<UnityEngine::EventSystems::EventSystem*>()) {
                         for (int i = 0; i < static_cast<int>(allEs.size()); ++i) {
-                            if (allEs[i]) {
+                            if (allEs[i] && inGameplayScene(allEs[i])) {
                                 gSpectateEventSystem = allEs[i];
                                 if (allEs[i]->get_gameObject()->get_activeInHierarchy()) break;
                             }
@@ -3439,7 +3583,7 @@ void MultiplayerBridge::ensureSpectatorPointersEnabled() noexcept {
                 }
             }
 
-            MLog.info("Spectator VR pointers lookup: es={}, inputMod={}, vrPtr={}",
+            MLog.info("Spectator VR pointers lookup (gameplay scene): es={}, inputMod={}, vrPtr={}",
                       gSpectateEventSystem.isAlive(), gSpectateVrInputModule.isAlive(), gSpectateVrPointer.isAlive());
         }
 
@@ -3467,15 +3611,93 @@ void MultiplayerBridge::ensureSpectatorPointersEnabled() noexcept {
             if (!ptr->get_enabled()) {
                 ptr->set_enabled(true);
             }
-            if (!ptr->_hasLaserPointers ||
-                (!xc::quest::ui::safePtr(ptr->_leftLaserPointer) && !xc::quest::ui::safePtr(ptr->_rightLaserPointer))) {
-                (void)ptr->CreateLaserPointers();
+
+            auto* leftCtrl = xc::quest::ui::safePtr(ptr->_leftVRController);
+            auto* rightCtrl = xc::quest::ui::safePtr(ptr->_rightVRController);
+
+            // Locate MenuControllers (shared parent of left/right VR controllers or PauseMenuManager's MenuControllers),
+            // reparent it under gSpectatorOrigin (inside XC_SpectatorRig, preserving VRCenterAdjust room offset!),
+            // and keep MenuControllers + both VR controllers active every tick (survives Pause close!).
+            if (!gSpectateMenuControllers.isAlive()) {
+                UnityEngine::Transform* leftTr = leftCtrl ? leftCtrl->get_transform().ptr() : nullptr;
+                UnityEngine::Transform* rightTr = rightCtrl ? rightCtrl->get_transform().ptr() : nullptr;
+                UnityEngine::Transform* menuCtrls = nullptr;
+                if (leftTr && rightTr && leftTr->get_parent() &&
+                    leftTr->get_parent().ptr() == rightTr->get_parent().ptr()) {
+                    menuCtrls = leftTr->get_parent().ptr();
+                } else if (leftTr && leftTr->get_parent()) {
+                    menuCtrls = leftTr->get_parent().ptr();
+                } else if (rightTr && rightTr->get_parent()) {
+                    menuCtrls = rightTr->get_parent().ptr();
+                }
+                if (!menuCtrls && gPauseController.isAlive()) {
+                    if (auto* pm = xc::quest::ui::safePtr(gPauseController->_pauseMenuManager)) {
+                        if (auto found = pm->get_transform()->Find("MenuControllers")) {
+                            menuCtrls = found.ptr();
+                        } else if (auto* pc = xc::quest::ui::safePtr(pm->_pauseContainerTransform)) {
+                            if (auto found2 = pc->Find("MenuControllers")) {
+                                menuCtrls = found2.ptr();
+                            }
+                        }
+                    }
+                }
+                if (menuCtrls) {
+                    gSpectateMenuControllers = menuCtrls;
+                }
+            }
+
+            if (!gSpectateMenuControllersReparented && gSpectateMenuControllers.isAlive() &&
+                gSpectatorOrigin.isAlive() &&
+                gSpectateMenuControllers.ptr() != gSpectatorOrigin.ptr() &&
+                !gSpectatorOrigin->IsChildOf(gSpectateMenuControllers.ptr())) {
+                gSpectateMenuControllersOrigParent = gSpectateMenuControllers->get_parent().ptr();
+                gSpectateMenuControllersOrigLocalPos = gSpectateMenuControllers->get_localPosition();
+                gSpectateMenuControllersOrigLocalRot = gSpectateMenuControllers->get_localRotation();
+                gSpectateMenuControllersOrigActive = gSpectateMenuControllers->get_gameObject()->get_activeSelf();
+                gSpectateMenuControllers->SetParent(gSpectatorOrigin.ptr(), false);
+                gSpectateMenuControllers->set_localPosition(UnityEngine::Vector3(0.0f, 0.0f, 0.0f));
+                gSpectateMenuControllers->set_localRotation(UnityEngine::Quaternion::get_identity());
+                gSpectateMenuControllersReparented = true;
+                MLog.info("Spectator MenuControllers reparented under Spectator Origin");
+            }
+
+            if (gSpectateMenuControllers.isAlive()) {
+                if (gSpectateMenuControllersReparented && gSpectatorOrigin.isAlive() &&
+                    gSpectateMenuControllers->get_parent().ptr() != gSpectatorOrigin.ptr() &&
+                    !gSpectatorOrigin->IsChildOf(gSpectateMenuControllers.ptr())) {
+                    gSpectateMenuControllers->SetParent(gSpectatorOrigin.ptr(), false);
+                    gSpectateMenuControllers->set_localPosition(UnityEngine::Vector3(0.0f, 0.0f, 0.0f));
+                    gSpectateMenuControllers->set_localRotation(UnityEngine::Quaternion::get_identity());
+                }
+                if (!gSpectateMenuControllers->get_gameObject()->get_activeSelf()) {
+                    gSpectateMenuControllers->get_gameObject()->SetActive(true);
+                }
+            }
+            if (leftCtrl) {
+                if (!leftCtrl->get_gameObject()->get_activeSelf()) {
+                    leftCtrl->get_gameObject()->SetActive(true);
+                }
+                if (!leftCtrl->get_enabled()) {
+                    leftCtrl->set_enabled(true);
+                }
+            }
+            if (rightCtrl) {
+                if (!rightCtrl->get_gameObject()->get_activeSelf()) {
+                    rightCtrl->get_gameObject()->SetActive(true);
+                }
+                if (!rightCtrl->get_enabled()) {
+                    rightCtrl->set_enabled(true);
+                }
+            }
+
+            if (!ptr->_hasLaserPointers) {
+                ptr->_hasLaserPointers = ptr->CreateLaserPointers();
             }
             if (!ptr->_hasCursors && xc::quest::ui::safePtr(ptr->_cursorPrefab)) {
-                (void)ptr->CreateCursors();
+                ptr->_hasCursors = ptr->CreateCursors();
             }
             auto* activeLaser = xc::quest::ui::safePtr(ptr->_laserPointer);
-            if (!gSpectatePointersActive || !activeLaser || !activeLaser->get_gameObject()->get_activeSelf()) {
+            if (!gSpectatePointersActive || !activeLaser || !activeLaser->get_gameObject()->get_activeInHierarchy()) {
                 ptr->EnabledLastSelectedPointer();
                 gSpectatePointersActive = true;
             }
@@ -4032,8 +4254,14 @@ void MultiplayerBridge::launchSynchronizedLevel(float joinOffsetSec,
         auto diff = toBeatmapDifficulty(sel.level.difficulty);
         GlobalNamespace::BeatmapKey key(charSO, diff, level->levelID);
         auto* modifiers = buildModifiers(sel.modifiers, sel.songSpeed);
-        GlobalNamespace::PracticeSettings* practiceSettings =
-            (joinOffsetSec > 0.0f) ? GlobalNamespace::PracticeSettings::New_ctor(joinOffsetSec, 1.0f) : nullptr;
+        const float speedMul = songSpeedTimeScale(sel.songSpeed);
+        GlobalNamespace::PracticeSettings* practiceSettings = nullptr;
+        if (joinOffsetSec > 0.0f) {
+            practiceSettings = GlobalNamespace::PracticeSettings::New_ctor(joinOffsetSec, speedMul);
+            if (practiceSettings && spectating) {
+                practiceSettings->set_startInAdvanceAndClearNotes(false);
+            }
+        }
 
         auto* playerData = mainFlow->_playerDataModel->playerData;
         auto* overrideEnv = playerData ? playerData->overrideEnvironmentSettings : nullptr;
@@ -4080,8 +4308,10 @@ void MultiplayerBridge::launchSynchronizedLevel(float joinOffsetSec,
         gCountdownTriggered = false;
         gReplayAppliedCount = 0;
         gPendingReplayNotes.clear();
+        gSeenSpawnedNotes.clear();
         gSpectateClockBiasSec = 0.0f;
         gSpectateClockBiasHasSample = false;
+        gLastCalibratedNoteTimeSec = -9999.0f;
 
         auto afterScene = custom_types::MakeDelegate<System::Action_1<Zenject::DiContainer*>*>(
             std::function<void(Zenject::DiContainer*)>([](Zenject::DiContainer* container) {
@@ -4105,10 +4335,29 @@ void MultiplayerBridge::launchSynchronizedLevel(float joinOffsetSec,
                                 gSpectateVrInputModule = mod;
                                 if (auto* p = xc::quest::ui::safePtr(mod->_vrPointer)) {
                                     gSpectateVrPointer = p;
+                                    gSpectatePointerVerifiedGameplay = true;
                                 }
                             }
                             if (!gSpectateVrPointer.isAlive()) {
-                                gSpectateVrPointer = container->TryResolve<VRUIControls::VRPointer*>();
+                                if (auto* p = container->TryResolve<VRUIControls::VRPointer*>()) {
+                                    gSpectateVrPointer = p;
+                                    gSpectatePointerVerifiedGameplay = true;
+                                }
+                            }
+                            if (gSpectateVrPointer.isAlive() && xc::quest::ui::safePtr(gSpectateVrPointer->_eventSystem)) {
+                                gSpectateEventSystem = gSpectateVrPointer->_eventSystem.ptr();
+                            } else if (gSpectateVrInputModule.isAlive()) {
+                                gSpectateEventSystem =
+                                    gSpectateVrInputModule->GetComponent<UnityEngine::EventSystems::EventSystem*>();
+                            }
+                            if (!gSpectateEventSystem.isAlive()) {
+                                gSpectateEventSystem = container->TryResolve<UnityEngine::EventSystems::EventSystem*>();
+                            }
+                            if (gSpectateVrInputModule.isAlive() && gSpectateVrPointer.isAlive()) {
+                                gSpectatePointersSearched = true;
+                                MLog.info("Spectator VR pointers resolved from gameplay Zenject container: es={}, inputMod={}, vrPtr={}",
+                                          gSpectateEventSystem.isAlive(), gSpectateVrInputModule.isAlive(),
+                                          gSpectateVrPointer.isAlive());
                             }
                         }
                     }
@@ -4117,8 +4366,20 @@ void MultiplayerBridge::launchSynchronizedLevel(float joinOffsetSec,
                             auto* spawnDel = custom_types::MakeDelegate<System::Action_1<UnityW<GlobalNamespace::NoteController>>*>(
                                 std::function<void(UnityW<GlobalNamespace::NoteController>)>(
                                     [](UnityW<GlobalNamespace::NoteController> ctrlW) {
-                                        if (auto* ctrl = xc::quest::ui::safePtr(ctrlW)) {
-                                            gActiveReplayNotes.emplace_back(ctrl);
+                                        try {
+                                            if (auto* ctrl = xc::quest::ui::safePtr(ctrlW)) {
+                                                if (auto* data = ctrl->get_noteData()) {
+                                                    ReplayNoteKey key = makeReplayNoteKey(data);
+                                                    if (!gSeenSpawnedNotes.insert(key).second) {
+                                                        // Duplicate respawn after backwards SeekTo -> hide & dissolve immediately!
+                                                        ctrl->Hide(true);
+                                                        ctrl->Dissolve(0.0f);
+                                                        return;
+                                                    }
+                                                }
+                                                gActiveReplayNotes.emplace_back(ctrl);
+                                            }
+                                        } catch (...) {
                                         }
                                     }));
                             auto* despawnDel = custom_types::MakeDelegate<System::Action_1<UnityW<GlobalNamespace::NoteController>>*>(
@@ -4420,18 +4681,37 @@ void MultiplayerBridge::cleanupGameplayObjects() noexcept {
     gNoteWasDespawnedDel = nullptr;
     gActiveReplayNotes.clear();
     gPendingReplayNotes.clear();
+    gSeenSpawnedNotes.clear();
     gSpectateClockBiasSec = 0.0f;
     gSpectateClockBiasHasSample = false;
+    gLastCalibratedNoteTimeSec = -9999.0f;
     gPendingNoteEvents.clear();
     gIncomingNoteEvents.clear();
 
-    // Cleanly hide spectator VR laser pointers on gameplay exit without disabling shared menu EventSystem.
+    // Cleanly hide spectator VR laser pointers ONLY on our verified gameplay VRPointer (never MainMenu's!).
     try {
-        if (gSpectatePointersActive && gSpectateVrPointer.isAlive()) {
+        if (gSpectatePointersActive && gSpectatePointerVerifiedGameplay && gSpectateVrPointer.isAlive()) {
             gSpectateVrPointer->HideLaserPointersAndCursors();
         }
     } catch (...) {
     }
+    // Restore MenuControllers parent/pose/active state BEFORE restoring Spectator Origin & destroying Rig!
+    try {
+        if (gSpectateMenuControllersReparented && gSpectateMenuControllers.isAlive()) {
+            gSpectateMenuControllers->SetParent(
+                gSpectateMenuControllersOrigParent.isAlive() ? gSpectateMenuControllersOrigParent.ptr() : nullptr,
+                false);
+            gSpectateMenuControllers->set_localPosition(gSpectateMenuControllersOrigLocalPos);
+            gSpectateMenuControllers->set_localRotation(gSpectateMenuControllersOrigLocalRot);
+            gSpectateMenuControllers->get_gameObject()->SetActive(gSpectateMenuControllersOrigActive);
+        }
+    } catch (...) {
+    }
+    gSpectateMenuControllers = nullptr;
+    gSpectateMenuControllersOrigParent = nullptr;
+    gSpectateMenuControllersReparented = false;
+    gSpectateMenuControllersOrigActive = false;
+    gSpectatePointerVerifiedGameplay = false;
     gSpectateVrInputModule = nullptr;
     gSpectateVrPointer = nullptr;
     gSpectateEventSystem = nullptr;
@@ -5059,18 +5339,13 @@ void MultiplayerBridge::tickGameplay() noexcept {
                 const float minOffset = -(gLevelStartSongTime / std::max(0.01f, gLevelTimeScale));
                 const float targetOffset = std::max(minOffset, gHeldStartOffsetSec + (roundSec - levelStartRoundSec));
                 if (gGameSongController.isAlive()) {
-                    gGameSongController->StartSong(std::max(0.0f, targetOffset));
-                    if (targetOffset < 0.0f) {
-                        gGameSongController->SeekTo(targetOffset);
-                    }
+                    gGameSongController->StartSong(targetOffset);
                     MLog.info("Spectator fast-sync song start released (levelStart={:.2f}s, targetOffset={:.2f}s)",
                               levelStartRoundSec, targetOffset);
                 } else if (gAudioSync.isAlive()) {
-                    gAudioSync->StartSong(std::max(0.0f, targetOffset));
-                    if (targetOffset < 0.0f) {
-                        gAudioSync->SeekTo(targetOffset);
-                    }
-                    MLog.info("Spectator fast-sync song start released via AudioSync fallback!");
+                    gAudioSync->StartSong(targetOffset);
+                    MLog.info("Spectator fast-sync song start released via AudioSync fallback (targetOffset={:.2f}s)!",
+                              targetOffset);
                 }
             } else {
                 float lateBySec = std::max(0.0f, roundSec - levelStartRoundSec);
@@ -5093,8 +5368,11 @@ void MultiplayerBridge::tickGameplay() noexcept {
             if (localSongTime > it->noteTimeSec + 0.6f) {
                 it = gPendingReplayNotes.erase(it);
             } else if (localSongTime >= it->noteTimeSec - 0.02f) {
-                replayNoteEvent(*it);
-                it = gPendingReplayNotes.erase(it);
+                if (replayNoteEvent(*it)) {
+                    it = gPendingReplayNotes.erase(it);
+                } else {
+                    ++it;
+                }
             } else {
                 ++it;
             }

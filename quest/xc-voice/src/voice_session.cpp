@@ -428,6 +428,9 @@ void VoiceSession::disconnectAndClear(bool sendLeave) noexcept {
         }
 
         enetClient_.disconnect();
+        eventScratch_.clear();
+        enetClient_.drainEvents(eventScratch_);
+        eventScratch_.clear();
         welcomed_ = false;
         inChannel_ = false;
         localPeerId_ = 0;

@@ -253,32 +253,41 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             TableView? innerTable = FieldAccessor<GameServerPlayersTableView, TableView>.Get(table, "_tableView");
             if (innerTable != null)
             {
-                innerTable.selectionType = TableViewSelectionType.Single;
+                innerTable.selectionType = room.IsHost ? TableViewSelectionType.Single : TableViewSelectionType.None;
             }
 
             bool inLobby = room.Phase == RoomPhase.Lobby && room.StartStage == StartStage.None;
             table.SetData(players, _playersModel, room.IsHost, inLobby, true, true);
 
-            // When a player picked or suggested a map that is not installed locally yet, Beat Saber's
-            // GameServerPlayerTableCell leaves _suggestedLevelText blank because BeatmapLevelsModel
-            // returns null. Fill in the network-provided song name so peers always see the map title.
+            // Enable full-row click selection + always-active kick button for the host, and fill in
+            // network-provided song names when Beat Saber's BeatmapLevelsModel doesn't have the map.
             foreach (GameServerPlayerTableCell cell in table.GetComponentsInChildren<GameServerPlayerTableCell>(false))
             {
-                if (cell.idx < 0 || cell.idx >= fallbackSongNames.Count)
+                if (cell.idx < 0 || cell.idx >= players.Count)
                 {
                     continue;
                 }
 
-                string? fallbackName = fallbackSongNames[cell.idx];
-                if (string.IsNullOrEmpty(fallbackName))
+                bool isMe = players[cell.idx].isMe;
+                EnsureRowHitbox(cell, enabled: room.IsHost && !isMe);
+
+                if (room.IsHost)
                 {
-                    continue;
+                    Button? kickButton = FieldAccessor<GameServerPlayerTableCell, Button>.Get(cell, "_kickPlayerButton");
+                    if (kickButton != null)
+                    {
+                        kickButton.interactable = !isMe;
+                    }
                 }
 
-                CurvedTextMeshPro? suggestedText = FieldAccessor<GameServerPlayerTableCell, CurvedTextMeshPro>.Get(cell, "_suggestedLevelText");
-                if (suggestedText != null && string.IsNullOrEmpty(suggestedText.text))
+                string? fallbackName = cell.idx < fallbackSongNames.Count ? fallbackSongNames[cell.idx] : null;
+                if (!string.IsNullOrEmpty(fallbackName))
                 {
-                    suggestedText.text = fallbackName;
+                    CurvedTextMeshPro? suggestedText = FieldAccessor<GameServerPlayerTableCell, CurvedTextMeshPro>.Get(cell, "_suggestedLevelText");
+                    if (suggestedText != null && string.IsNullOrEmpty(suggestedText.text))
+                    {
+                        suggestedText.text = fallbackName;
+                    }
                 }
             }
 
@@ -460,6 +469,44 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             {
                 // Missing cover preview should never break the lobby bar.
             }
+        }
+
+        private const string RowHitboxName = "XcRowHitbox";
+
+        /// <summary>
+        /// Beat Saber's GameServerPlayerTableCell prefab has no raycast-target Graphic behind the row body,
+        /// so clicking empty row space never reaches SelectableCell.OnPointerClick. Place a stretched
+        /// HMUI.Touchable as the first sibling (behind buttons) so clicking anywhere on a remote row selects it.
+        /// </summary>
+        private static void EnsureRowHitbox(GameServerPlayerTableCell cell, bool enabled)
+        {
+            Transform? existing = cell.transform.Find(RowHitboxName);
+            if (existing == null)
+            {
+                if (!enabled)
+                {
+                    return;
+                }
+
+                var hitbox = new GameObject(RowHitboxName, typeof(RectTransform), typeof(Touchable));
+                var rect = (RectTransform)hitbox.transform;
+                rect.SetParent(cell.transform, false);
+                rect.SetAsFirstSibling();
+                rect.anchorMin = Vector2.zero;
+                rect.anchorMax = Vector2.one;
+                rect.offsetMin = Vector2.zero;
+                rect.offsetMax = Vector2.zero;
+                hitbox.AddComponent<LayoutElement>().ignoreLayout = true;
+                if (hitbox.TryGetComponent(out Touchable touchable))
+                {
+                    touchable.raycastTarget = true;
+                }
+
+                return;
+            }
+
+            existing.SetAsFirstSibling();
+            existing.gameObject.SetActive(enabled);
         }
 
         // Rounded so small jitter does not rebuild the player list every 2 s.

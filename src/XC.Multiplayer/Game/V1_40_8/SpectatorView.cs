@@ -48,6 +48,7 @@ namespace XC.Multiplayer.Game.V1_40_8
         private readonly SpectatorControlsViewController _controls;
         private readonly SaberManager? _saberManager;
         private readonly PauseMenuManager? _pauseMenuManager;
+        private readonly GameScenesManager? _gameScenesManager;
         private readonly DiContainer? _container;
         private readonly SiraLog _log;
 
@@ -79,12 +80,15 @@ namespace XC.Multiplayer.Game.V1_40_8
         private bool _vrPointerWasEnabled;
         private bool _menuControllersWasActive;
         private bool _leftControllerWasActive;
+        private bool _leftControllerWasEnabled;
         private bool _rightControllerWasActive;
+        private bool _rightControllerWasEnabled;
 
         public SpectatorView(IXcModuleState<MultiplayerModule> state, MultiplayerSession session,
             SpectatorControlsViewController controls, SiraLog log,
             [InjectOptional] SaberManager? saberManager = null,
             [InjectOptional] PauseMenuManager? pauseMenuManager = null,
+            [InjectOptional] GameScenesManager? gameScenesManager = null,
             [InjectOptional] DiContainer? container = null) : base(state)
         {
             _session = session;
@@ -92,6 +96,7 @@ namespace XC.Multiplayer.Game.V1_40_8
             _log = log;
             _saberManager = saberManager;
             _pauseMenuManager = pauseMenuManager;
+            _gameScenesManager = gameScenesManager;
             _container = container;
         }
 
@@ -110,7 +115,10 @@ namespace XC.Multiplayer.Game.V1_40_8
 
             EnsureRigAttached();
             ApplyViewIfChanged();
-            EnsurePointersActive();
+            if (_gameScenesManager == null || !_gameScenesManager.isInTransition)
+            {
+                EnsurePointersActive();
+            }
 
             // Saber models can be created shortly after scene start, so scan only during the initial window.
             if (Time.unscaledTime >= _stopScanningAt || Time.unscaledTime < _nextHideTime)
@@ -159,7 +167,6 @@ namespace XC.Multiplayer.Game.V1_40_8
             _panel.SetRootViewController(_controls, ViewController.AnimationType.None);
             EnsureRigAttached();
             ApplyViewIfChanged();
-            EnsurePointersActive();
         }
 
         protected override void OnModuleDisabled()
@@ -223,6 +230,11 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         private void EnsurePointersActive()
         {
+            if (_gameScenesManager != null && _gameScenesManager.isInTransition)
+            {
+                return;
+            }
+
             try
             {
                 if (_vrInputModule == null)
@@ -234,7 +246,13 @@ namespace XC.Multiplayer.Game.V1_40_8
                     }
 
                     _vrPointer = _vrInputModule.vrPointer ?? _vrInputModule.GetComponent<VRPointer>();
-                    _eventSystem = _vrInputModule.GetComponent<EventSystem>() ?? EventSystem.current;
+                    _eventSystem = _vrInputModule.GetComponent<EventSystem>();
+                    if (_eventSystem == null && EventSystem.current != null
+                        && EventSystem.current.gameObject.scene == _vrInputModule.gameObject.scene)
+                    {
+                        _eventSystem = EventSystem.current;
+                    }
+
                     if (_vrPointer != null)
                     {
                         _leftController = FieldAccessor<VRPointer, VRController>.Get(_vrPointer, "_leftVRController");
@@ -247,14 +265,17 @@ namespace XC.Multiplayer.Game.V1_40_8
 
                 if (_menuControllers != null)
                 {
-                    if (!_menuControllersReparented && _rig != null
+                    // Parent under _origin (not _rig) so VRCenterAdjust room offset applies equally
+                    // to the HMD and laser hands; skip if inside PauseMenu's animated hierarchy.
+                    if (!_menuControllersReparented && _origin != null
                         && _menuControllers != _origin && _menuControllers != _originalOriginParent
-                        && !_menuControllers.IsChildOf(_rig.transform) && !_rig.transform.IsChildOf(_menuControllers))
+                        && !_menuControllers.IsChildOf(_origin) && !_origin.IsChildOf(_menuControllers)
+                        && !IsInsidePauseAnimatedHierarchy(_menuControllers))
                     {
                         _menuControllersOriginalParent = _menuControllers.parent;
                         _menuControllersOriginalLocalPos = _menuControllers.localPosition;
                         _menuControllersOriginalLocalRot = _menuControllers.localRotation;
-                        _menuControllers.SetParent(_rig.transform, false);
+                        _menuControllers.SetParent(_origin, false);
                         _menuControllersReparented = true;
                     }
 
@@ -354,7 +375,9 @@ namespace XC.Multiplayer.Game.V1_40_8
             _vrPointerWasEnabled = _vrPointer != null && _vrPointer.enabled;
             _menuControllersWasActive = _menuControllers != null && _menuControllers.gameObject.activeSelf;
             _leftControllerWasActive = _leftController != null && _leftController.gameObject.activeSelf;
+            _leftControllerWasEnabled = _leftController != null && _leftController.enabled;
             _rightControllerWasActive = _rightController != null && _rightController.gameObject.activeSelf;
+            _rightControllerWasEnabled = _rightController != null && _rightController.enabled;
         }
 
         private void RestorePointers()
@@ -386,11 +409,13 @@ namespace XC.Multiplayer.Game.V1_40_8
 
                 if (_leftController != null)
                 {
+                    _leftController.enabled = _leftControllerWasEnabled;
                     _leftController.gameObject.SetActive(_leftControllerWasActive);
                 }
 
                 if (_rightController != null)
                 {
+                    _rightController.enabled = _rightControllerWasEnabled;
                     _rightController.gameObject.SetActive(_rightControllerWasActive);
                 }
 
@@ -425,17 +450,28 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         private VRInputModule? FindGameplayVrInputModule()
         {
-            if (EventSystem.current != null && EventSystem.current.TryGetComponent(out VRInputModule currentModule) && currentModule.vrPointer != null)
+            if (_pauseMenuManager == null && _origin == null)
             {
-                return currentModule;
+                return null;
             }
 
             VRInputModule[] all = Resources.FindObjectsOfTypeAll<VRInputModule>();
-            VRInputModule? fallback = null;
             for (int i = 0; i < all.Length; i++)
             {
                 VRInputModule candidate = all[i];
-                if (candidate == null || !candidate.gameObject.scene.IsValid() || !candidate.gameObject.scene.isLoaded)
+                if (candidate == null)
+                {
+                    continue;
+                }
+
+                UnityEngine.SceneManagement.Scene scene = candidate.gameObject.scene;
+                if (!scene.IsValid() || !scene.isLoaded)
+                {
+                    continue;
+                }
+
+                if (string.Equals(scene.name, "MenuCore", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(scene.name, "MainMenu", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -445,16 +481,31 @@ namespace XC.Multiplayer.Game.V1_40_8
                     continue;
                 }
 
-                if ((_pauseMenuManager != null && candidate.gameObject.scene == _pauseMenuManager.gameObject.scene)
-                    || (_origin != null && candidate.gameObject.scene == _origin.gameObject.scene))
+                if ((_pauseMenuManager != null && scene == _pauseMenuManager.gameObject.scene)
+                    || (_origin != null && scene == _origin.gameObject.scene))
                 {
                     return candidate;
                 }
-
-                fallback ??= candidate;
             }
 
-            return fallback;
+            return null;
+        }
+
+        private bool IsInsidePauseAnimatedHierarchy(Transform target)
+        {
+            if (_pauseMenuManager == null)
+            {
+                return false;
+            }
+
+            Transform? pauseContainer = FieldAccessor<PauseMenuManager, Transform>.Get(_pauseMenuManager, "_pauseContainerTransform");
+            if (pauseContainer != null && target.IsChildOf(pauseContainer))
+            {
+                return true;
+            }
+
+            PauseAnimationController? pauseAnimation = FieldAccessor<PauseMenuManager, PauseAnimationController>.Get(_pauseMenuManager, "_pauseAnimationController");
+            return pauseAnimation != null && target.IsChildOf(pauseAnimation.transform);
         }
 
         private Transform? ResolveMenuControllersTransform()

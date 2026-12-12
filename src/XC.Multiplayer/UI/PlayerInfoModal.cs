@@ -27,6 +27,7 @@ namespace XC.Multiplayer.UI
 
         private readonly MultiplayerSession _session;
         private GameObject? _root;
+        private Transform? _modalOriginalParent;
         private BSMLParserParams? _parserParams;
         private int _playerId;
 
@@ -78,6 +79,7 @@ namespace XC.Multiplayer.UI
 
             if (_modal != null)
             {
+                _modalOriginalParent = _modal.transform.parent;
                 _modal.blockerClickedEvent += OnBlockerClicked;
             }
 
@@ -125,10 +127,30 @@ namespace XC.Multiplayer.UI
         }
 
         /// <summary>Closes the modal cleanly if open.</summary>
-        public void Hide()
+        public void Hide(bool immediate = false)
         {
             _playerId = 0;
-            if (_modal != null && _modal.isShown && _parserParams != null)
+            if (_modal == null)
+            {
+                return;
+            }
+
+            if (immediate)
+            {
+                if (_modal.isShown)
+                {
+                    _modal.Hide(false);
+                }
+
+                if (_modalOriginalParent != null && _modal.transform.parent != _modalOriginalParent)
+                {
+                    _modal.transform.SetParent(_modalOriginalParent, true);
+                }
+
+                return;
+            }
+
+            if (_modal.isShown && _parserParams != null)
             {
                 _parserParams.EmitEvent("hide-modal");
             }

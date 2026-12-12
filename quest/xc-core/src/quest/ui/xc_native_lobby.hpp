@@ -49,6 +49,9 @@ public:
     /// Forces full rewrite of native LobbySetupViewController & ServerPlayerList on next refresh().
     void invalidate() noexcept;
 
+    /// Hides the Host Player Info modal immediately if visible (non-animated by default).
+    void hideHostModal(bool animated = false) noexcept;
+
     /// Syncs room snapshot into native LobbySetup, ServerPlayerList, SongCard, Left Multiplayer tab, Title icons, and Right tab bar.
     void refresh(const xc::multiplayer::RoomSnapshot& snap) noexcept;
 
