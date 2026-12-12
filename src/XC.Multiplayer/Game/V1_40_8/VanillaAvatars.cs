@@ -140,7 +140,17 @@ namespace XC.Multiplayer.Game.V1_40_8
 
             var entries = look.Entries.Select(e => new MultiplayerAvatarData(e.TypeHash, e.Data)).ToList();
             var data = new MultiplayerAvatarsData(entries, entries.Select(e => e.avatarTypeIdentifierHash));
-            IAvatarSystem? system = _collection.GetAvatarSystem(entries[0].avatarTypeIdentifierHash);
+            // Check every entry so crossplay payloads with multiple avatar systems (e.g. Quest Meta + BeatAvatar)
+            // cleanly resolve the first avatar system installed on this client.
+            IAvatarSystem? system = null;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                system = _collection.GetAvatarSystem(entries[i].avatarTypeIdentifierHash);
+                if (system != null)
+                {
+                    break;
+                }
+            }
             if (system == null)
             {
                 return null;

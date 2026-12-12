@@ -226,6 +226,10 @@ void MultiplayerConfig::sanitize() noexcept {
     if (!std::isfinite(lobbyMusicVolume)) lobbyMusicVolume = 0.8f;
     lobbyMusicVolume = std::clamp(lobbyMusicVolume, 0.0f, 1.0f);
 
+    if (static_cast<uint8_t>(spectateView) > static_cast<uint8_t>(SpectateViewMode::Behind)) {
+        spectateView = SpectateViewMode::FromRight;
+    }
+
     quickPlayDifficulties = static_cast<uint8_t>(quickPlayDifficulties & 0x1Fu);
 }
 
@@ -319,6 +323,34 @@ MultiplayerConfig loadMultiplayerConfig(const std::string& filePath) noexcept {
                     } else if (!cur.skipValue()) {
                         return defaults;
                     }
+                } else if (key == "SpectateView" || key == "spectateView") {
+                    std::string sv;
+                    double num = 0.0;
+                    if (cur.parseString(sv)) {
+                        std::string lower;
+                        lower.reserve(sv.size());
+                        for (char ch : sv) {
+                            lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+                        }
+                        if (lower == "fromleft" || lower == "from left" || lower == "left") {
+                            parsed.spectateView = SpectateViewMode::FromLeft;
+                        } else if (lower == "behind" || lower == "back") {
+                            parsed.spectateView = SpectateViewMode::Behind;
+                        } else {
+                            parsed.spectateView = SpectateViewMode::FromRight;
+                        }
+                    } else if (cur.parseNumber(num)) {
+                        long v = std::lround(num);
+                        if (v == 1) {
+                            parsed.spectateView = SpectateViewMode::FromLeft;
+                        } else if (v == 2) {
+                            parsed.spectateView = SpectateViewMode::Behind;
+                        } else {
+                            parsed.spectateView = SpectateViewMode::FromRight;
+                        }
+                    } else if (!cur.skipValue()) {
+                        return defaults;
+                    }
                 } else if (key == "QuickPlayDifficulties" || key == "quickPlayDifficulties") {
                     double num = 0.0;
                     if (cur.parseNumber(num)) {
@@ -386,7 +418,14 @@ bool saveMultiplayerConfig(const std::string& filePath, const MultiplayerConfig&
         out << "  \"PoseSendRateHz\": " << sanitized.poseSendRateHz << ",\n";
         out << "  \"ShowAvatars\": " << (sanitized.showAvatars ? "true" : "false") << ",\n";
         out << "  \"ShowOtherPlayersNotes\": " << (sanitized.showOtherPlayersNotes ? "true" : "false") << ",\n";
+        const char* spectateViewStr = "FromRight";
+        if (sanitized.spectateView == SpectateViewMode::FromLeft) {
+            spectateViewStr = "FromLeft";
+        } else if (sanitized.spectateView == SpectateViewMode::Behind) {
+            spectateViewStr = "Behind";
+        }
         out << "  \"ReplaceOnlineButton\": " << (sanitized.replaceOnlineButton ? "true" : "false") << ",\n";
+        out << "  \"SpectateView\": \"" << spectateViewStr << "\",\n";
         out << "  \"QuickPlayDifficulties\": " << static_cast<unsigned>(sanitized.quickPlayDifficulties) << "\n";
         out << "}\n";
 

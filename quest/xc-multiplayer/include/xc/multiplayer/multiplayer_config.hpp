@@ -7,6 +7,13 @@
 
 namespace xc::multiplayer {
 
+/// Viewing perspective relative to the watched player while spectating.
+enum class SpectateViewMode : uint8_t {
+    FromRight = 0,
+    FromLeft = 1,
+    Behind = 2,
+};
+
 /// Persisted XC Multiplayer settings (mirrors PC XC.Multiplayer.Config.MultiplayerConfig).
 /// Stored at ModData/com.beatgames.beatsaber/Configs/XC.Multiplayer.json.
 struct MultiplayerConfig {
@@ -30,7 +37,7 @@ struct MultiplayerConfig {
     /// Head/hand pose transmission rate (Hz).
     int poseSendRateHz = 30;
 
-    /// Render remote players as simple avatars.
+    /// Render remote players as avatars.
     bool showAvatars = true;
 
     /// Pulse remote players' lanes on note hits.
@@ -38,6 +45,9 @@ struct MultiplayerConfig {
 
     /// Main menu "Online" button opens XC Multiplayer instead of vanilla multiplayer.
     bool replaceOnlineButton = true;
+
+    /// Viewing angle on the watched player while spectating (FromRight, FromLeft, Behind).
+    SpectateViewMode spectateView = SpectateViewMode::FromRight;
 
     /// Last Quick Play difficulty filter bitmask (Easy=1 .. Expert+=16, 0=all).
     uint8_t quickPlayDifficulties = 0;

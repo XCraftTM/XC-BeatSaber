@@ -264,6 +264,11 @@ std::string executeCommand(const std::string& line) noexcept {
     if (cmd == "spectate_prev") {
         return MultiplayerBridge::instance().harnessCycleSpectate(-1);
     }
+    if (cmd == "spectate_view") {
+        std::string mode;
+        iss >> mode;
+        return MultiplayerBridge::instance().harnessSetSpectateView(mode);
+    }
     if (cmd == "set_rules") {
         std::string csv;
         std::getline(iss, csv);

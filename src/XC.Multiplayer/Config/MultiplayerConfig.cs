@@ -1,8 +1,24 @@
 #nullable enable
+using Newtonsoft.Json;
+using Newtonsoft.Json.Converters;
 using XC.Core.Config;
 
 namespace XC.Multiplayer.Config
 {
+    /// <summary>Viewing perspective relative to the watched player while spectating.</summary>
+    [JsonConverter(typeof(StringEnumConverter))]
+    internal enum SpectateViewMode
+    {
+        /// <summary>Watched player stands front-left; viewer looks from the right.</summary>
+        FromRight = 0,
+
+        /// <summary>Watched player stands front-right; viewer looks from the left.</summary>
+        FromLeft = 1,
+
+        /// <summary>Watched player stands straight ahead; viewer looks from behind.</summary>
+        Behind = 2,
+    }
+
     /// <summary>Settings of XC Multiplayer, stored in UserData/XC/XC.Multiplayer.json.</summary>
     internal sealed class MultiplayerConfig
     {
@@ -33,7 +49,7 @@ namespace XC.Multiplayer.Config
         /// <summary>How often the own head/hand pose is sent (avatars, Phase 5).</summary>
         public int PoseSendRateHz { get; set; } = 30;
 
-        /// <summary>Show other players as simple avatars (head, sabers, name).</summary>
+        /// <summary>Show other players as avatars (head, sabers, name).</summary>
         public bool ShowAvatars { get; set; } = true;
 
         /// <summary>Lanes of the others pulse in note colours on hits (off: only the red miss flash stays off too).</summary>
@@ -41,6 +57,9 @@ namespace XC.Multiplayer.Config
 
         /// <summary>The main menu's "Online" button opens XC Multiplayer (instead of vanilla multiplayer).</summary>
         public bool ReplaceOnlineButton { get; set; } = true;
+
+        /// <summary>Viewing angle on the watched player while spectating (FromRight, FromLeft, Behind).</summary>
+        public SpectateViewMode SpectateView { get; set; } = SpectateViewMode.FromRight;
 
         /// <summary>Last Quick Play difficulty filter (bit mask Easy = 1 … Expert+ = 16, 0 = all).</summary>
         public byte QuickPlayDifficulties { get; set; }

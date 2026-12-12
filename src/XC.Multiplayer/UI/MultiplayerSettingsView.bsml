@@ -13,6 +13,8 @@
                     hover-hint='Lanes of the other players light up in note colours on their hits and red on misses' />
     <slider-setting text='Lobby music' value='music-volume' min='0' max='100' increment='10' integer-only='true' formatter='format-percent' apply-on-change='true' bind-value='true'
                     hover-hint='Volume of the running song while you wait in the lobby (0 = off)' />
+    <list-setting text='Spectate view' value='spectate-view' options='spectate-view-options' apply-on-change='true' bind-value='true'
+                  hover-hint='Viewing perspective on the watched player while spectating (From Right, From Left, Behind)' />
     <list-setting text='Protocol' value='server-protocol' options='protocol-options' apply-on-change='true' bind-value='true'
                   hover-hint='HTTP or HTTPS for the XC server connection' />
     <string-setting text='Server host' value='server-host' apply-on-change='true' bind-value='true'

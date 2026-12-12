@@ -4,6 +4,7 @@ using System.Linq;
 using BeatSaberMarkupLanguage.Attributes;
 using BeatSaberMarkupLanguage.ViewControllers;
 using XC.Core.Config;
+using XC.Multiplayer.Config;
 using XC.Multiplayer.Session;
 using Zenject;
 
@@ -17,6 +18,7 @@ namespace XC.Multiplayer.UI
     internal sealed class MultiplayerSettingsViewController : BSMLAutomaticViewController
     {
         private const float PercentPerUnit = 100f;
+        private static readonly string[] SpectateViewLabels = { "From Right", "From Left", "Behind" };
 
         private MultiplayerSession _session = null!;
 
@@ -49,6 +51,25 @@ namespace XC.Multiplayer.UI
         {
             get => (int)(_session.Config.LobbyMusicVolume * PercentPerUnit + 0.5f);
             set => Change(() => _session.Config.LobbyMusicVolume = value / PercentPerUnit);
+        }
+
+        [UIValue("spectate-view-options")]
+        public List<object> SpectateViewOptions => SpectateViewLabels.Cast<object>().ToList();
+
+        [UIValue("spectate-view")]
+        public string SpectateView
+        {
+            get => _session.Config.SpectateView switch
+            {
+                SpectateViewMode.FromLeft => SpectateViewLabels[1],
+                SpectateViewMode.Behind => SpectateViewLabels[2],
+                _ => SpectateViewLabels[0],
+            };
+            set => Change(() => _session.Config.SpectateView = value == SpectateViewLabels[1]
+                ? SpectateViewMode.FromLeft
+                : value == SpectateViewLabels[2]
+                    ? SpectateViewMode.Behind
+                    : SpectateViewMode.FromRight);
         }
 
         [UIValue("protocol-options")]
@@ -110,6 +131,7 @@ namespace XC.Multiplayer.UI
             NotifyPropertyChanged(nameof(ShowAvatars));
             NotifyPropertyChanged(nameof(ShowNotes));
             NotifyPropertyChanged(nameof(MusicVolume));
+            NotifyPropertyChanged(nameof(SpectateView));
             NotifyPropertyChanged(nameof(ServerProtocol));
             NotifyPropertyChanged(nameof(ServerHost));
             NotifyPropertyChanged(nameof(ServerPort));

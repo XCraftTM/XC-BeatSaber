@@ -1295,6 +1295,7 @@ void XCQuestUI::XcMainFlowCoordinator::DidActivate(bool firstActivation,
                                                    bool /*screenSystemEnabling*/) {
     try {
         using namespace xc::quest::ui;
+        xc::quest::MultiplayerBridge::instance().notifyMenuReady();
         gFlow = this;
         gFlowActive = true;
         UiLog.info("XcMainFlowCoordinator::DidActivate(first={}, added={}) prevProvidedL={} prevProvidedR={}",
@@ -1842,6 +1843,26 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
                         };
                     }
                     fixSettingRow(musicSlider, content, kRowH, kRowW);
+
+                    static std::array<std::string_view, 3> kSpecViewOpts{"From Right", "From Left", "Behind"};
+                    const std::string_view curSpecView =
+                        mpCfg.spectateView == xc::multiplayer::SpectateViewMode::FromLeft
+                            ? kSpecViewOpts[1]
+                            : mpCfg.spectateView == xc::multiplayer::SpectateViewMode::Behind
+                                ? kSpecViewOpts[2]
+                                : kSpecViewOpts[0];
+                    fixSettingRow(BSML::Lite::CreateDropdown(content, "Spectate view", curSpecView, kSpecViewOpts, [](StringW val) {
+                        std::string s = static_cast<std::string>(val);
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        if (s == "From Left") {
+                            c.spectateView = xc::multiplayer::SpectateViewMode::FromLeft;
+                        } else if (s == "Behind") {
+                            c.spectateView = xc::multiplayer::SpectateViewMode::Behind;
+                        } else {
+                            c.spectateView = xc::multiplayer::SpectateViewMode::FromRight;
+                        }
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                    }), content, kRowH, kRowW);
 
                     static std::array<std::string_view, 2> kProtoOpts{"https", "http"};
                     fixSettingRow(BSML::Lite::CreateDropdown(content, "Protocol", parts.protocol, kProtoOpts, [](StringW val) {

@@ -21,7 +21,7 @@ namespace XC.Multiplayer.Game.V1_40_8
     {
         private const float HideIntervalSec = 0.5f;
         private const float HideWindowSec = 5f;
-        private static readonly Vector2 PanelSize = new Vector2(90f, 12f);
+        private static readonly Vector2 PanelSize = new Vector2(114f, 12f);
         private static readonly Vector3 PanelPosition = new Vector3(0f, 0.9f, 1.6f);
         private static readonly Quaternion PanelRotation = Quaternion.Euler(35f, 0f, 0f);
 

@@ -23,6 +23,15 @@
 #include <unordered_set>
 #include <vector>
 
+#include "BeatSaber/AvatarCore/Avatar.hpp"
+#include "BeatSaber/AvatarCore/AvatarDisplayContext.hpp"
+#include "BeatSaber/AvatarCore/AvatarPoseData.hpp"
+#include "BeatSaber/AvatarCore/AvatarSystemCollection.hpp"
+#include "BeatSaber/AvatarCore/AvatarSystemIdentifier.hpp"
+#include "BeatSaber/AvatarCore/IAvatarSystem.hpp"
+#include "BeatSaber/AvatarCore/IAvatarSystemMetadata.hpp"
+#include "BeatSaber/AvatarCore/StaticAvatarVisualDataProvider.hpp"
+#include "BeatSaber/BeatAvatarSDK/BeatAvatarPoseController.hpp"
 #include "GlobalNamespace/AudioTimeSyncController.hpp"
 #include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
 #include "GlobalNamespace/BeatmapDifficulty.hpp"
@@ -42,6 +51,8 @@
 #include "GlobalNamespace/MainFlowCoordinator.hpp"
 #include "GlobalNamespace/MainMenuViewController.hpp"
 #include "GlobalNamespace/MenuTransitionsHelper.hpp"
+#include "GlobalNamespace/MultiplayerAvatarData.hpp"
+#include "GlobalNamespace/MultiplayerAvatarsData.hpp"
 #include "GlobalNamespace/MultiplayerIntroCountdown.hpp"
 #include "GlobalNamespace/MultiplayerOffsetPositionByLocalPlayerPosition.hpp"
 #include "GlobalNamespace/NoteController.hpp"
@@ -69,6 +80,9 @@
 #include "HMUI/ImageView.hpp"
 #include "System/Action_1.hpp"
 #include "System/Action_2.hpp"
+#include "System/Collections/Generic/IReadOnlyCollection_1.hpp"
+#include "System/Collections/Generic/IReadOnlyList_1.hpp"
+#include "System/Collections/Generic/List_1.hpp"
 #include "System/Nullable_1.hpp"
 #include "System/Threading/Tasks/Task_1.hpp"
 #include "TMPro/FontStyles.hpp"
@@ -87,8 +101,10 @@
 #include "UnityEngine/Material.hpp"
 #include "UnityEngine/MeshRenderer.hpp"
 #include "UnityEngine/Object.hpp"
+#include "UnityEngine/Pose.hpp"
 #include "UnityEngine/PrimitiveType.hpp"
 #include "UnityEngine/Quaternion.hpp"
+#include "UnityEngine/Random.hpp"
 #include "UnityEngine/Rect.hpp"
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/ResourceManagement/AsyncOperations/AsyncOperationHandle_1.hpp"
@@ -227,6 +243,7 @@ void clearRateLimitNoticeIfPresent() noexcept {
 // Synchronized gameplay & spectating state (main-thread only!).
 bool gHooksInstalled = false;
 bool gInGameplay = false;
+bool gGameplaySceneLoaded = false;
 bool gIsSpectating = false;
 int32_t gSpectateTargetId = 0;
 std::vector<int32_t> gSpectateParticipants;
@@ -275,6 +292,20 @@ SafePtrUnity<HMUI::CurvedTextMeshPro> gLiveHudText;
 // Spectator controls FloatingScreen (exact 1:1 PC SpectatorView.cs + SpectatorControlsView.bsml)
 SafePtrUnity<UnityEngine::GameObject> gSpectateHudRoot;
 SafePtrUnity<TMPro::TextMeshProUGUI> gSpectateTargetText;
+SafePtrUnity<TMPro::TextMeshProUGUI> gSpectateViewBtnText;
+
+// Real Beat Saber Multiplayer Avatar System (1:1 port of PC VanillaAvatars.cs)
+SafePtr<BeatSaber::AvatarCore::AvatarSystemCollection> gAvatarSystemCollection;
+SafePtrUnity<GlobalNamespace::PlayerDataModel> gPlayerDataModel;
+SafePtr<System::Threading::Tasks::Task_1<bool>> gAnyAvatarCreatedTask;
+SafePtr<System::Threading::Tasks::Task_1<GlobalNamespace::MultiplayerAvatarsData>> gLocalAvatarLookTask;
+SafePtr<System::Threading::Tasks::Task_1<GlobalNamespace::MultiplayerAvatarData>> gLocalFallbackLookTask;
+bool gAnyAvatarCreatedDone = false;
+bool gLocalAvatarLookRequested = false;
+bool gLocalAvatarLookSent = false;
+bool gMainMenuReached = false;
+int64_t gNextAvatarSystemLookupMs = 0;
+bool gRandomAvatarInFlight = false;
 
 // Synchronized Lobby Music state (exact 1:1 PC LobbyMusicController.cs + LobbyMusic.cs)
 SafePtrUnity<GlobalNamespace::SongPreviewPlayer> gSongPreviewPlayer;
@@ -337,6 +368,20 @@ struct RemoteAvatarObjects {
     SafePtrUnity<UnityEngine::Transform> head;
     SafePtrUnity<UnityEngine::Transform> leftHand;
     SafePtrUnity<UnityEngine::Transform> rightHand;
+    SafePtrUnity<UnityEngine::GameObject> fallbackHeadMesh;
+    SafePtrUnity<UnityEngine::GameObject> fallbackLeftHandMesh;
+    SafePtrUnity<UnityEngine::GameObject> fallbackRightHandMesh;
+    SafePtrUnity<BeatSaber::AvatarCore::Avatar> gameAvatar;
+    SafePtrUnity<BeatSaber::BeatAvatarSDK::BeatAvatarPoseController> gameAvatarPose;
+    SafePtr<System::Threading::Tasks::Task_1<GlobalNamespace::MultiplayerAvatarData>> randomLookTask;
+    SafePtr<System::Threading::Tasks::Task_1<UnityW<BeatSaber::AvatarCore::Avatar>>> instantiateTask;
+    xc::protocol::AvatarLook pendingInstantiateLook;
+    bool holdsRandomSlot = false;
+    bool gameAvatarRequested = false;
+    bool gameAvatarAttached = false;
+    int64_t createdMonoMs = 0;
+    uint64_t appliedLookHash = 0;
+    std::string playerName;
     SafePtrUnity<TMPro::TextMeshPro> nameTag;
     SafePtrUnity<UnityEngine::Material> laneMat;
     SafePtrUnity<UnityEngine::GameObject> hitFlashObj;
@@ -498,22 +543,181 @@ std::pair<UnityEngine::Vector3, UnityEngine::Quaternion> computeLevelAnchor(
     return {pos, turn};
 }
 
+const char* spectateViewName(xc::multiplayer::SpectateViewMode mode) noexcept {
+    switch (mode) {
+        case xc::multiplayer::SpectateViewMode::FromLeft: return "FromLeft";
+        case xc::multiplayer::SpectateViewMode::Behind: return "Behind";
+        default: return "FromRight";
+    }
+}
+
+const char* spectateViewButtonLabel(xc::multiplayer::SpectateViewMode mode) noexcept {
+    switch (mode) {
+        case xc::multiplayer::SpectateViewMode::FromLeft: return "View: Left";
+        case xc::multiplayer::SpectateViewMode::Behind: return "View: Behind";
+        default: return "View: Right";
+    }
+}
+
+UnityEngine::Vector3 spectateViewAnchor(xc::multiplayer::SpectateViewMode mode) noexcept {
+    switch (mode) {
+        case xc::multiplayer::SpectateViewMode::FromLeft: return UnityEngine::Vector3(0.75f, 0.0f, 1.15f);
+        case xc::multiplayer::SpectateViewMode::Behind: return UnityEngine::Vector3(0.0f, 0.0f, 1.35f);
+        default: return UnityEngine::Vector3(-0.75f, 0.0f, 1.15f);
+    }
+}
+
+int32_t stableAvatarSeed(const std::string& name) noexcept {
+    uint32_t hash = 2166136261u;
+    for (unsigned char c : name) {
+        hash = (hash ^ static_cast<uint32_t>(c)) * 16777619u;
+    }
+    return static_cast<int32_t>(hash);
+}
+
+uint64_t hashAvatarLook(const xc::protocol::AvatarLook& look) noexcept {
+    uint64_t h = 14695981039346656037ull;
+    for (const auto& e : look.entries) {
+        h = (h ^ static_cast<uint64_t>(e.typeHash)) * 1099511628211ull;
+        for (uint8_t b : e.data) {
+            h = (h ^ static_cast<uint64_t>(b)) * 1099511628211ull;
+        }
+    }
+    return h;
+}
+
+bool isBeatAvatarSystem(BeatSaber::AvatarCore::IAvatarSystem* sys) noexcept {
+    if (!sys) return false;
+    try {
+        if (sys->get_isFallbackSystem()) return true;
+        auto* meta = sys->i___BeatSaber__AvatarCore__IAvatarSystemMetadata();
+        if (meta) {
+            auto id = meta->get_typeIdentifier();
+            if (id.value) {
+                std::string s = static_cast<std::string>(id.value);
+                for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                if (s.find("beat") != std::string::npos) return true;
+            }
+        }
+    } catch (...) {
+    }
+    return false;
+}
+
+BeatSaber::AvatarCore::IAvatarSystem* findBeatAvatarSystem(
+    BeatSaber::AvatarCore::AvatarSystemCollection* col) noexcept {
+    if (!col) return nullptr;
+    try {
+        if (col->_fallbackAvatarSystem && isBeatAvatarSystem(col->_fallbackAvatarSystem)) {
+            return col->_fallbackAvatarSystem;
+        }
+        if (auto* list = col->_availableAvatarSystemList) {
+            auto* coll = list->i___System__Collections__Generic__IReadOnlyCollection_1_T_();
+            int count = coll ? coll->get_Count() : 0;
+            for (int i = 0; i < count; ++i) {
+                auto* sys = list->get_Item(i);
+                if (sys && isBeatAvatarSystem(sys)) {
+                    return sys;
+                }
+            }
+            if (count > 0) return list->get_Item(0);
+        }
+        if (col->_fallbackAvatarSystem) {
+            return col->_fallbackAvatarSystem;
+        }
+    } catch (...) {
+    }
+    return nullptr;
+}
+
+BeatSaber::AvatarCore::IAvatarSystem* pickAvatarSystemForLook(
+    BeatSaber::AvatarCore::AvatarSystemCollection* col,
+    const xc::protocol::AvatarLook& look) noexcept {
+    if (!col || look.entries.empty()) return nullptr;
+    try {
+        // First pass: prefer BeatAvatar (works 100% offline on modded Quest and matches PC crossplay).
+        for (const auto& e : look.entries) {
+            if (e.data.empty()) continue;
+            if (auto* sys = col->GetAvatarSystem(e.typeHash)) {
+                if (isBeatAvatarSystem(sys)) {
+                    return sys;
+                }
+            }
+        }
+        // Second pass: any installed avatar system matching an entry.
+        for (const auto& e : look.entries) {
+            if (e.data.empty()) continue;
+            if (auto* sys = col->GetAvatarSystem(e.typeHash)) {
+                return sys;
+            }
+        }
+    } catch (...) {
+    }
+    return nullptr;
+}
+
+void appendAvatarEntry(const GlobalNamespace::MultiplayerAvatarData& entry, xc::protocol::AvatarLook& outLook) noexcept {
+    if (outLook.entries.size() >= xc::protocol::AvatarLook::kMaxEntries) return;
+    if (!entry.data) return;
+    const auto sz = static_cast<std::size_t>(entry.data.size());
+    if (sz == 0 || sz > xc::protocol::AvatarLook::kMaxEntryBytes) return;
+    xc::protocol::AvatarLookEntry e;
+    e.typeHash = entry.avatarTypeIdentifierHash;
+    e.data.resize(sz);
+    std::memcpy(e.data.data(), entry.data.begin(), sz);
+    outLook.entries.push_back(std::move(e));
+}
+
+GlobalNamespace::MultiplayerAvatarsData buildMultiplayerAvatarsData(const xc::protocol::AvatarLook& look) {
+    auto* entriesList = System::Collections::Generic::List_1<GlobalNamespace::MultiplayerAvatarData>::New_ctor();
+    auto* hashesList = System::Collections::Generic::List_1<uint32_t>::New_ctor();
+    for (const auto& e : look.entries) {
+        if (e.data.empty() || e.data.size() > xc::protocol::AvatarLook::kMaxEntryBytes) continue;
+        ArrayW<uint8_t> arr(static_cast<il2cpp_array_size_t>(e.data.size()));
+        std::memcpy(arr.begin(), e.data.data(), e.data.size());
+        GlobalNamespace::MultiplayerAvatarData entry(e.typeHash, arr);
+        entriesList->Add(entry);
+        hashesList->Add(e.typeHash);
+    }
+    GlobalNamespace::MultiplayerAvatarsData data{};
+    data._ctor(entriesList, hashesList->i___System__Collections__Generic__IEnumerable_1_T_());
+    return data;
+}
+
+void clearSingleAvatarObjects(RemoteAvatarObjects& av) noexcept {
+    try {
+        if (av.root.isAlive()) {
+            UnityEngine::Object::Destroy(av.root.ptr());
+        }
+    } catch (...) {
+    }
+    if (av.holdsRandomSlot) {
+        av.holdsRandomSlot = false;
+        gRandomAvatarInFlight = false;
+    }
+    av.root = nullptr;
+    av.head = nullptr;
+    av.leftHand = nullptr;
+    av.rightHand = nullptr;
+    av.fallbackHeadMesh = nullptr;
+    av.fallbackLeftHandMesh = nullptr;
+    av.fallbackRightHandMesh = nullptr;
+    av.gameAvatar = nullptr;
+    av.gameAvatarPose = nullptr;
+    av.randomLookTask = nullptr;
+    av.instantiateTask = nullptr;
+    av.pendingInstantiateLook.entries.clear();
+    av.gameAvatarRequested = false;
+    av.gameAvatarAttached = false;
+    av.nameTag = nullptr;
+    av.laneMat = nullptr;
+    av.hitFlashObj = nullptr;
+    av.hitFlashMat = nullptr;
+}
+
 void destroyAvatarMap(std::unordered_map<int32_t, RemoteAvatarObjects>& map) noexcept {
     for (auto& [_, av] : map) {
-        try {
-            if (av.root.isAlive()) {
-                UnityEngine::Object::Destroy(av.root.ptr());
-            }
-        } catch (...) {
-        }
-        av.root = nullptr;
-        av.head = nullptr;
-        av.leftHand = nullptr;
-        av.rightHand = nullptr;
-        av.nameTag = nullptr;
-        av.laneMat = nullptr;
-        av.hitFlashObj = nullptr;
-        av.hitFlashMat = nullptr;
+        clearSingleAvatarObjects(av);
     }
     map.clear();
 }
@@ -963,6 +1167,16 @@ MAKE_HOOK_MATCH(MainFlowCoordinator_HandleMainMenuViewControllerDidFinish,
                 GlobalNamespace::MainFlowCoordinator* self,
                 GlobalNamespace::MainMenuViewController* viewController,
                 GlobalNamespace::MainMenuViewController_MenuButton subMenuType) {
+    gMainMenuReached = true;
+    try {
+        if (self && (!gAvatarSystemCollection.isHandleValid() || !gAvatarSystemCollection.ptr())) {
+            if (auto* col = self->_avatarSystemCollection) {
+                gAvatarSystemCollection = col;
+                gPlayerDataModel = xc::quest::ui::safePtr(self->_playerDataModel);
+            }
+        }
+    } catch (...) {
+    }
     if (subMenuType == GlobalNamespace::MainMenuViewController_MenuButton::Multiplayer &&
         gMpEnabled && gMpSession && gMpSession->config().replaceOnlineButton) {
         try {
@@ -1386,6 +1600,27 @@ void MultiplayerBridge::cycleSpectateTarget(int delta) noexcept {
     refreshSpectatorControls();
 }
 
+void MultiplayerBridge::setSpectateView(xc::multiplayer::SpectateViewMode mode) noexcept {
+    if (!gMpSession) return;
+    auto cfg = gMpSession->config();
+    cfg.spectateView = mode;
+    saveConfig(cfg);
+    MLog.info("Spectate view changed to {}", spectateViewName(mode));
+    refreshSpectatorControls();
+}
+
+void MultiplayerBridge::cycleSpectateView() noexcept {
+    if (!gMpSession) return;
+    auto cur = gMpSession->config().spectateView;
+    xc::multiplayer::SpectateViewMode next = xc::multiplayer::SpectateViewMode::FromRight;
+    if (cur == xc::multiplayer::SpectateViewMode::FromRight) {
+        next = xc::multiplayer::SpectateViewMode::FromLeft;
+    } else if (cur == xc::multiplayer::SpectateViewMode::FromLeft) {
+        next = xc::multiplayer::SpectateViewMode::Behind;
+    }
+    setSpectateView(next);
+}
+
 bool MultiplayerBridge::isSpectating() const noexcept {
     return gInGameplay && gIsSpectating;
 }
@@ -1704,6 +1939,23 @@ std::string MultiplayerBridge::harnessCycleSpectate(int delta) noexcept {
     return "OK spectate target=" + spectateTargetName();
 }
 
+std::string MultiplayerBridge::harnessSetSpectateView(const std::string& mode) noexcept {
+    if (!gMpSession) return "No session";
+    std::string lower;
+    lower.reserve(mode.size());
+    for (char ch : mode) lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+    if (lower.empty() || lower == "cycle" || lower == "next") {
+        cycleSpectateView();
+    } else if (lower == "left" || lower == "fromleft") {
+        setSpectateView(xc::multiplayer::SpectateViewMode::FromLeft);
+    } else if (lower == "behind" || lower == "back") {
+        setSpectateView(xc::multiplayer::SpectateViewMode::Behind);
+    } else {
+        setSpectateView(xc::multiplayer::SpectateViewMode::FromRight);
+    }
+    return std::string("OK spectateView=") + spectateViewName(gMpSession->config().spectateView);
+}
+
 std::string MultiplayerBridge::harnessSetRules(const std::string& csv) noexcept {
     if (!gMpSession) return "No session";
     std::vector<std::string> ids;
@@ -1721,6 +1973,13 @@ std::string MultiplayerBridge::harnessSetRules(const std::string& csv) noexcept 
 
 std::string MultiplayerBridge::harnessStateSummary() const noexcept {
     auto snap = roomSnapshot();
+    const auto& activeMap = gInGameplay ? gRemoteAvatars : gLobbyAvatars;
+    int gameAvatarCount = 0;
+    for (const auto& [_, av] : activeMap) {
+        if (av.gameAvatarAttached && av.gameAvatar.isAlive()) {
+            ++gameAvatarCount;
+        }
+    }
     std::ostringstream ss;
     ss << "inRoom=" << (snap.inRoom ? "true" : "false")
        << " code=" << snap.roomCode
@@ -1729,7 +1988,11 @@ std::string MultiplayerBridge::harnessStateSummary() const noexcept {
        << " inGameplay=" << (gInGameplay ? "true" : "false")
        << " spectating=" << (gIsSpectating ? "true" : "false")
        << " spectateTarget=" << (gIsSpectating ? spectateTargetName() : "")
+       << " spectateView=" << (gMpSession ? spectateViewName(gMpSession->config().spectateView) : "FromRight")
        << " lobbyMusic=" << (gLobbyMusicActive ? "true" : "false")
+       << " avatarSys=" << ((gAvatarSystemCollection.isHandleValid() && gAvatarSystemCollection.ptr()) ? "true" : "false")
+       << " localAvatar=" << (gLocalAvatarLookSent ? "true" : "false")
+       << " gameAvatars=" << gameAvatarCount << "/" << activeMap.size()
        << " mods=" << (gMpSession ? gMpSession->identity().installedModIds.size() : 0)
        << " blockedMods=" << snap.forbiddenModIds.size()
        << " waiting=" << (gWaitingForStart ? "true" : "false")
@@ -1741,7 +2004,7 @@ std::string MultiplayerBridge::harnessStateSummary() const noexcept {
        << " liveHud=" << (gLiveHudRoot.isAlive() ? "true" : "false")
        << " audioState=" << (gAudioSync.isAlive() ? std::to_string(static_cast<int>(gAudioSync->state)) : "null")
        << " songTime=" << (gAudioSync.isAlive() ? gAudioSync->songTime : -1.0f)
-       << " sabersOff=" << (gSabersDisabledByPause ? "true" : "false")
+       << " sabersOff=" << ((gSabersDisabledByPause || gIsSpectating) ? "true" : "false")
        << " notice=" << gUiNotice;
     return ss.str();
 }
@@ -1800,6 +2063,8 @@ void MultiplayerBridge::tickMainThread() noexcept {
             }
         }
 
+        tickAvatarSystem();
+
         if (gInGameplay) {
             tickGameplay();
         } else {
@@ -1820,6 +2085,17 @@ void MultiplayerBridge::onGameDidRestart() noexcept {
         cleanupGameplayObjects();
         gSongPreviewPlayer = nullptr;
         gLobbyMusicTask = nullptr;
+        gAvatarSystemCollection = nullptr;
+        gPlayerDataModel = nullptr;
+        gAnyAvatarCreatedTask = nullptr;
+        gLocalAvatarLookTask = nullptr;
+        gLocalFallbackLookTask = nullptr;
+        gAnyAvatarCreatedDone = false;
+        gLocalAvatarLookRequested = false;
+        gLocalAvatarLookSent = false;
+        gMainMenuReached = false;
+        gNextAvatarSystemLookupMs = 0;
+        gRandomAvatarInFlight = false;
         gMenuLeftCtrl = nullptr;
         gMenuRightCtrl = nullptr;
         gLatestPoses.clear();
@@ -2015,6 +2291,125 @@ void MultiplayerBridge::tickLobbyMusic() noexcept {
         }
     } catch (const std::exception& e) {
         MLog.warn("tickLobbyMusic exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void MultiplayerBridge::notifyMenuReady() noexcept {
+    gMainMenuReached = true;
+}
+
+void MultiplayerBridge::tickAvatarSystem() noexcept {
+    try {
+        const int64_t nowMs = xc::multiplayer::MultiplayerSession::nowMonoMs();
+
+        // Capture Beat Saber's AvatarSystemCollection & PlayerDataModel ONLY after the menu scene is live!
+        // Calling BSML::Helpers::GetMainFlowCoordinator() during Beat Saber's initial boot/splash crashes Quest-BSML.
+        const bool canLookupMainFlow =
+            !gInGameplay && (gMainMenuReached || (gMpSession && gMpSession->snapshot().inRoom));
+        if ((!gAvatarSystemCollection.isHandleValid() || !gAvatarSystemCollection.ptr()) &&
+            canLookupMainFlow && nowMs >= gNextAvatarSystemLookupMs) {
+            gNextAvatarSystemLookupMs = nowMs + 1000;
+            if (auto* mainFlow = UnityEngine::Object::FindObjectOfType<GlobalNamespace::MainFlowCoordinator*>()) {
+                if (auto* col = mainFlow->_avatarSystemCollection) {
+                    gAvatarSystemCollection = col;
+                    gPlayerDataModel = xc::quest::ui::safePtr(mainFlow->_playerDataModel);
+                    std::ostringstream ids;
+                    if (auto* list = col->_availableAvatarSystemList) {
+                        auto* coll = list->i___System__Collections__Generic__IReadOnlyCollection_1_T_();
+                        int count = coll ? coll->get_Count() : 0;
+                        for (int i = 0; i < count; ++i) {
+                            if (auto* sys = list->get_Item(i)) {
+                                if (auto* meta = sys->i___BeatSaber__AvatarCore__IAvatarSystemMetadata()) {
+                                    auto tid = meta->get_typeIdentifier();
+                                    if (i > 0) ids << ", ";
+                                    ids << (tid.value ? static_cast<std::string>(tid.value) : "?");
+                                    if (sys->get_isFallbackSystem()) ids << "(fallback)";
+                                }
+                            }
+                        }
+                    }
+                    MLog.info("Game avatar system captured (systems=[{}])", ids.str());
+                }
+            }
+        }
+
+        if (!gAvatarSystemCollection.isHandleValid() || !gAvatarSystemCollection.ptr()) {
+            return;
+        }
+        auto* col = gAvatarSystemCollection.ptr();
+
+        // Step 1: wait for Beat Saber's startup avatar creation task (same as PC VanillaAvatars.cs).
+        if (!gAnyAvatarCreatedDone) {
+            if (!gAnyAvatarCreatedTask.isHandleValid() || !gAnyAvatarCreatedTask.ptr()) {
+                gAnyAvatarCreatedTask = col->get_anyAvatarCreated();
+            }
+            if (gAnyAvatarCreatedTask.isHandleValid() && gAnyAvatarCreatedTask.ptr()) {
+                if (gAnyAvatarCreatedTask.ptr()->get_IsCompleted()) {
+                    gAnyAvatarCreatedTask = nullptr;
+                    gAnyAvatarCreatedDone = true;
+                } else {
+                    return;
+                }
+            }
+        }
+
+        // Step 2: fetch local Beat Saber avatar look once and upload via SetAvatarLook for crossplay peers.
+        if (!gLocalAvatarLookRequested) {
+            gLocalAvatarLookRequested = true;
+            StringW selectedId = nullptr;
+            if (gPlayerDataModel.isAlive() && gPlayerDataModel->playerData) {
+                selectedId = gPlayerDataModel->playerData->selectedAvatarSystemTypeId;
+            }
+            if (selectedId && selectedId->get_Length() > 0) {
+                gLocalAvatarLookTask = col->GetMultiplayerAvatarsData(selectedId);
+            } else if (auto* beatSys = findBeatAvatarSystem(col)) {
+                gLocalFallbackLookTask = beatSys->GetMultiplayerAvatarsData();
+            }
+        }
+
+        if (gLocalAvatarLookTask.isHandleValid() && gLocalAvatarLookTask.ptr()) {
+            auto* t = gLocalAvatarLookTask.ptr();
+            if (t->get_IsCompleted()) {
+                gLocalAvatarLookTask = nullptr;
+                xc::protocol::AvatarLook look;
+                if (t->get_IsCompletedSuccessfully()) {
+                    auto data = t->get_Result();
+                    if (data.multiplayerAvatarsData) {
+                        int count = data.multiplayerAvatarsData->get_Count();
+                        for (int i = 0; i < count; ++i) {
+                            appendAvatarEntry(data.multiplayerAvatarsData->get_Item(i), look);
+                        }
+                    }
+                }
+                if (!look.entries.empty() && gMpSession) {
+                    gMpSession->setAvatarLook(look);
+                    gLocalAvatarLookSent = true;
+                    MLog.info("Local Beat Saber avatar look sent ({} entry/entries)", look.entries.size());
+                } else if (auto* beatSys = findBeatAvatarSystem(col)) {
+                    // Fallback directly to BeatAvatarSystem if selectedAvatarSystemTypeId returned empty.
+                    gLocalFallbackLookTask = beatSys->GetMultiplayerAvatarsData();
+                }
+            }
+        }
+
+        if (gLocalFallbackLookTask.isHandleValid() && gLocalFallbackLookTask.ptr()) {
+            auto* t = gLocalFallbackLookTask.ptr();
+            if (t->get_IsCompleted()) {
+                gLocalFallbackLookTask = nullptr;
+                xc::protocol::AvatarLook look;
+                if (t->get_IsCompletedSuccessfully()) {
+                    appendAvatarEntry(t->get_Result(), look);
+                }
+                if (!look.entries.empty() && gMpSession) {
+                    gMpSession->setAvatarLook(look);
+                    gLocalAvatarLookSent = true;
+                    MLog.info("Local BeatAvatar fallback look sent ({} entry)", look.entries.size());
+                }
+            }
+        }
+    } catch (const std::exception& e) {
+        MLog.warn("tickAvatarSystem exception: {}", e.what());
     } catch (...) {
     }
 }
@@ -2665,7 +3060,7 @@ void MultiplayerBridge::createSpectatorControls() noexcept {
         if (gSpectateHudRoot.isAlive()) return;
         // Exact 1:1 PC SpectatorView.cs placement: low center panel angled toward viewer.
         auto* screen = BSML::FloatingScreen::CreateFloatingScreen(
-            UnityEngine::Vector2(90.0f, 12.0f),
+            UnityEngine::Vector2(114.0f, 12.0f),
             false,
             UnityEngine::Vector3(0.0f, 0.9f, 1.6f),
             UnityEngine::Quaternion::Euler(35.0f, 0.0f, 0.0f),
@@ -2677,17 +3072,24 @@ void MultiplayerBridge::createSpectatorControls() noexcept {
         static constexpr std::string_view kSpecControlsBsml = R"xml(
 <horizontal bg='round-rect-panel' background-color='#000000' background-alpha='0.73'
             pad-left='3' pad-right='3' pad-top='2' pad-bottom='2'
-            spacing='2' child-expand-width='false' child-align='MiddleCenter' pref-width='90' pref-height='12'>
-  <button tags='spec-prev' text='Previous' pref-width='22' pref-height='7.5' font-size='3.4' />
-  <text tags='spec-target' text='' font-size='3.8' align='Center' pref-width='42' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
-  <button tags='spec-next' text='Next' pref-width='22' pref-height='7.5' font-size='3.4' />
+            spacing='2' child-expand-width='false' child-align='MiddleCenter' pref-width='114' pref-height='12'>
+  <button tags='spec-prev' text='Previous' pref-width='20' pref-height='7.5' font-size='3.3' />
+  <text tags='spec-target' text='' font-size='3.6' align='Center' pref-width='42' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
+  <button tags='spec-view' text='View: Right' pref-width='24' pref-height='7.5' font-size='3.2' />
+  <button tags='spec-next' text='Next' pref-width='20' pref-height='7.5' font-size='3.3' />
 </horizontal>
 )xml";
 
         auto parser = xc::quest::ui::parseBsml(kSpecControlsBsml, screen->get_transform(), nullptr, 0.73f);
         gSpectateTargetText = xc::quest::ui::findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "spec-target");
+        if (auto* viewBtn = xc::quest::ui::findTagged(parser, "spec-view")) {
+            gSpectateViewBtnText = viewBtn->GetComponentInChildren<TMPro::TextMeshProUGUI*>();
+        }
         xc::quest::ui::bindButton(parser, "spec-prev", []() {
             MultiplayerBridge::instance().cycleSpectateTarget(-1);
+        });
+        xc::quest::ui::bindButton(parser, "spec-view", []() {
+            MultiplayerBridge::instance().cycleSpectateView();
         });
         xc::quest::ui::bindButton(parser, "spec-next", []() {
             MultiplayerBridge::instance().cycleSpectateTarget(1);
@@ -2703,9 +3105,13 @@ void MultiplayerBridge::createSpectatorControls() noexcept {
 
 void MultiplayerBridge::refreshSpectatorControls() noexcept {
     try {
-        if (!gSpectateTargetText.isAlive()) return;
-        std::string target = escapeRichText(spectateTargetName());
-        gSpectateTargetText->set_text("Spectating <color=#00E5FF>" + target + "</color>");
+        if (gSpectateTargetText.isAlive()) {
+            std::string target = escapeRichText(spectateTargetName());
+            gSpectateTargetText->set_text("Spectating <color=#00E5FF>" + target + "</color>");
+        }
+        if (gSpectateViewBtnText.isAlive() && gMpSession) {
+            gSpectateViewBtnText->set_text(spectateViewButtonLabel(gMpSession->config().spectateView));
+        }
     } catch (...) {
     }
 }
@@ -3166,8 +3572,10 @@ void MultiplayerBridge::launchSynchronizedLevel(float joinOffsetSec,
         }
 
         // Arm the synced start gate & multiplayer pause hooks BEFORE transitioning!
+        cleanupLobbyAvatars();
         cleanupGameplayObjects();
         gInGameplay = true;
+        gGameplaySceneLoaded = false;
         gIsSpectating = spectating;
         gSpectateTargetId = spectating ? spectateTargetId : 0;
         gSpectateHideSabersUntilMs = spectating ? (xc::multiplayer::MultiplayerSession::nowMonoMs() + 6000) : 0;
@@ -3190,6 +3598,7 @@ void MultiplayerBridge::launchSynchronizedLevel(float joinOffsetSec,
             std::function<void(Zenject::DiContainer*)>([](Zenject::DiContainer* container) {
                 try {
                     MLog.info("Gameplay scene loaded (spectating={}) -> resolving controllers & HUD", gIsSpectating);
+                    gGameplaySceneLoaded = true;
                     if (container) {
                         gAudioSync = container->TryResolve<GlobalNamespace::AudioTimeSyncController*>();
                         gGameSongController = container->TryResolve<GlobalNamespace::GameSongController*>();
@@ -3379,7 +3788,9 @@ void MultiplayerBridge::launchSynchronizedLevel(float joinOffsetSec,
                         gSongHeld = false;
                         gSongStarted = false;
                         gLoadedReported = false;
-                        gSabersDisabledByPause = false;
+                        gInGameplay = false;
+    gGameplaySceneLoaded = false;
+    gSabersDisabledByPause = false;
 
                         if (!wasSpectating && gMpSession && !wasForcedReturn) {
                             auto curSnap = gMpSession->snapshot();
@@ -3506,6 +3917,7 @@ void MultiplayerBridge::cleanupGameplayObjects() noexcept {
     gLiveHudText = nullptr;
     destroyObjectSafe(gSpectateHudRoot);
     gSpectateTargetText = nullptr;
+    gSpectateViewBtnText = nullptr;
 
     destroyAvatarMap(gRemoteAvatars);
 
@@ -3518,6 +3930,7 @@ void MultiplayerBridge::cleanupGameplayObjects() noexcept {
     gComboController = nullptr;
     gEnergyCounter = nullptr;
     gPlayerTransforms = nullptr;
+    gGameplaySceneLoaded = false;
     gSabersDisabledByPause = false;
     gCountdownTriggered = false;
 }
@@ -3622,14 +4035,34 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
     // Prune players who left the room.
     for (auto it = avatarMap.begin(); it != avatarMap.end();) {
         if (activeRemoteIds.find(it->first) == activeRemoteIds.end()) {
-            destroyObjectSafe(it->second.root);
+            clearSingleAvatarObjects(it->second);
             it = avatarMap.erase(it);
         } else {
             ++it;
         }
     }
 
+    auto* avatarCol = (gAvatarSystemCollection.isHandleValid() && gAvatarSystemCollection.ptr())
+        ? gAvatarSystemCollection.ptr()
+        : nullptr;
     const int32_t spectateTarget = (inLevel && gIsSpectating) ? gSpectateTargetId : 0;
+
+    auto startInstantiateForLook = [avatarCol](RemoteAvatarObjects& av, const xc::protocol::AvatarLook& look) {
+        if (!avatarCol || look.entries.empty()) return;
+        auto* sys = pickAvatarSystemForLook(avatarCol, look);
+        if (!sys) return;
+        try {
+            auto* task = sys->InstantiateAvatar(
+                BeatSaber::AvatarCore::AvatarDisplayContext::MultiplayerGameplay, 0, nullptr);
+            if (task) {
+                av.pendingInstantiateLook = look;
+                av.instantiateTask = task;
+            }
+        } catch (const std::exception& e) {
+            MLog.warn("InstantiateAvatar exception for '{}': {}", av.playerName, e.what());
+        } catch (...) {
+        }
+    };
 
     for (const auto& p : snap.players) {
         const int32_t pid = p.info.playerId;
@@ -3644,12 +4077,23 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
             auto* root = UnityEngine::GameObject::New_ctor(
                 (inLevel ? "XC_Avatar_" : "XC_LobbyAvatar_") + std::to_string(pid));
             if (!root) continue;
+            if (inLevel) {
+                // Keep gameplay avatars out of Beat Saber's deactivated MainMenu scene (destroyed in cleanupGameplayObjects).
+                UnityEngine::Object::DontDestroyOnLoad(root);
+            }
 
-            auto* head = createColoredPrimitive(UnityEngine::PrimitiveType::Cube, root->get_transform(),
-                                                UnityEngine::Vector3(0.22f, 0.22f, 0.22f),
-                                                UnityEngine::Color(0.15f, 0.85f, 0.98f, 0.75f));
+            // Keep an empty Head pivot so av.head stays active even after hiding fallbackHeadMesh!
+            auto* headPivot = UnityEngine::GameObject::New_ctor("Head");
+            UnityEngine::GameObject* headMesh = nullptr;
+            if (headPivot) {
+                headPivot->get_transform()->SetParent(root->get_transform(), false);
+                headMesh = createColoredPrimitive(UnityEngine::PrimitiveType::Cube, headPivot->get_transform(),
+                                                  UnityEngine::Vector3(0.22f, 0.22f, 0.22f),
+                                                  UnityEngine::Color(0.15f, 0.85f, 0.98f, 0.75f));
+            }
 
             auto* leftPivot = UnityEngine::GameObject::New_ctor("LeftHand");
+            UnityEngine::GameObject* leftHandMesh = nullptr;
             if (leftPivot) {
                 leftPivot->get_transform()->SetParent(root->get_transform(), false);
                 if (inLevel) {
@@ -3662,12 +4106,13 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
                                            UnityEngine::Color(0.95f, 0.16f, 0.20f, 0.95f),
                                            UnityEngine::Vector3(0.0f, 0.0f, 0.50f));
                 } else {
-                    createColoredPrimitive(UnityEngine::PrimitiveType::Cube, leftPivot->get_transform(),
-                                           UnityEngine::Vector3(0.10f, 0.10f, 0.14f),
-                                           UnityEngine::Color(0.95f, 0.20f, 0.25f, 0.85f));
+                    leftHandMesh = createColoredPrimitive(UnityEngine::PrimitiveType::Cube, leftPivot->get_transform(),
+                                                          UnityEngine::Vector3(0.10f, 0.10f, 0.14f),
+                                                          UnityEngine::Color(0.95f, 0.20f, 0.25f, 0.85f));
                 }
             }
             auto* rightPivot = UnityEngine::GameObject::New_ctor("RightHand");
+            UnityEngine::GameObject* rightHandMesh = nullptr;
             if (rightPivot) {
                 rightPivot->get_transform()->SetParent(root->get_transform(), false);
                 if (inLevel) {
@@ -3680,9 +4125,9 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
                                            UnityEngine::Color(0.16f, 0.45f, 1.00f, 0.95f),
                                            UnityEngine::Vector3(0.0f, 0.0f, 0.50f));
                 } else {
-                    createColoredPrimitive(UnityEngine::PrimitiveType::Cube, rightPivot->get_transform(),
-                                           UnityEngine::Vector3(0.10f, 0.10f, 0.14f),
-                                           UnityEngine::Color(0.16f, 0.45f, 1.00f, 0.85f));
+                    rightHandMesh = createColoredPrimitive(UnityEngine::PrimitiveType::Cube, rightPivot->get_transform(),
+                                                           UnityEngine::Vector3(0.10f, 0.10f, 0.14f),
+                                                           UnityEngine::Color(0.16f, 0.45f, 1.00f, 0.85f));
                 }
             }
 
@@ -3722,9 +4167,122 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
             }
 
             av.root = root;
-            if (head) av.head = head->get_transform();
+            if (headPivot) av.head = headPivot->get_transform();
             if (leftPivot) av.leftHand = leftPivot->get_transform();
             if (rightPivot) av.rightHand = rightPivot->get_transform();
+            av.fallbackHeadMesh = headMesh;
+            av.fallbackLeftHandMesh = leftHandMesh;
+            av.fallbackRightHandMesh = rightHandMesh;
+            av.createdMonoMs = nowMs;
+            av.playerName = p.info.name.empty() ? ("Player " + std::to_string(pid)) : p.info.name;
+            av.gameAvatarRequested = false;
+            av.gameAvatarAttached = false;
+            av.appliedLookHash = 0;
+        }
+
+        // Poll async Beat Saber game-avatar tasks for this remote player (never blocks main thread!).
+        if (av.randomLookTask.isHandleValid() && av.randomLookTask.ptr()) {
+            auto* rt = av.randomLookTask.ptr();
+            if (rt->get_IsCompleted()) {
+                av.randomLookTask = nullptr;
+                if (av.holdsRandomSlot) {
+                    av.holdsRandomSlot = false;
+                    gRandomAvatarInFlight = false;
+                }
+                if (rt->get_IsCompletedSuccessfully()) {
+                    xc::protocol::AvatarLook randLook;
+                    appendAvatarEntry(rt->get_Result(), randLook);
+                    if (!randLook.entries.empty()) {
+                        startInstantiateForLook(av, randLook);
+                    }
+                }
+            }
+        }
+
+        if (av.instantiateTask.isHandleValid() && av.instantiateTask.ptr()) {
+            auto* itask = av.instantiateTask.ptr();
+            if (itask->get_IsCompleted()) {
+                av.instantiateTask = nullptr;
+                try {
+                    if (itask->get_IsCompletedSuccessfully()) {
+                        auto* gameAv = xc::quest::ui::safePtr(itask->get_Result());
+                        if (gameAv && av.root.isAlive()) {
+                            if (av.gameAvatar.isAlive() && av.gameAvatar.ptr() != gameAv) {
+                                UnityEngine::Object::Destroy(av.gameAvatar->get_gameObject());
+                            }
+                            auto tr = gameAv->get_transform();
+                            tr->SetParent(av.root->get_transform(), false);
+                            tr->set_localPosition(UnityEngine::Vector3(0.0f, 0.0f, 0.0f));
+                            tr->set_localRotation(UnityEngine::Quaternion::get_identity());
+                            auto avData = buildMultiplayerAvatarsData(av.pendingInstantiateLook);
+                            auto* provider = BeatSaber::AvatarCore::StaticAvatarVisualDataProvider::New_ctor(avData);
+                            if (provider) {
+                                gameAv->SetVisualDataProvider(provider->i___BeatSaber__AvatarCore__IAvatarVisualDataProvider());
+                            }
+                            av.gameAvatar = gameAv;
+                            av.gameAvatarPose = gameAv->GetComponentInChildren<BeatSaber::BeatAvatarSDK::BeatAvatarPoseController*>();
+                            av.gameAvatarAttached = true;
+                            if (av.fallbackHeadMesh.isAlive()) {
+                                av.fallbackHeadMesh->SetActive(false);
+                            }
+                            if (!inLevel) {
+                                if (av.fallbackLeftHandMesh.isAlive()) av.fallbackLeftHandMesh->SetActive(false);
+                                if (av.fallbackRightHandMesh.isAlive()) av.fallbackRightHandMesh->SetActive(false);
+                            }
+                            MLog.info("Game avatar attached for '{}' ({}, hasPoseCtrl={})",
+                                      av.playerName, inLevel ? "level" : "lobby", av.gameAvatarPose.isAlive());
+                        } else if (gameAv) {
+                            UnityEngine::Object::Destroy(gameAv->get_gameObject());
+                        }
+                    } else {
+                        MLog.warn("InstantiateAvatar task failed for '{}'; keeping fallback cubes", av.playerName);
+                    }
+                } catch (const std::exception& e) {
+                    MLog.warn("Attach game avatar exception for '{}': {}", av.playerName, e.what());
+                } catch (...) {
+                }
+            }
+        }
+
+        // Kick off real Beat Saber avatar load when AvatarLook arrives (or deterministic random BeatAvatar after 1.5s).
+        if (avatarCol && gAnyAvatarCreatedDone &&
+            (!av.instantiateTask.isHandleValid() || !av.instantiateTask.ptr()) &&
+            (!av.randomLookTask.isHandleValid() || !av.randomLookTask.ptr())) {
+            auto lookIt = snap.avatarLooks.find(pid);
+            if (lookIt != snap.avatarLooks.end() && !lookIt->second.entries.empty()) {
+                const uint64_t lh = hashAvatarLook(lookIt->second);
+                if (!av.gameAvatarRequested || (av.appliedLookHash != 0 && lh != av.appliedLookHash)) {
+                    av.gameAvatarRequested = true;
+                    av.appliedLookHash = lh;
+                    if (pickAvatarSystemForLook(avatarCol, lookIt->second) != nullptr) {
+                        startInstantiateForLook(av, lookIt->second);
+                    } else if (!gRandomAvatarInFlight) {
+                        if (auto* beatSys = findBeatAvatarSystem(avatarCol)) {
+                            UnityEngine::Random::InitState(stableAvatarSeed(av.playerName));
+                            if (auto* rt = beatSys->__GetRandomizedMultiplayerAvatarsData()) {
+                                av.randomLookTask = rt;
+                                av.holdsRandomSlot = true;
+                                gRandomAvatarInFlight = true;
+                            }
+                        }
+                    }
+                }
+            } else if (!av.gameAvatarRequested && !gRandomAvatarInFlight && (nowMs - av.createdMonoMs) >= 1500) {
+                if (auto* beatSys = findBeatAvatarSystem(avatarCol)) {
+                    av.gameAvatarRequested = true;
+                    try {
+                        UnityEngine::Random::InitState(stableAvatarSeed(av.playerName));
+                        if (auto* rt = beatSys->__GetRandomizedMultiplayerAvatarsData()) {
+                            av.randomLookTask = rt;
+                            av.holdsRandomSlot = true;
+                            gRandomAvatarInFlight = true;
+                        }
+                    } catch (const std::exception& e) {
+                        MLog.warn("Random BeatAvatar exception for '{}': {}", av.playerName, e.what());
+                    } catch (...) {
+                    }
+                }
+            }
         }
 
         if (av.root.isAlive()) {
@@ -3734,11 +4292,11 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
         }
         if (!fresh || !av.root.isAlive()) continue;
 
-        // Place using exact PC RingLayout (or SpectateTargetAnchor front-left when spectating target!).
+        // Place using exact PC RingLayout (or configured SpectateView anchor when spectating target!).
         UnityEngine::Vector3 anchorPos(0.0f, 0.0f, 0.0f);
         UnityEngine::Quaternion anchorRot = UnityEngine::Quaternion::get_identity();
         if (inLevel && pid == spectateTarget) {
-            anchorPos = UnityEngine::Vector3(-0.6f, 0.0f, 1.1f);
+            anchorPos = spectateViewAnchor(cfg.spectateView);
             anchorRot = UnityEngine::Quaternion::get_identity();
         } else if (inLevel) {
             auto [pos, rot] = computeLevelAnchor(snap.settings.layout, sortedIds, snap.localPlayerId, pid);
@@ -3775,10 +4333,30 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
         applyTransform(av.rightHand, pose.rightHand);
         av.hasPose = true;
 
+        // Drive the real Beat Saber multiplayer avatar from smoothed head & hand transforms!
+        if (av.head.isAlive() && av.leftHand.isAlive() && av.rightHand.isAlive()) {
+            const auto hp = av.head->get_localPosition();
+            const auto hr = av.head->get_localRotation();
+            const auto lp = av.leftHand->get_localPosition();
+            const auto lr = av.leftHand->get_localRotation();
+            const auto rp = av.rightHand->get_localPosition();
+            const auto rr = av.rightHand->get_localRotation();
+            if (av.gameAvatarPose.isAlive()) {
+                av.gameAvatarPose->UpdateTransforms(hp, lp, rp, hr, lr, rr);
+            } else if (av.gameAvatar.isAlive()) {
+                BeatSaber::AvatarCore::AvatarPoseData pd(
+                    UnityEngine::Pose(hp, hr),
+                    UnityEngine::Pose(lp, lr),
+                    UnityEngine::Pose(rp, rr));
+                av.gameAvatar->UpdateAvatarFromPose(pd);
+            }
+        }
+
         if (av.nameTag.isAlive() && av.head.isAlive()) {
             auto headWorld = av.head->get_position();
+            const float tagYOffset = av.gameAvatarAttached ? 0.50f : 0.42f;
             av.nameTag->get_transform()->set_position(
-                UnityEngine::Vector3(headWorld.x, headWorld.y + 0.42f, headWorld.z));
+                UnityEngine::Vector3(headWorld.x, headWorld.y + tagYOffset, headWorld.z));
             if (mainCam) {
                 auto camPos = mainCam->get_transform()->get_position();
                 auto tagPos = av.nameTag->get_transform()->get_position();
@@ -3995,7 +4573,9 @@ void MultiplayerBridge::tickGameplay() noexcept {
         gMpSession->sendPose(pose);
     }
 
-    updateRemoteAvatars(true);
+    if (gGameplaySceneLoaded) {
+        updateRemoteAvatars(true);
+    }
 
     if (nowMs - gLastHudUpdateMs >= 250) {
         gLastHudUpdateMs = nowMs;

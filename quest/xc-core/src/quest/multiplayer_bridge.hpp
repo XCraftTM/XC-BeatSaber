@@ -54,6 +54,7 @@ public:
 
     /// Clears all Unity SafePtrUnity handles (called on BSML::Events::onGameDidRestart).
     void onGameDidRestart() noexcept;
+    void notifyMenuReady() noexcept;
 
     /// Short live status text for XC Hub.
     std::string statusSummary() const noexcept;
@@ -90,6 +91,8 @@ public:
     void joinRunningRound() noexcept;
     void startSpectating() noexcept;
     void cycleSpectateTarget(int delta) noexcept;
+    void cycleSpectateView() noexcept;
+    void setSpectateView(xc::multiplayer::SpectateViewMode mode) noexcept;
     bool isSpectating() const noexcept;
     bool isInGameplay() const noexcept;
     std::string spectateTargetName() const noexcept;
@@ -124,6 +127,7 @@ public:
     std::string harnessJoinRound() noexcept;
     std::string harnessSpectate() noexcept;
     std::string harnessCycleSpectate(int delta) noexcept;
+    std::string harnessSetSpectateView(const std::string& mode) noexcept;
     std::string harnessSetRules(const std::string& csv) noexcept;
     std::string harnessStateSummary() const noexcept;
 
@@ -155,6 +159,7 @@ private:
     void tickGameplay() noexcept;
     void tickLobbyMusic() noexcept;
     void stopLobbyMusic() noexcept;
+    void tickAvatarSystem() noexcept;
     void tickLobbyAvatarsAndPoses() noexcept;
     void cleanupLobbyAvatars() noexcept;
     void handleMapUploadRequest(std::string hash, std::string token) noexcept;

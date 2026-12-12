@@ -159,6 +159,7 @@ void testMultiplayerConfig() {
     CHECK(def.showAvatars == true, "default showAvatars");
     CHECK(def.showOtherPlayersNotes == true, "default showOtherPlayersNotes");
     CHECK(def.replaceOnlineButton == true, "default replaceOnlineButton");
+    CHECK(def.spectateView == SpectateViewMode::FromRight, "default spectateView");
     CHECK(def.quickPlayDifficulties == 0, "default quickPlayDifficulties");
 
     // Save custom values and reload
@@ -172,6 +173,7 @@ void testMultiplayerConfig() {
     custom.showAvatars = false;
     custom.showOtherPlayersNotes = false;
     custom.replaceOnlineButton = false;
+    custom.spectateView = SpectateViewMode::Behind;
     custom.quickPlayDifficulties = 0x15;
 
     CHECK(saveMultiplayerConfig(cfgPath, custom), "saveMultiplayerConfig succeeded");
@@ -187,6 +189,7 @@ void testMultiplayerConfig() {
     CHECK(loaded.showAvatars == false, "loaded showAvatars matches");
     CHECK(loaded.showOtherPlayersNotes == false, "loaded showOtherPlayersNotes matches");
     CHECK(loaded.replaceOnlineButton == false, "loaded replaceOnlineButton matches");
+    CHECK(loaded.spectateView == SpectateViewMode::Behind, "loaded spectateView matches");
     CHECK(loaded.quickPlayDifficulties == 0x15, "loaded quickPlayDifficulties matches");
 
     // Corrupt JSON -> safe fallback to defaults
@@ -205,12 +208,14 @@ void testMultiplayerConfig() {
     insane.scoreSendRateHz = 9999;
     insane.poseSendRateHz = -5;
     insane.lobbyMusicVolume = 5.0f;
+    insane.spectateView = static_cast<SpectateViewMode>(99);
     insane.quickPlayDifficulties = 0xFF;
     insane.sanitize();
     CHECK(insane.serverUrl == xc::core::kDefaultServerUrl, "sanitize bad scheme -> default");
     CHECK(insane.scoreSendRateHz == 20, "sanitize clamps scoreSendRateHz");
     CHECK(insane.poseSendRateHz == 5, "sanitize clamps poseSendRateHz");
     CHECK(std::fabs(insane.lobbyMusicVolume - 1.0f) < 0.001f, "sanitize clamps lobbyMusicVolume");
+    CHECK(insane.spectateView == SpectateViewMode::FromRight, "sanitize resets invalid spectateView");
     CHECK(insane.quickPlayDifficulties == 0x1F, "sanitize masks quickPlayDifficulties");
 
     std::filesystem::remove_all(root);

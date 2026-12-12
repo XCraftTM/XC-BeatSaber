@@ -1,12 +1,13 @@
 #nullable enable
 using BeatSaberMarkupLanguage.Attributes;
 using BeatSaberMarkupLanguage.ViewControllers;
+using XC.Multiplayer.Config;
 using XC.Multiplayer.Session;
 using Zenject;
 
 namespace XC.Multiplayer.UI
 {
-    /// <summary>Floating panel in a spectated level: who is watched, previous/next player (#3).</summary>
+    /// <summary>Floating panel in a spectated level: who is watched, view angle, previous/next player (#3).</summary>
     [ViewDefinition("XC.Multiplayer.UI.SpectatorControlsView.bsml")]
     internal sealed class SpectatorControlsViewController : BSMLAutomaticViewController
     {
@@ -21,6 +22,7 @@ namespace XC.Multiplayer.UI
             _session.Changed -= OnSessionChanged;
             _session.Changed += OnSessionChanged;
             NotifyPropertyChanged(nameof(TargetText));
+            NotifyPropertyChanged(nameof(ViewText));
         }
 
         protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
@@ -43,17 +45,42 @@ namespace XC.Multiplayer.UI
             base.OnDestroy();
         }
 
-        private void OnSessionChanged() => NotifyPropertyChanged(nameof(TargetText));
+        private void OnSessionChanged()
+        {
+            NotifyPropertyChanged(nameof(TargetText));
+            NotifyPropertyChanged(nameof(ViewText));
+        }
 
         [UIValue("target-text")]
         public string TargetText => _session.Round?.IsSpectating == true && _session.Room != null
             ? $"Spectating <color=#00E5FF>{TextSanitizer.EscapeRichText(_session.Room.NameOf(_session.Round.SpectateTargetId))}</color>"
             : string.Empty;
 
+        [UIValue("view-text")]
+        public string ViewText => _session.Config.SpectateView switch
+        {
+            SpectateViewMode.FromLeft => "View: Left",
+            SpectateViewMode.Behind => "View: Behind",
+            _ => "View: Right",
+        };
+
         [UIAction("previous")]
         private void Previous() => _session.CycleSpectateTarget(-1);
 
         [UIAction("next")]
         private void Next() => _session.CycleSpectateTarget(1);
+
+        [UIAction("cycle-view")]
+        private void CycleView()
+        {
+            _session.Config.SpectateView = _session.Config.SpectateView switch
+            {
+                SpectateViewMode.FromRight => SpectateViewMode.FromLeft,
+                SpectateViewMode.FromLeft => SpectateViewMode.Behind,
+                _ => SpectateViewMode.FromRight,
+            };
+            _session.SaveConfig();
+            NotifyPropertyChanged(nameof(ViewText));
+        }
     }
 }

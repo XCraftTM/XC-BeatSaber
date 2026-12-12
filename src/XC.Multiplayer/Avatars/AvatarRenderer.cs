@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using SiraUtil.Logging;
 using UnityEngine;
 using XC.Core.Api;
+using XC.Multiplayer.Config;
 using XC.Multiplayer.Session;
 using XC.Protocol.Models;
 using Zenject;
@@ -27,9 +28,10 @@ namespace XC.Multiplayer.Avatars
         // Players without avatar data (test bots, other clients) get a random game avatar after this.
         private const float RandomLookAfterSec = 1.5f;
 
-        // Spectating (#3): the watched player stands in front-left, so the viewer sees
-        // them from behind-right (PLAN.md #3).
-        private static readonly Vector3 SpectateTargetAnchor = new Vector3(-0.6f, 0f, 1.1f);
+        // Spectating (#3): watched player placement per configured viewing angle.
+        private static readonly Vector3 SpectateFromRightAnchor = new Vector3(-0.75f, 0f, 1.15f);
+        private static readonly Vector3 SpectateFromLeftAnchor = new Vector3(0.75f, 0f, 1.15f);
+        private static readonly Vector3 SpectateBehindAnchor = new Vector3(0f, 0f, 1.35f);
         private static readonly string[] ShaderCandidates = { "Custom/SimpleLit", "Custom/Glowing", "Unlit/Color", "Sprites/Default", "UI/Default" };
 
         private readonly MultiplayerSession _session;
@@ -234,7 +236,13 @@ namespace XC.Multiplayer.Avatars
         {
             if (slot < 0)
             {
-                return (SpectateTargetAnchor, Quaternion.identity);
+                Vector3 spectatePos = _session.Config.SpectateView switch
+                {
+                    SpectateViewMode.FromLeft => SpectateFromLeftAnchor,
+                    SpectateViewMode.Behind => SpectateBehindAnchor,
+                    _ => SpectateFromRightAnchor,
+                };
+                return (spectatePos, Quaternion.identity);
             }
 
             if (_inLevel)

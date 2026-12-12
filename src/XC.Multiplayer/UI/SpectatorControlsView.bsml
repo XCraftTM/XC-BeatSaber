@@ -2,7 +2,8 @@
             xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
             bg='round-rect-panel' bg-color='#000000BB' pad-left='3' pad-right='3' pad-top='2' pad-bottom='2'
             spacing='2' child-expand-width='false' child-align='MiddleCenter'>
-  <button text='Previous' on-click='previous' pref-width='22' pref-height='7.5' />
-  <text text='~target-text' font-size='3.8' align='Center' pref-width='44' word-wrapping='false' overflow-mode='Ellipsis' />
-  <button text='Next' on-click='next' pref-width='22' pref-height='7.5' />
+  <button text='Previous' on-click='previous' pref-width='20' pref-height='7.5' />
+  <text text='~target-text' font-size='3.6' align='Center' pref-width='42' word-wrapping='false' overflow-mode='Ellipsis' />
+  <button text='~view-text' on-click='cycle-view' pref-width='24' pref-height='7.5' />
+  <button text='Next' on-click='next' pref-width='20' pref-height='7.5' />
 </horizontal>
