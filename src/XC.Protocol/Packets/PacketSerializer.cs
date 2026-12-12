@@ -123,6 +123,7 @@ namespace XC.Protocol.Packets
             Register(() => new MapShareStatusPacket());
             Register(() => new UploadMapSharePacket());
             Register(() => new CancelStartPacket());
+            Register(() => new BanPlayerPacket());
 
             Register(() => new StartRequestPacket());
             Register(() => new LoadLevelPacket());

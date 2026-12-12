@@ -38,7 +38,16 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         public bool IsHolding => _controller != null && !_releasing;
 
+        public bool IsPlaying => _releasing && _audio != null && _audio.state == AudioTimeSyncController.State.Playing;
+
+        public float CurrentSongTimeSec => _audio != null ? _audio.songTime : 0f;
+
+        public float TimeScale => _timeScale;
+
         public float LevelStartRoundSec => _levelStartSongTime / _timeScale;
+
+        public float ExpectedSongTimeSec(float roundSec) =>
+            _levelStartSongTime + (_heldOffsetSec + roundSec - LevelStartRoundSec) * _timeScale;
 
         public void Arm() => _armed = true;
 
@@ -51,12 +60,12 @@ namespace XC.Multiplayer.Game.V1_40_8
 
             _releasing = true;
             _armed = false;
-            float lateBySec = Math.Max(0f, roundSec - LevelStartRoundSec);
-            _log.Info($"Releasing song start ({lateBySec * 1000f:F0} ms late).");
+            float deltaSec = Math.Max(-LevelStartRoundSec, roundSec - LevelStartRoundSec);
+            _log.Info($"Releasing song start ({deltaSec * 1000f:+0;-0;0} ms from level start).");
 
-            // StartSong/SeekTo take real seconds after the level's own start position
+            // StartSong/SeekTo take real seconds relative to the level's own start position
             // (AudioTimeSyncController: songTime = startSongTime + offset * timeScale).
-            _controller.StartSong(_heldOffsetSec + lateBySec);
+            _controller.StartSong(_heldOffsetSec + deltaSec);
         }
 
         public void Resync(float roundSec)
@@ -66,7 +75,8 @@ namespace XC.Multiplayer.Game.V1_40_8
                 return;
             }
 
-            _controller.SeekTo(_heldOffsetSec + Math.Max(0f, roundSec - LevelStartRoundSec));
+            float deltaSec = Math.Max(-LevelStartRoundSec, roundSec - LevelStartRoundSec);
+            _controller.SeekTo(_heldOffsetSec + deltaSec);
             _log.Info($"Resynchronized to {roundSec:F2} s after the start.");
         }
 

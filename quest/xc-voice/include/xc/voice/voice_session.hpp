@@ -65,6 +65,7 @@ public:
     static constexpr int kMaxPlcFrames = 2;
     static constexpr int kTalkspurtResetGap = 15;
     static constexpr int kMaxCaptureFramesPerTick = 8;
+    static constexpr int kHeartbeatIntervalMs = 5000;
 
     /// Constructs a VoiceSession. Does NOT start any threads or audio streams until `start()` is called.
     /// `roomContext` is optional (nullable) for standalone operation without XC.Multiplayer.
@@ -158,6 +159,7 @@ private:
     void sendHello() noexcept;
     void sendJoinChannel(const DesiredTarget& target) noexcept;
     void sendMuteState(bool muted) noexcept;
+    void sendHeartbeatIfDue(std::chrono::steady_clock::time_point now) noexcept;
 
     void processEnetEvents(std::chrono::steady_clock::time_point now) noexcept;
     void handlePacket(const xc::protocol::Packet& packet, std::chrono::steady_clock::time_point now) noexcept;
@@ -226,6 +228,8 @@ private:
     int vadHoldRemaining_ = 0;
     bool isTransmitting_ = false;
     std::chrono::steady_clock::time_point lastCaptureActivity_{};
+    bool hasSentHeartbeat_ = false;
+    std::chrono::steady_clock::time_point lastHeartbeatSentAt_{};
 
     std::unordered_map<int32_t, PeerDecoderState> peers_;
     std::vector<xc::core::EnetEvent> eventScratch_;

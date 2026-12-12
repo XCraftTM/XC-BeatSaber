@@ -1,8 +1,13 @@
 #nullable enable
+using System;
+using System.Reflection;
 using BeatSaberMarkupLanguage.FloatingScreen;
 using HMUI;
 using IPA.Utilities;
+using SiraUtil.Logging;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using VRUIControls;
 using XC.Core.Api;
 using XC.Multiplayer.Config;
 using XC.Multiplayer.Session;
@@ -12,12 +17,14 @@ using Zenject;
 namespace XC.Multiplayer.Game.V1_40_8
 {
     /// <summary>
-    /// Spectator level (#3): hides the local sabers, moves the spectator's VR camera rig around
-    /// the watched player's platform (Right / Left / Back / POV), and shows the floating control panel.
+    /// Spectator level (#3): disables local sabers, enables VR laser pointers for clicking
+    /// spectator UI, moves the spectator's VR camera rig around the watched player's platform
+    /// (Right / Left / Back / POV), and shows the floating control panel.
     /// </summary>
     /// <remarks>
-    /// Verified: 1.40.8. Sabers: SaberModelController objects (model and trail of each saber)
-    /// are deactivated; the Saber logic stays untouched. Camera rig wraps PlayerTransforms._originTransform
+    /// Verified: 1.40.8. Sabers: SaberManager.disableSabers = true plus SaberModelController
+    /// fallback hiding. Laser pointers: gameplay VRInputModule / VRPointer + EventSystem activated
+    /// while spectating and restored on exit. Camera rig wraps PlayerTransforms._originTransform
     /// (preserving VRCenterAdjust's local room offset) just like Beat Saber's MultiplayerSpectatorController.
     /// </remarks>
     internal sealed class SpectatorView : XcModuleBehaviour<MultiplayerModule>, ITickable
@@ -27,24 +34,65 @@ namespace XC.Multiplayer.Game.V1_40_8
         private const float HideIntervalSec = 0.5f;
         private const float HideWindowSec = 5f;
         private static readonly Vector2 PanelSize = new Vector2(138f, 12f);
-        private static readonly Vector3 PanelLocalPosition = new Vector3(0f, 0.9f, 1.6f);
-        private static readonly Quaternion PanelLocalRotation = Quaternion.Euler(35f, 0f, 0f);
+        private static readonly Vector3 PanelLocalPosition = new Vector3(0f, 0.55f, 1.75f);
+        private static readonly Quaternion PanelLocalRotation = Quaternion.Euler(42f, 0f, 0f);
+
+        private static readonly MethodInfo? CreateLaserPointersMethod =
+            typeof(VRPointer).GetMethod("CreateLaserPointers", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly MethodInfo? EnabledLastSelectedPointerMethod =
+            typeof(VRPointer).GetMethod("EnabledLastSelectedPointer", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly MethodInfo? HideLaserPointersAndCursorsMethod =
+            typeof(VRPointer).GetMethod("HideLaserPointersAndCursors", BindingFlags.Instance | BindingFlags.NonPublic);
 
         private readonly MultiplayerSession _session;
         private readonly SpectatorControlsViewController _controls;
+        private readonly SaberManager? _saberManager;
+        private readonly PauseMenuManager? _pauseMenuManager;
+        private readonly DiContainer? _container;
+        private readonly SiraLog _log;
+
         private FloatingScreen? _panel;
         private GameObject? _rig;
         private Transform? _origin;
         private Transform? _originalOriginParent;
         private SpectateViewMode? _appliedView;
         private bool _spectating;
+        private bool _disabledLocalSabers;
         private float _nextHideTime;
         private float _stopScanningAt;
 
-        public SpectatorView(IXcModuleState<MultiplayerModule> state, MultiplayerSession session, SpectatorControlsViewController controls) : base(state)
+        // Captured gameplay pointer state so exiting spectating leaves normal gameplay untouched.
+        private bool _pointersCaptured;
+        private VRInputModule? _vrInputModule;
+        private VRPointer? _vrPointer;
+        private EventSystem? _eventSystem;
+        private VRController? _leftController;
+        private VRController? _rightController;
+        private Transform? _menuControllers;
+        private Transform? _menuControllersOriginalParent;
+        private Vector3 _menuControllersOriginalLocalPos;
+        private Quaternion _menuControllersOriginalLocalRot;
+        private bool _menuControllersReparented;
+        private bool _vrInputModuleGoWasActive;
+        private bool _vrInputModuleWasEnabled;
+        private bool _eventSystemWasEnabled;
+        private bool _vrPointerWasEnabled;
+        private bool _menuControllersWasActive;
+        private bool _leftControllerWasActive;
+        private bool _rightControllerWasActive;
+
+        public SpectatorView(IXcModuleState<MultiplayerModule> state, MultiplayerSession session,
+            SpectatorControlsViewController controls, SiraLog log,
+            [InjectOptional] SaberManager? saberManager = null,
+            [InjectOptional] PauseMenuManager? pauseMenuManager = null,
+            [InjectOptional] DiContainer? container = null) : base(state)
         {
             _session = session;
             _controls = controls;
+            _log = log;
+            _saberManager = saberManager;
+            _pauseMenuManager = pauseMenuManager;
+            _container = container;
         }
 
         public void Tick()
@@ -54,8 +102,15 @@ namespace XC.Multiplayer.Game.V1_40_8
                 return;
             }
 
+            if (_saberManager != null && _saberManager.enabled)
+            {
+                _saberManager.disableSabers = true;
+                _disabledLocalSabers = true;
+            }
+
             EnsureRigAttached();
             ApplyViewIfChanged();
+            EnsurePointersActive();
 
             // Saber models can be created shortly after scene start, so scan only during the initial window.
             if (Time.unscaledTime >= _stopScanningAt || Time.unscaledTime < _nextHideTime)
@@ -66,7 +121,7 @@ namespace XC.Multiplayer.Game.V1_40_8
             _nextHideTime = Time.unscaledTime + HideIntervalSec;
             // Only the own sabers (under a Saber); the other players' saber models stay.
             int hiddenOwnSabers = 0;
-            foreach (SaberModelController model in Object.FindObjectsOfType<SaberModelController>())
+            foreach (SaberModelController model in UnityEngine.Object.FindObjectsOfType<SaberModelController>())
             {
                 if (model.GetComponentInParent<Saber>(true) != null)
                 {
@@ -89,20 +144,37 @@ namespace XC.Multiplayer.Game.V1_40_8
                 return;
             }
 
+            if (_saberManager != null)
+            {
+                _saberManager.disableSabers = true;
+                _disabledLocalSabers = true;
+            }
+
             _stopScanningAt = Time.unscaledTime + HideWindowSec;
             _nextHideTime = 0f;
             _appliedView = null;
             _panel = FloatingScreen.CreateFloatingScreen(PanelSize, false, PanelLocalPosition, PanelLocalRotation);
             _panel.name = "XC.Multiplayer.SpectatorControls";
+            EnsurePanelRaycaster(_panel);
             _panel.SetRootViewController(_controls, ViewController.AnimationType.None);
             EnsureRigAttached();
             ApplyViewIfChanged();
+            EnsurePointersActive();
         }
 
         protected override void OnModuleDisabled()
         {
             _spectating = false;
             _appliedView = null;
+            RestorePointers();
+
+            if (_disabledLocalSabers && _saberManager != null)
+            {
+                _saberManager.disableSabers = false;
+            }
+
+            _disabledLocalSabers = false;
+
             if (_origin != null && _rig != null && _origin.parent == _rig.transform)
             {
                 _origin.SetParent(_originalOriginParent, false);
@@ -113,15 +185,290 @@ namespace XC.Multiplayer.Game.V1_40_8
 
             if (_panel != null)
             {
-                Object.Destroy(_panel.gameObject);
+                UnityEngine.Object.Destroy(_panel.gameObject);
                 _panel = null;
             }
 
             if (_rig != null)
             {
-                Object.Destroy(_rig);
+                UnityEngine.Object.Destroy(_rig);
                 _rig = null;
             }
+        }
+
+        private void EnsurePanelRaycaster(FloatingScreen panel)
+        {
+            try
+            {
+                VRGraphicRaycaster? raycaster = panel.GetComponent<VRGraphicRaycaster>();
+                if (raycaster == null && _container != null)
+                {
+                    raycaster = _container.InstantiateComponent<VRGraphicRaycaster>(panel.gameObject);
+                }
+
+                if (raycaster != null && _container != null)
+                {
+                    PhysicsRaycasterWithCache? physics = FieldAccessor<VRGraphicRaycaster, PhysicsRaycasterWithCache>.Get(raycaster, "_physicsRaycaster");
+                    if (physics == null)
+                    {
+                        _container.Inject(raycaster);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"Spectator panel raycaster setup warning: {ex.Message}");
+            }
+        }
+
+        private void EnsurePointersActive()
+        {
+            try
+            {
+                if (_vrInputModule == null)
+                {
+                    _vrInputModule = FindGameplayVrInputModule();
+                    if (_vrInputModule == null)
+                    {
+                        return;
+                    }
+
+                    _vrPointer = _vrInputModule.vrPointer ?? _vrInputModule.GetComponent<VRPointer>();
+                    _eventSystem = _vrInputModule.GetComponent<EventSystem>() ?? EventSystem.current;
+                    if (_vrPointer != null)
+                    {
+                        _leftController = FieldAccessor<VRPointer, VRController>.Get(_vrPointer, "_leftVRController");
+                        _rightController = FieldAccessor<VRPointer, VRController>.Get(_vrPointer, "_rightVRController");
+                    }
+
+                    _menuControllers = ResolveMenuControllersTransform();
+                    CaptureInitialPointerState();
+                }
+
+                if (_menuControllers != null)
+                {
+                    if (!_menuControllersReparented && _rig != null
+                        && _menuControllers != _origin && _menuControllers != _originalOriginParent
+                        && !_menuControllers.IsChildOf(_rig.transform) && !_rig.transform.IsChildOf(_menuControllers))
+                    {
+                        _menuControllersOriginalParent = _menuControllers.parent;
+                        _menuControllersOriginalLocalPos = _menuControllers.localPosition;
+                        _menuControllersOriginalLocalRot = _menuControllers.localRotation;
+                        _menuControllers.SetParent(_rig.transform, false);
+                        _menuControllersReparented = true;
+                    }
+
+                    if (!_menuControllers.gameObject.activeSelf)
+                    {
+                        _menuControllers.gameObject.SetActive(true);
+                    }
+                }
+
+                if (_leftController != null)
+                {
+                    if (!_leftController.gameObject.activeSelf)
+                    {
+                        _leftController.gameObject.SetActive(true);
+                    }
+
+                    _leftController.enabled = true;
+                }
+
+                if (_rightController != null)
+                {
+                    if (!_rightController.gameObject.activeSelf)
+                    {
+                        _rightController.gameObject.SetActive(true);
+                    }
+
+                    _rightController.enabled = true;
+                }
+
+                if (!_vrInputModule.gameObject.activeSelf)
+                {
+                    _vrInputModule.gameObject.SetActive(true);
+                }
+
+                if (!_vrInputModule.enabled)
+                {
+                    _vrInputModule.enabled = true;
+                }
+
+                if (_eventSystem != null && !_eventSystem.enabled)
+                {
+                    _eventSystem.enabled = true;
+                }
+
+                if (_vrPointer != null)
+                {
+                    if (!_vrPointer.enabled)
+                    {
+                        _vrPointer.enabled = true;
+                    }
+
+                    EnsureLaserPointersCreatedAndVisible(_vrPointer);
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"Spectator VR pointer activation warning: {ex.Message}");
+            }
+        }
+
+        private void EnsureLaserPointersCreatedAndVisible(VRPointer vrPointer)
+        {
+            bool hasLasers = FieldAccessor<VRPointer, bool>.Get(vrPointer, "_hasLaserPointers");
+            if (!hasLasers && CreateLaserPointersMethod != null)
+            {
+                object? created = CreateLaserPointersMethod.Invoke(vrPointer, null);
+                if (created is bool ok)
+                {
+                    FieldAccessor<VRPointer, bool>.Set(vrPointer, "_hasLaserPointers", ok);
+                    hasLasers = ok;
+                }
+            }
+
+            if (!hasLasers)
+            {
+                return;
+            }
+
+            VRLaserPointer? activeLaser = FieldAccessor<VRPointer, VRLaserPointer>.Get(vrPointer, "_laserPointer");
+            if ((activeLaser == null || !activeLaser.gameObject.activeSelf) && EnabledLastSelectedPointerMethod != null)
+            {
+                EnabledLastSelectedPointerMethod.Invoke(vrPointer, null);
+            }
+        }
+
+        private void CaptureInitialPointerState()
+        {
+            if (_pointersCaptured || _vrInputModule == null)
+            {
+                return;
+            }
+
+            _pointersCaptured = true;
+            _vrInputModuleGoWasActive = _vrInputModule.gameObject.activeSelf;
+            _vrInputModuleWasEnabled = _vrInputModule.enabled;
+            _eventSystemWasEnabled = _eventSystem != null && _eventSystem.enabled;
+            _vrPointerWasEnabled = _vrPointer != null && _vrPointer.enabled;
+            _menuControllersWasActive = _menuControllers != null && _menuControllers.gameObject.activeSelf;
+            _leftControllerWasActive = _leftController != null && _leftController.gameObject.activeSelf;
+            _rightControllerWasActive = _rightController != null && _rightController.gameObject.activeSelf;
+        }
+
+        private void RestorePointers()
+        {
+            if (!_pointersCaptured)
+            {
+                return;
+            }
+
+            try
+            {
+                if (_vrPointer != null && !_vrPointerWasEnabled)
+                {
+                    HideLaserPointersAndCursorsMethod?.Invoke(_vrPointer, null);
+                    _vrPointer.enabled = false;
+                }
+
+                if (_menuControllers != null)
+                {
+                    if (_menuControllersReparented)
+                    {
+                        _menuControllers.SetParent(_menuControllersOriginalParent, false);
+                        _menuControllers.localPosition = _menuControllersOriginalLocalPos;
+                        _menuControllers.localRotation = _menuControllersOriginalLocalRot;
+                    }
+
+                    _menuControllers.gameObject.SetActive(_menuControllersWasActive);
+                }
+
+                if (_leftController != null)
+                {
+                    _leftController.gameObject.SetActive(_leftControllerWasActive);
+                }
+
+                if (_rightController != null)
+                {
+                    _rightController.gameObject.SetActive(_rightControllerWasActive);
+                }
+
+                if (_eventSystem != null)
+                {
+                    _eventSystem.enabled = _eventSystemWasEnabled;
+                }
+
+                if (_vrInputModule != null)
+                {
+                    _vrInputModule.enabled = _vrInputModuleWasEnabled;
+                    _vrInputModule.gameObject.SetActive(_vrInputModuleGoWasActive);
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"Spectator VR pointer restore warning: {ex.Message}");
+            }
+            finally
+            {
+                _pointersCaptured = false;
+                _menuControllersReparented = false;
+                _vrInputModule = null;
+                _vrPointer = null;
+                _eventSystem = null;
+                _leftController = null;
+                _rightController = null;
+                _menuControllers = null;
+                _menuControllersOriginalParent = null;
+            }
+        }
+
+        private VRInputModule? FindGameplayVrInputModule()
+        {
+            if (EventSystem.current != null && EventSystem.current.TryGetComponent(out VRInputModule currentModule) && currentModule.vrPointer != null)
+            {
+                return currentModule;
+            }
+
+            VRInputModule[] all = Resources.FindObjectsOfTypeAll<VRInputModule>();
+            VRInputModule? fallback = null;
+            for (int i = 0; i < all.Length; i++)
+            {
+                VRInputModule candidate = all[i];
+                if (candidate == null || !candidate.gameObject.scene.IsValid() || !candidate.gameObject.scene.isLoaded)
+                {
+                    continue;
+                }
+
+                if (candidate.vrPointer == null && candidate.GetComponent<VRPointer>() == null)
+                {
+                    continue;
+                }
+
+                if ((_pauseMenuManager != null && candidate.gameObject.scene == _pauseMenuManager.gameObject.scene)
+                    || (_origin != null && candidate.gameObject.scene == _origin.gameObject.scene))
+                {
+                    return candidate;
+                }
+
+                fallback ??= candidate;
+            }
+
+            return fallback;
+        }
+
+        private Transform? ResolveMenuControllersTransform()
+        {
+            if (_leftController != null && _rightController != null && _leftController.transform.parent == _rightController.transform.parent)
+            {
+                Transform? sharedParent = _leftController.transform.parent;
+                if (sharedParent != null && sharedParent != _origin)
+                {
+                    return sharedParent;
+                }
+            }
+
+            return _pauseMenuManager != null ? _pauseMenuManager.transform.Find("MenuControllers") : null;
         }
 
         private void EnsureRigAttached()
@@ -132,7 +479,7 @@ namespace XC.Multiplayer.Game.V1_40_8
             }
 
             Transform? origin = null;
-            PlayerTransforms? pt = Object.FindObjectOfType<PlayerTransforms>();
+            PlayerTransforms? pt = UnityEngine.Object.FindObjectOfType<PlayerTransforms>();
             if (pt != null)
             {
                 origin = FieldAccessor<PlayerTransforms, Transform>.Get(pt, "_originTransform");
@@ -185,10 +532,10 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         internal static (Vector3 Position, Quaternion Rotation) RigPoseFor(SpectateViewMode view) => view switch
         {
-            SpectateViewMode.FromLeft => (new Vector3(-1.85f, 0f, -0.75f), Quaternion.Euler(0f, 35f, 0f)),
-            SpectateViewMode.Behind => (new Vector3(0f, 0f, -1.75f), Quaternion.identity),
+            SpectateViewMode.FromLeft => (new Vector3(-2.15f, 0f, -1.25f), Quaternion.Euler(0f, 38f, 0f)),
+            SpectateViewMode.Behind => (new Vector3(0.25f, 0f, -2.35f), Quaternion.Euler(0f, -4f, 0f)),
             SpectateViewMode.Pov => (Vector3.zero, Quaternion.identity),
-            _ => (new Vector3(1.85f, 0f, -0.75f), Quaternion.Euler(0f, -35f, 0f)),
+            _ => (new Vector3(2.15f, 0f, -1.25f), Quaternion.Euler(0f, -38f, 0f)),
         };
     }
 }

@@ -19,6 +19,7 @@ namespace XC.Multiplayer.Installers
             Container.BindInterfacesTo<IntroCountdown>().AsSingle();
             Container.BindInterfacesTo<PausePatch>().AsSingle();
             Container.BindInterfacesTo<MultiplayerPauseMenu>().AsSingle();
+            Container.Bind<SpectatorSyncCalibrator>().AsSingle();
             Container.BindInterfacesTo<RoundGameplayController>().AsSingle();
             Container.BindInterfacesTo<NoteEventSource>().AsSingle();
             Container.BindInterfacesTo<LaneNoteSource>().AsSingle();

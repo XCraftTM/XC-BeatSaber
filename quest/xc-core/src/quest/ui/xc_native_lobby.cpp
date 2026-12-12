@@ -44,8 +44,11 @@
 #include "HMUI/CurvedTextMeshPro.hpp"
 #include "HMUI/ImageView.hpp"
 #include "HMUI/InputFieldView.hpp"
+#include "HMUI/TableView.hpp"
+#include "HMUI/TableViewSelectionType.hpp"
 #include "HMUI/TextSegmentedControl.hpp"
 #include "System/Action_1.hpp"
+#include "System/Action_2.hpp"
 #include "System/Collections/Generic/Dictionary_2.hpp"
 #include "System/Collections/Generic/List_1.hpp"
 #include "System/Threading/CancellationTokenSource.hpp"
@@ -71,6 +74,7 @@
 #include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
 #include "bsml/shared/BSML/Components/ButtonIconImage.hpp"
+#include "bsml/shared/BSML/Components/ModalView.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "custom-types/shared/delegate.hpp"
 #include "songcore/shared/SongCore.hpp"
@@ -95,9 +99,18 @@ SafePtr<GlobalNamespace::LobbyPlayersDataModel> gPlayersDataModel;
 SafePtr<System::Action_1<StringW>> gTableKickDel;
 SafePtr<System::Action_1<GlobalNamespace::BeatmapKey>> gTableUseLevelDel;
 SafePtr<System::Action_1<GlobalNamespace::GameplayModifiers*>> gTableUseModsDel;
+SafePtr<System::Action_2<UnityW<HMUI::TableView>, int32_t>> gTableSelectRowDel;
+std::vector<int32_t> gPlayerRowIds;
 bool gTableEventsSubscribed = false;
 bool gNativePlayerListHooksInstalled = false;
 bool gNativePlayerListGuardActive = false;
+
+// --- Host Player Info Modal (Make Host / Kick / Ban / Close) ---
+SafePtrUnity<BSML::ModalView> gHostPlayerModal;
+SafePtrUnity<TMPro::TextMeshProUGUI> gHostModalNameText;
+SafePtrUnity<TMPro::TextMeshProUGUI> gHostModalDetailsText;
+int32_t gHostModalTargetId = 0;
+bool gHostModalVisible = false;
 
 // Callbacks into FlowCoordinator
 std::function<void()> gOnOpenModSettings;
@@ -192,6 +205,7 @@ const char* pingColorHex(int rttMs) noexcept {
 
 // --- Left Multiplayer Tab overlays ---
 SafePtrUnity<UnityEngine::GameObject> gLeftTabRoot;
+SafePtrUnity<UnityEngine::GameObject> gLtReadOnlyHintObj;
 SafePtrUnity<UnityEngine::Transform> gLtScrollContent;
 SafePtrUnity<BSML::ToggleSetting> gLtPublic;
 SafePtrUnity<BSML::DropdownListSetting> gLtLayout;
@@ -394,12 +408,32 @@ void loadSongCardCoverAsync(const std::string& levelId) noexcept {
 
 constexpr std::string_view kLeftTabBsml = R"xml(
 <vertical child-control-height='true' child-expand-height='false' child-align='UpperCenter'
-          spacing='1.2' pad='0' pref-width='96' pref-height='74'>
+          spacing='1.0' pad='0' pref-width='96' pref-height='74'>
   <horizontal spacing='2' child-align='MiddleCenter' pref-width='92' pref-height='8'>
     <text text='XC Settings' font-size='3.6' color='#00E5FF' align='Left' pref-width='52' word-wrapping='false' overflow-mode='Ellipsis' />
     <button tags='lt-btn-settings' text='OPEN' pref-width='26' pref-height='7' font-size='3.1' />
   </horizontal>
-  <vertical tags='lt-scroll-box' pref-width='94' pref-height='64' />
+  <text tags='lt-readonly-hint' text='Host-only room settings (read-only)' font-size='2.5' color='#9AA5AD'
+        align='Center' pref-width='92' pref-height='3.6' word-wrapping='false' overflow-mode='Ellipsis' />
+  <vertical tags='lt-scroll-box' pref-width='94' pref-height='60' />
+</vertical>
+)xml";
+
+constexpr std::string_view kHostPlayerModalBsml = R"xml(
+<vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.92'
+          pad-left='4' pad-right='4' pad-top='2.5' pad-bottom='2.5'
+          spacing='1.8' pref-width='80' pref-height='50'
+          child-control-height='true' child-expand-height='false' child-align='UpperCenter'>
+  <text tags='hm-name' text='Player' font-size='4.6' color='#00E5FF' align='Center' pref-width='72'
+        rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
+  <text tags='hm-details' text='' font-size='3.1' color='#E2ECF5' align='Left' pref-width='72' pref-height='23'
+        rich-text='true' word-wrapping='true' overflow-mode='Ellipsis' />
+  <horizontal spacing='2' child-expand-width='false' child-align='MiddleCenter' pref-height='8.5'>
+    <button tags='hm-btn-host' text='Make Host' pref-width='21' pref-height='8' font-size='3.0' />
+    <button tags='hm-btn-kick' text='Kick' pref-width='15' pref-height='8' font-size='3.0' />
+    <button tags='hm-btn-ban' text='Ban' pref-width='15' pref-height='8' font-size='3.0' />
+    <button tags='hm-btn-close' text='Close' pref-width='16' pref-height='8' font-size='3.0' />
+  </horizontal>
 </vertical>
 )xml";
 
@@ -482,6 +516,151 @@ constexpr std::string_view kRightTabBarBsml = R"xml(
 </horizontal>
 )xml";
 
+void hideHostPlayerModal(bool animated = true) noexcept {
+    try {
+        gHostModalVisible = false;
+        gHostModalTargetId = 0;
+        if (gHostPlayerModal.isAlive()) {
+            static_cast<HMUI::ModalView*>(gHostPlayerModal.ptr())->Hide(animated, nullptr);
+        }
+    } catch (...) {
+    }
+}
+
+void updateHostPlayerModalContent(const xc::multiplayer::RoomSnapshot& snap, int32_t targetId) noexcept {
+    try {
+        const auto* target = snap.findPlayer(targetId);
+        if (!target) {
+            hideHostPlayerModal(false);
+            return;
+        }
+        std::string rawName = target->info.name.empty() ? ("Player " + std::to_string(targetId)) : target->info.name;
+        if (gHostModalNameText.isAlive()) {
+            gHostModalNameText->set_text("<b>" + escapePlayerNameForTmp(rawName) + "</b>");
+        }
+
+        std::string pingStr = "—";
+        if (auto pit = snap.playerPingsMs.find(targetId); pit != snap.playerPingsMs.end()) {
+            int ms = static_cast<int>(pit->second);
+            pingStr = "<color=#" + std::string(pingColorHex(ms)) + ">" + std::to_string(ms) + " ms</color>";
+        }
+
+        std::string readyStr;
+        if (snap.phase == xc::protocol::RoomPhase::Playing) {
+            readyStr = "<color=#55CCFF>Playing</color>";
+        } else if (snap.phase == xc::protocol::RoomPhase::Loading) {
+            readyStr = "<color=#FFD54F>Loading</color>";
+        } else if (target->isReady) {
+            readyStr = "<color=#7CFC8A>Ready</color>";
+        } else {
+            readyStr = "<color=#FFD54F>Not Ready</color>";
+        }
+
+        std::string mapStr = "No song selected";
+        if (snap.selection.has_value()) {
+            switch (target->mapAvailability) {
+                case xc::protocol::MapAvailability::Ready:
+                    mapStr = "<color=#7CFC8A>Map Ready</color>";
+                    break;
+                case xc::protocol::MapAvailability::Downloading: {
+                    auto dit = snap.downloadPercent.find(targetId);
+                    int pct = (dit != snap.downloadPercent.end()) ? dit->second : 0;
+                    mapStr = "<color=#00E5FF>Downloading (" + std::to_string(pct) + "%)</color>";
+                    break;
+                }
+                case xc::protocol::MapAvailability::NeedsDownload:
+                    mapStr = "<color=#FFD54F>Needs Download</color>";
+                    break;
+                case xc::protocol::MapAvailability::MissingMods:
+                    mapStr = "<color=#FF5A5A>Missing Mods</color>";
+                    break;
+                case xc::protocol::MapAvailability::Unavailable:
+                    mapStr = "<color=#FF9800>Map Unavailable</color>";
+                    break;
+                default:
+                    mapStr = "<color=#CCCCCC>Checking Map</color>";
+                    break;
+            }
+        }
+
+        std::string sugStr = "<color=#9AA5AD>None</color>";
+        if (auto sit = snap.suggestions.find(targetId); sit != snap.suggestions.end() && sit->second.level.has_value()) {
+            const auto& sl = *sit->second.level;
+            std::string title = sl.songName.empty() ? sl.level.levelId : sl.songName;
+            sugStr = escapePlayerNameForTmp(title) + " <color=#00E5FF>(" + std::string(diffLabel(sl.level.difficulty)) + ")</color>";
+        }
+
+        std::ostringstream ss;
+        ss << "<color=#9AA5AD>Ping:</color>  " << pingStr << "\n"
+           << "<color=#9AA5AD>Status:</color>  " << readyStr << "  ·  " << mapStr;
+        if (snap.violatesRules(targetId)) {
+            ss << "  <color=#FF5A5A>(Forbidden mods)</color>";
+        }
+        ss << "\n<color=#9AA5AD>Suggested:</color>  " << sugStr;
+
+        if (gHostModalDetailsText.isAlive()) {
+            gHostModalDetailsText->set_text(ss.str());
+        }
+    } catch (...) {
+    }
+}
+
+void openHostPlayerModal(int32_t targetId) noexcept {
+    try {
+        auto snap = MultiplayerBridge::instance().roomSnapshot();
+        if (!snap.inRoom || !snap.isHost() || targetId == 0 || targetId == snap.localPlayerId) {
+            return;
+        }
+        if (!snap.findPlayer(targetId) || !gNativePlayerList.isAlive()) {
+            return;
+        }
+
+        if (!gHostPlayerModal.isAlive()) {
+            auto* modal = BSML::Lite::CreateModal(
+                gNativePlayerList->get_transform(),
+                UnityEngine::Vector2(0.0f, 0.0f),
+                UnityEngine::Vector2(80.0f, 50.0f),
+                []() {
+                    gHostModalVisible = false;
+                    gHostModalTargetId = 0;
+                },
+                true);
+            if (!modal) return;
+            modal->moveToCenter = true;
+            auto parser = parseBsml(kHostPlayerModalBsml, modal->get_transform(), nullptr, 0.90f);
+            gHostModalNameText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "hm-name");
+            gHostModalDetailsText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "hm-details");
+            bindButton(parser, "hm-btn-host", []() {
+                int32_t pid = gHostModalTargetId;
+                hideHostPlayerModal(true);
+                if (pid != 0) MultiplayerBridge::instance().transferHost(pid);
+            });
+            bindButton(parser, "hm-btn-kick", []() {
+                int32_t pid = gHostModalTargetId;
+                hideHostPlayerModal(true);
+                if (pid != 0) MultiplayerBridge::instance().kickPlayer(pid);
+            });
+            bindButton(parser, "hm-btn-ban", []() {
+                int32_t pid = gHostModalTargetId;
+                hideHostPlayerModal(true);
+                if (pid != 0) MultiplayerBridge::instance().banPlayer(pid);
+            });
+            bindButton(parser, "hm-btn-close", []() {
+                hideHostPlayerModal(true);
+            });
+            gHostPlayerModal = modal;
+        }
+
+        gHostModalTargetId = targetId;
+        updateHostPlayerModalContent(snap, targetId);
+        gHostModalVisible = true;
+        static_cast<HMUI::ModalView*>(gHostPlayerModal.ptr())->Show(true, true, nullptr);
+    } catch (const std::exception& e) {
+        UiLog.error("openHostPlayerModal exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
 }  // namespace
 
 NativeLobbyUi& NativeLobbyUi::instance() noexcept {
@@ -563,6 +742,10 @@ void NativeLobbyUi::attachLeftMultiplayerTab() noexcept {
         if (le) le->set_ignoreLayout(true);
 
         auto parser = parseBsml(kLeftTabBsml, rt, nullptr, 0.0f);
+        gLtReadOnlyHintObj = findTagged(parser, "lt-readonly-hint");
+        if (gLtReadOnlyHintObj.isAlive()) {
+            gLtReadOnlyHintObj->SetActive(false);
+        }
         bindButton(parser, "lt-btn-settings", []() {
             if (gOnOpenModSettings) gOnOpenModSettings();
         });
@@ -969,7 +1152,25 @@ void NativeLobbyUi::subscribePlayerTableEvents(bool on) noexcept {
                     try {
                         if (!userId) return;
                         int32_t pid = std::stoi(static_cast<std::string>(userId));
-                        MultiplayerBridge::instance().kickPlayer(pid);
+                        auto snap = MultiplayerBridge::instance().roomSnapshot();
+                        if (snap.inRoom && snap.isHost() && pid != snap.localPlayerId) {
+                            openHostPlayerModal(pid);
+                        }
+                    } catch (...) {
+                    }
+                }));
+            auto* selectRowDel = custom_types::MakeDelegate<System::Action_2<UnityW<HMUI::TableView>, int32_t>*>(
+                std::function<void(UnityW<HMUI::TableView>, int32_t)>([](UnityW<HMUI::TableView> tvW, int32_t idx) {
+                    try {
+                        if (auto* tv = safePtr(tvW)) {
+                            tv->ClearSelection();
+                        }
+                        if (idx < 0 || static_cast<std::size_t>(idx) >= gPlayerRowIds.size()) return;
+                        int32_t pid = gPlayerRowIds[static_cast<std::size_t>(idx)];
+                        auto snap = MultiplayerBridge::instance().roomSnapshot();
+                        if (snap.inRoom && snap.isHost() && pid != snap.localPlayerId) {
+                            openHostPlayerModal(pid);
+                        }
                     } catch (...) {
                     }
                 }));
@@ -1076,9 +1277,14 @@ void NativeLobbyUi::subscribePlayerTableEvents(bool on) noexcept {
             gTableKickDel = kickDel;
             gTableUseLevelDel = useLvlDel;
             gTableUseModsDel = useModsDel;
+            gTableSelectRowDel = selectRowDel;
             table->add_kickPlayerEvent(kickDel);
             table->add_selectSuggestedLevelEvent(useLvlDel);
             table->add_selectSuggestedGameplayModifiersEvent(useModsDel);
+            if (auto* tv = safePtr(table->_tableView)) {
+                tv->set_selectionType(HMUI::TableViewSelectionType::Single);
+                tv->add_didSelectCellWithIdxEvent(selectRowDel);
+            }
             gTableEventsSubscribed = true;
         } else {
             if (table) {
@@ -1088,10 +1294,15 @@ void NativeLobbyUi::subscribePlayerTableEvents(bool on) noexcept {
                     table->remove_selectSuggestedLevelEvent(gTableUseLevelDel.ptr());
                 if (gTableUseModsDel.isHandleValid() && gTableUseModsDel.ptr())
                     table->remove_selectSuggestedGameplayModifiersEvent(gTableUseModsDel.ptr());
+                if (auto* tv = safePtr(table->_tableView)) {
+                    if (gTableSelectRowDel.isHandleValid() && gTableSelectRowDel.ptr())
+                        tv->remove_didSelectCellWithIdxEvent(gTableSelectRowDel.ptr());
+                }
             }
             gTableKickDel = nullptr;
             gTableUseLevelDel = nullptr;
             gTableUseModsDel = nullptr;
+            gTableSelectRowDel = nullptr;
             gTableEventsSubscribed = false;
         }
     } catch (const std::exception& e) {
@@ -1121,6 +1332,7 @@ void NativeLobbyUi::setActive(bool active, HMUI::ViewController* activeRightScre
         }
         subscribePlayerTableEvents(active);
         if (!active) {
+            hideHostPlayerModal(false);
             if (gSongCardRoot.isAlive()) gSongCardRoot->SetActive(false);
             if (gDiffPickerRoot.isAlive()) gDiffPickerRoot->SetActive(false);
             if (gStatusBarRoot.isAlive()) gStatusBarRoot->SetActive(false);
@@ -1615,10 +1827,13 @@ void NativeLobbyUi::refreshPlayerList(const xc::multiplayer::RoomSnapshot& snap)
         auto* players = System::Collections::Generic::List_1<GlobalNamespace::IConnectedPlayer*>::New_ctor();
         std::vector<std::string> fallbackSongNames;
         fallbackSongNames.reserve(snap.players.size());
+        gPlayerRowIds.clear();
+        gPlayerRowIds.reserve(snap.players.size());
 
         int sortIdx = 0;
         for (const auto& player : snap.players) {
             const int32_t id = player.info.playerId;
+            gPlayerRowIds.push_back(id);
             const std::string uidStr = std::to_string(id);
 
             std::string displayName = escapePlayerNameForTmp(player.info.name);
@@ -1759,6 +1974,18 @@ void NativeLobbyUi::refreshPlayerList(const xc::multiplayer::RoomSnapshot& snap)
             true,
             true,
             true);
+        if (auto* tv = safePtr(table->_tableView)) {
+            tv->set_selectionType(HMUI::TableViewSelectionType::Single);
+        }
+
+        // Keep Host Player Info Modal live-updated (or auto-closed if target left / host changed).
+        if (gHostModalVisible && gHostModalTargetId != 0) {
+            if (!snap.isHost() || !snap.findPlayer(gHostModalTargetId)) {
+                hideHostPlayerModal(true);
+            } else {
+                updateHostPlayerModalContent(snap, gHostModalTargetId);
+            }
+        }
 
         // Fill in network-provided song names for any row whose beatmap is not installed locally yet.
         auto cells = table->GetComponentsInChildren<GlobalNamespace::GameServerPlayerTableCell*>(false);
@@ -1805,15 +2032,33 @@ void NativeLobbyUi::refreshLeftMultiplayerTab(const xc::multiplayer::RoomSnapsho
         const bool isHost = snap.isHost();
         const auto& s = snap.settings;
 
+        if (gLtReadOnlyHintObj.isAlive()) {
+            xc::quest::ui::setActive(gLtReadOnlyHintObj.ptr(), !isHost);
+        }
+
         gLtSyncing = true;
         if (gLtPublic.isAlive()) { gLtPublic->set_Value(s.isPublic); gLtPublic->set_interactable(isHost); }
         if (gLtLayout.isAlive()) { setDropdownValueSafe(gLtLayout.ptr(), layoutLabel(s.layout)); gLtLayout->set_interactable(isHost); }
         if (gLtPickMode.isAlive()) { setDropdownValueSafe(gLtPickMode.ptr(), pickModeLabel(s.songSelection)); gLtPickMode->set_interactable(isHost); }
         if (gLtPerDiff.isAlive()) { gLtPerDiff->set_Value(s.perPlayerDifficulty); gLtPerDiff->set_interactable(isHost); }
         if (gLtPerMods.isAlive()) { gLtPerMods->set_Value(s.perPlayerModifiers); gLtPerMods->set_interactable(isHost); }
-        if (gLtCountdown.isAlive()) { gLtCountdown->set_Value(static_cast<float>(s.countdownSec)); }
+        if (gLtCountdown.isAlive()) {
+            gLtCountdown->set_Value(static_cast<float>(s.countdownSec));
+            gLtCountdown->set_interactable(isHost);
+            if (!isHost) {
+                if (gLtCountdown->decButton) gLtCountdown->decButton->set_interactable(false);
+                if (gLtCountdown->incButton) gLtCountdown->incButton->set_interactable(false);
+            }
+        }
         if (gLtSkipResults.isAlive()) { gLtSkipResults->set_Value(s.skipResults); gLtSkipResults->set_interactable(isHost); }
-        if (gLtResultsWait.isAlive()) { gLtResultsWait->set_Value(static_cast<float>(s.resultsTimeoutSec)); }
+        if (gLtResultsWait.isAlive()) {
+            gLtResultsWait->set_Value(static_cast<float>(s.resultsTimeoutSec));
+            gLtResultsWait->set_interactable(isHost);
+            if (!isHost) {
+                if (gLtResultsWait->decButton) gLtResultsWait->decButton->set_interactable(false);
+                if (gLtResultsWait->incButton) gLtResultsWait->incButton->set_interactable(false);
+            }
+        }
         if (gLtSubmission.isAlive()) { gLtSubmission->set_Value(s.allowScoreSubmission); gLtSubmission->set_interactable(isHost); }
         if (gLtBlockedMods.isAlive()) {
             std::string csv = joinCsv(snap.forbiddenModIds);
@@ -1823,8 +2068,7 @@ void NativeLobbyUi::refreshLeftMultiplayerTab(const xc::multiplayer::RoomSnapsho
             }
             gLtBlockedMods->set_interactable(isHost);
         }
-        // Apply per-row read-only CanvasGroup for guests (exact 1:1 PC LobbyMultiplayerTab.cs),
-        // keeping scroll drag & XC Settings button fully interactive!
+        // Apply per-row read-only CanvasGroup for guests, keeping XC Settings button & ScrollView scrollbar 100% interactive!
         if (gLtScrollContent.isAlive()) {
             int count = gLtScrollContent->get_childCount();
             for (int i = 0; i < count; ++i) {
@@ -1836,7 +2080,8 @@ void NativeLobbyUi::refreshLeftMultiplayerTab(const xc::multiplayer::RoomSnapsho
                 if (!cg) cg = rowObj->AddComponent<UnityEngine::CanvasGroup*>();
                 if (cg) {
                     cg->set_interactable(isHost);
-                    cg->set_alpha(isHost ? 1.0f : 0.6f);
+                    cg->set_blocksRaycasts(isHost);
+                    cg->set_alpha(isHost ? 1.0f : 0.45f);
                 }
             }
         }
@@ -2086,12 +2331,6 @@ void NativeLobbyUi::refreshStatusAndTitleIcons(const xc::multiplayer::RoomSnapsh
             std::string notice = MultiplayerBridge::instance().lastNotice();
             if (!notice.empty()) {
                 line = "<color=#FFAA66>" + notice + "</color>";
-            } else if (snap.lastResults.has_value() && !snap.lastResults->results.empty()) {
-                const auto& top = snap.lastResults->results.front();
-                std::ostringstream rs;
-                rs << "Last round #1: <color=#00E5FF>" << top.playerName << "</color>  "
-                   << std::fixed << std::setprecision(1) << (top.accuracyBasisPoints / 100.0) << "%  (" << top.score << ")";
-                line = rs.str();
             }
         }
 
@@ -2151,7 +2390,14 @@ void NativeLobbyUi::resetHandles() noexcept {
     gOnCodeVisChanged = nullptr;
 
     gLeftTabRoot = nullptr;
+    gLtReadOnlyHintObj = nullptr;
     gLtScrollContent = nullptr;
+    gHostPlayerModal = nullptr;
+    gHostModalNameText = nullptr;
+    gHostModalDetailsText = nullptr;
+    gHostModalTargetId = 0;
+    gHostModalVisible = false;
+    gPlayerRowIds.clear();
     gLtPublic = nullptr;
     gLtLayout = nullptr;
     gLtPickMode = nullptr;

@@ -15,6 +15,18 @@ namespace XC.Multiplayer.Game.Abstractions
         /// <summary>True while the level is loaded and the song is being held.</summary>
         bool IsHolding { get; }
 
+        /// <summary>True while the level audio is actively playing.</summary>
+        bool IsPlaying { get; }
+
+        /// <summary>Current local beatmap song time in seconds (0 if not initialized).</summary>
+        float CurrentSongTimeSec { get; }
+
+        /// <summary>Song playback speed multiplier (1.0 for normal speed).</summary>
+        float TimeScale { get; }
+
+        /// <summary>Expected beatmap song time in seconds for <paramref name="roundSec"/>.</summary>
+        float ExpectedSongTimeSec(float roundSec);
+
         /// <summary>Raised once when the level is ready and the song is held.</summary>
         event Action? Held;
 

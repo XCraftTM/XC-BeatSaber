@@ -217,10 +217,10 @@ void MultiplayerConfig::sanitize() noexcept {
     scoreSendRateHz = std::clamp(scoreSendRateHz, 1, 20);
     poseSendRateHz = std::clamp(poseSendRateHz, 5, 60);
 
-    if (!std::isfinite(jumpInLoadBufferSec)) jumpInLoadBufferSec = 6.0f;
+    if (!std::isfinite(jumpInLoadBufferSec)) jumpInLoadBufferSec = 1.5f;
     jumpInLoadBufferSec = std::clamp(jumpInLoadBufferSec, 0.0f, 30.0f);
 
-    if (!std::isfinite(replayDelaySec)) replayDelaySec = 0.75f;
+    if (!std::isfinite(replayDelaySec)) replayDelaySec = 0.35f;
     replayDelaySec = std::clamp(replayDelaySec, 0.0f, 5.0f);
 
     if (!std::isfinite(lobbyMusicVolume)) lobbyMusicVolume = 0.8f;

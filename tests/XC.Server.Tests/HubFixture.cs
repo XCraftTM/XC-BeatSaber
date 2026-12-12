@@ -33,16 +33,40 @@ namespace XC.Server.Tests
 
         public ServerHub Hub { get; }
 
-        public void Connect(int sessionId, string name = "")
+        public void Connect(int sessionId, string name = "", string? userId = null, string remoteIp = "")
         {
-            Hub.OnConnected(sessionId);
+            Hub.OnConnected(sessionId, remoteIp);
             Hub.OnPacket(sessionId, new HelloPacket
             {
                 ProtocolVersion = ProtocolInfo.ProtocolVersion,
-                UserId = "user" + sessionId,
+                UserId = userId ?? ("user" + sessionId),
                 UserName = name.Length > 0 ? name : "P" + sessionId,
                 Platform = Platform.Steam,
             });
+        }
+
+        /// <summary>
+        /// Advances the fake clock by <paramref name="totalMs"/> while sending periodic pings
+        /// for <paramref name="activeSessionIds"/> so active clients stay alive past the
+        /// 20 s heartbeat timeout, then runs <see cref="ServerHub.Tick"/>.
+        /// </summary>
+        public void AdvanceWithHeartbeats(long totalMs, params int[] activeSessionIds)
+        {
+            const long stepMs = 5_000;
+            long remaining = totalMs;
+            while (remaining > 0)
+            {
+                long step = remaining > stepMs ? stepMs : remaining;
+                Clock.Advance(step);
+                foreach (int id in activeSessionIds)
+                {
+                    Send(id, new PingPacket { ClientTimeMs = Clock.NowMs });
+                }
+
+                remaining -= step;
+            }
+
+            Hub.Tick();
         }
 
         public void Send(int sessionId, IXcPacket packet) => Hub.OnPacket(sessionId, packet);

@@ -16,5 +16,10 @@
     <!-- Same client code as the game (see tools/XC.FakeClient). -->
     <Compile Include="../../src/XC.Core/Networking/**/*.cs" Link="Linked/XC.Core/Networking/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../src/XC.Core/Time/LocalClock.cs" Link="Linked/XC.Core/Time/LocalClock.cs" />
+    <!-- Pure game-independent PC client logic tested directly without Unity DLLs. -->
+    <Compile Include="../../src/XC.Multiplayer/Avatars/RingLayoutMath.cs" Link="Linked/XC.Multiplayer/Avatars/RingLayoutMath.cs" />
+    <Compile Include="../../src/XC.Multiplayer/Session/RoomModel.cs" Link="Linked/XC.Multiplayer/Session/RoomModel.cs" />
+    <Compile Include="../../src/XC.Multiplayer/Gameplay/NoteReplayQueue.cs" Link="Linked/XC.Multiplayer/Gameplay/NoteReplayQueue.cs" />
+    <Compile Include="../../src/XC.Multiplayer/Gameplay/SpectatorSyncCalibrator.cs" Link="Linked/XC.Multiplayer/Gameplay/SpectatorSyncCalibrator.cs" />
   </ItemGroup>
 </Project>

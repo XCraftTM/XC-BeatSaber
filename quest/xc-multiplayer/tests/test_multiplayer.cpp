@@ -152,8 +152,8 @@ void testMultiplayerConfig() {
     MultiplayerConfig def = loadMultiplayerConfig(cfgPath);
     CHECK(def.serverUrl == xc::core::kDefaultServerUrl, "default serverUrl");
     CHECK(def.scoreSendRateHz == 4, "default scoreSendRateHz");
-    CHECK(std::fabs(def.jumpInLoadBufferSec - 6.0f) < 0.001f, "default jumpInLoadBufferSec");
-    CHECK(std::fabs(def.replayDelaySec - 0.75f) < 0.001f, "default replayDelaySec");
+    CHECK(std::fabs(def.jumpInLoadBufferSec - 1.5f) < 0.001f, "default jumpInLoadBufferSec");
+    CHECK(std::fabs(def.replayDelaySec - 0.35f) < 0.001f, "default replayDelaySec");
     CHECK(std::fabs(def.lobbyMusicVolume - 0.8f) < 0.001f, "default lobbyMusicVolume");
     CHECK(def.poseSendRateHz == 30, "default poseSendRateHz");
     CHECK(def.showAvatars == true, "default showAvatars");

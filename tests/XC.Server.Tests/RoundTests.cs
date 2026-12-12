@@ -294,8 +294,7 @@ namespace XC.Server.Tests
             f.Send(1, new StartRequestPacket());
             f.Send(1, new LevelLoadedPacket { Success = true });
 
-            f.Clock.Advance(f.Options.StartLeadMs + f.Options.MaxRoundDurationMin * 60_000L);
-            f.Hub.Tick();
+            f.AdvanceWithHeartbeats(f.Options.StartLeadMs + f.Options.MaxRoundDurationMin * 60_000L, 1);
 
             Assert.Single(f.Sink.To<ResultsPacket>(1));
         }
@@ -330,8 +329,7 @@ namespace XC.Server.Tests
             f.Send(2, new LevelLoadedPacket { Success = true });
 
             f.Send(1, new LevelFinishedPacket { Result = new PlayerResult { EndReason = LevelEndReason.Failed, Score = 10 } });
-            f.Clock.Advance(60_000);
-            f.Hub.Tick();
+            f.AdvanceWithHeartbeats(60_000, 1, 2);
             Assert.Empty(f.Sink.To<ResultsPacket>(2));
 
             f.Send(2, new LevelFinishedPacket { Result = Cleared(500) });

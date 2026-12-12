@@ -49,8 +49,7 @@ namespace XC.Server.Tests
             f.Send(2, new SetPlayerStatePacket { MapAvailability = MapAvailability.Downloading });
             f.Send(1, new StartRequestPacket { Force = true });
 
-            f.Clock.Advance(options.MapWaitSec * 1000L);
-            f.Hub.Tick();
+            f.AdvanceWithHeartbeats(options.MapWaitSec * 1000L, 1, 2);
             f.Clock.Advance(options.StartCountdownSec * 1000L);
             f.Hub.Tick();
 
@@ -152,7 +151,7 @@ namespace XC.Server.Tests
             Assert.Equal(StartStage.WaitingForMaps, wait.Stage);
 
             // Player 2 finishes downloading with only 3 seconds left on the 30 s wait timer.
-            f.Clock.Advance((options.MapWaitSec - 3) * 1000L);
+            f.AdvanceWithHeartbeats((options.MapWaitSec - 3) * 1000L, 1, 2);
             f.Send(2, new SetPlayerStatePacket { IsReady = true, MapAvailability = MapAvailability.Ready });
             f.Hub.Tick();
 

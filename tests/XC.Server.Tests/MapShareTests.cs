@@ -76,9 +76,9 @@ namespace XC.Server.Tests
         {
             HubFixture f = RoomWithCustomMap();
             f.Send(2, new RequestMapSharePacket { Hash = Hash });
-            f.Clock.Advance(f.Options.MapShareUploadTimeoutSec * 1000L);
-            f.Hub.Tick();
+            f.AdvanceWithHeartbeats(f.Options.MapShareUploadTimeoutSec * 1000L, 1, 2, 3);
 
+            Assert.Empty(f.Sink.Disconnects);
             Assert.False(f.Sink.LastTo<MapShareStatusPacket>(2).Available);
         }
 

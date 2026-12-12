@@ -252,8 +252,9 @@ namespace XC.Multiplayer.Session
         }
 
         /// <summary>
-        /// The pose of <paramref name="playerId"/> as it was <paramref name="delaySec"/> ago (the newest
-        /// sample at least that old, else the oldest kept); false if there is none.
+        /// The pose of <paramref name="playerId"/> as it was <paramref name="delaySec"/> ago,
+        /// linearly/spherically interpolated between the two bracketing pose frames around
+        /// <c>now - delaySec</c>; false if there is no pose history.
         /// </summary>
         public bool TryGetDelayedPose(int playerId, float delaySec, float now, out PlayerPose pose)
         {
@@ -264,17 +265,121 @@ namespace XC.Multiplayer.Session
             }
 
             float wanted = now - delaySec;
-            bool found = false;
+            PlayerPose? prevPose = null;
+            float prevTime = 0f;
+            PlayerPose? nextPose = null;
+            float nextTime = 0f;
+
             foreach ((PlayerPose p, float t) in history)
             {
-                if (!found || t <= wanted)
+                if (t <= wanted)
                 {
-                    pose = p;
-                    found = true;
+                    prevPose = p;
+                    prevTime = t;
+                }
+                else
+                {
+                    nextPose = p;
+                    nextTime = t;
+                    break;
                 }
             }
 
-            return found;
+            if (prevPose == null)
+            {
+                // Buffer hasn't filled delaySec yet: return oldest sample.
+                pose = nextPose!;
+                return pose != null;
+            }
+
+            if (nextPose == null || nextTime - prevTime <= 1e-5f)
+            {
+                pose = prevPose;
+                return true;
+            }
+
+            float alpha = (wanted - prevTime) / (nextTime - prevTime);
+            if (alpha <= 0f)
+            {
+                pose = prevPose;
+                return true;
+            }
+
+            if (alpha >= 1f)
+            {
+                pose = nextPose;
+                return true;
+            }
+
+            pose = InterpolatePose(prevPose, nextPose, alpha);
+            return true;
+        }
+
+        internal static PlayerPose InterpolatePose(PlayerPose from, PlayerPose to, float alpha) => new PlayerPose
+        {
+            Head = InterpolateTransform(from.Head, to.Head, alpha),
+            LeftHand = InterpolateTransform(from.LeftHand, to.LeftHand, alpha),
+            RightHand = InterpolateTransform(from.RightHand, to.RightHand, alpha),
+        };
+
+        private static float[] InterpolateTransform(float[] a, float[] b, float t)
+        {
+            float px = a[0] + (b[0] - a[0]) * t;
+            float py = a[1] + (b[1] - a[1]) * t;
+            float pz = a[2] + (b[2] - a[2]) * t;
+
+            // Shortest-path spherical linear interpolation (Slerp) for rotation quaternions.
+            float ax = a[3], ay = a[4], az = a[5], aw = a[6];
+            float bx = b[3], by = b[4], bz = b[5], bw = b[6];
+            float dot = ax * bx + ay * by + az * bz + aw * bw;
+            if (dot < 0f)
+            {
+                dot = -dot;
+                bx = -bx;
+                by = -by;
+                bz = -bz;
+                bw = -bw;
+            }
+
+            float rx, ry, rz, rw;
+            if (dot > 0.9995f)
+            {
+                rx = ax + (bx - ax) * t;
+                ry = ay + (by - ay) * t;
+                rz = az + (bz - az) * t;
+                rw = aw + (bw - aw) * t;
+            }
+            else
+            {
+                float clampedDot = dot > 1f ? 1f : dot;
+                double theta = System.Math.Acos(clampedDot);
+                double sinTheta = System.Math.Sin(theta);
+                float wa = (float)(System.Math.Sin((1.0 - t) * theta) / sinTheta);
+                float wb = (float)(System.Math.Sin(t * theta) / sinTheta);
+                rx = wa * ax + wb * bx;
+                ry = wa * ay + wb * by;
+                rz = wa * az + wb * bz;
+                rw = wa * aw + wb * bw;
+            }
+
+            float norm = (float)System.Math.Sqrt(rx * rx + ry * ry + rz * rz + rw * rw);
+            if (norm > 1e-6f)
+            {
+                float inv = 1f / norm;
+                rx *= inv;
+                ry *= inv;
+                rz *= inv;
+                rw *= inv;
+            }
+            else
+            {
+                rx = 0f;
+                ry = 0f;
+                rz = 0f;
+                rw = 1f;
+            }
+
+            return new[] { px, py, pz, rx, ry, rz, rw };
         }
 
         internal void ClearLiveScores() => _liveScores.Clear();

@@ -135,7 +135,7 @@ void TestGoldenVectors(const std::vector<VectorEntry>& entries) {
     PacketSerializer serializer;
 
     const auto& registered = PacketSerializer::RegisteredIds();
-    EXPECT(registered.size() == 57, "Expected 57 registered packets");
+    EXPECT(registered.size() == 58, "Expected 58 registered packets");
 
     size_t roundtripCount = 0;
     size_t oldVersionCount = 0;
@@ -503,6 +503,7 @@ void TestSerializationAndValidation() {
         EXPECT(!XcReader(badEnum).ReadEnum<NoteResult>().ok, "Undefined NoteResult rejected");
         EXPECT(!XcReader(badEnum).ReadEnum<LevelEndReason>().ok, "Undefined LevelEndReason rejected");
         EXPECT(!XcReader(badEnum).ReadEnum<PlayerLeftReason>().ok, "Undefined PlayerLeftReason rejected");
+        EXPECT(!XcReader(std::vector<uint8_t>{4}).ReadEnum<PlayerLeftReason>().ok, "PlayerLeftReason value 4 rejected");
         EXPECT(!XcReader(badEnum).ReadEnum<RoomKind>().ok, "Undefined RoomKind rejected");
 
         for (float nonFinite : {
@@ -564,6 +565,61 @@ void TestSerializationAndValidation() {
         if (dec.ok) {
             const auto* p = std::get_if<ErrorPacket>(&dec.value);
             EXPECT(p && static_cast<uint16_t>(p->code) == 9999, "Unknown ErrorCode preserved");
+        }
+
+        // BanPlayerPacket, ErrorCode::Banned, ErrorCode::Timeout, and PlayerLeftReason::Banned roundtrip.
+        {
+            BanPlayerPacket ban;
+            ban.playerId = 42;
+            auto banEnc = serializer.Encode(ban);
+            EXPECT(banEnc.ok, "Encode BanPlayerPacket");
+            auto banDec = serializer.Decode(banEnc.value);
+            EXPECT(banDec.ok, "Decode BanPlayerPacket");
+            if (banDec.ok) {
+                const auto* p = std::get_if<BanPlayerPacket>(&banDec.value);
+                EXPECT(p != nullptr && p->playerId == 42, "BanPlayerPacket playerId roundtrip");
+            }
+
+            PlayerLeftPacket left;
+            left.playerId = 42;
+            left.reason = PlayerLeftReason::Banned;
+            auto leftEnc = serializer.Encode(left);
+            EXPECT(leftEnc.ok, "Encode PlayerLeftPacket(Banned)");
+            auto leftDec = serializer.Decode(leftEnc.value);
+            EXPECT(leftDec.ok, "Decode PlayerLeftPacket(Banned)");
+            if (leftDec.ok) {
+                const auto* p = std::get_if<PlayerLeftPacket>(&leftDec.value);
+                EXPECT(p != nullptr && p->playerId == 42 && p->reason == PlayerLeftReason::Banned,
+                       "PlayerLeftPacket(Banned) roundtrip");
+            }
+
+            ErrorPacket banErr;
+            banErr.code = ErrorCode::Banned;
+            banErr.message = "You were banned from this lobby by the host.";
+            banErr.isFatal = false;
+            auto banErrEnc = serializer.Encode(banErr);
+            EXPECT(banErrEnc.ok, "Encode ErrorPacket(Banned)");
+            auto banErrDec = serializer.Decode(banErrEnc.value);
+            EXPECT(banErrDec.ok, "Decode ErrorPacket(Banned)");
+            if (banErrDec.ok) {
+                const auto* p = std::get_if<ErrorPacket>(&banErrDec.value);
+                EXPECT(p != nullptr && p->code == ErrorCode::Banned && !p->isFatal,
+                       "ErrorPacket(Banned) roundtrip");
+            }
+
+            ErrorPacket timeoutErr;
+            timeoutErr.code = ErrorCode::Timeout;
+            timeoutErr.message = "Heartbeat timeout";
+            timeoutErr.isFatal = true;
+            auto timeoutEnc = serializer.Encode(timeoutErr);
+            EXPECT(timeoutEnc.ok, "Encode ErrorPacket(Timeout)");
+            auto timeoutDec = serializer.Decode(timeoutEnc.value);
+            EXPECT(timeoutDec.ok, "Decode ErrorPacket(Timeout)");
+            if (timeoutDec.ok) {
+                const auto* p = std::get_if<ErrorPacket>(&timeoutDec.value);
+                EXPECT(p != nullptr && p->code == ErrorCode::Timeout && p->isFatal,
+                       "ErrorPacket(Timeout) roundtrip");
+            }
         }
 
         // DifficultyMask high bits masked off in RoomStatePacket::Read.

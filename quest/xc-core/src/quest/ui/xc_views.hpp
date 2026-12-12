@@ -92,6 +92,12 @@ DECLARE_CLASS_CODEGEN(XCQuestUI, XcPlayerListViewController, HMUI::ViewControlle
     DECLARE_INSTANCE_METHOD(void, RefreshContent);
 };
 
+DECLARE_CLASS_CODEGEN(XCQuestUI, XcResultsViewController, HMUI::ViewController) {
+    DECLARE_OVERRIDE_METHOD_MATCH(void, DidActivate, &HMUI::ViewController::DidActivate,
+                                  bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling);
+    DECLARE_INSTANCE_METHOD(void, RefreshContent);
+};
+
 DECLARE_CLASS_CODEGEN(XCQuestUI, XcMainFlowCoordinator, HMUI::FlowCoordinator) {
     DECLARE_OVERRIDE_METHOD_MATCH(void, DidActivate, &HMUI::FlowCoordinator::DidActivate,
                                   bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling);
@@ -112,6 +118,7 @@ enum class XcPage {
     MpBrowser,    // Translucent Public Rooms Browser
     MpLobby,      // 3-screen Active Lobby (Left RoomSettings, Center SongCard+Controls, Right Players/Leaderboard)
     MpModifiers,  // Native SelectModifiersViewController
+    MpResults,    // Full Center Results Screen (PC MultiplayerResultsViewController parity)
 };
 
 /// Navigation & lifecycle hooks (main-thread only).
@@ -124,6 +131,7 @@ void toggleLobbyRightLeaderboard() noexcept;
 bool isShowingLobbyLeaderboard() noexcept;
 void refreshActiveViews() noexcept;
 void tickUiMainThread() noexcept;
+void tickServerBrowserAutoRefresh() noexcept;
 void resetAllUiHandles() noexcept;
 
 /// Shared server-URL update helper (syncs Core, Voice, Multiplayer configs).

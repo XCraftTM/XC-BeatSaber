@@ -7,6 +7,8 @@ using UnityEngine;
 using UnityEngine.UI;
 using XC.Core.Api;
 using XC.Multiplayer.Game.Abstractions;
+using XC.Multiplayer.Session;
+using Zenject;
 
 namespace XC.Multiplayer.Game.V1_40_8.Patches
 {
@@ -29,13 +31,15 @@ namespace XC.Multiplayer.Game.V1_40_8.Patches
     {
         private readonly IXcModuleState<MultiplayerModule> _state;
         private readonly SaberManager _sabers;
+        private readonly MultiplayerSession? _session;
         private readonly SiraLog _log;
         private PauseController? _controller;
 
-        public PausePatch(IXcModuleState<MultiplayerModule> state, SaberManager sabers, SiraLog log)
+        public PausePatch(IXcModuleState<MultiplayerModule> state, SaberManager sabers, SiraLog log, [InjectOptional] MultiplayerSession? session = null)
         {
             _state = state;
             _sabers = sabers;
+            _session = session;
             _log = log;
         }
 
@@ -113,7 +117,11 @@ namespace XC.Multiplayer.Game.V1_40_8.Patches
 
         private void OnResumed()
         {
-            _sabers.disableSabers = false;
+            if (_session?.Round?.IsSpectating != true)
+            {
+                _sabers.disableSabers = false;
+            }
+
             _log.Info("Multiplayer pause menu closed.");
         }
     }

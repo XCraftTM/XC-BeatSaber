@@ -157,6 +157,8 @@ void EnetClient::workerLoop(std::string host, uint16_t port, uint32_t connectMag
         running_.store(false, std::memory_order_release);
         return;
     }
+    // Match PC & Server ENet peer timeout (3s min / 10s max instead of 30s default).
+    enet_peer_timeout(peer, 32, 3000, 10000);
 
     while (!stopRequested_.load(std::memory_order_acquire)) {
         // Flush queued outgoing packets.
@@ -188,6 +190,9 @@ void EnetClient::workerLoop(std::string host, uint16_t port, uint32_t connectMag
         while (res > 0) {
             switch (event.type) {
                 case ENET_EVENT_TYPE_CONNECT:
+                    if (event.peer) {
+                        enet_peer_timeout(event.peer, 32, 3000, 10000);
+                    }
                     connected_.store(true, std::memory_order_release);
                     rttMs_.store(event.peer ? event.peer->roundTripTime : 0, std::memory_order_relaxed);
                     pushEvent(EnetEvent{EnetEventType::Connected, 0, event.data, {}, {}});
@@ -205,9 +210,14 @@ void EnetClient::workerLoop(std::string host, uint16_t port, uint32_t connectMag
                     break;
 
                 case ENET_EVENT_TYPE_DISCONNECT:
-                case ENET_EVENT_TYPE_DISCONNECT_TIMEOUT:
                     connected_.store(false, std::memory_order_release);
                     pushEvent(EnetEvent{EnetEventType::Disconnected, 0, event.data, {}, {}});
+                    stopRequested_.store(true, std::memory_order_release);
+                    break;
+
+                case ENET_EVENT_TYPE_DISCONNECT_TIMEOUT:
+                    connected_.store(false, std::memory_order_release);
+                    pushEvent(EnetEvent{EnetEventType::Disconnected, 0, event.data, {}, "Connection timed out"});
                     stopRequested_.store(true, std::memory_order_release);
                     break;
 

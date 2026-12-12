@@ -69,6 +69,7 @@ struct RoomSnapshot {
     int64_t rttMs = 0;
     int64_t clockOffsetMs = 0;
     bool clockSynced = false;
+    std::string lastDisconnectTitle;
     std::string lastError;
 
     // Per-player live metadata maintained by the session.
@@ -127,6 +128,7 @@ public:
     static constexpr int kInitialPingCount = 8;
     static constexpr int64_t kInitialPingIntervalMs = 100;
     static constexpr int64_t kSteadyPingIntervalMs = 2000;
+    static constexpr int64_t kHealthCheckTimeoutMs = 20000;
 
     explicit MultiplayerSession(MultiplayerConfig config = {},
                                 std::shared_ptr<IHttpTransport> httpTransport = nullptr,
@@ -196,6 +198,7 @@ public:
     bool cancelStart() noexcept;
     bool stopRound() noexcept;
     bool kickPlayer(int32_t playerId) noexcept;
+    bool banPlayer(int32_t playerId) noexcept;
     bool transferHost(int32_t playerId) noexcept;
     bool rerollCode() noexcept;
 
@@ -286,6 +289,7 @@ private:
 
     int pingsSent_ = 0;
     int64_t nextPingMonoMs_ = 0;
+    int64_t lastServerPacketMonoMs_ = 0;
     int64_t fallbackClockOffsetMs_ = 0;
     bool hasFallbackClockOffset_ = false;
 

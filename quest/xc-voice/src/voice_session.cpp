@@ -436,6 +436,7 @@ void VoiceSession::disconnectAndClear(bool sendLeave) noexcept {
         peers_.clear();
         vadHoldRemaining_ = 0;
         isTransmitting_ = false;
+        hasSentHeartbeat_ = false;
         encoder_.reset();
     } catch (...) {
     }
@@ -529,6 +530,32 @@ void VoiceSession::sendMuteState(bool muted) noexcept {
     }
 }
 
+void VoiceSession::sendHeartbeatIfDue(std::chrono::steady_clock::time_point now) noexcept {
+    if (!welcomed_ || !enetClient_.isConnected()) {
+        return;
+    }
+    if (hasSentHeartbeat_ &&
+        (now - lastHeartbeatSentAt_) < std::chrono::milliseconds(kHeartbeatIntervalMs)) {
+        return;
+    }
+    try {
+        xc::protocol::PingPacket ping;
+        ping.clientTimeMs = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
+        auto encoded = serializer_.Encode(ping);
+        if (encoded.ok) {
+            if (enetClient_.send(
+                    static_cast<uint8_t>(xc::protocol::PingPacket::kChannel),
+                    std::move(encoded.value),
+                    /*reliable=*/true,
+                    /*unsequenced=*/false)) {
+                hasSentHeartbeat_ = true;
+                lastHeartbeatSentAt_ = now;
+            }
+        }
+    } catch (...) {
+    }
+}
+
 void VoiceSession::processEnetEvents(std::chrono::steady_clock::time_point now) noexcept {
     try {
         eventScratch_.clear();
@@ -539,6 +566,7 @@ void VoiceSession::processEnetEvents(std::chrono::steady_clock::time_point now) 
                 case xc::core::EnetEventType::Connected:
                     welcomed_ = false;
                     inChannel_ = false;
+                    hasSentHeartbeat_ = false;
                     sendHello();
                     break;
 
@@ -562,6 +590,7 @@ void VoiceSession::processEnetEvents(std::chrono::steady_clock::time_point now) 
                     peers_.clear();
                     vadHoldRemaining_ = 0;
                     isTransmitting_ = false;
+                    hasSentHeartbeat_ = false;
                     lastError_ = ev.message.empty() ? "Voice connection lost" : ev.message;
 
                     if (!fatalError_ && currentTarget_.valid && !stopRequested_.load(std::memory_order_acquire)) {
@@ -587,9 +616,15 @@ void VoiceSession::handlePacket(const xc::protocol::Packet& packet,
             reconnectScheduled_ = false;
             fatalError_ = false;
             lastError_.clear();
+            hasSentHeartbeat_ = true;
+            lastHeartbeatSentAt_ = now;
             if (currentTarget_.valid) {
                 sendJoinChannel(currentTarget_);
             }
+            return;
+        }
+
+        if (std::get_if<xc::protocol::PongPacket>(&packet)) {
             return;
         }
 
@@ -968,6 +1003,7 @@ void VoiceSession::workerLoop() noexcept {
             }
 
             processEnetEvents(now);
+            sendHeartbeatIfDue(now);
 
             if (needSendMute) {
                 sendMuteState(isMuted_.load(std::memory_order_acquire));

@@ -32,6 +32,7 @@ namespace XC.Server.Hub
         private const int MaxInvalidPacketsBeforeDisconnect = 20;
         private const int RateLimitNoticeIntervalMs = 5000;
         private const int MillisecondsPerSecond = 1000;
+        private const int MinVoiceHeartbeatTimeoutSec = 30;
         private const string DefaultPlayerName = "Player";
 
         private readonly object _gate = new object();
@@ -67,14 +68,14 @@ namespace XC.Server.Hub
             typeof(ServerHub).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
 
         /// <summary>A transport connection was established.</summary>
-        public void OnConnected(int sessionId)
+        public void OnConnected(int sessionId, string remoteIp = "")
         {
             lock (_gate)
             {
                 long nowMs = _clock.NowMs;
                 var limiter = new TokenBucket(_options.PacketBurst, _options.PacketsPerSecond, nowMs);
                 var voiceLimiter = new TokenBucket(_options.VoicePacketBurst, _options.VoicePacketsPerSecond, nowMs);
-                _sessions[sessionId] = new PlayerSession(sessionId, nowMs, limiter, voiceLimiter);
+                _sessions[sessionId] = new PlayerSession(sessionId, nowMs, limiter, voiceLimiter, remoteIp);
                 _logger.LogDebug("Session {SessionId} connected.", sessionId);
             }
         }
@@ -126,6 +127,8 @@ namespace XC.Server.Hub
                     return;
                 }
 
+                session.LastActivityMs = _clock.NowMs;
+
                 // VoiceAudio uses its own dedicated rate limiter (50 Hz nominal) so it never
                 // starves or trips the lobby/gameplay rate limiter on shared connections.
                 if (!(packet is VoiceAudioPacket) && !PassesRateLimit(session))
@@ -146,18 +149,38 @@ namespace XC.Server.Hub
             }
         }
 
-        /// <summary>Periodic timeouts (handshake, loading, results, empty rooms).</summary>
+        /// <summary>Periodic timeouts (handshake, heartbeat, loading, results, empty rooms).</summary>
         public void Tick()
         {
             lock (_gate)
             {
                 long nowMs = _clock.NowMs;
                 long handshakeTimeoutMs = (long)_options.HandshakeTimeoutSec * MillisecondsPerSecond;
-                foreach (PlayerSession session in _sessions.Values.Where(s => !s.IsHandshakeDone).ToList())
+                int effectiveHeartbeatSec = _options.GetEffectiveHeartbeatTimeoutSec();
+                long heartbeatTimeoutMs = (long)effectiveHeartbeatSec * MillisecondsPerSecond;
+                long voiceHeartbeatTimeoutMs = (long)Math.Max(effectiveHeartbeatSec, MinVoiceHeartbeatTimeoutSec) * MillisecondsPerSecond;
+
+                foreach (PlayerSession session in _sessions.Values.ToList())
                 {
-                    if (nowMs - session.ConnectedAtMs >= handshakeTimeoutMs)
+                    if (!session.IsHandshakeDone)
                     {
-                        DisconnectFatal(session, ErrorCode.HandshakeRequired, "No Hello received in time.");
+                        if (nowMs - session.ConnectedAtMs >= handshakeTimeoutMs)
+                        {
+                            DisconnectFatal(session, ErrorCode.HandshakeRequired, "No Hello received in time.");
+                        }
+                    }
+                    else
+                    {
+                        long limitMs = session.IsVoiceOnly ? voiceHeartbeatTimeoutMs : heartbeatTimeoutMs;
+                        long idleMs = nowMs - session.LastActivityMs;
+                        if (idleMs >= limitMs)
+                        {
+                            long idleSec = idleMs / MillisecondsPerSecond;
+                            _logger.LogWarning(
+                                "Session {SessionId} ({UserName}) timed out after {IdleSec}s without heartbeat -> removing from lobby",
+                                session.SessionId, session.Info.Name, idleSec);
+                            DisconnectFatal(session, ErrorCode.Timeout, $"Timed out after {idleSec}s without heartbeat.");
+                        }
                     }
                 }
 
@@ -399,7 +422,8 @@ namespace XC.Server.Hub
                 SetPlayerOptionsPacket p => room.SetPlayerOptions(id, p.Options),
                 MapProgressPacket p => room.RelayMapProgress(id, p.Percent),
                 RequestMapSharePacket p => HandleMapShareRequest(session, room, p.Hash),
-                KickPlayerPacket p => room.Kick(id, p.PlayerId, nowMs),
+                KickPlayerPacket p => HandleKick(room, id, p.PlayerId, nowMs),
+                BanPlayerPacket p => HandleBan(room, id, p.PlayerId, nowMs),
                 TransferHostPacket p => room.TransferHost(id, p.PlayerId),
                 StartRequestPacket p => room.RequestStart(id, p.Force, nowMs),
                 CancelStartPacket _ => room.CancelStart(id),
@@ -529,7 +553,10 @@ namespace XC.Server.Hub
             ErrorCode? error = room.Join(session, join.HostKey, _clock.NowMs);
             if (error != null)
             {
-                SendError(session, error.Value, "Cannot join room.");
+                string message = error == ErrorCode.Banned
+                    ? "You are banned from this lobby."
+                    : "Cannot join room.";
+                SendError(session, error.Value, message);
                 return;
             }
 
@@ -578,9 +605,32 @@ namespace XC.Server.Hub
             _sink.Send(session.SessionId, new ErrorPacket { Code = code, Message = message });
         }
 
+        private ErrorCode? HandleKick(Room room, int hostId, int targetId, long nowMs)
+        {
+            ErrorCode? error = room.Kick(hostId, targetId, nowMs);
+            if (error == null)
+            {
+                CancelPendingUploadsOf(targetId);
+            }
+
+            return error;
+        }
+
+        private ErrorCode? HandleBan(Room room, int hostId, int targetId, long nowMs)
+        {
+            ErrorCode? error = room.Ban(hostId, targetId, nowMs);
+            if (error == null)
+            {
+                CancelPendingUploadsOf(targetId);
+            }
+
+            return error;
+        }
+
         private void DisconnectFatal(PlayerSession session, ErrorCode code, string message)
         {
             _logger.LogWarning("Session {SessionId}: disconnecting ({Code}: {Message}).", session.SessionId, code, message);
+            CancelPendingUploadsOf(session.SessionId);
             LeaveCurrentRoom(session, PlayerLeftReason.Disconnected);
             _voice.Leave(session);
             _sessions.Remove(session.SessionId);

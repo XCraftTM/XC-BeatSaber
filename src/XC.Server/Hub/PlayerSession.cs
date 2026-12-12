@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Net;
 using XC.Protocol.Models;
 using XC.Server.Security;
 
@@ -9,10 +10,12 @@ namespace XC.Server.Hub
     /// <summary>One UDP connection and what the server knows about it.</summary>
     internal sealed class PlayerSession
     {
-        public PlayerSession(int sessionId, long connectedAtMs, TokenBucket rateLimiter, TokenBucket voiceRateLimiter)
+        public PlayerSession(int sessionId, long connectedAtMs, TokenBucket rateLimiter, TokenBucket voiceRateLimiter, string remoteIp = "")
         {
             SessionId = sessionId;
             ConnectedAtMs = connectedAtMs;
+            LastActivityMs = connectedAtMs;
+            RemoteIp = NormalizeRemoteIp(remoteIp);
             RateLimiter = rateLimiter;
             VoiceRateLimiter = voiceRateLimiter;
             Info = new PlayerInfo { PlayerId = sessionId };
@@ -23,6 +26,12 @@ namespace XC.Server.Hub
 
         /// <summary>Server time of the connection.</summary>
         public long ConnectedAtMs { get; }
+
+        /// <summary>Server time of the most recent incoming application packet (initialized on connect).</summary>
+        public long LastActivityMs { get; set; }
+
+        /// <summary>Normalized remote peer IP address, or empty if unknown.</summary>
+        public string RemoteIp { get; }
 
         /// <summary>True after a valid Hello.</summary>
         public bool IsHandshakeDone { get; set; }
@@ -59,5 +68,27 @@ namespace XC.Server.Hub
 
         /// <summary>Number of undecodable packets received.</summary>
         public int InvalidPacketCount { get; set; }
+
+        /// <summary>Normalizes a peer IP string (trims whitespace and unwraps IPv4-mapped IPv6 addresses).</summary>
+        public static string NormalizeRemoteIp(string? remoteIp)
+        {
+            string trimmed = (remoteIp ?? string.Empty).Trim();
+            if (trimmed.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            if (IPAddress.TryParse(trimmed, out IPAddress? parsed))
+            {
+                if (parsed.IsIPv4MappedToIPv6)
+                {
+                    parsed = parsed.MapToIPv4();
+                }
+
+                return parsed.ToString();
+            }
+
+            return trimmed;
+        }
     }
 }

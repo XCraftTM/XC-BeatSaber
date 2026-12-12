@@ -118,6 +118,8 @@ namespace XC.Protocol.Tests
                     return new RoomSettingsPacket { Settings = Settings() };
                 case PacketId.KickPlayer:
                     return new KickPlayerPacket { PlayerId = 9 };
+                case PacketId.BanPlayer:
+                    return new BanPlayerPacket { PlayerId = 9 };
                 case PacketId.TransferHost:
                     return new TransferHostPacket { PlayerId = 9 };
                 case PacketId.HostChanged:

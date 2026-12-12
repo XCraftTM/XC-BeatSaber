@@ -36,6 +36,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         protected override string mainTitle => "Select Song";
 
+        protected override ViewController initialRightScreenViewController => _leaderboard;
+
         /// <summary>Opens the browser on "All songs", optionally with a level preselected.</summary>
         /// <remarks>
         /// A custom level is only preselected together with SongCore's custom levels pack and a
@@ -56,8 +58,13 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         {
             if (IsMainViewController(topViewController) && selectedBeatmapKey != default)
             {
+                // initialRightScreenViewController already attaches _leaderboard during PresentFlowCoordinator;
+                // only populate data here to avoid a double right-screen transition.
                 _leaderboard.SetData(selectedBeatmapKey);
-                SetRightScreenViewController(_leaderboard, ViewController.AnimationType.None);
+                if (!addedToHierarchy && rightScreenViewController != _leaderboard)
+                {
+                    SetRightScreenViewController(_leaderboard, ViewController.AnimationType.None);
+                }
             }
         }
 
@@ -89,12 +96,19 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         {
             if (beatmapKey == default)
             {
-                SetRightScreenViewController(null, ViewController.AnimationType.Out);
+                if (rightScreenViewController != null)
+                {
+                    SetRightScreenViewController(null, ViewController.AnimationType.Out);
+                }
+
                 return;
             }
 
             _leaderboard.SetData(in beatmapKey);
-            SetRightScreenViewController(_leaderboard, ViewController.AnimationType.In);
+            if (rightScreenViewController != _leaderboard)
+            {
+                SetRightScreenViewController(_leaderboard, ViewController.AnimationType.In);
+            }
         }
 
         protected override void ActionButtonWasPressed() => LevelChosen?.Invoke(selectedBeatmapKey, selectedBeatmapLevel);

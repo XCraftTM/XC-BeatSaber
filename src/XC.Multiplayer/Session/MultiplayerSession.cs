@@ -56,7 +56,25 @@ namespace XC.Multiplayer.Session
             _configStore = configStore;
             _platformUser = platformUser;
             Config = configStore.Load<MultiplayerConfig>(MultiplayerConfig.FileName);
+            MigrateTimingConfig(Config);
             configStore.Save(MultiplayerConfig.FileName, Config);
+        }
+
+        private static void MigrateTimingConfig(MultiplayerConfig config)
+        {
+            // Migrate legacy un-tuned defaults from older XC configs to the snappier timings.
+            if (Math.Abs(config.ReplayDelaySec - 0.75f) < 0.001f)
+            {
+                config.ReplayDelaySec = 0.35f;
+            }
+
+            if (Math.Abs(config.JumpInLoadBufferSec - 6f) < 0.001f)
+            {
+                config.JumpInLoadBufferSec = 1.5f;
+            }
+
+            config.ReplayDelaySec = Math.Max(0.1f, Math.Min(1.5f, float.IsNaN(config.ReplayDelaySec) ? 0.35f : config.ReplayDelaySec));
+            config.JumpInLoadBufferSec = Math.Max(0.5f, Math.Min(4.0f, float.IsNaN(config.JumpInLoadBufferSec) ? 1.5f : config.JumpInLoadBufferSec));
         }
 
         /// <summary>Raised after any change the UI may want to show.</summary>
@@ -91,8 +109,22 @@ namespace XC.Multiplayer.Session
 
         public ActiveRound? Round { get; private set; }
 
+        /// <summary>Short header describing the last disconnect or error (e.g. "Kicked by Host"), or null.</summary>
+        public string? LastDisconnectTitle { get; private set; }
+
         /// <summary>Last error for display, or null.</summary>
         public string? LastError { get; private set; }
+
+        /// <summary>True when a kick, ban, or timeout ended the session so an active level should return to the menu.</summary>
+        public bool ForcedDisconnect { get; private set; }
+
+        /// <summary>Clears the displayed disconnect title/error after the user acknowledges the status screen.</summary>
+        public void ClearLastError()
+        {
+            LastDisconnectTitle = null;
+            LastError = null;
+            ForcedDisconnect = false;
+        }
 
         public XcConnection? Connection => _connection;
 
@@ -145,6 +177,7 @@ namespace XC.Multiplayer.Session
             CloseConnection(sendLeave: true);
             Room = null;
             Round = null;
+            ClearLastError();
             _roomContext?.SetRoom(null);
             SetStatus(SessionStatus.Offline);
         }
@@ -218,7 +251,31 @@ namespace XC.Multiplayer.Session
         public void Suggest(Suggestion suggestion) => _connection?.Send(new SuggestPacket { Suggestion = suggestion });
 
         /// <summary>Host only: removes a player from the room.</summary>
-        public void Kick(int playerId) => _connection?.Send(new KickPlayerPacket { PlayerId = playerId });
+        public void Kick(int playerId)
+        {
+            if (Room?.IsHost == true)
+            {
+                _connection?.Send(new KickPlayerPacket { PlayerId = playerId });
+            }
+        }
+
+        /// <summary>Host only: bans a player from the room so they cannot rejoin.</summary>
+        public void Ban(int playerId)
+        {
+            if (Room?.IsHost == true)
+            {
+                _connection?.Send(new BanPlayerPacket { PlayerId = playerId });
+            }
+        }
+
+        /// <summary>Host only: transfers host rights to another player in the room.</summary>
+        public void TransferHost(int playerId)
+        {
+            if (Room?.IsHost == true)
+            {
+                _connection?.Send(new TransferHostPacket { PlayerId = playerId });
+            }
+        }
 
         /// <summary>
         /// Watches the running round (#3) without taking part: the level runs locally at the
@@ -362,6 +419,7 @@ namespace XC.Multiplayer.Session
             IsInLevel = inLevel;
             if (!inLevel)
             {
+                ForcedDisconnect = false;
                 LevelEnded?.Invoke();
             }
 
@@ -396,7 +454,7 @@ namespace XC.Multiplayer.Session
         private void RunServerTask(string what, Func<int, Task> work)
         {
             int attempt = ++_connectAttemptId;
-            LastError = null;
+            ClearLastError();
             SetStatus(SessionStatus.Connecting);
             Task.Run(async () =>
             {
@@ -493,7 +551,9 @@ namespace XC.Multiplayer.Session
             Room = null;
             Round = null;
             _roomContext?.SetRoom(null);
-            Fail(reason == null ? "Disconnected from the server." : $"Disconnected: {reason.Message}");
+            (string title, string message, bool forceExitLevel) = DescribeDisconnect(reason);
+            ForcedDisconnect = forceExitLevel;
+            Fail(title, message);
         }
 
         private void OnPacket(IXcPacket packet)
@@ -511,6 +571,7 @@ namespace XC.Multiplayer.Session
         internal void HandleRoomState(RoomStatePacket state)
         {
             _pendingJoin = null;
+            ClearLastError();
             Room = new RoomModel(state, _connection?.PlayerId ?? 0);
             _roomContext?.SetRoom(state.RoomCode, string.IsNullOrEmpty(state.VoiceToken) ? null : state.VoiceToken, Config.ServerUrl);
             _log.Info($"Joined room {state.RoomCode} with {state.Players.Count} player(s).");
@@ -597,14 +658,19 @@ namespace XC.Multiplayer.Session
         internal void HandleError(ErrorPacket error)
         {
             _log.Warn($"Server error {error.Code}: {error.Message}");
-            LastError = $"{error.Code}: {error.Message}";
-            if (error.Code == ErrorCode.Kicked || error.Code == ErrorCode.RoomNotFound)
+            (string title, string message, bool forceExitLevel) = DescribeDisconnect(error);
+            LastDisconnectTitle = title;
+            LastError = message;
+            if (error.Code == ErrorCode.Kicked || error.Code == ErrorCode.Banned
+                || error.Code == ErrorCode.Timeout || error.Code == ErrorCode.RoomNotFound
+                || error.Code == ErrorCode.RoomFull || error.Code == ErrorCode.Replaced)
             {
                 _connectAttemptId++;
                 _pendingJoin = null;
                 CloseConnection(sendLeave: false);
                 Room = null;
                 Round = null;
+                ForcedDisconnect = forceExitLevel;
                 _roomContext?.SetRoom(null);
                 Status = SessionStatus.Offline;
             }
@@ -620,12 +686,44 @@ namespace XC.Multiplayer.Session
             NotifyChanged();
         }
 
-        private void Fail(string message)
+        private void Fail(string message) => Fail("Disconnected", message);
+
+        private void Fail(string title, string message)
         {
-            _log.Warn(message);
+            _log.Warn($"{title}: {message}");
+            LastDisconnectTitle = title;
             LastError = message;
             Status = SessionStatus.Offline;
             NotifyChanged();
+        }
+
+        private static (string Title, string Message, bool ForceExitLevel) DescribeDisconnect(ErrorPacket? reason)
+        {
+            if (reason == null)
+            {
+                return ("Disconnected", "Disconnected from the server.", false);
+            }
+
+            return reason.Code switch
+            {
+                ErrorCode.Kicked => ("Kicked by Host", "You were kicked from the lobby by the host.", true),
+                ErrorCode.Banned => ("Banned by Host", "You were banned from this lobby by the host.", true),
+                ErrorCode.Timeout => ("Connection Timed Out",
+                    string.IsNullOrWhiteSpace(reason.Message)
+                        ? "Lost connection to the server (20s health check timeout)."
+                        : reason.Message,
+                    true),
+                ErrorCode.Replaced => ("Disconnected", "Another connection signed in with your account.", true),
+                ErrorCode.RoomNotFound => ("Room Not Found",
+                    string.IsNullOrWhiteSpace(reason.Message) ? "The room no longer exists." : reason.Message,
+                    false),
+                ErrorCode.RoomFull => ("Room Full",
+                    string.IsNullOrWhiteSpace(reason.Message) ? "This room is full." : reason.Message,
+                    false),
+                _ => ("Disconnected",
+                    string.IsNullOrWhiteSpace(reason.Message) ? $"{reason.Code}." : reason.Message,
+                    false),
+            };
         }
 
         /// <summary>Sends the local avatar look so others can show the game avatar (vanilla look).</summary>

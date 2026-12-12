@@ -27,10 +27,10 @@ struct MultiplayerConfig {
     int scoreSendRateHz = 4;
 
     /// Lead buffer (seconds) when joining a running round mid-song.
-    float jumpInLoadBufferSec = 6.0f;
+    float jumpInLoadBufferSec = 1.5f;
 
     /// Delay (seconds) applied to remote players' replays/avatars/lanes so note events arrive in time.
-    float replayDelaySec = 0.75f;
+    float replayDelaySec = 0.35f;
 
     /// Volume of the round's song in the lobby (0..1; 0 disables it).
     float lobbyMusicVolume = 0.8f;

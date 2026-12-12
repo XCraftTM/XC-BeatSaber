@@ -250,6 +250,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _playersModel.Set(room.LocalPlayerId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 room.HostPlayerId.ToString(System.Globalization.CultureInfo.InvariantCulture), data);
             GameServerPlayersTableView table = FieldAccessor<ServerPlayerListViewController, GameServerPlayersTableView>.Get(_playerList, "_gameServerPlayersTableView");
+            TableView? innerTable = FieldAccessor<GameServerPlayersTableView, TableView>.Get(table, "_tableView");
+            if (innerTable != null)
+            {
+                innerTable.selectionType = TableViewSelectionType.Single;
+            }
+
             bool inLobby = room.Phase == RoomPhase.Lobby && room.StartStage == StartStage.None;
             table.SetData(players, _playersModel, room.IsHost, inLobby, true, true);
 

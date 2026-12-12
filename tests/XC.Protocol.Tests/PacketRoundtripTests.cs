@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using XC.Protocol.Models;
 using XC.Protocol.Packets;
+using XC.Protocol.Packets.Connection;
 using XC.Protocol.Packets.Lobby;
 using XC.Protocol.Serialization;
 using Xunit;
@@ -161,6 +162,33 @@ namespace XC.Protocol.Tests
             var packet = new RoomSettingsPacket { Settings = clamped };
             var decoded = (RoomSettingsPacket)_serializer.Decode(_serializer.Encode(packet));
             Assert.Equal(PlayerLayout.Front, decoded.Settings.Layout);
+        }
+
+        [Fact]
+        public void BanPlayerAndBanEnums_Roundtrip()
+        {
+            var ban = new BanPlayerPacket { PlayerId = 42 };
+            var decodedBan = Assert.IsType<BanPlayerPacket>(_serializer.Decode(_serializer.Encode(ban)));
+            Assert.Equal(PacketId.BanPlayer, decodedBan.Id);
+            Assert.Equal(DeliveryChannel.ReliableOrdered, decodedBan.Channel);
+            Assert.Equal(1, decodedBan.Version);
+            Assert.Equal(42, decodedBan.PlayerId);
+
+            var left = new PlayerLeftPacket { PlayerId = 42, Reason = PlayerLeftReason.Banned };
+            var decodedLeft = Assert.IsType<PlayerLeftPacket>(_serializer.Decode(_serializer.Encode(left)));
+            Assert.Equal(42, decodedLeft.PlayerId);
+            Assert.Equal(PlayerLeftReason.Banned, decodedLeft.Reason);
+
+            var bannedErr = new ErrorPacket { Code = ErrorCode.Banned, Message = "You were banned.", IsFatal = false };
+            var decodedErr = Assert.IsType<ErrorPacket>(_serializer.Decode(_serializer.Encode(bannedErr)));
+            Assert.Equal(ErrorCode.Banned, decodedErr.Code);
+            Assert.Equal("You were banned.", decodedErr.Message);
+            Assert.False(decodedErr.IsFatal);
+
+            var timeoutErr = new ErrorPacket { Code = ErrorCode.Timeout, Message = "Heartbeat timeout.", IsFatal = true };
+            var decodedTimeout = Assert.IsType<ErrorPacket>(_serializer.Decode(_serializer.Encode(timeoutErr)));
+            Assert.Equal(ErrorCode.Timeout, decodedTimeout.Code);
+            Assert.True(decodedTimeout.IsFatal);
         }
     }
 }

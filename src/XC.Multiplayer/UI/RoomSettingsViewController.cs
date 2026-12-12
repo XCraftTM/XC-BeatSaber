@@ -3,8 +3,11 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using BeatSaberMarkupLanguage.Attributes;
+using BeatSaberMarkupLanguage.Components;
 using BeatSaberMarkupLanguage.ViewControllers;
+using IPA.Utilities;
 using UnityEngine;
+using UnityEngine.UI;
 using XC.Multiplayer.Session;
 using XC.Protocol.Models;
 using Zenject;
@@ -19,7 +22,7 @@ namespace XC.Multiplayer.UI
     [ViewDefinition("XC.Multiplayer.UI.RoomSettingsView.bsml")]
     internal sealed class RoomSettingsViewController : BSMLAutomaticViewController
     {
-        private const float ReadOnlyAlpha = 0.6f;
+        private const float ReadOnlyAlpha = 0.45f;
 
         private static readonly Dictionary<PlayerLayout, string> LayoutNames = new Dictionary<PlayerLayout, string>
         {
@@ -38,26 +41,46 @@ namespace XC.Multiplayer.UI
 
         private static readonly string[] Bound =
         {
-            nameof(Hint), nameof(IsPublic), nameof(Layout), nameof(ResultsTimeout), nameof(AllowSubmission), nameof(ForbiddenMods),
+            nameof(Hint), nameof(IsHost), nameof(IsGuest),
+            nameof(IsPublic), nameof(Layout), nameof(ResultsTimeout), nameof(AllowSubmission), nameof(ForbiddenMods),
             nameof(PickMode), nameof(PerPlayerDifficulty), nameof(PerPlayerModifiers), nameof(Countdown), nameof(SkipResults),
         };
 
         private MultiplayerSession _session = null!;
+        private BSMLScrollView? _scrollView;
+        private RectTransform? _rowsContainer;
 
         [UIObject("controls")]
         private GameObject _controls = null!;
+
+        [UIObject("guest-notice-row")]
+        private GameObject? _guestNoticeRow = null;
 
         [Inject]
         public void Construct(MultiplayerSession session) => _session = session;
 
         [UIValue("hint")]
-        public string Hint => _session.Room?.IsHost == true ? "Changes apply to everybody right away" : "Only the host can change these";
+        public string Hint => IsHost ? "Changes apply to everybody right away" : "Only the host can change these";
+
+        [UIValue("is-host")]
+        public bool IsHost => _session.Room?.IsHost == true;
+
+        [UIValue("is-guest")]
+        public bool IsGuest => _session.Room != null && !_session.Room.IsHost;
 
         [UIValue("is-public")]
         public bool IsPublic
         {
             get => _session.Room?.Settings.IsPublic ?? false;
-            set => _session.ChangeSettings(s => s.IsPublic = value);
+            set
+            {
+                if (!EnsureHostEditable(nameof(IsPublic)))
+                {
+                    return;
+                }
+
+                _session.ChangeSettings(s => s.IsPublic = value);
+            }
         }
 
         [UIValue("layout-options")]
@@ -69,6 +92,11 @@ namespace XC.Multiplayer.UI
             get => LayoutNames.TryGetValue(_session.Room?.Settings.Layout ?? PlayerLayout.Lanes, out string? label) ? label : LayoutNames[PlayerLayout.Lanes];
             set
             {
+                if (!EnsureHostEditable(nameof(Layout)))
+                {
+                    return;
+                }
+
                 KeyValuePair<PlayerLayout, string> match = LayoutNames.FirstOrDefault(pair => pair.Value == value);
                 if (match.Value != null)
                 {
@@ -86,6 +114,11 @@ namespace XC.Multiplayer.UI
             get => PickModeNames.TryGetValue(_session.Room?.Settings.SongSelection ?? SongPickMode.HostPicks, out string? label) ? label : PickModeNames[SongPickMode.HostPicks];
             set
             {
+                if (!EnsureHostEditable(nameof(PickMode)))
+                {
+                    return;
+                }
+
                 KeyValuePair<SongPickMode, string> match = PickModeNames.FirstOrDefault(pair => pair.Value == value);
                 if (match.Value != null)
                 {
@@ -98,42 +131,90 @@ namespace XC.Multiplayer.UI
         public bool PerPlayerDifficulty
         {
             get => _session.Room?.Settings.PerPlayerDifficulty ?? false;
-            set => _session.ChangeSettings(s => s.PerPlayerDifficulty = value);
+            set
+            {
+                if (!EnsureHostEditable(nameof(PerPlayerDifficulty)))
+                {
+                    return;
+                }
+
+                _session.ChangeSettings(s => s.PerPlayerDifficulty = value);
+            }
         }
 
         [UIValue("per-player-modifiers")]
         public bool PerPlayerModifiers
         {
             get => _session.Room?.Settings.PerPlayerModifiers ?? false;
-            set => _session.ChangeSettings(s => s.PerPlayerModifiers = value);
+            set
+            {
+                if (!EnsureHostEditable(nameof(PerPlayerModifiers)))
+                {
+                    return;
+                }
+
+                _session.ChangeSettings(s => s.PerPlayerModifiers = value);
+            }
         }
 
         [UIValue("countdown")]
         public int Countdown
         {
             get => _session.Room?.Settings.CountdownSec ?? RoomSettings.DefaultCountdownSec;
-            set => _session.ChangeSettings(s => s.CountdownSec = (byte)value);
+            set
+            {
+                if (!EnsureHostEditable(nameof(Countdown)))
+                {
+                    return;
+                }
+
+                _session.ChangeSettings(s => s.CountdownSec = (byte)value);
+            }
         }
 
         [UIValue("skip-results")]
         public bool SkipResults
         {
             get => _session.Room?.Settings.SkipResults ?? false;
-            set => _session.ChangeSettings(s => s.SkipResults = value);
+            set
+            {
+                if (!EnsureHostEditable(nameof(SkipResults)))
+                {
+                    return;
+                }
+
+                _session.ChangeSettings(s => s.SkipResults = value);
+            }
         }
 
         [UIValue("results-timeout")]
         public int ResultsTimeout
         {
             get => _session.Room?.Settings.ResultsTimeoutSec ?? RoomSettings.DefaultResultsTimeoutSec;
-            set => _session.ChangeSettings(s => s.ResultsTimeoutSec = (ushort)value);
+            set
+            {
+                if (!EnsureHostEditable(nameof(ResultsTimeout)))
+                {
+                    return;
+                }
+
+                _session.ChangeSettings(s => s.ResultsTimeoutSec = (ushort)value);
+            }
         }
 
         [UIValue("allow-submission")]
         public bool AllowSubmission
         {
             get => _session.Room?.Settings.AllowScoreSubmission ?? false;
-            set => _session.ChangeSettings(s => s.AllowScoreSubmission = value);
+            set
+            {
+                if (!EnsureHostEditable(nameof(AllowSubmission)))
+                {
+                    return;
+                }
+
+                _session.ChangeSettings(s => s.AllowScoreSubmission = value);
+            }
         }
 
         [UIValue("forbidden-mods")]
@@ -142,12 +223,16 @@ namespace XC.Multiplayer.UI
             get => string.Join(", ", _session.Room?.ForbiddenModIds ?? Array.Empty<string>());
             set
             {
-                if (_session.Room?.IsHost == true)
+                if (!EnsureHostEditable(nameof(ForbiddenMods)))
                 {
-                    _session.UpdateRules((value ?? string.Empty).Split(',').Select(id => id.Trim()).Where(id => id.Length > 0));
+                    return;
                 }
+
+                _session.UpdateRules((value ?? string.Empty).Split(',').Select(id => id.Trim()).Where(id => id.Length > 0));
             }
         }
+
+        private bool? _lastAppliedIsHost;
 
         /// <summary>Re-reads the room (call on room changes while shown).</summary>
         public void Refresh()
@@ -157,28 +242,98 @@ namespace XC.Multiplayer.UI
                 return;
             }
 
+            EnsureScrollContainerResolved();
             foreach (string property in Bound)
             {
                 NotifyPropertyChanged(property);
             }
 
-            if (_controls != null)
+            // Never disable CanvasGroup on the outer controls container (that blocks guests from
+            // scrolling); dim and lock only the individual host-only setting rows inside the list.
+            bool host = IsHost;
+            if (_rowsContainer != null)
             {
-                if (!_controls.TryGetComponent(out CanvasGroup group))
+                for (int i = 0; i < _rowsContainer.childCount; i++)
                 {
-                    group = _controls.AddComponent<CanvasGroup>();
+                    GameObject row = _rowsContainer.GetChild(i).gameObject;
+                    if (row == _guestNoticeRow)
+                    {
+                        continue;
+                    }
+
+                    if (!row.TryGetComponent(out CanvasGroup group))
+                    {
+                        group = row.AddComponent<CanvasGroup>();
+                    }
+
+                    group.interactable = host;
+                    group.blocksRaycasts = host;
+                    group.alpha = host ? 1f : ReadOnlyAlpha;
+                }
+            }
+
+            if (_lastAppliedIsHost != host)
+            {
+                _lastAppliedIsHost = host;
+                if (_rowsContainer != null)
+                {
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(_rowsContainer);
                 }
 
-                bool host = _session.Room?.IsHost == true;
-                group.interactable = host;
-                group.alpha = host ? 1f : ReadOnlyAlpha;
+                if (_scrollView != null && _scrollView.isActiveAndEnabled)
+                {
+                    _scrollView.UpdateContentSize();
+                }
             }
         }
 
         protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
         {
             base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
+            EnsureScrollContainerResolved();
             Refresh();
+        }
+
+        private void EnsureScrollContainerResolved()
+        {
+            if (_scrollView == null && _controls != null)
+            {
+                _scrollView = _controls.GetComponentInChildren<BSMLScrollView>(true);
+                if (_scrollView != null)
+                {
+                    RectTransform? viewport = FieldAccessor<HMUI.ScrollView, RectTransform>.Get(_scrollView, "_viewport");
+                    if (viewport != null && viewport.GetComponent<RectMask2D>() == null)
+                    {
+                        viewport.gameObject.AddComponent<RectMask2D>();
+                    }
+                }
+            }
+
+            if (_rowsContainer == null)
+            {
+                if (_guestNoticeRow != null)
+                {
+                    _rowsContainer = _guestNoticeRow.transform.parent as RectTransform;
+                }
+                else if (_scrollView != null)
+                {
+                    RectTransform? content = FieldAccessor<HMUI.ScrollView, RectTransform>.Get(_scrollView, "_contentRectTransform");
+                    _rowsContainer = content != null
+                        ? (content.Find("BSMLScrollViewContentContainer") as RectTransform ?? content)
+                        : null;
+                }
+            }
+        }
+
+        private bool EnsureHostEditable(string propertyName)
+        {
+            if (IsHost)
+            {
+                return true;
+            }
+
+            NotifyPropertyChanged(propertyName);
+            return false;
         }
 
         [UIAction("format-seconds")]

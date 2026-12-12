@@ -5,34 +5,40 @@
           xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
           pad='0' spacing='0' child-control-width='true' child-expand-width='true'
           child-control-height='true' child-expand-height='true' child-align='UpperCenter'
-          pref-width='98' pref-height='80'>
-  <scrollable-settings-container id='scroll-container' pref-width='98' pref-height='80'>
+          pref-width='98' pref-height='66'>
+  <scrollable-settings-container id='scroll-container' pref-width='98' pref-height='66'>
     <!-- XC client settings button (opens XC Multiplayer settings as a normal menu view) -->
     <horizontal id='xc-settings-row' pref-height='7.5' child-control-width='true' child-expand-width='true' child-align='MiddleCenter'>
       <button text='XC Settings' on-click='open-mod-settings' pref-height='6.5' font-size='3.5'
               hover-hint='Open XC Multiplayer settings' />
     </horizontal>
 
+    <!-- Subtle read-only notice for non-host players -->
+    <horizontal id='guest-notice-row' active='~is-guest' pref-height='4.5' child-control-width='true' child-expand-width='true' child-align='MiddleCenter'>
+      <text text='Host-only room settings (read-only)' font-size='2.9' color='#AAAAAA' align='Center'
+            word-wrapping='false' overflow-mode='Ellipsis' />
+    </horizontal>
+
     <!-- Room settings (editable for host, read-only for guests) -->
-    <toggle-setting text='Public room' value='is-public' apply-on-change='true' bind-value='true'
+    <toggle-setting text='Public room' value='is-public' interactable='~is-host' apply-on-change='true' bind-value='true'
                     hover-hint='Listed in the server browser; otherwise only joinable with the code' />
-    <list-setting text='Players in the song' value='layout' options='layout-options' apply-on-change='true' bind-value='true'
+    <list-setting text='Players in the song' value='layout' options='layout-options' interactable='~is-host' apply-on-change='true' bind-value='true'
                   hover-hint='Lanes: own lanes beside you with notes. Front: 50:50 front-left and front-right facing inward, no lanes or notes. Gallery: behind you.' />
-    <list-setting text='Song choice' value='pick-mode' options='pick-mode-options' apply-on-change='true' bind-value='true'
+    <list-setting text='Song choice' value='pick-mode' options='pick-mode-options' interactable='~is-host' apply-on-change='true' bind-value='true'
                   hover-hint='Host picks · Vote: the most suggested song wins when the host starts · Round robin: players take turns · Random player: a random player picks each round' />
-    <toggle-setting text='Own difficulty per player' value='per-player-difficulty' apply-on-change='true' bind-value='true'
+    <toggle-setting text='Own difficulty per player' value='per-player-difficulty' interactable='~is-host' apply-on-change='true' bind-value='true'
                     hover-hint='Everybody may choose their own difficulty of the song in the lobby' />
-    <toggle-setting text='Own modifiers per player' value='per-player-modifiers' apply-on-change='true' bind-value='true'
+    <toggle-setting text='Own modifiers per player' value='per-player-modifiers' interactable='~is-host' apply-on-change='true' bind-value='true'
                     hover-hint='Everybody may use own modifiers (song speed always stays the room&apos;s)' />
-    <increment-setting text='Countdown' value='countdown' min='0' max='30' increment='1' integer-only='true' formatter='format-seconds' apply-on-change='true' bind-value='true'
+    <increment-setting text='Countdown' value='countdown' min='0' max='30' increment='1' integer-only='true' formatter='format-seconds' interactable='~is-host' apply-on-change='true' bind-value='true'
                        hover-hint='Lobby countdown once everybody has the map' />
-    <toggle-setting text='Skip results' value='skip-results' apply-on-change='true' bind-value='true'
+    <toggle-setting text='Skip results' value='skip-results' interactable='~is-host' apply-on-change='true' bind-value='true'
                     hover-hint='Go straight back to the lobby after a song instead of showing the results screen' />
-    <increment-setting text='Results wait' value='results-timeout' min='0' max='120' increment='5' integer-only='true' formatter='format-seconds' apply-on-change='true' bind-value='true'
+    <increment-setting text='Results wait' value='results-timeout' min='0' max='120' increment='5' integer-only='true' formatter='format-seconds' interactable='~is-host' apply-on-change='true' bind-value='true'
                        hover-hint='How long to wait for slower players after the first one finished' />
-    <toggle-setting text='Leaderboard upload' value='allow-submission' apply-on-change='true' bind-value='true'
+    <toggle-setting text='Leaderboard upload' value='allow-submission' interactable='~is-host' apply-on-change='true' bind-value='true'
                     hover-hint='Allow BeatLeader/ScoreSaber uploads of normal rounds (never for jump-in, pauses or spectating)' />
-    <string-setting text='Blocked mods' value='forbidden-mods' apply-on-change='true' bind-value='true'
+    <string-setting text='Blocked mods' value='forbidden-mods' interactable='~is-host' apply-on-change='true' bind-value='true'
                     hover-hint='Mods that must be off to get ready (BSIPA ids, comma separated, e.g. IntroSkip)' />
   </scrollable-settings-container>
 </vertical>

@@ -663,6 +663,15 @@ Status CancelStartPacket::Read(XcReader& /*reader*/, uint8_t /*version*/) {
     return Status::Ok();
 }
 
+Status BanPlayerPacket::Write(XcWriter& writer) const {
+    writer.WriteInt(playerId);
+    return Status::Ok();
+}
+
+Status BanPlayerPacket::Read(XcReader& reader, uint8_t /*version*/) {
+    return reader.ReadInt(playerId);
+}
+
 // ---------------- Gameplay (60-89) ----------------
 
 Status StartRequestPacket::Write(XcWriter& writer) const {

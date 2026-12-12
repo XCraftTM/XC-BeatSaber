@@ -48,6 +48,7 @@
 #include "UnityEngine/UI/Button.hpp"
 #include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
+#include "bsml/shared/BSML/Components/ModalView.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "bsml/shared/Helpers/creation.hpp"
 #include "bsml/shared/Helpers/getters.hpp"
@@ -83,6 +84,14 @@ SafePtrUnity<XCQuestUI::XcServerBrowserViewController> gServerBrowserVc;
 SafePtrUnity<XCQuestUI::XcRoomSettingsViewController> gRoomSettingsVc;
 SafePtrUnity<XCQuestUI::XcLobbyCenterViewController> gLobbyCenterVc;
 SafePtrUnity<XCQuestUI::XcPlayerListViewController> gPlayerListVc;
+SafePtrUnity<XCQuestUI::XcResultsViewController> gResultsVc;
+
+// --- Prominent Kick / Ban / Timeout / Disconnect Notice Modal (on MpHome) ---
+SafePtrUnity<BSML::ModalView> gDisconnectModal;
+SafePtrUnity<HMUI::ViewController> gDisconnectModalParentVc;
+SafePtrUnity<TMPro::TextMeshProUGUI> gDisconnectModalTitle;
+SafePtrUnity<TMPro::TextMeshProUGUI> gDisconnectModalBody;
+bool gDisconnectModalVisible = false;
 
 // --- Native Beat Saber 1.40.8 ViewControllers (resolved from scene, zero hooks!) ---
 SafePtrUnity<GlobalNamespace::MultiplayerModeSelectionViewController> gNativeModeSelect;
@@ -241,6 +250,95 @@ constexpr std::string_view kMpSettingsBsml = R"xml(
   </vertical>
 </vertical>
 )xml";
+
+constexpr std::string_view kDisconnectNoticeModalBsml = R"xml(
+<vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.94'
+          pad-left='5' pad-right='5' pad-top='3' pad-bottom='3'
+          spacing='2.2' pref-width='86' pref-height='44'
+          child-control-height='true' child-expand-height='false' child-align='MiddleCenter'>
+  <text tags='dn-title' text='Disconnected' font-size='5.0' color='#FF7755' align='Center' pref-width='76'
+        rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
+  <text tags='dn-body' text='' font-size='3.3' color='#EEEEEE' align='Center' pref-width='76' pref-height='16'
+        rich-text='true' word-wrapping='true' overflow-mode='Ellipsis' />
+  <horizontal child-expand-width='false' child-align='MiddleCenter' pref-height='9'>
+    <action-button tags='dn-btn-ok' text='OK' pref-width='28' pref-height='8.2' font-size='3.6' />
+  </horizontal>
+</vertical>
+)xml";
+
+void hideDisconnectNoticeModal(bool animated = true) noexcept {
+    try {
+        gDisconnectModalVisible = false;
+        if (gDisconnectModal.isAlive()) {
+            static_cast<HMUI::ModalView*>(gDisconnectModal.ptr())->Hide(animated, nullptr);
+        }
+    } catch (...) {
+    }
+}
+
+void maybeShowDisconnectNoticeModal() noexcept {
+    try {
+        if (!gFlow.isAlive() || !gFlowActive || gCurrentPage != XcPage::MpHome) return;
+        if (gFlow->get_isInTransition() || gPendingPage.has_value()) return;
+        if (gDisconnectModalVisible) return;
+        if (!MultiplayerBridge::instance().hasPendingDisconnectNotice()) return;
+
+        HMUI::ViewController* hostVc = gNativeModeSelect.isAlive()
+                                           ? static_cast<HMUI::ViewController*>(gNativeModeSelect.ptr())
+                                           : (gServerBrowserVc.isAlive()
+                                                  ? static_cast<HMUI::ViewController*>(gServerBrowserVc.ptr())
+                                                  : nullptr);
+        if (!hostVc || !hostVc->get_isActiveAndEnabled() || hostVc->get_isInTransition()) {
+            return;  // Wait until MpHome center ViewController is fully active!
+        }
+
+        auto notice = MultiplayerBridge::instance().consumePendingDisconnectNotice();
+        if (!notice.has_value()) return;
+
+        if (!gDisconnectModal.isAlive() || gDisconnectModalParentVc.ptr() != hostVc) {
+            if (gDisconnectModal.isAlive()) {
+                UnityEngine::Object::Destroy(gDisconnectModal->get_gameObject());
+                gDisconnectModal = nullptr;
+            }
+            auto* modal = BSML::Lite::CreateModal(
+                hostVc->get_transform(),
+                UnityEngine::Vector2(0.0f, 0.0f),
+                UnityEngine::Vector2(86.0f, 44.0f),
+                []() { gDisconnectModalVisible = false; },
+                true);
+            if (!modal) return;
+            modal->moveToCenter = true;
+            auto parser = parseBsml(kDisconnectNoticeModalBsml, modal->get_transform(), nullptr, 0.92f);
+            gDisconnectModalTitle = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "dn-title");
+            gDisconnectModalBody = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "dn-body");
+            bindButton(parser, "dn-btn-ok", []() {
+                hideDisconnectNoticeModal(true);
+            });
+            gDisconnectModal = modal;
+            gDisconnectModalParentVc = hostVc;
+        }
+
+        std::string titleColor = "#FFAA44";
+        if (notice->title == "Banned by Host") {
+            titleColor = "#FF5A5A";
+        } else if (notice->title == "Kicked by Host") {
+            titleColor = "#FF7755";
+        } else if (notice->title == "Connection Timed Out") {
+            titleColor = "#FFD54F";
+        }
+        if (gDisconnectModalTitle.isAlive()) {
+            gDisconnectModalTitle->set_text("<color=" + titleColor + "><b>" + notice->title + "</b></color>");
+        }
+        if (gDisconnectModalBody.isAlive()) {
+            gDisconnectModalBody->set_text(notice->message);
+        }
+        gDisconnectModalVisible = true;
+        static_cast<HMUI::ModalView*>(gDisconnectModal.ptr())->Show(true, true, nullptr);
+    } catch (const std::exception& e) {
+        UiLog.error("maybeShowDisconnectNoticeModal exception: {}", e.what());
+    } catch (...) {
+    }
+}
 
 // ============================================================================
 // Native Beat Saber 1.40.8 View Resolution Helpers (1:1 PC VanillaViews.cs!)
@@ -546,6 +644,7 @@ void ensureViewControllersCreated() noexcept {
         if (!gRoomSettingsVc.isAlive()) gRoomSettingsVc = BSML::Helpers::CreateViewController<XCQuestUI::XcRoomSettingsViewController*>();
         if (!gLobbyCenterVc.isAlive()) gLobbyCenterVc = BSML::Helpers::CreateViewController<XCQuestUI::XcLobbyCenterViewController*>();
         if (!gPlayerListVc.isAlive()) gPlayerListVc = BSML::Helpers::CreateViewController<XCQuestUI::XcPlayerListViewController*>();
+        if (!gResultsVc.isAlive()) gResultsVc = BSML::Helpers::CreateViewController<XCQuestUI::XcResultsViewController*>();
     } catch (const std::exception& e) {
         UiLog.error("ensureViewControllersCreated exception: {}", e.what());
     } catch (...) {
@@ -705,6 +804,10 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
             NativeLobbyUi::instance().setPlayerListGuard(true);
         }
 
+        if (page != XcPage::MpHome) {
+            hideDisconnectNoticeModal(false);
+        }
+
         switch (page) {
             case XcPage::Hub:
                 title = "XC";
@@ -785,6 +888,14 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
                     center = useNativeLobby ? static_cast<HMUI::ViewController*>(gNativeLobbySetup.ptr())
                                             : (gLobbyCenterVc.isAlive() ? static_cast<HMUI::ViewController*>(gLobbyCenterVc.ptr()) : nullptr);
                 }
+                break;
+            case XcPage::MpResults:
+                title = snap.roomCode.empty()
+                            ? "<color=#00E5FF>XC</color> Multiplayer"
+                            : ("<color=#00E5FF>XC</color> Multiplayer · " + snap.roomCode);
+                center = gResultsVc.isAlive() ? gResultsVc.ptr() : nullptr;
+                left = nullptr;
+                right = nullptr;
                 break;
         }
 
@@ -1052,10 +1163,17 @@ void refreshActiveViews() noexcept {
         if ((gCurrentPage == XcPage::MpHome || gCurrentPage == XcPage::MpCodeEntry || gCurrentPage == XcPage::MpBrowser) &&
             snap.inRoom) {
             gLobbyShowingLeaderboard = false;
-            applyPageLayout(gFlow.ptr(), XcPage::MpLobby, false);
-        } else if ((gCurrentPage == XcPage::MpLobby || gCurrentPage == XcPage::MpModifiers) && !snap.inRoom) {
+            applyPageLayout(gFlow.ptr(),
+                            MultiplayerBridge::instance().shouldShowResults() ? XcPage::MpResults : XcPage::MpLobby,
+                            false);
+        } else if ((gCurrentPage == XcPage::MpLobby || gCurrentPage == XcPage::MpModifiers || gCurrentPage == XcPage::MpResults) &&
+                   !snap.inRoom) {
+            MultiplayerBridge::instance().clearPendingResults();
             gLobbyShowingLeaderboard = false;
             applyPageLayout(gFlow.ptr(), XcPage::MpHome, false);
+        } else if (gCurrentPage == XcPage::MpLobby && snap.inRoom &&
+                   MultiplayerBridge::instance().shouldShowResults()) {
+            applyPageLayout(gFlow.ptr(), XcPage::MpResults, false);
         }
 
         if (gCurrentPage == XcPage::MpLobby) {
@@ -1064,6 +1182,8 @@ void refreshActiveViews() noexcept {
             if (gLobbyShowingLeaderboard) {
                 updateLeaderboardForSelection(snap);
             }
+        } else if (gCurrentPage == XcPage::MpHome) {
+            maybeShowDisconnectNoticeModal();
         }
 
         if (gHubVc.isAlive() && gHubVc->get_isActiveAndEnabled()) gHubVc->RefreshContent();
@@ -1072,6 +1192,7 @@ void refreshActiveViews() noexcept {
         if (gRoomSettingsVc.isAlive() && gRoomSettingsVc->get_isActiveAndEnabled()) gRoomSettingsVc->RefreshContent();
         if (gLobbyCenterVc.isAlive() && gLobbyCenterVc->get_isActiveAndEnabled()) gLobbyCenterVc->RefreshContent();
         if (gPlayerListVc.isAlive() && gPlayerListVc->get_isActiveAndEnabled()) gPlayerListVc->RefreshContent();
+        if (gResultsVc.isAlive() && gResultsVc->get_isActiveAndEnabled()) gResultsVc->RefreshContent();
     } catch (const std::exception& e) {
         UiLog.error("refreshActiveViews exception: {}", e.what());
     } catch (...) {
@@ -1089,6 +1210,9 @@ void tickUiMainThread() noexcept {
             refreshActiveViews();
             return;
         }
+    }
+    if (gCurrentPage == XcPage::MpBrowser) {
+        tickServerBrowserAutoRefresh();
     }
     auto now = std::chrono::steady_clock::now();
     if (now - gLastPeriodicRefresh < std::chrono::milliseconds(350)) return;
@@ -1117,6 +1241,12 @@ void resetAllUiHandles() noexcept {
     gRoomSettingsVc = nullptr;
     gLobbyCenterVc = nullptr;
     gPlayerListVc = nullptr;
+    gResultsVc = nullptr;
+    gDisconnectModal = nullptr;
+    gDisconnectModalParentVc = nullptr;
+    gDisconnectModalTitle = nullptr;
+    gDisconnectModalBody = nullptr;
+    gDisconnectModalVisible = false;
 
     gNativeModeSelect = nullptr;
     gNativeCodeEntry = nullptr;
@@ -1315,7 +1445,10 @@ void XCQuestUI::XcMainFlowCoordinator::DidActivate(bool firstActivation,
         });
 
         auto snap = xc::quest::MultiplayerBridge::instance().roomSnapshot();
-        XcPage startPage = snap.inRoom ? XcPage::MpLobby : XcPage::Hub;
+        XcPage startPage = snap.inRoom
+                               ? (xc::quest::MultiplayerBridge::instance().shouldShowResults() ? XcPage::MpResults
+                                                                                               : XcPage::MpLobby)
+                               : XcPage::Hub;
         if (gRequestedInitialPage.has_value()) {
             if (!snap.inRoom) {
                 startPage = *gRequestedInitialPage;
@@ -1342,6 +1475,7 @@ void XCQuestUI::XcMainFlowCoordinator::DidDeactivate(bool removedFromHierarchy,
     try {
         xc::quest::ui::gFlowActive = false;
         xc::quest::ui::gPendingPage.reset();
+        xc::quest::ui::hideDisconnectNoticeModal(false);
         if (removedFromHierarchy) {
             xc::quest::ui::UiLog.info("XcMainFlowCoordinator::DidDeactivate(removed=true)");
             this->_providedLeftScreenViewController = nullptr;
@@ -1369,6 +1503,10 @@ void XCQuestUI::XcMainFlowCoordinator::BackButtonWasPressed(HMUI::ViewController
         switch (gCurrentPage) {
             case XcPage::MpModifiers:
                 commitNativeModifiers();
+                navigateTo(XcPage::MpLobby);
+                return;
+            case XcPage::MpResults:
+                xc::quest::MultiplayerBridge::instance().clearPendingResults();
                 navigateTo(XcPage::MpLobby);
                 return;
             case XcPage::MpCodeEntry:

@@ -295,8 +295,7 @@ namespace XC.Server.Tests
                 UserName = "Again",
             });
 
-            f.Clock.Advance(61_000);
-            f.Hub.Tick();
+            f.AdvanceWithHeartbeats(61_000, 2, 7);
             f.Send(7, new JoinRoomPacket { RoomCode = code });
             Assert.Equal(2, f.Sink.LastTo<RoomStatePacket>(7).HostPlayerId);
         }

@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Globalization;
 using HMUI;
@@ -44,6 +45,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private Game.Abstractions.ISongBrowserMod _songSearch = null!;
         private SongCard _songCard = null!;
         private DifficultyPicker _difficulties = null!;
+        private PlayerInfoModal _playerInfoModal = null!;
         private SiraLog _log = null!;
 
         private MultiplayerModeSelectionViewController _modeSelection = null!;
@@ -60,11 +62,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private ResultsPacket? _pendingResults;
         private SessionStatus _lastStatus;
         private bool _syncPending;
+        private bool _pendingRightScreenRestore;
 
         [Inject]
         public void Construct(MultiplayerSession session, VanillaViews views, LobbyPresenter presenter, VanillaUiGuard guard,
             LobbyControlsPanel controls, LobbyMultiplayerTab multiplayerTab, LobbyRightTabBar rightTabBar, StatusViewController status, MultiplayerSettingsViewController settings, RoomSettingsViewController roomSettings, XcLevelSelectionFlowCoordinator levelSelection,
-            Multiplayer.Game.V1_40_8.LevelCatalog catalog, Game.Abstractions.ILevelInfoSource levels, Game.Abstractions.ISongBrowserMod songSearch, SongCard songCard, DifficultyPicker difficulties, SiraLog log)
+            Multiplayer.Game.V1_40_8.LevelCatalog catalog, Game.Abstractions.ILevelInfoSource levels, Game.Abstractions.ISongBrowserMod songSearch, SongCard songCard, DifficultyPicker difficulties, PlayerInfoModal playerInfoModal, SiraLog log)
         {
             _session = session;
             _views = views;
@@ -82,6 +85,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _songSearch = songSearch;
             _songCard = songCard;
             _difficulties = difficulties;
+            _playerInfoModal = playerInfoModal;
             _log = log;
         }
 
@@ -118,6 +122,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _rightTabBar.SetVisible(false);
                 _songCard.Show(null, false);
                 _difficulties.Hide();
+                _playerInfoModal.Hide();
                 _browser?.SetXcActive(false);
                 RestoreQuickPlayView();
                 SetVanillaOnlyButtonsVisible(true);
@@ -152,6 +157,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             else if (newViewController == _modeSelection)
             {
                 // XC settings on the left of the mode selection (empty in vanilla).
+                _playerInfoModal.Hide();
                 _multiplayerTab.SetXcActive(false);
                 _rightTabBar.SetVisible(false);
                 SetLeftScreenViewController(_settings, animationType);
@@ -163,6 +169,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
             else
             {
+                _playerInfoModal.Hide();
                 _multiplayerTab.SetXcActive(false);
                 _rightTabBar.SetVisible(false);
                 SetLeftScreenViewController(null, animationType);
@@ -181,6 +188,11 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             if (isActivated)
             {
                 SyncScreens();
+                if ((_pendingRightScreenRestore || rightScreenViewController == null) && topViewController == _lobbySetup && childFlowCoordinator == null)
+                {
+                    _pendingRightScreenRestore = false;
+                    ShowRightScreen();
+                }
             }
         }
 
@@ -247,6 +259,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 (UnityEngine.RectTransform)FieldAccessor<LobbySetupViewController, EditableModifiersSelectionView>.Get(_lobbySetup, "_modifiersSelectionView").transform,
                 FieldAccessor<LobbySetupViewController, Button>.Get(_lobbySetup, "_startGameReadyButton").GetComponent<UnityEngine.RectTransform>(),
                 FieldAccessor<LobbySetupViewController, Button>.Get(_lobbySetup, "_cancelGameUnreadyButton").GetComponent<UnityEngine.RectTransform>());
+            _playerInfoModal.AttachTo(_lobbySetup.rectTransform);
         }
 
         private void Subscribe(bool on)
@@ -280,6 +293,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 PlayerTable().kickPlayerEvent += OnKick;
                 PlayerTable().selectSuggestedLevelEvent += UseSuggestedLevel;
                 PlayerTable().selectSuggestedGameplayModifiersEvent += UseSuggestedModifiers;
+                TableView? playerTableView = PlayerTableView();
+                if (playerTableView != null)
+                {
+                    playerTableView.selectionType = TableViewSelectionType.Single;
+                    playerTableView.didSelectCellWithIdxEvent += OnPlayerRowSelected;
+                }
             }
             else
             {
@@ -310,6 +329,11 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 PlayerTable().kickPlayerEvent -= OnKick;
                 PlayerTable().selectSuggestedLevelEvent -= UseSuggestedLevel;
                 PlayerTable().selectSuggestedGameplayModifiersEvent -= UseSuggestedModifiers;
+                TableView? playerTableView = PlayerTableView();
+                if (playerTableView != null)
+                {
+                    playerTableView.didSelectCellWithIdxEvent -= OnPlayerRowSelected;
+                }
             }
         }
 
@@ -348,7 +372,14 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             ViewController wanted = RootForStatus();
             if (wanted == _status)
             {
+                _playerInfoModal.Hide();
                 ShowStatus(previous);
+                if (childFlowCoordinator == _levelSelection && !isInTransition)
+                {
+                    _leaderboardLevel = string.Empty;
+                    DismissFlowCoordinator(_levelSelection);
+                    return;
+                }
             }
 
             bool rootIsShown = topViewController == _modeSelection || topViewController == _status || topViewController == _lobbySetup;
@@ -371,23 +402,26 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 return _lobbySetup;
             }
 
-            bool hasError = !string.IsNullOrEmpty(_session.LastError) && _lastStatus != SessionStatus.Offline;
-            return _session.Status == SessionStatus.Connecting || hasError || _status.isActivated ? _status : _modeSelection;
+            return _session.Status == SessionStatus.Connecting || !string.IsNullOrEmpty(_session.LastError)
+                ? _status
+                : _modeSelection;
         }
 
         private void ShowStatus(SessionStatus previous)
         {
             if (_session.Status == SessionStatus.Connecting)
             {
-                _status.Show("Connecting", $"Connecting to {_session.Config.ServerUrl} …", true, "Cancel", () => _session.Leave());
+                _status.Show("Connecting", $"Connecting to {_session.Config.ServerUrl} …", true, "Cancel", () => _session.Leave(), "#00E5FF");
                 return;
             }
 
-            _status.Show("Disconnected", _session.LastError ?? "The connection ended.", false, "Back", BackToModeSelection);
+            string title = string.IsNullOrWhiteSpace(_session.LastDisconnectTitle) ? "Disconnected" : _session.LastDisconnectTitle!;
+            _status.Show(title, _session.LastError ?? "The connection ended.", false, "Back", BackToModeSelection, "#FF6B6B");
         }
 
         private void BackToModeSelection()
         {
+            _session.ClearLastError();
             if (topViewController == _status && !isInTransition)
             {
                 ReplaceTopViewController(_modeSelection, null, ViewController.AnimationType.Out, ViewController.AnimationDirection.Vertical);
@@ -405,6 +439,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _multiplayerTab.Refresh();
             _rightTabBar.Refresh();
             _difficulties.Refresh();
+            _playerInfoModal.Refresh();
             _songCard.Show(_session.Room?.Selection, topViewController == _lobbySetup);
             UpdateLobbyTitle();
             if (_controls.Right != RightPanel.Players)
@@ -624,6 +659,23 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 return;
             }
 
+            // Synchronously clear the right screen before presenting the child flow coordinator:
+            // otherwise HMUI.Screen's animated fade-out of _playerList is cancelled on the same
+            // frame when _leaderboard attaches, leaving _playerList active behind BeatLeader.
+            _playerInfoModal.Hide();
+            _rightTabBar.SetVisible(false);
+            _rightTabBar.SetHost(_playerList.rectTransform);
+            SetRightScreenViewController(null, ViewController.AnimationType.None);
+            if (_playerList != null && _playerList.gameObject.activeSelf)
+            {
+                _playerList.gameObject.SetActive(false);
+            }
+
+            if (_roomSettings != null && _roomSettings.gameObject.activeSelf)
+            {
+                _roomSettings.gameObject.SetActive(false);
+            }
+
             BeatmapLevel? current = preselected ?? (_session.Room.Selection == null ? null : _catalog.Find(_session.Room.Selection.Level.LevelId));
             _levelSelection.Open(current);
             PresentFlowCoordinator(_levelSelection);
@@ -824,7 +876,31 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private void CloseLevelSelection()
         {
             _leaderboardLevel = string.Empty;
-            DismissFlowCoordinator(_levelSelection);
+            _pendingRightScreenRestore = true;
+            DismissFlowCoordinator(_levelSelection, ViewController.AnimationDirection.Horizontal, RestoreRightScreenAfterLevelSelection);
+        }
+
+        private void RestoreRightScreenAfterLevelSelection()
+        {
+            if (topViewController != _lobbySetup)
+            {
+                return;
+            }
+
+            if (_controls.Right == RightPanel.Players)
+            {
+                _pendingRightScreenRestore = false;
+                if (_leaderboard != null && _leaderboard.gameObject.activeSelf)
+                {
+                    _leaderboard.gameObject.SetActive(false);
+                }
+
+                SetRightScreenViewController(_playerList, ViewController.AnimationType.None);
+                _rightTabBar.SetHost(_playerList.rectTransform);
+                _rightTabBar.SetVisible(true);
+                _presenter.Invalidate();
+                RefreshLobby();
+            }
         }
 
         /// <summary>Host: set the room modifiers. Others: suggest modifiers.</summary>
@@ -902,9 +978,33 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         private void OnKick(string userId)
         {
-            if (int.TryParse(userId, NumberStyles.Integer, CultureInfo.InvariantCulture, out int playerId))
+            if (_session.Room is { IsHost: true } room
+                && int.TryParse(userId, NumberStyles.Integer, CultureInfo.InvariantCulture, out int playerId)
+                && playerId != room.LocalPlayerId)
             {
-                _session.Kick(playerId);
+                _playerInfoModal.Show(playerId);
+            }
+        }
+
+        private void OnPlayerRowSelected(TableView tableView, int idx)
+        {
+            tableView.ClearSelection();
+            RoomModel? room = _session.Room;
+            if (room == null || !room.IsHost)
+            {
+                return;
+            }
+
+            List<IConnectedPlayer>? sorted = FieldAccessor<GameServerPlayersTableView, List<IConnectedPlayer>>.Get(PlayerTable(), "_sortedConnectedPlayers");
+            if (sorted == null || idx < 0 || idx >= sorted.Count)
+            {
+                return;
+            }
+
+            if (int.TryParse(sorted[idx].userId, NumberStyles.Integer, CultureInfo.InvariantCulture, out int playerId)
+                && playerId != room.LocalPlayerId)
+            {
+                _playerInfoModal.Show(playerId);
             }
         }
 
@@ -988,6 +1088,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         private GameServerPlayersTableView PlayerTable() =>
             FieldAccessor<ServerPlayerListViewController, GameServerPlayersTableView>.Get(_playerList, "_gameServerPlayersTableView");
+
+        private TableView? PlayerTableView()
+        {
+            GameServerPlayersTableView? table = PlayerTable();
+            return table != null ? FieldAccessor<GameServerPlayersTableView, TableView>.Get(table, "_tableView") : null;
+        }
 
         private void OpenModSettings()
         {

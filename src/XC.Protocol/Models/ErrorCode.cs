@@ -64,5 +64,11 @@ namespace XC.Protocol.Models
 
         /// <summary>The same user connected again; this older connection was closed.</summary>
         Replaced = 23,
+
+        /// <summary>The host banned this player from the room.</summary>
+        Banned = 24,
+
+        /// <summary>The connection timed out without heartbeat activity.</summary>
+        Timeout = 25,
     }
 }

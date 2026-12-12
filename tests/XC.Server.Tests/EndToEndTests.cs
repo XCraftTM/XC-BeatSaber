@@ -218,6 +218,44 @@ namespace XC.Server.Tests
             Assert.Equal(fakeOpus, received.OpusFrame);
         }
 
+        [Fact]
+        public async Task BanPlayer_OverUdp_RemovesTargetBlocksRejoinAndKeepsLoopbackPeersAllowed()
+        {
+            JsonElement created = await CreateRoomAsync();
+            string code = created.GetProperty("code").GetString()!;
+
+            using var host = new TestClient("Host");
+            using var troll = new TestClient("Troll");
+            using var bystander = new TestClient("Bystander");
+            await host.ConnectAsync(_udpPort);
+            await troll.ConnectAsync(_udpPort);
+
+            host.Connection.Send(new JoinRoomPacket { RoomCode = code, HostKey = created.GetProperty("hostKey").GetString()! });
+            await host.WaitForAsync<RoomStatePacket>();
+            troll.Connection.Send(new JoinRoomPacket { RoomCode = code });
+            await troll.WaitForAsync<RoomStatePacket>();
+            await host.WaitForAsync<PlayerJoinedPacket>();
+
+            host.Connection.Send(new BanPlayerPacket { PlayerId = troll.Connection.PlayerId });
+            ErrorPacket banErr = await troll.WaitForAsync<ErrorPacket>();
+            Assert.Equal(ErrorCode.Banned, banErr.Code);
+            Assert.False(banErr.IsFatal);
+
+            PlayerLeftPacket left = await host.WaitForAsync<PlayerLeftPacket>();
+            Assert.Equal(troll.Connection.PlayerId, left.PlayerId);
+            Assert.Equal(PlayerLeftReason.Banned, left.Reason);
+
+            // Banned player cannot rejoin over UDP.
+            troll.Connection.Send(new JoinRoomPacket { RoomCode = code });
+            await troll.WaitUntilAsync(() => troll.Received.OfType<ErrorPacket>().Count(e => e.Code == ErrorCode.Banned) >= 2);
+
+            // Another client on 127.0.0.1 with a distinct UserId can still join (loopback not IP-banned).
+            await bystander.ConnectAsync(_udpPort);
+            bystander.Connection.Send(new JoinRoomPacket { RoomCode = code });
+            RoomStatePacket state = await bystander.WaitForAsync<RoomStatePacket>();
+            Assert.Equal(2, state.Players.Count);
+        }
+
         private async Task<JsonElement> CreateRoomAsync()
         {
             HttpResponseMessage response = await _http!.PostAsync("/rooms", null);

@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging;
@@ -25,8 +26,13 @@ namespace XC.Server.Rooms
     /// </remarks>
     internal sealed class Room
     {
+        private const string GenericQuestUserId = "quest-player";
+
         private readonly List<RoomMember> _members = new List<RoomMember>();
         private readonly List<string> _forbiddenModIds = new List<string>();
+        private readonly HashSet<string> _bannedUserIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _bannedIps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _bannedFallbackNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly Random _random = new Random();
         private int _pickerId;
         private long _selectedAtMs;
@@ -103,9 +109,39 @@ namespace XC.Server.Rooms
         /// <summary>Server time since when the room is empty, or null if somebody is inside.</summary>
         public long? EmptySinceMs { get; private set; }
 
+        /// <summary>True if the session matches a player previously banned from this room.</summary>
+        public bool IsBanned(PlayerSession session)
+        {
+            string userId = session.Info.UserId.Trim();
+            bool hasUniqueUserId = HasUniqueUserId(userId);
+            if (hasUniqueUserId && _bannedUserIds.Contains(userId))
+            {
+                return true;
+            }
+
+            string normalizedIp = PlayerSession.NormalizeRemoteIp(session.RemoteIp);
+            bool hasRealIp = normalizedIp.Length > 0 && !IsLoopbackIp(normalizedIp);
+            if (hasRealIp && _bannedIps.Contains(normalizedIp))
+            {
+                return true;
+            }
+
+            if (!hasUniqueUserId && !hasRealIp && _bannedFallbackNames.Contains(session.Info.Name))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
         /// <summary>Adds a player. The first player, or whoever presents the host key, becomes host.</summary>
         public ErrorCode? Join(PlayerSession session, string hostKey, long nowMs)
         {
+            if (IsBanned(session))
+            {
+                return ErrorCode.Banned;
+            }
+
             if (_members.Count >= Settings.MaxPlayers)
             {
                 return ErrorCode.RoomFull;
@@ -395,6 +431,33 @@ namespace XC.Server.Rooms
 
             _sink.Send(targetId, new ErrorPacket { Code = ErrorCode.Kicked, Message = "You were kicked by the host." });
             Remove(targetId, PlayerLeftReason.Kicked, nowMs);
+            return null;
+        }
+
+        /// <summary>Host bans another player from this room so they cannot rejoin.</summary>
+        public ErrorCode? Ban(int playerId, int targetId, long nowMs)
+        {
+            if (playerId != HostPlayerId)
+            {
+                return ErrorCode.NotHost;
+            }
+
+            RoomMember? target = Find(targetId);
+            if (targetId == playerId || target == null)
+            {
+                return ErrorCode.PlayerNotFound;
+            }
+
+            RecordBan(target.Session);
+            _logger.LogInformation("Room {Code}: host {HostId} banned player {TargetId} ({TargetName}).",
+                Code, playerId, targetId, target.Session.Info.Name);
+            _sink.Send(targetId, new ErrorPacket
+            {
+                Code = ErrorCode.Banned,
+                Message = "You were banned from this lobby by the host.",
+                IsFatal = false,
+            });
+            Remove(targetId, PlayerLeftReason.Banned, nowMs);
             return null;
         }
 
@@ -714,6 +777,47 @@ namespace XC.Server.Rooms
             state.ForbiddenModIds.AddRange(_forbiddenModIds);
             state.RuleViolatorIds.AddRange(_members.Where(Violates).Select(m => m.PlayerId));
             return state;
+        }
+
+        private void RecordBan(PlayerSession session)
+        {
+            bool recordedIdentity = false;
+            string userId = session.Info.UserId.Trim();
+            if (HasUniqueUserId(userId))
+            {
+                _bannedUserIds.Add(userId);
+                recordedIdentity = true;
+            }
+
+            string normalizedIp = PlayerSession.NormalizeRemoteIp(session.RemoteIp);
+            if (normalizedIp.Length > 0 && !IsLoopbackIp(normalizedIp))
+            {
+                _bannedIps.Add(normalizedIp);
+                recordedIdentity = true;
+            }
+
+            if (!recordedIdentity && !string.IsNullOrWhiteSpace(session.Info.Name))
+            {
+                _bannedFallbackNames.Add(session.Info.Name);
+            }
+        }
+
+        private static bool HasUniqueUserId(string userId) =>
+            userId.Length > 0 && !string.Equals(userId, GenericQuestUserId, StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsLoopbackIp(string normalizedIp)
+        {
+            if (normalizedIp.Length == 0)
+            {
+                return false;
+            }
+
+            if (string.Equals(normalizedIp, "localhost", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            return IPAddress.TryParse(normalizedIp, out IPAddress? parsed) && IPAddress.IsLoopback(parsed);
         }
 
         private static string GenerateVoiceToken()

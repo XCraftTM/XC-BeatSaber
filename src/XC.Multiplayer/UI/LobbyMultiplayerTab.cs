@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Linq;
 using BeatSaberMarkupLanguage;
 using BeatSaberMarkupLanguage.Attributes;
+using BeatSaberMarkupLanguage.Components;
 using IPA.Utilities;
 using UnityEngine;
 using UnityEngine.UI;
@@ -21,7 +22,7 @@ namespace XC.Multiplayer.UI
     /// </summary>
     internal sealed class LobbyMultiplayerTab : INotifyPropertyChanged
     {
-        private const float ReadOnlyAlpha = 0.6f;
+        private const float ReadOnlyAlpha = 0.45f;
 
         private static readonly Dictionary<PlayerLayout, string> LayoutNames = new Dictionary<PlayerLayout, string>
         {
@@ -40,6 +41,7 @@ namespace XC.Multiplayer.UI
 
         private static readonly string[] BoundProperties =
         {
+            nameof(IsHost), nameof(IsGuest),
             nameof(IsPublic), nameof(Layout), nameof(ResultsTimeout), nameof(AllowSubmission),
             nameof(ForbiddenMods), nameof(PickMode), nameof(PerPlayerDifficulty), nameof(PerPlayerModifiers),
             nameof(Countdown), nameof(SkipResults),
@@ -49,10 +51,15 @@ namespace XC.Multiplayer.UI
 
         private MultiplayerSettingsPanelController? _panel;
         private GameObject? _root;
+        private BSMLScrollView? _scrollView;
         private RectTransform? _scrollContent;
+        private RectTransform? _rowsContainer;
 
         [UIObject("xc-settings-row")]
         private GameObject? _xcSettingsRow = null;
+
+        [UIObject("guest-notice-row")]
+        private GameObject? _guestNoticeRow = null;
 
         public LobbyMultiplayerTab(MultiplayerSession session)
         {
@@ -64,11 +71,25 @@ namespace XC.Multiplayer.UI
         /// <summary>Raised when the player clicks the XC Settings button to open settings as a normal menu view.</summary>
         public event Action? ModSettingsRequested;
 
+        [UIValue("is-host")]
+        public bool IsHost => _session.Room?.IsHost == true;
+
+        [UIValue("is-guest")]
+        public bool IsGuest => _session.Room != null && !_session.Room.IsHost;
+
         [UIValue("is-public")]
         public bool IsPublic
         {
             get => _session.Room?.Settings.IsPublic ?? false;
-            set => _session.ChangeSettings(s => s.IsPublic = value);
+            set
+            {
+                if (!EnsureHostEditable(nameof(IsPublic)))
+                {
+                    return;
+                }
+
+                _session.ChangeSettings(s => s.IsPublic = value);
+            }
         }
 
         [UIValue("layout-options")]
@@ -80,6 +101,11 @@ namespace XC.Multiplayer.UI
             get => LayoutNames.TryGetValue(_session.Room?.Settings.Layout ?? PlayerLayout.Lanes, out string? label) ? label : LayoutNames[PlayerLayout.Lanes];
             set
             {
+                if (!EnsureHostEditable(nameof(Layout)))
+                {
+                    return;
+                }
+
                 KeyValuePair<PlayerLayout, string> match = LayoutNames.FirstOrDefault(pair => pair.Value == value);
                 if (match.Value != null)
                 {
@@ -97,6 +123,11 @@ namespace XC.Multiplayer.UI
             get => PickModeNames.TryGetValue(_session.Room?.Settings.SongSelection ?? SongPickMode.HostPicks, out string? label) ? label : PickModeNames[SongPickMode.HostPicks];
             set
             {
+                if (!EnsureHostEditable(nameof(PickMode)))
+                {
+                    return;
+                }
+
                 KeyValuePair<SongPickMode, string> match = PickModeNames.FirstOrDefault(pair => pair.Value == value);
                 if (match.Value != null)
                 {
@@ -109,42 +140,90 @@ namespace XC.Multiplayer.UI
         public bool PerPlayerDifficulty
         {
             get => _session.Room?.Settings.PerPlayerDifficulty ?? false;
-            set => _session.ChangeSettings(s => s.PerPlayerDifficulty = value);
+            set
+            {
+                if (!EnsureHostEditable(nameof(PerPlayerDifficulty)))
+                {
+                    return;
+                }
+
+                _session.ChangeSettings(s => s.PerPlayerDifficulty = value);
+            }
         }
 
         [UIValue("per-player-modifiers")]
         public bool PerPlayerModifiers
         {
             get => _session.Room?.Settings.PerPlayerModifiers ?? false;
-            set => _session.ChangeSettings(s => s.PerPlayerModifiers = value);
+            set
+            {
+                if (!EnsureHostEditable(nameof(PerPlayerModifiers)))
+                {
+                    return;
+                }
+
+                _session.ChangeSettings(s => s.PerPlayerModifiers = value);
+            }
         }
 
         [UIValue("countdown")]
         public int Countdown
         {
             get => _session.Room?.Settings.CountdownSec ?? RoomSettings.DefaultCountdownSec;
-            set => _session.ChangeSettings(s => s.CountdownSec = (byte)value);
+            set
+            {
+                if (!EnsureHostEditable(nameof(Countdown)))
+                {
+                    return;
+                }
+
+                _session.ChangeSettings(s => s.CountdownSec = (byte)value);
+            }
         }
 
         [UIValue("skip-results")]
         public bool SkipResults
         {
             get => _session.Room?.Settings.SkipResults ?? false;
-            set => _session.ChangeSettings(s => s.SkipResults = value);
+            set
+            {
+                if (!EnsureHostEditable(nameof(SkipResults)))
+                {
+                    return;
+                }
+
+                _session.ChangeSettings(s => s.SkipResults = value);
+            }
         }
 
         [UIValue("results-timeout")]
         public int ResultsTimeout
         {
             get => _session.Room?.Settings.ResultsTimeoutSec ?? RoomSettings.DefaultResultsTimeoutSec;
-            set => _session.ChangeSettings(s => s.ResultsTimeoutSec = (ushort)value);
+            set
+            {
+                if (!EnsureHostEditable(nameof(ResultsTimeout)))
+                {
+                    return;
+                }
+
+                _session.ChangeSettings(s => s.ResultsTimeoutSec = (ushort)value);
+            }
         }
 
         [UIValue("allow-submission")]
         public bool AllowSubmission
         {
             get => _session.Room?.Settings.AllowScoreSubmission ?? false;
-            set => _session.ChangeSettings(s => s.AllowScoreSubmission = value);
+            set
+            {
+                if (!EnsureHostEditable(nameof(AllowSubmission)))
+                {
+                    return;
+                }
+
+                _session.ChangeSettings(s => s.AllowScoreSubmission = value);
+            }
         }
 
         [UIValue("forbidden-mods")]
@@ -153,10 +232,12 @@ namespace XC.Multiplayer.UI
             get => string.Join(", ", _session.Room?.ForbiddenModIds ?? Array.Empty<string>());
             set
             {
-                if (_session.Room?.IsHost == true)
+                if (!EnsureHostEditable(nameof(ForbiddenMods)))
                 {
-                    _session.UpdateRules((value ?? string.Empty).Split(',').Select(id => id.Trim()).Where(id => id.Length > 0));
+                    return;
                 }
+
+                _session.UpdateRules((value ?? string.Empty).Split(',').Select(id => id.Trim()).Where(id => id.Length > 0));
             }
         }
 
@@ -178,14 +259,13 @@ namespace XC.Multiplayer.UI
             var rect = (RectTransform)_root.transform;
             rect.SetParent(_panel.transform, false);
             // BSML setting rows are authored at 90 units (+8 scrollbar = 98). Scaling by 0.80 yields
-            // 78.4 x 64.0 visual units. MultiplayerSettingsPanelController sits ~9 units below the
-            // MULTIPLAYER tab bar, so shifting up to y = +8.5 reclaims that wasted top space while
-            // keeping the exact same bottom edge (showing ~2 more settings without scrolling).
+            // 78.4 x 52.8 visual units, sitting cleanly below the MULTIPLAYER | PLAYER OPTIONS | COLORS
+            // tab bar and well above the floor.
             rect.anchorMin = new Vector2(0.5f, 1f);
             rect.anchorMax = new Vector2(0.5f, 1f);
             rect.pivot = new Vector2(0.5f, 1f);
-            rect.sizeDelta = new Vector2(98f, 80f);
-            rect.anchoredPosition = new Vector2(0f, 8.5f);
+            rect.sizeDelta = new Vector2(98f, 66f);
+            rect.anchoredPosition = new Vector2(0f, -2.5f);
             rect.localScale = new Vector3(0.80f, 0.80f, 1f);
             _root.AddComponent<LayoutElement>().ignoreLayout = true;
 
@@ -195,31 +275,61 @@ namespace XC.Multiplayer.UI
         }
 
         /// <summary>
-        /// Keeps the ScrollView content strictly within its 90-unit viewport with clean padding on both edges.
+        /// Resolves BSML's real <see cref="BSMLScrollView"/> (skipping the pending-destroy template
+        /// <c>TextPageScrollView</c>), enforces viewport clipping via <see cref="RectMask2D"/>, and
+        /// fixes padding/alignment on the actual rows container (<c>BSMLScrollViewContentContainer</c>).
         /// </summary>
         private void FixScrollContentPadding(GameObject root)
         {
-            HMUI.ScrollView? scrollView = root.GetComponentInChildren<HMUI.ScrollView>(true);
-            if (scrollView == null)
+            _scrollView = root.GetComponentInChildren<BSMLScrollView>(true);
+            if (_scrollView == null)
             {
                 return;
             }
 
-            _scrollContent = FieldAccessor<HMUI.ScrollView, RectTransform>.Get(scrollView, "_contentRectTransform");
-            if (_scrollContent == null)
+            RectTransform? viewport = FieldAccessor<HMUI.ScrollView, RectTransform>.Get(_scrollView, "_viewport");
+            if (viewport != null && viewport.GetComponent<RectMask2D>() == null)
             {
-                return;
+                viewport.gameObject.AddComponent<RectMask2D>();
             }
 
-            VerticalLayoutGroup? vlg = _scrollContent.GetComponent<VerticalLayoutGroup>();
-            if (vlg != null)
+            _scrollContent = FieldAccessor<HMUI.ScrollView, RectTransform>.Get(_scrollView, "_contentRectTransform");
+            _rowsContainer = _xcSettingsRow != null ? _xcSettingsRow.transform.parent as RectTransform : null;
+            if (_rowsContainer == null && _scrollContent != null)
             {
-                vlg.childControlWidth = true;
-                vlg.childForceExpandWidth = true;
-                vlg.padding = new RectOffset(4, 4, 1, 2);
+                _rowsContainer = _scrollContent.Find("BSMLScrollViewContentContainer") as RectTransform ?? _scrollContent;
             }
 
-            LayoutRebuilder.ForceRebuildLayoutImmediate(_scrollContent);
+            if (_scrollContent != null)
+            {
+                VerticalLayoutGroup? contentLayout = _scrollContent.GetComponent<VerticalLayoutGroup>();
+                if (contentLayout != null)
+                {
+                    contentLayout.childControlWidth = true;
+                    contentLayout.childForceExpandWidth = true;
+                    contentLayout.padding = new RectOffset(4, 4, 1, 2);
+                }
+            }
+
+            if (_rowsContainer != null && _rowsContainer != _scrollContent)
+            {
+                VerticalLayoutGroup? rowsLayout = _rowsContainer.GetComponent<VerticalLayoutGroup>();
+                if (rowsLayout != null)
+                {
+                    rowsLayout.childControlWidth = true;
+                    rowsLayout.childForceExpandWidth = true;
+                    rowsLayout.padding = new RectOffset(2, 2, 1, 2);
+                }
+
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_rowsContainer);
+            }
+
+            if (_scrollContent != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_scrollContent);
+            }
+
+            _scrollView.UpdateContentSize();
         }
 
         /// <summary>Replaces vanilla's multiplayer tab content while in an XC lobby; restores vanilla otherwise.</summary>
@@ -239,6 +349,8 @@ namespace XC.Multiplayer.UI
             }
         }
 
+        private bool? _lastAppliedIsHost;
+
         /// <summary>Re-reads all bound values and host editability (call on room/panel changes).</summary>
         public void Refresh()
         {
@@ -252,15 +364,15 @@ namespace XC.Multiplayer.UI
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
             }
 
-            if (_scrollContent != null)
+            bool host = IsHost;
+            if (_rowsContainer != null)
             {
-                bool host = _session.Room?.IsHost == true;
-                for (int i = 0; i < _scrollContent.childCount; i++)
+                for (int i = 0; i < _rowsContainer.childCount; i++)
                 {
-                    GameObject row = _scrollContent.GetChild(i).gameObject;
-                    if (row == _xcSettingsRow)
+                    GameObject row = _rowsContainer.GetChild(i).gameObject;
+                    if (row == _xcSettingsRow || row == _guestNoticeRow)
                     {
-                        continue;   // XC client settings stay editable for guests too
+                        continue;   // XC client settings button and read-only header notice stay untouched
                     }
 
                     if (!row.TryGetComponent(out CanvasGroup group))
@@ -269,9 +381,42 @@ namespace XC.Multiplayer.UI
                     }
 
                     group.interactable = host;
+                    group.blocksRaycasts = host;
                     group.alpha = host ? 1f : ReadOnlyAlpha;
                 }
             }
+
+            // Only rebuild scroll content size when host/guest state changes (so live ping/ready
+            // refreshes never snap the user's scroll position back to the top).
+            if (_lastAppliedIsHost != host)
+            {
+                _lastAppliedIsHost = host;
+                if (_rowsContainer != null)
+                {
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(_rowsContainer);
+                }
+
+                if (_scrollContent != null)
+                {
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(_scrollContent);
+                }
+
+                if (_scrollView != null && _scrollView.isActiveAndEnabled)
+                {
+                    _scrollView.UpdateContentSize();
+                }
+            }
+        }
+
+        private bool EnsureHostEditable(string propertyName)
+        {
+            if (IsHost)
+            {
+                return true;
+            }
+
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+            return false;
         }
 
         [UIAction("open-mod-settings")]

@@ -25,6 +25,11 @@ struct BeatSaverPreview {
     UnityEngine::Sprite* coverSprite = nullptr;  // Main-thread only; valid while cached
 };
 
+struct DisconnectNotice {
+    std::string title;
+    std::string message;
+};
+
 /// Quest 1.40.8 Unity/SongCore bridge for XC.Multiplayer.
 /// Owns MultiplayerSession, SongCore level lookup & BeatSaver/MapShare streaming downloads,
 /// synchronized gameplay hooks (song start hold + non-pausing multiplayer pause menu),
@@ -71,6 +76,12 @@ public:
     std::string lastNotice() const noexcept;
     void clearNotice() noexcept;
 
+    bool shouldShowResults() const noexcept;
+    void clearPendingResults() noexcept;
+
+    bool hasPendingDisconnectNotice() const noexcept;
+    std::optional<DisconnectNotice> consumePendingDisconnectNotice() noexcept;
+
     void createRoom() noexcept;
     void quickPlay() noexcept;
     void joinRoom(const std::string& code) noexcept;
@@ -81,6 +92,7 @@ public:
     void stopRound() noexcept;
     void rerollCode() noexcept;
     void kickPlayer(int32_t playerId) noexcept;
+    void banPlayer(int32_t playerId) noexcept;
     void transferHost(int32_t playerId) noexcept;
     void updateRoomSettings(const xc::protocol::RoomSettings& s) noexcept;
     void updateRules(const std::vector<std::string>& forbiddenMods) noexcept;
@@ -162,6 +174,7 @@ private:
     void refreshSpectatorControls() noexcept;
     void ensureSpectatorRigAttached() noexcept;
     void applySpectatorRigView() noexcept;
+    void ensureSpectatorPointersEnabled() noexcept;
     void tickGameplay() noexcept;
     void tickLobbyMusic() noexcept;
     void stopLobbyMusic() noexcept;

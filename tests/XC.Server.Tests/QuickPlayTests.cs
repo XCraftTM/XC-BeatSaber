@@ -133,8 +133,7 @@ namespace XC.Server.Tests
             f.Hub.Tick();
             Assert.Empty(f.Sink.To<RoomCountdownPacket>(1));
 
-            f.Clock.Advance(f.Options.QuickPlayPartialReadyWaitSec * 1000L);
-            f.Hub.Tick();
+            f.AdvanceWithHeartbeats(f.Options.QuickPlayPartialReadyWaitSec * 1000L, 1, 2);
             Assert.Equal(StartStage.WaitingForMaps, f.Sink.LastTo<RoomCountdownPacket>(1).Stage);
         }
 

@@ -21,6 +21,7 @@ namespace XC.Multiplayer.Gameplay
         private readonly IScoreSource _scores;
         private readonly IScoreSubmissionBlocker _submissionBlocker;
         private readonly IStartCountdown _countdown;
+        private readonly SpectatorSyncCalibrator _spectatorCalibrator;
         private readonly SiraLog _log;
 
         // Below this the countdown would be cut short (late LevelStart); then it is skipped.
@@ -35,10 +36,13 @@ namespace XC.Multiplayer.Gameplay
         private int _driftChecks;
         private const float DriftCheckSec = 2f;
         private const float MaxDriftSec = 0.03f;
+        private const float SpectatorDriftCheckSec = 1.0f;
+        private const float SpectatorMaxDriftSec = 0.045f;
         private const int DriftLogEvery = 5;
 
         public RoundGameplayController(IXcModuleState<MultiplayerModule> state, MultiplayerSession session, ISongStartGate gate,
-            IScoreSource scores, IScoreSubmissionBlocker submissionBlocker, IStartCountdown countdown, SiraLog log)
+            IScoreSource scores, IScoreSubmissionBlocker submissionBlocker, IStartCountdown countdown,
+            SpectatorSyncCalibrator spectatorCalibrator, SiraLog log)
             : base(state)
         {
             _session = session;
@@ -46,6 +50,7 @@ namespace XC.Multiplayer.Gameplay
             _scores = scores;
             _submissionBlocker = submissionBlocker;
             _countdown = countdown;
+            _spectatorCalibrator = spectatorCalibrator;
             _log = log;
         }
 
@@ -58,12 +63,15 @@ namespace XC.Multiplayer.Gameplay
 
             if (_round != _session.Round)
             {
-                // Round ended on the server (e.g. host pressed End Round) or disconnected.
+                // Round ended on the server (e.g. host pressed End Round) or forced disconnect (kicked/banned/timeout).
                 bool shouldReturnToLobby = _session.Room?.Phase == RoomPhase.Lobby && (!_round.ResultSent || _round.IsSpectating);
+                bool forcedDisconnect = _session.ForcedDisconnect;
                 _round = null;
-                if (shouldReturnToLobby)
+                if (shouldReturnToLobby || forcedDisconnect)
                 {
-                    _log.Info("Round ended by server while in level — returning to lobby.");
+                    _log.Info(forcedDisconnect
+                        ? "Session ended by kick/ban/timeout while in level — returning to menu."
+                        : "Round ended by server while in level — returning to lobby.");
                     _gate.ReturnToMenu();
                 }
                 else
@@ -83,13 +91,18 @@ namespace XC.Multiplayer.Gameplay
             long nowServerMs = _session.ServerTimeMs;
             ShowCountdownOnce(startServerMs, nowServerMs);
 
-            // Normally the song is released at the round start; a player who joined
-            // mid-song is released when the round reaches the level's start position.
-            if (!_released && _gate.IsHolding
-                && nowServerMs >= startServerMs + (long)(_gate.LevelStartRoundSec * MillisecondsPerSecond))
+            // Normally the song is released at the round start (or LevelStartRoundSec for jump-in).
+            // Spectators joining a running round release immediately once loaded so they never stall
+            // waiting for the jump-in load buffer if their scene loaded quickly.
+            if (!_released && _gate.IsHolding)
             {
-                _released = true;
-                _gate.ReleaseAtRoundTime((nowServerMs - startServerMs) / MillisecondsPerSecond);
+                bool readyToRelease = (_round.IsSpectating && _gate.LevelStartRoundSec > 0f)
+                    || nowServerMs >= startServerMs + (long)(_gate.LevelStartRoundSec * MillisecondsPerSecond);
+                if (readyToRelease)
+                {
+                    _released = true;
+                    _gate.ReleaseAtRoundTime(TargetRoundSec(startServerMs, nowServerMs));
+                }
             }
 
             CheckDrift(startServerMs, nowServerMs);
@@ -106,32 +119,51 @@ namespace XC.Multiplayer.Gameplay
 
         /// <summary>
         /// Keeps the song on the shared clock: measures the drift every <see cref="DriftCheckSec"/>
-        /// and seeks back when it is larger than <see cref="MaxDriftSec"/> (e.g. after audio hiccups).
+        /// (or <see cref="SpectatorDriftCheckSec"/> with cut-delay calibration while spectating)
+        /// and seeks back when it exceeds the tolerance.
         /// </summary>
         private void CheckDrift(long startServerMs, long nowServerMs)
         {
-            if (!_released || nowServerMs < _nextDriftCheckServerMs)
+            if (!_released || nowServerMs < _nextDriftCheckServerMs || _round == null)
             {
                 return;
             }
 
-            _nextDriftCheckServerMs = nowServerMs + (long)(DriftCheckSec * MillisecondsPerSecond);
-            float roundSec = (nowServerMs - startServerMs) / MillisecondsPerSecond;
-            float? drift = _gate.DriftSec(roundSec);
+            bool spectating = _round.IsSpectating;
+            float cooldownSec = spectating ? SpectatorDriftCheckSec : DriftCheckSec;
+            float maxDriftSec = spectating ? SpectatorMaxDriftSec : MaxDriftSec;
+            _nextDriftCheckServerMs = nowServerMs + (long)(cooldownSec * MillisecondsPerSecond);
+
+            float targetRoundSec = TargetRoundSec(startServerMs, nowServerMs);
+            float? drift = _gate.DriftSec(targetRoundSec);
             if (drift == null)
             {
                 return;
             }
 
-            if (System.Math.Abs(drift.Value) > MaxDriftSec)
+            if (System.Math.Abs(drift.Value) > maxDriftSec)
             {
-                _gate.Resync(roundSec);
-                _log.Info($"Song drifted {drift.Value * MillisecondsPerSecond:+0;-0} ms from the round clock, corrected.");
+                _gate.Resync(targetRoundSec);
+                _log.Info(spectating
+                    ? $"Spectator song drifted {drift.Value * MillisecondsPerSecond:+0;-0} ms (bias {_spectatorCalibrator.BiasSec * MillisecondsPerSecond:+0;-0;0} ms), corrected."
+                    : $"Song drifted {drift.Value * MillisecondsPerSecond:+0;-0} ms from the round clock, corrected.");
             }
             else if (++_driftChecks % DriftLogEvery == 1)
             {
                 _log.Info($"Sync: song {drift.Value * MillisecondsPerSecond:+0;-0} ms from the round clock.");
             }
+        }
+
+        private float TargetRoundSec(long startServerMs, long nowServerMs)
+        {
+            float rawRoundSec = (nowServerMs - startServerMs) / MillisecondsPerSecond;
+            if (_round?.IsSpectating != true)
+            {
+                return rawRoundSec;
+            }
+
+            float scale = System.Math.Max(0.01f, _gate.TimeScale);
+            return System.Math.Max(0f, rawRoundSec - _spectatorCalibrator.BiasSec / scale);
         }
 
         /// <summary>"Ready, Set, Go" up to the shared start (not for jump-in, spectating or restarts).</summary>
@@ -216,9 +248,10 @@ namespace XC.Multiplayer.Gameplay
                 return;
             }
 
-            float roundSec = (_session.ServerTimeMs - startServerMs) / MillisecondsPerSecond;
+            float roundSec = TargetRoundSec(startServerMs, _session.ServerTimeMs);
+            float maxDrift = _round.IsSpectating ? SpectatorMaxDriftSec : MaxDriftSec;
             float? drift = _gate.DriftSec(roundSec);
-            if (!drift.HasValue || System.Math.Abs(drift.Value) > MaxDriftSec)
+            if (!drift.HasValue || System.Math.Abs(drift.Value) > maxDrift)
             {
                 _gate.Resync(roundSec);
             }

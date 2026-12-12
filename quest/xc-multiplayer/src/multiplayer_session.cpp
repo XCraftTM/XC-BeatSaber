@@ -47,8 +47,29 @@ const char* errorCodeName(xc::protocol::ErrorCode code) noexcept {
         case ErrorCode::RoundCancelled: return "RoundCancelled";
         case ErrorCode::ForbiddenMods: return "ForbiddenMods";
         case ErrorCode::Replaced: return "Replaced";
+        case ErrorCode::Banned: return "Banned";
+        case ErrorCode::Timeout: return "Timeout";
     }
     return "Error";
+}
+
+std::pair<std::string, std::string> formatDisconnectNotice(xc::protocol::ErrorCode code,
+                                                           const std::string& rawMessage) {
+    using xc::protocol::ErrorCode;
+    switch (code) {
+        case ErrorCode::Kicked:
+            return {"Kicked by Host", "You were kicked from the lobby by the host."};
+        case ErrorCode::Banned:
+            return {"Banned by Host", "You were banned from this lobby by the host."};
+        case ErrorCode::Timeout:
+            return {"Connection Timed Out", "Lost connection to the server (20s health check timeout)."};
+        default: {
+            std::string msg = rawMessage.empty()
+                                  ? (std::string("Disconnected: ") + errorCodeName(code))
+                                  : (std::string(errorCodeName(code)) + ": " + rawMessage);
+            return {"Disconnected", std::move(msg)};
+        }
+    }
 }
 
 bool channelIsReliable(xc::protocol::DeliveryChannel ch) noexcept {
@@ -338,10 +359,32 @@ void MultiplayerSession::tick() noexcept {
             handleEnetEvent(ev);
         }
 
-        // 3. Periodic clock-sync Ping burst + steady 2s pings.
-        if (state_.connectionState == ConnectionState::Connected ||
+        // 3. Periodic clock-sync Ping burst + steady 2s pings + 20s server health check timeout.
+        const int64_t nowMs = nowMonoMs();
+        if (state_.connectionState == ConnectionState::Handshaking ||
+            state_.connectionState == ConnectionState::Connected ||
             state_.connectionState == ConnectionState::InRoom) {
-            sendPingIfDue(nowMonoMs());
+            if (lastServerPacketMonoMs_ > 0 && (nowMs - lastServerPacketMonoMs_) >= kHealthCheckTimeoutMs) {
+                const std::string title = "Connection Timed Out";
+                const std::string reason = "Lost connection to the server (20s health check timeout).";
+                connectAttemptId_.fetch_add(1, std::memory_order_acq_rel);
+                disconnectInternal(false);
+                state_ = RoomSnapshot{};
+                state_.connectionState = ConnectionState::Disconnected;
+                state_.lastDisconnectTitle = title;
+                state_.lastError = reason;
+                localMapAvailability_ = xc::protocol::MapAvailability::Unknown;
+                resultSentForCurrentRound_ = false;
+                publishSnapshot();
+                clearRoomContext();
+                notifyError(reason);
+                notifyRoomChanged();
+                return;
+            }
+            if (state_.connectionState == ConnectionState::Connected ||
+                state_.connectionState == ConnectionState::InRoom) {
+                sendPingIfDue(nowMs);
+            }
         }
     } catch (...) {
     }
@@ -455,6 +498,12 @@ bool MultiplayerSession::stopRound() noexcept {
 
 bool MultiplayerSession::kickPlayer(int32_t playerId) noexcept {
     xc::protocol::KickPlayerPacket pkt;
+    pkt.playerId = playerId;
+    return sendPacket(pkt);
+}
+
+bool MultiplayerSession::banPlayer(int32_t playerId) noexcept {
+    xc::protocol::BanPlayerPacket pkt;
     pkt.playerId = playerId;
     return sendPacket(pkt);
 }
@@ -652,6 +701,7 @@ void MultiplayerSession::connectAndJoin(const std::string& serverUrl,
         clockSync_.Reset();
         pingsSent_ = 0;
         nextPingMonoMs_ = 0;
+        lastServerPacketMonoMs_ = 0;
         fallbackClockOffsetMs_ = 0;
         hasFallbackClockOffset_ = false;
         localMapAvailability_ = xc::protocol::MapAvailability::Unknown;
@@ -692,6 +742,7 @@ void MultiplayerSession::disconnectInternal(bool sendLeave) noexcept {
     clockSync_.Reset();
     pingsSent_ = 0;
     nextPingMonoMs_ = 0;
+    lastServerPacketMonoMs_ = 0;
     fallbackClockOffsetMs_ = 0;
     hasFallbackClockOffset_ = false;
 }
@@ -701,6 +752,7 @@ void MultiplayerSession::handleEnetEvent(const xc::core::EnetEvent& ev) noexcept
     switch (ev.type) {
         case EnetEventType::Connected:
             if (state_.connectionState == ConnectionState::Connecting) {
+                lastServerPacketMonoMs_ = nowMonoMs();
                 state_.connectionState = ConnectionState::Handshaking;
                 publishSnapshot();
                 notifyRoomChanged();
@@ -709,6 +761,7 @@ void MultiplayerSession::handleEnetEvent(const xc::core::EnetEvent& ev) noexcept
             break;
 
         case EnetEventType::PacketReceived: {
+            lastServerPacketMonoMs_ = nowMonoMs();
             auto decoded = serializer_.Decode(std::span<const uint8_t>(ev.payload.data(), ev.payload.size()));
             if (decoded) {
                 handleDecodedPacket(decoded.value);
@@ -717,13 +770,26 @@ void MultiplayerSession::handleEnetEvent(const xc::core::EnetEvent& ev) noexcept
         }
 
         case EnetEventType::Disconnected: {
+            const bool wasInRoomOrConnected =
+                state_.inRoom ||
+                state_.connectionState == ConnectionState::Connected ||
+                state_.connectionState == ConnectionState::Handshaking;
+            std::string title;
             std::string reason;
             if (pendingFatalError_.has_value()) {
-                reason = std::string(errorCodeName(pendingFatalError_->code)) + ": " + pendingFatalError_->message;
+                auto [t, msg] = formatDisconnectNotice(pendingFatalError_->code, pendingFatalError_->message);
+                title = std::move(t);
+                reason = std::move(msg);
             } else if (ev.data != 0) {
                 auto code = static_cast<xc::protocol::ErrorCode>(ev.data);
-                reason = std::string("Disconnected: ") + errorCodeName(code);
+                auto [t, msg] = formatDisconnectNotice(code, {});
+                title = std::move(t);
+                reason = std::move(msg);
+            } else if (ev.message == "Connection timed out") {
+                title = "Connection Timed Out";
+                reason = "Lost connection to the server (20s health check timeout).";
             } else {
+                title = wasInRoomOrConnected ? "Disconnected" : "";
                 reason = "Disconnected from the server.";
             }
 
@@ -731,6 +797,7 @@ void MultiplayerSession::handleEnetEvent(const xc::core::EnetEvent& ev) noexcept
             disconnectInternal(false);
             state_ = RoomSnapshot{};
             state_.connectionState = ConnectionState::Disconnected;
+            state_.lastDisconnectTitle = title;
             state_.lastError = reason;
             localMapAvailability_ = xc::protocol::MapAvailability::Unknown;
             resultSentForCurrentRound_ = false;
@@ -1034,23 +1101,36 @@ void MultiplayerSession::handleErrorPacket(const xc::protocol::ErrorPacket& pkt)
         pendingFatalError_ = pkt;
     }
 
-    state_.lastError = formatted;
     if (pkt.code == xc::protocol::ErrorCode::Kicked ||
+        pkt.code == xc::protocol::ErrorCode::Banned ||
+        pkt.code == xc::protocol::ErrorCode::Timeout ||
         pkt.code == xc::protocol::ErrorCode::RoomNotFound) {
+        std::string title;
+        std::string msg = formatted;
+        if (pkt.code == xc::protocol::ErrorCode::Kicked ||
+            pkt.code == xc::protocol::ErrorCode::Banned ||
+            pkt.code == xc::protocol::ErrorCode::Timeout) {
+            auto [t, human] = formatDisconnectNotice(pkt.code, pkt.message);
+            title = std::move(t);
+            msg = std::move(human);
+        }
+
         connectAttemptId_.fetch_add(1, std::memory_order_acq_rel);
         disconnectInternal(false);
         state_ = RoomSnapshot{};
         state_.connectionState = ConnectionState::Disconnected;
-        state_.lastError = formatted;
+        state_.lastDisconnectTitle = title;
+        state_.lastError = msg;
         localMapAvailability_ = xc::protocol::MapAvailability::Unknown;
         resultSentForCurrentRound_ = false;
         publishSnapshot();
         clearRoomContext();
-        notifyError(formatted);
+        notifyError(msg);
         notifyRoomChanged();
         return;
     }
 
+    state_.lastError = formatted;
     publishSnapshot();
     notifyError(formatted);
     notifyRoomChanged();
@@ -1058,6 +1138,7 @@ void MultiplayerSession::handleErrorPacket(const xc::protocol::ErrorPacket& pkt)
 
 void MultiplayerSession::handlePong(const xc::protocol::PongPacket& pkt) noexcept {
     const int64_t nowMs = nowMonoMs();
+    lastServerPacketMonoMs_ = nowMs;
     clockSync_.AddSample(pkt.clientTimeMs, pkt.serverTimeMs, nowMs);
 
     state_.clockOffsetMs = clockSync_.SampleCount() > 0 ? clockSync_.OffsetMs() : fallbackClockOffsetMs_;
@@ -1088,6 +1169,7 @@ void MultiplayerSession::handleRoomState(const xc::protocol::RoomStatePacket& pk
     state_.startStage = pkt.startStage;
     state_.countdownEndServerMs = pkt.countdownEndServerMs;
     state_.voiceToken = pkt.voiceToken;
+    state_.lastDisconnectTitle.clear();
     state_.lastError.clear();
 
     if (const auto* lp = state_.localPlayer()) {

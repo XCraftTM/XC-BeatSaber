@@ -12,6 +12,9 @@ namespace XC.Protocol.Models
         Kicked = 1,
 
         /// <summary>The connection was lost.</summary>
-        Disconnected = 2
+        Disconnected = 2,
+
+        /// <summary>The host banned the player from the room.</summary>
+        Banned = 3
     }
 }

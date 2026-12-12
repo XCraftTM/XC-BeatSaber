@@ -288,7 +288,8 @@ namespace XC.Server.Transport
             _peersBySession[sessionId] = peer;
             _sessionByPeerId[peer.ID] = sessionId;
             _roundTripsMs[sessionId] = (int)peer.RoundTripTime;
-            _hub!.OnConnected(sessionId);
+            string remoteIp = peer.IsSet ? (peer.IP ?? string.Empty) : string.Empty;
+            _hub!.OnConnected(sessionId, remoteIp);
         }
 
         private void OnDisconnect(Peer peer)

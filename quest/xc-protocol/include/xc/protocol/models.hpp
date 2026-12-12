@@ -66,6 +66,8 @@ enum class ErrorCode : uint16_t {
     RoundCancelled = 21,
     ForbiddenMods = 22,
     Replaced = 23,
+    Banned = 24,
+    Timeout = 25,
 };
 
 enum class LevelEndReason : uint8_t {
@@ -131,6 +133,7 @@ enum class PlayerLeftReason : uint8_t {
     Left = 0,
     Kicked = 1,
     Disconnected = 2,
+    Banned = 3,
 };
 
 enum class RoomKind : uint8_t {
@@ -196,7 +199,7 @@ struct EnumValidator<PlayerLayout> {
 
 template <>
 struct EnumValidator<PlayerLeftReason> {
-    static constexpr bool IsValid(uint8_t v) noexcept { return v <= static_cast<uint8_t>(PlayerLeftReason::Disconnected); }
+    static constexpr bool IsValid(uint8_t v) noexcept { return v <= static_cast<uint8_t>(PlayerLeftReason::Banned); }
 };
 
 template <>

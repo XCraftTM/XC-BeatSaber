@@ -23,6 +23,9 @@ namespace XC.Core.Networking
     /// </remarks>
     public sealed class XcConnection : IDisposable
     {
+        /// <summary>Maximum time without any packet or pong from the server before disconnecting.</summary>
+        public const long HealthCheckTimeoutMs = 20_000;
+
         private const int InitialPingCount = 8;
         private const int InitialPingIntervalMs = 100;
         private const int SteadyPingIntervalMs = 2000;
@@ -31,6 +34,7 @@ namespace XC.Core.Networking
         private const uint DisconnectTimeoutMaxMs = 10_000;
 
         private readonly IXcNetworkLog _log;
+        private readonly Func<long> _nowMs;
         private readonly PacketSerializer _serializer = new PacketSerializer();
         private readonly byte[] _receiveBuffer = new byte[ProtocolInfo.MaxPacketSizeBytes];
 
@@ -41,12 +45,18 @@ namespace XC.Core.Networking
         private ErrorPacket? _pendingFatalError;
         private int _pingsSent;
         private long _nextPingLocalMs;
+        private long _lastActivityOrPongLocalMs;
         private bool _disposed;
 
         /// <summary>Creates an unconnected client.</summary>
-        public XcConnection(IXcNetworkLog log)
+        public XcConnection(IXcNetworkLog log) : this(log, () => LocalClock.NowMs)
+        {
+        }
+
+        internal XcConnection(IXcNetworkLog log, Func<long> nowMs)
         {
             _log = log;
+            _nowMs = nowMs;
         }
 
         /// <summary>Raised after the server accepted the handshake.</summary>
@@ -71,7 +81,7 @@ namespace XC.Core.Networking
         public ClockSyncEstimator Clock { get; } = new ClockSyncEstimator();
 
         /// <summary>Current server time estimate in milliseconds.</summary>
-        public long ServerTimeMs => Clock.ToServerTimeMs(LocalClock.NowMs);
+        public long ServerTimeMs => Clock.ToServerTimeMs(_nowMs());
 
         /// <summary>Round-trip time reported by ENet in milliseconds (0 if not connected).</summary>
         public int PingMs => _hasPeer && _peer.IsSet ? (int)_peer.RoundTripTime : 0;
@@ -113,6 +123,7 @@ namespace XC.Core.Networking
                 _hasPeer = true;
                 _pendingHello = hello;
                 _pendingFatalError = null;
+                _lastActivityOrPongLocalMs = _nowMs();
                 Clock.Reset();
                 State = ConnectionState.Connecting;
                 _log.Info($"Connecting to {host}:{port}.");
@@ -160,9 +171,19 @@ namespace XC.Core.Networking
                 HandleEvent(ev);
             }
 
-            if (State == ConnectionState.Connected && LocalClock.NowMs >= _nextPingLocalMs)
+            if (State == ConnectionState.Connected)
             {
-                SendPing();
+                long nowMs = _nowMs();
+                if (nowMs - _lastActivityOrPongLocalMs > HealthCheckTimeoutMs)
+                {
+                    HandleHealthCheckTimeout();
+                    return;
+                }
+
+                if (nowMs >= _nextPingLocalMs)
+                {
+                    SendPing();
+                }
             }
         }
 
@@ -252,6 +273,16 @@ namespace XC.Core.Networking
         private void OnPeerDisconnected(uint data, bool timedOut)
         {
             ErrorPacket? reason = _pendingFatalError ?? BuildReasonFromCode(data);
+            if (reason == null && timedOut)
+            {
+                reason = new ErrorPacket
+                {
+                    Code = ErrorCode.Timeout,
+                    Message = "Connection timed out (no response from server for 20s).",
+                    IsFatal = true,
+                };
+            }
+
             _pendingFatalError = null;
             _pendingHello = null;
             _hasPeer = false;
@@ -260,6 +291,30 @@ namespace XC.Core.Networking
             ServerVersion = string.Empty;
             string kind = timedOut ? "Timeout" : "Disconnected";
             _log.Info($"{kind}{(reason != null ? ": " + reason.Code + " - " + reason.Message : string.Empty)}.");
+            InvokeSafe(() => Disconnected?.Invoke(reason), nameof(Disconnected));
+        }
+
+        private void HandleHealthCheckTimeout()
+        {
+            if (_hasPeer && _peer.IsSet)
+            {
+                _peer.Reset();
+            }
+
+            _pendingFatalError = null;
+            _pendingHello = null;
+            _hasPeer = false;
+            State = ConnectionState.Disconnected;
+            PlayerId = 0;
+            ServerVersion = string.Empty;
+
+            var reason = new ErrorPacket
+            {
+                Code = ErrorCode.Timeout,
+                Message = "Connection timed out (no response from server for 20s).",
+                IsFatal = true,
+            };
+            _log.Warn($"Health check timeout: {reason.Message}");
             InvokeSafe(() => Disconnected?.Invoke(reason), nameof(Disconnected));
         }
 
@@ -287,6 +342,8 @@ namespace XC.Core.Networking
             {
                 enetPacket.Dispose();
             }
+
+            _lastActivityOrPongLocalMs = _nowMs();
 
             if (packet is ErrorPacket error && error.IsFatal)
             {
@@ -316,7 +373,7 @@ namespace XC.Core.Networking
 
             if (packet is PongPacket pong)
             {
-                Clock.AddSample(pong.ClientTimeMs, pong.ServerTimeMs, LocalClock.NowMs);
+                Clock.AddSample(pong.ClientTimeMs, pong.ServerTimeMs, _nowMs());
             }
 
             InvokeSafe(() => PacketReceived?.Invoke(packet), nameof(PacketReceived));
@@ -324,24 +381,27 @@ namespace XC.Core.Networking
 
         private void HandleWelcome(WelcomePacket welcome)
         {
+            long nowMs = _nowMs();
             PlayerId = welcome.PlayerId;
             ServerVersion = welcome.ServerVersion;
             _pendingHello = null;
             State = ConnectionState.Connected;
             _pingsSent = 0;
-            _nextPingLocalMs = LocalClock.NowMs;
+            _lastActivityOrPongLocalMs = nowMs;
+            _nextPingLocalMs = nowMs;
             _log.Info($"Connected as player {PlayerId} (server {ServerVersion}).");
             InvokeSafe(() => Connected?.Invoke(), nameof(Connected));
         }
 
         private void SendPing()
         {
-            Send(new PingPacket { ClientTimeMs = LocalClock.NowMs });
+            long nowMs = _nowMs();
+            Send(new PingPacket { ClientTimeMs = nowMs });
             _pingsSent++;
 
             // A quick burst gives a usable estimate within ~1 s, then we keep it fresh slowly.
             int intervalMs = _pingsSent < InitialPingCount ? InitialPingIntervalMs : SteadyPingIntervalMs;
-            _nextPingLocalMs = LocalClock.NowMs + intervalMs;
+            _nextPingLocalMs = nowMs + intervalMs;
         }
 
         private void InvokeSafe(Action action, string eventName)

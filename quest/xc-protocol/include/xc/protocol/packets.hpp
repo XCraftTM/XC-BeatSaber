@@ -61,6 +61,7 @@ enum class PacketId : uint16_t {
     MapShareStatus = 46,
     UploadMapShare = 47,
     CancelStart = 48,
+    BanPlayer = 49,
 
     StartRequest = 60,
     LoadLevel = 61,
@@ -585,6 +586,18 @@ struct CancelStartPacket {
     [[nodiscard]] Status Read(XcReader& reader, uint8_t version);
 };
 
+struct BanPlayerPacket {
+    static constexpr PacketId kId = PacketId::BanPlayer;
+    static constexpr uint8_t kVersion = 1;
+    static constexpr DeliveryChannel kChannel = DeliveryChannel::ReliableOrdered;
+    static constexpr size_t kMaxPayloadSizeBytes = 4;
+
+    int32_t playerId = 0;
+
+    [[nodiscard]] Status Write(XcWriter& writer) const;
+    [[nodiscard]] Status Read(XcReader& reader, uint8_t version);
+};
+
 // ---------------- Gameplay (60-89) ----------------
 
 struct StartRequestPacket {
@@ -889,6 +902,7 @@ using Packet = std::variant<
     MapShareStatusPacket,
     UploadMapSharePacket,
     CancelStartPacket,
+    BanPlayerPacket,
     StartRequestPacket,
     LoadLevelPacket,
     LevelLoadedPacket,

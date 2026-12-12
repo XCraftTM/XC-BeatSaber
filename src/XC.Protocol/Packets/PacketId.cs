@@ -119,6 +119,9 @@ namespace XC.Protocol.Packets
         /// <summary>Host → server: cancel a pending start countdown or map wait.</summary>
         CancelStart = 48,
 
+        /// <summary>Host → server: permanently ban a player from this room.</summary>
+        BanPlayer = 49,
+
         /// <summary>Participant → server: note events (live replay).</summary>
         NoteEvents = 71,
 

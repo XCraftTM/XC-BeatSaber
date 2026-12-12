@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Collections.Generic;
 using XC.Protocol;
 
@@ -45,8 +46,23 @@ namespace XC.Server.Configuration
         /// </summary>
         public int StartLeadMs { get; set; } = 3500;
 
+        /// <summary>Default application-level heartbeat timeout in seconds.</summary>
+        public const int DefaultHeartbeatTimeoutSec = 20;
+
+        /// <summary>Minimum allowed value for <see cref="HeartbeatTimeoutSec"/>.</summary>
+        public const int MinHeartbeatTimeoutSec = 5;
+
+        /// <summary>Maximum allowed value for <see cref="HeartbeatTimeoutSec"/>.</summary>
+        public const int MaxHeartbeatTimeoutSec = 300;
+
         /// <summary>Connections that do not send Hello within this time are dropped.</summary>
         public int HandshakeTimeoutSec { get; set; } = 5;
+
+        /// <summary>
+        /// Handshake-completed sessions that send no application-level packets (pings, poses,
+        /// scores, etc.) for this many seconds are disconnected and removed from their lobby.
+        /// </summary>
+        public int HeartbeatTimeoutSec { get; set; } = DefaultHeartbeatTimeoutSec;
 
         /// <summary>Empty (or never joined) rooms are deleted after this time.</summary>
         public int EmptyRoomTimeoutSec { get; set; } = 120;
@@ -114,5 +130,11 @@ namespace XC.Server.Configuration
 
         /// <summary>Returns the UDP port clients should connect to.</summary>
         public int GetPublicUdpPort(int actualPort) => PublicUdpPort > 0 ? PublicUdpPort : actualPort;
+
+        /// <summary>Returns <see cref="HeartbeatTimeoutSec"/> validated and clamped to a safe range.</summary>
+        public int GetEffectiveHeartbeatTimeoutSec() =>
+            HeartbeatTimeoutSec <= 0
+                ? DefaultHeartbeatTimeoutSec
+                : Math.Clamp(HeartbeatTimeoutSec, MinHeartbeatTimeoutSec, MaxHeartbeatTimeoutSec);
     }
 }

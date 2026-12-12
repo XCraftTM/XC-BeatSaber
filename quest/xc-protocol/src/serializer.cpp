@@ -60,6 +60,7 @@ const std::vector<PacketId>& PacketSerializer::RegisteredIds() {
         PacketId::MapShareStatus,
         PacketId::UploadMapShare,
         PacketId::CancelStart,
+        PacketId::BanPlayer,
 
         PacketId::StartRequest,
         PacketId::LoadLevel,
@@ -152,6 +153,7 @@ Result<Packet> PacketSerializer::Decode(std::span<const uint8_t> data) const {
         case PacketId::MapShareStatus: return DecodeTyped<MapShareStatusPacket>(reader, version);
         case PacketId::UploadMapShare: return DecodeTyped<UploadMapSharePacket>(reader, version);
         case PacketId::CancelStart: return DecodeTyped<CancelStartPacket>(reader, version);
+        case PacketId::BanPlayer: return DecodeTyped<BanPlayerPacket>(reader, version);
 
         case PacketId::StartRequest: return DecodeTyped<StartRequestPacket>(reader, version);
         case PacketId::LoadLevel: return DecodeTyped<LoadLevelPacket>(reader, version);
