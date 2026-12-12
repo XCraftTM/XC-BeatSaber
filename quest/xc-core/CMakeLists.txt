@@ -1,4 +1,6 @@
 include(qpm_defines.cmake)
+# Keep runtime CModInfo.id strictly identical to qpm.json / mod.json ("xc-core").
+set(MOD_ID "xc-core")
 # Beat Saber 1.40.8 on Meta Quest has minSdk=29; API 29 provides native AAudio for XC.Voice.
 set(ANDROID_PLATFORM 29)
 

@@ -1810,11 +1810,38 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
                     constexpr float kRowH = 7.6f;
                     constexpr float kRowW = 80.0f;
 
-                    fixSettingRow(BSML::Lite::CreateToggle(content, "Show players (Avatars)", mpCfg.showAvatars, [](bool v) {
+                    fixSettingRow(BSML::Lite::CreateToggle(content, "Online button", mpCfg.replaceOnlineButton, [](bool v) {
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        c.replaceOnlineButton = v;
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                    }), content, kRowH, kRowW);
+
+                    fixSettingRow(BSML::Lite::CreateToggle(content, "Show players", mpCfg.showAvatars, [](bool v) {
                         auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
                         c.showAvatars = v;
                         xc::quest::MultiplayerBridge::instance().saveConfig(c);
                     }), content, kRowH, kRowW);
+
+                    fixSettingRow(BSML::Lite::CreateToggle(content, "Others' notes", mpCfg.showOtherPlayersNotes, [](bool v) {
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        c.showOtherPlayersNotes = v;
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                    }), content, kRowH, kRowW);
+
+                    auto* musicSlider = BSML::Lite::CreateSliderSetting(
+                        content, "Lobby music", 10.0f, std::round(mpCfg.lobbyMusicVolume * 100.0f), 0.0f, 100.0f, 0.25f,
+                        [](float v) {
+                            auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                            c.lobbyMusicVolume = std::clamp(v / 100.0f, 0.0f, 1.0f);
+                            xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                        });
+                    if (musicSlider) {
+                        musicSlider->isInt = true;
+                        musicSlider->formatter = [](float v) -> StringW {
+                            return std::to_string(static_cast<int>(std::round(v))) + "%";
+                        };
+                    }
+                    fixSettingRow(musicSlider, content, kRowH, kRowW);
 
                     static std::array<std::string_view, 2> kProtoOpts{"https", "http"};
                     fixSettingRow(BSML::Lite::CreateDropdown(content, "Protocol", parts.protocol, kProtoOpts, [](StringW val) {

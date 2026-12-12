@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Builds and validates the Meta Quest Scotland2 .qmod package for XC (Beat Saber 1.40.8).
+
+Bundles:
+  - mod.json (rendered from quest/xc-core/mod.template.json with <XcVersion>)
+  - cover.png (quest/xc-core/cover.png)
+  - libxc-core.so (lateModFiles -> Scotland2 mods/, NEVER early_mods/)
+  - libzip.so (libraryFiles -> bundled C dependency without an upstream .qmod)
+
+Cross-checks every DT_NEEDED ELF entry of libxc-core.so against Android system libs,
+Scotland2 (libsl2.so), declared QMod dependencies in qpm.shared.json, and libraryFiles
+so a package with a missing runtime shared library can never be emitted.
+
+Usage: python3 tools/scripts/package_qmod.py [--out /home/CodeProjects/dist] [--skip-build]
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+import zipfile
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+QUEST_CORE = os.path.join(REPO, "quest", "xc-core")
+
+ANDROID_SYSTEM_LIBS = {
+    "libc.so",
+    "libm.so",
+    "libdl.so",
+    "liblog.so",
+    "libz.so",
+    "libaaudio.so",
+    "libOpenSLES.so",
+    "libandroid.so",
+    "libsl2.so",  # Scotland2 modloader itself
+}
+
+
+def read_xc_version():
+    tree = ET.parse(os.path.join(REPO, "Directory.Build.props"))
+    elem = tree.find(".//XcVersion")
+    if elem is None or not elem.text:
+        sys.exit("Could not read <XcVersion> from Directory.Build.props")
+    return elem.text.strip()
+
+
+def run_build():
+    env = os.environ.copy()
+    env.setdefault("XC_BUILD_JOBS", "4")
+    res = subprocess.run([os.path.join(QUEST_CORE, "build.sh")], cwd=QUEST_CORE, env=env)
+    if res.returncode != 0:
+        sys.exit(f"Quest build failed with exit code {res.returncode}")
+
+
+def read_elf_needed(so_path):
+    res = subprocess.run(["readelf", "-d", so_path], capture_output=True, text=True)
+    if res.returncode != 0:
+        sys.exit(f"readelf failed on {so_path}: {res.stderr.strip()}")
+    needed = []
+    for line in res.stdout.splitlines():
+        m = re.search(r"\(NEEDED\)\s+Shared library:\s+\[([^\]]+)\]", line)
+        if m:
+            needed.append(m.group(1))
+    return needed
+
+
+def load_qpm_so_map():
+    shared_path = os.path.join(QUEST_CORE, "qpm.shared.json")
+    with open(shared_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    id_to_so = {}
+    for entry in data.get("restoredDependencies", []):
+        dep = entry.get("dependency", {})
+        dep_id = dep.get("id")
+        so_name = dep.get("additionalData", {}).get("overrideSoName")
+        if dep_id and so_name:
+            id_to_so[dep_id] = so_name
+    return id_to_so
+
+
+def verify_dependencies(so_path, mod_json):
+    needed = read_elf_needed(so_path)
+    qpm_so_map = load_qpm_so_map()
+
+    provided = set(ANDROID_SYSTEM_LIBS)
+    provided.update(mod_json.get("libraryFiles", []))
+    for dep in mod_json.get("dependencies", []):
+        dep_id = dep.get("id")
+        if dep_id in qpm_so_map:
+            provided.add(qpm_so_map[dep_id])
+
+    missing = [lib for lib in needed if lib not in provided]
+    if missing:
+        sys.exit(
+            f"ERROR: {os.path.basename(so_path)} has DT_NEEDED libs not covered by "
+            f"mod.json dependencies or libraryFiles: {', '.join(missing)}"
+        )
+
+    if mod_json.get("modFiles"):
+        sys.exit("ERROR: modFiles must stay empty — libxc-core.so must load via lateModFiles (mods/) for Quest stability.")
+    if "libxc-core.so" not in mod_json.get("lateModFiles", []):
+        sys.exit("ERROR: libxc-core.so missing from lateModFiles.")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out", default="/home/CodeProjects/dist")
+    parser.add_argument("--skip-build", action="store_true")
+    args = parser.parse_args()
+
+    if not args.skip_build:
+        run_build()
+
+    version = read_xc_version()
+    binary_path = os.path.join(QUEST_CORE, "build", "libxc-core.so")
+    if not os.path.isfile(binary_path):
+        sys.exit(f"Missing built binary: {binary_path}")
+
+    template_path = os.path.join(QUEST_CORE, "mod.template.json")
+    with open(template_path, "r", encoding="utf-8") as f:
+        rendered = (
+            f.read()
+            .replace("${mod_id}", "xc-core")
+            .replace("${mod_name}", "XC")
+            .replace("${version}", version)
+            .replace("${binary}", "libxc-core.so")
+        )
+    mod_json = json.loads(rendered)
+    verify_dependencies(binary_path, mod_json)
+
+    # Resolve all bundled files before writing archive.
+    bundle = [("libxc-core.so", binary_path)]
+    for lib_name in mod_json.get("libraryFiles", []):
+        lib_path = os.path.realpath(os.path.join(QUEST_CORE, "extern", "libs", lib_name))
+        if not os.path.isfile(lib_path):
+            sys.exit(f"Missing bundled libraryFile '{lib_name}' at {lib_path}")
+        bundle.append((lib_name, lib_path))
+
+    cover_name = mod_json.get("coverImage")
+    if cover_name:
+        cover_path = os.path.join(QUEST_CORE, cover_name)
+        if not os.path.isfile(cover_path):
+            sys.exit(f"Missing coverImage '{cover_name}' at {cover_path}")
+        bundle.append((cover_name, cover_path))
+
+    os.makedirs(args.out, exist_ok=True)
+    qmod_path = os.path.join(args.out, f"XC-{version}-Quest-1.40.8.qmod")
+    with zipfile.ZipFile(qmod_path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("mod.json", json.dumps(mod_json, indent=2) + "\n")
+        for arc_name, src_path in bundle:
+            z.write(src_path, arc_name)
+
+    print(qmod_path)
+    with zipfile.ZipFile(qmod_path, "r") as z:
+        parsed = json.loads(z.read("mod.json").decode("utf-8"))
+        print(f"  mod.json OK (id={parsed['id']}, v={parsed['version']}, target={parsed['packageVersion']}, deps={len(parsed['dependencies'])})")
+        for info in z.infolist():
+            print(f"  {info.filename} ({info.file_size} bytes, compressed {info.compress_size} bytes)")
+
+
+if __name__ == "__main__":
+    main()

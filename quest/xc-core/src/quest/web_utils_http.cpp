@@ -8,6 +8,9 @@
 #include <string>
 #include <vector>
 
+#include <jni.h>
+
+#include "scotland2/shared/modloader.h"
 #include "web-utils/shared/WebUtils.hpp"
 
 namespace xc::quest {
@@ -189,39 +192,185 @@ public:
                 out.error = "Upload cancelled";
                 return out;
             }
+            if (!modloader_jvm) {
+                out.error = "Android JVM unavailable for HTTP PUT";
+                return out;
+            }
+
             std::ifstream f(srcFilePath, std::ios::binary | std::ios::ate);
             if (!f.is_open()) {
                 out.error = "Failed opening upload file";
                 return out;
             }
-            std::streamsize sz = f.tellg();
-            if (sz <= 0 || sz > 60 * 1024 * 1024) {
+            std::streamoff szOff = f.tellg();
+            if (szOff <= 0 || szOff > 60LL * 1024 * 1024) {
                 out.error = "Invalid upload size";
                 return out;
             }
+            const int64_t totalBytes = static_cast<int64_t>(szOff);
             f.seekg(0, std::ios::beg);
-            std::vector<uint8_t> buf(static_cast<std::size_t>(sz));
-            if (!f.read(reinterpret_cast<char*>(buf.data()), sz)) {
-                out.error = "Failed reading upload file";
+
+            JNIEnv* env = nullptr;
+            bool attached = false;
+            jint getRes = modloader_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
+            if (getRes == JNI_EDETACHED) {
+                if (modloader_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK || !env) {
+                    out.error = "Failed attaching JVM thread for HTTP PUT";
+                    return out;
+                }
+                attached = true;
+            } else if (getRes != JNI_OK || !env) {
+                out.error = "Failed acquiring JNIEnv for HTTP PUT";
                 return out;
             }
 
-            WebUtils::URLOptions opts(url);
-            opts.timeOut = std::max(10, timeoutSec);
-            opts.userAgent = "XC-BeatSaber-Quest/0.1.0";
-            opts.headers["Content-Type"] = contentType;
-            auto res = WebUtils::Post<WebUtils::StringResponse>(opts, buf);
-            out.statusCode = res.httpCode;
-            if (res.curlStatus != 0) {
-                out.error = "curl error " + std::to_string(res.curlStatus);
+            struct JniGuard {
+                bool didAttach = false;
+                ~JniGuard() {
+                    if (didAttach && modloader_jvm) {
+                        modloader_jvm->DetachCurrentThread();
+                    }
+                }
+            } jniGuard{attached};
+
+            auto checkJniError = [&](const char* stage) -> bool {
+                if (!env->ExceptionCheck()) return false;
+                env->ExceptionClear();
+                out.error = std::string("Android HTTP PUT failed at ") + stage;
+                return true;
+            };
+
+            if (env->PushLocalFrame(32) != 0) {
+                out.error = "JNI PushLocalFrame failed";
+                return out;
             }
-            if (res.responseData.has_value()) {
-                out.body = std::move(res.responseData.value());
+            struct FrameGuard {
+                JNIEnv* e;
+                ~FrameGuard() { if (e) e->PopLocalFrame(nullptr); }
+            } frameGuard{env};
+
+            jclass urlCls = env->FindClass("java/net/URL");
+            jclass httpCls = env->FindClass("java/net/HttpURLConnection");
+            jclass outCls = env->FindClass("java/io/OutputStream");
+            if (!urlCls || !httpCls || !outCls || checkJniError("FindClass")) {
+                if (out.error.empty()) out.error = "JNI HTTP classes unavailable";
+                return out;
+            }
+
+            jmethodID urlCtor = env->GetMethodID(urlCls, "<init>", "(Ljava/lang/String;)V");
+            jmethodID openConn = env->GetMethodID(urlCls, "openConnection", "()Ljava/net/URLConnection;");
+            jmethodID setMethod = env->GetMethodID(httpCls, "setRequestMethod", "(Ljava/lang/String;)V");
+            jmethodID setDoOutput = env->GetMethodID(httpCls, "setDoOutput", "(Z)V");
+            jmethodID setDoInput = env->GetMethodID(httpCls, "setDoInput", "(Z)V");
+            jmethodID setConnTimeout = env->GetMethodID(httpCls, "setConnectTimeout", "(I)V");
+            jmethodID setReadTimeout = env->GetMethodID(httpCls, "setReadTimeout", "(I)V");
+            jmethodID setHeader = env->GetMethodID(httpCls, "setRequestProperty", "(Ljava/lang/String;Ljava/lang/String;)V");
+            jmethodID setFixedLen = env->GetMethodID(httpCls, "setFixedLengthStreamingMode", "(J)V");
+            jmethodID getOutStream = env->GetMethodID(httpCls, "getOutputStream", "()Ljava/io/OutputStream;");
+            jmethodID getRespCode = env->GetMethodID(httpCls, "getResponseCode", "()I");
+            jmethodID disconnectMid = env->GetMethodID(httpCls, "disconnect", "()V");
+            jmethodID osWrite = env->GetMethodID(outCls, "write", "([BII)V");
+            jmethodID osFlush = env->GetMethodID(outCls, "flush", "()V");
+            jmethodID osClose = env->GetMethodID(outCls, "close", "()V");
+            if (!urlCtor || !openConn || !setMethod || !setDoOutput || !setDoInput ||
+                !setConnTimeout || !setReadTimeout || !setHeader || !setFixedLen ||
+                !getOutStream || !getRespCode || !disconnectMid || !osWrite || !osFlush || !osClose ||
+                checkJniError("GetMethodID")) {
+                if (out.error.empty()) out.error = "JNI HTTP method lookup failed";
+                return out;
+            }
+
+            jstring jUrl = env->NewStringUTF(url.c_str());
+            jobject urlObj = env->NewObject(urlCls, urlCtor, jUrl);
+            if (!urlObj || checkJniError("URL.ctor")) return out;
+
+            jobject conn = env->CallObjectMethod(urlObj, openConn);
+            if (!conn || checkJniError("openConnection")) return out;
+
+            struct ConnGuard {
+                JNIEnv* e;
+                jobject c;
+                jmethodID mid;
+                ~ConnGuard() {
+                    if (e && c && mid) {
+                        e->CallVoidMethod(c, mid);
+                        if (e->ExceptionCheck()) e->ExceptionClear();
+                    }
+                }
+            } connGuard{env, conn, disconnectMid};
+
+            const jint timeoutMs = static_cast<jint>(std::max(10, timeoutSec) * 1000);
+            jstring jPut = env->NewStringUTF("PUT");
+            jstring jCtKey = env->NewStringUTF("Content-Type");
+            jstring jCtVal = env->NewStringUTF(contentType.c_str());
+            jstring jUaKey = env->NewStringUTF("User-Agent");
+            jstring jUaVal = env->NewStringUTF("XC-BeatSaber-Quest/0.1.0");
+
+            env->CallVoidMethod(conn, setMethod, jPut);
+            env->CallVoidMethod(conn, setDoOutput, JNI_TRUE);
+            env->CallVoidMethod(conn, setDoInput, JNI_TRUE);
+            env->CallVoidMethod(conn, setConnTimeout, timeoutMs);
+            env->CallVoidMethod(conn, setReadTimeout, timeoutMs);
+            env->CallVoidMethod(conn, setHeader, jCtKey, jCtVal);
+            env->CallVoidMethod(conn, setHeader, jUaKey, jUaVal);
+            env->CallVoidMethod(conn, setFixedLen, static_cast<jlong>(totalBytes));
+            if (checkJniError("configure")) return out;
+
+            jobject os = env->CallObjectMethod(conn, getOutStream);
+            if (!os || checkJniError("getOutputStream")) return out;
+
+            constexpr std::size_t kChunk = 64 * 1024;
+            std::vector<char> chunk(kChunk);
+            jbyteArray jBuf = env->NewByteArray(static_cast<jsize>(kChunk));
+            if (!jBuf || checkJniError("NewByteArray")) {
+                env->CallVoidMethod(os, osClose);
+                if (env->ExceptionCheck()) env->ExceptionClear();
+                return out;
+            }
+
+            int64_t sent = 0;
+            while (sent < totalBytes) {
+                if (cancel && cancel->load(std::memory_order_acquire)) {
+                    env->CallVoidMethod(os, osClose);
+                    if (env->ExceptionCheck()) env->ExceptionClear();
+                    out.error = "Upload cancelled";
+                    return out;
+                }
+                std::streamsize want = static_cast<std::streamsize>(
+                    std::min<int64_t>(static_cast<int64_t>(kChunk), totalBytes - sent));
+                f.read(chunk.data(), want);
+                std::streamsize got = f.gcount();
+                if (got <= 0) {
+                    env->CallVoidMethod(os, osClose);
+                    if (env->ExceptionCheck()) env->ExceptionClear();
+                    out.error = "Unexpected EOF reading upload file";
+                    return out;
+                }
+                env->SetByteArrayRegion(jBuf, 0, static_cast<jsize>(got),
+                                        reinterpret_cast<const jbyte*>(chunk.data()));
+                env->CallVoidMethod(os, osWrite, jBuf, static_cast<jint>(0), static_cast<jint>(got));
+                if (checkJniError("OutputStream.write")) {
+                    env->CallVoidMethod(os, osClose);
+                    if (env->ExceptionCheck()) env->ExceptionClear();
+                    return out;
+                }
+                sent += static_cast<int64_t>(got);
+            }
+
+            env->CallVoidMethod(os, osFlush);
+            env->CallVoidMethod(os, osClose);
+            if (checkJniError("OutputStream.close")) return out;
+
+            jint code = env->CallIntMethod(conn, getRespCode);
+            if (checkJniError("getResponseCode")) return out;
+            out.statusCode = static_cast<int>(code);
+            if (out.statusCode < 200 || out.statusCode >= 300) {
+                out.error = "HTTP " + std::to_string(out.statusCode);
             }
         } catch (const std::exception& e) {
             out.error = e.what();
         } catch (...) {
-            out.error = "WebUtils upload exception";
+            out.error = "Android HTTP PUT exception";
         }
         return out;
     }

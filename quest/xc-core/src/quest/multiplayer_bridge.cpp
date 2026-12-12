@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <future>
 #include <iomanip>
+#include <list>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -36,8 +37,10 @@
 #include "GlobalNamespace/GameEnergyCounter.hpp"
 #include "GlobalNamespace/GameSongController.hpp"
 #include "GlobalNamespace/GameplayModifiers.hpp"
+#include "GlobalNamespace/IPreviewMediaData.hpp"
 #include "GlobalNamespace/LevelCompletionResults.hpp"
 #include "GlobalNamespace/MainFlowCoordinator.hpp"
+#include "GlobalNamespace/MainMenuViewController.hpp"
 #include "GlobalNamespace/MenuTransitionsHelper.hpp"
 #include "GlobalNamespace/MultiplayerIntroCountdown.hpp"
 #include "GlobalNamespace/MultiplayerOffsetPositionByLocalPlayerPosition.hpp"
@@ -52,19 +55,26 @@
 #include "GlobalNamespace/PlayerDataModel.hpp"
 #include "GlobalNamespace/PlayerSpecificSettings.hpp"
 #include "GlobalNamespace/PlayerTransforms.hpp"
+#include "GlobalNamespace/PracticeSettings.hpp"
 #include "GlobalNamespace/RecordingToolManager.hpp"
+#include "GlobalNamespace/Saber.hpp"
 #include "GlobalNamespace/SaberManager.hpp"
+#include "GlobalNamespace/SaberModelController.hpp"
 #include "GlobalNamespace/ScoreController.hpp"
+#include "GlobalNamespace/SongPreviewPlayer.hpp"
 #include "GlobalNamespace/StandardLevelReturnToMenuController.hpp"
 #include "GlobalNamespace/StandardLevelScenesTransitionSetupDataSO.hpp"
+#include "GlobalNamespace/VRController.hpp"
 #include "HMUI/CurvedTextMeshPro.hpp"
 #include "HMUI/ImageView.hpp"
 #include "System/Action_1.hpp"
 #include "System/Action_2.hpp"
 #include "System/Nullable_1.hpp"
+#include "System/Threading/Tasks/Task_1.hpp"
 #include "TMPro/FontStyles.hpp"
 #include "TMPro/TextAlignmentOptions.hpp"
 #include "TMPro/TextMeshPro.hpp"
+#include "TMPro/TextMeshProUGUI.hpp"
 #include "TMPro/TextOverflowModes.hpp"
 #include "UnityEngine/AddressableAssets/Addressables.hpp"
 #include "UnityEngine/AudioClip.hpp"
@@ -93,6 +103,7 @@
 #include "UnityEngine/UI/Button.hpp"
 #include "UnityEngine/Vector2.hpp"
 #include "UnityEngine/Vector3.hpp"
+#include "UnityEngine/XR/XRNode.hpp"
 #include "Zenject/DiContainer.hpp"
 #include "beatsaber-hook/shared/utils/hooking.hpp"
 #include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
@@ -102,9 +113,11 @@
 #include "bsml/shared/Helpers/getters.hpp"
 #include "custom-types/shared/delegate.hpp"
 #include "paper2_scotland2/shared/logger.hpp"
+#include "scotland2/shared/modloader.h"
 #include "songcore/shared/SongCore.hpp"
 
 #include "quest/ui/bsml_helpers.hpp"
+#include "quest/ui/xc_views.hpp"
 #include "quest/web_utils_http.hpp"
 #include "xc/core/module.hpp"
 #include "xc/core/runtime.hpp"
@@ -211,9 +224,14 @@ void clearRateLimitNoticeIfPresent() noexcept {
     }
 }
 
-// Synchronized gameplay state (main-thread only!).
+// Synchronized gameplay & spectating state (main-thread only!).
 bool gHooksInstalled = false;
 bool gInGameplay = false;
+bool gIsSpectating = false;
+int32_t gSpectateTargetId = 0;
+std::vector<int32_t> gSpectateParticipants;
+int64_t gSpectateHideSabersUntilMs = 0;
+int64_t gSpectateNextHideCheckMs = 0;
 bool gWaitingForStart = false;
 bool gSongHeld = false;
 bool gSongStarted = false;
@@ -239,8 +257,12 @@ SafePtrUnity<GlobalNamespace::PlayerTransforms> gPlayerTransforms;
 SafePtr<GlobalNamespace::BeatmapObjectManager> gBeatmapObjectManager;
 SafePtr<GlobalNamespace::BeatmapObjectManager_NoteWasCutDelegate> gNoteWasCutDel;
 SafePtr<System::Action_1<UnityW<GlobalNamespace::NoteController>>> gNoteWasMissedDel;
+SafePtr<System::Action_1<UnityW<GlobalNamespace::NoteController>>> gNoteWasSpawnedDel;
+SafePtr<System::Action_1<UnityW<GlobalNamespace::NoteController>>> gNoteWasDespawnedDel;
+std::list<SafePtrUnity<GlobalNamespace::NoteController>> gActiveReplayNotes;
 std::vector<xc::protocol::NoteEvent> gPendingNoteEvents;
 int64_t gLastNoteEventsSendMs = 0;
+int gReplayAppliedCount = 0;
 
 // Waiting banner ("WAITING FOR PLAYERS...")
 SafePtrUnity<UnityEngine::GameObject> gWaitingScreenRoot;
@@ -249,6 +271,33 @@ SafePtrUnity<HMUI::CurvedTextMeshPro> gWaitingBannerText;
 // Live multiplayer scoreboard (BSML FloatingScreen matching PC LiveScoreboard.cs)
 SafePtrUnity<UnityEngine::GameObject> gLiveHudRoot;
 SafePtrUnity<HMUI::CurvedTextMeshPro> gLiveHudText;
+
+// Spectator controls FloatingScreen (exact 1:1 PC SpectatorView.cs + SpectatorControlsView.bsml)
+SafePtrUnity<UnityEngine::GameObject> gSpectateHudRoot;
+SafePtrUnity<TMPro::TextMeshProUGUI> gSpectateTargetText;
+
+// Synchronized Lobby Music state (exact 1:1 PC LobbyMusicController.cs + LobbyMusic.cs)
+SafePtrUnity<GlobalNamespace::SongPreviewPlayer> gSongPreviewPlayer;
+SafePtr<System::Threading::Tasks::Task_1<UnityW<UnityEngine::AudioClip>>> gLobbyMusicTask;
+int64_t gLobbyMusicNextCheckMs = 0;
+int64_t gLobbyMusicPlayingRoundStartMs = 0;
+int gLobbyMusicVersion = 0;
+int gLobbyMusicTaskVersion = 0;
+float gLobbyMusicPendingPosSec = 0.0f;
+float gLobbyMusicPendingSongOffset = 0.0f;
+float gLobbyMusicPendingVolume = 0.8f;
+std::string gLobbyMusicPendingSongName;
+bool gLobbyMusicActive = false;
+
+// Menu VR controllers for Lobby pose streaming (exact 1:1 PC PoseSource.cs)
+SafePtrUnity<GlobalNamespace::VRController> gMenuLeftCtrl;
+SafePtrUnity<GlobalNamespace::VRController> gMenuRightCtrl;
+int64_t gNextMenuCtrlLookupMs = 0;
+int64_t gLastLobbyPoseSendMs = 0;
+
+// MapShare upload concurrency guard (one upload per hash at a time)
+std::unordered_set<std::string> gActiveMapUploads;
+std::mutex gMapUploadMutex;
 
 // 3D "READY · SET · GO" countdown prefab + audio (matching PC IntroCountdown.cs)
 bool gCountdownPrefabRequested = false;
@@ -297,9 +346,214 @@ struct RemoteAvatarObjects {
     int64_t hitFlashUntilMs = 0;
     bool hasPose = false;
 };
+struct PoseSample {
+    int64_t monoMs = 0;
+    xc::protocol::PlayerPose pose;
+};
 std::unordered_map<int32_t, RemoteAvatarObjects> gRemoteAvatars;
-std::unordered_map<int32_t, xc::protocol::PlayerPose> gLatestPoses;
+std::unordered_map<int32_t, RemoteAvatarObjects> gLobbyAvatars;
+std::unordered_map<int32_t, PoseSample> gLatestPoses;
+std::unordered_map<int32_t, std::deque<PoseSample>> gPoseHistory;
 std::unordered_map<int32_t, std::vector<xc::protocol::NoteEvent>> gIncomingNoteEvents;
+
+bool tryGetDelayedPose(int32_t playerId, float delaySec, int64_t nowMs, xc::protocol::PlayerPose& out) noexcept {
+    auto it = gPoseHistory.find(playerId);
+    if (it == gPoseHistory.end() || it->second.empty()) return false;
+    const auto& hist = it->second;
+    const int64_t targetMs = nowMs - static_cast<int64_t>(std::max(0.0f, delaySec) * 1000.0f);
+    for (auto rit = hist.rbegin(); rit != hist.rend(); ++rit) {
+        if (rit->monoMs <= targetMs) {
+            out = rit->pose;
+            return true;
+        }
+    }
+    out = hist.front().pose;
+    return true;
+}
+
+std::vector<std::string> collectInstalledModIds() noexcept {
+    std::vector<std::string> ids;
+    try {
+        CModResults loaded = modloader_get_loaded();
+        std::unordered_set<std::string> seen;
+        if (loaded.array && loaded.size > 0) {
+            for (std::size_t i = 0; i < loaded.size; ++i) {
+                const char* rawId = loaded.array[i].info.id;
+                if (!rawId || rawId[0] == '\0') continue;
+                std::string id(rawId);
+                if (id.size() > 64) id.resize(64);
+                if (seen.insert(id).second) {
+                    ids.push_back(std::move(id));
+                    if (ids.size() >= xc::protocol::ClientModsPacket::kMaxMods) break;
+                }
+            }
+        }
+        modloader_free_results(&loaded);
+        std::sort(ids.begin(), ids.end());
+    } catch (...) {
+    }
+    return ids;
+}
+
+// ============================================================================
+// Exact 1:1 port of PC RingLayout.cs (Lobby arc + Lanes / Front / Gallery)
+// Guarantees antisymmetric mutual gaze alignment between PC and Quest peers!
+// ============================================================================
+
+constexpr float kDegToRad = 0.01745329252f;
+constexpr float kRadToDeg = 57.295779513f;
+
+int ringIndexOf(const std::vector<int32_t>& ids, int32_t id) noexcept {
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        if (ids[i] == id) return static_cast<int>(i);
+    }
+    return 0;
+}
+
+int ringSlot(int index) noexcept {
+    return (index % 2 == 0) ? (index / 2) : (-(index + 1) / 2);
+}
+
+std::pair<float, float> lobbyPolar(const std::vector<int32_t>& sortedIds, int32_t localId, int32_t playerId) noexcept {
+    constexpr float kMinRadius = 6.5f;
+    constexpr float kMinSpacing = 2.15f;
+    constexpr float kArcMaxHalfDeg = 52.0f;
+    const int count = static_cast<int>(sortedIds.size());
+    if (count <= 2) return {0.0f, kMinRadius};
+
+    const int localIdx = ringIndexOf(sortedIds, localId);
+    const int otherIdx = ringIndexOf(sortedIds, playerId);
+    const int rank = (otherIdx - localIdx + count) % count;
+    if (rank == 0) return {0.0f, kMinRadius};
+
+    const int others = count - 1;
+    const float step = (others == 2) ? 44.0f : std::min(26.0f, (kArcMaxHalfDeg * 2.0f) / static_cast<float>(others - 1));
+    const float halfSpan = step * static_cast<float>(others - 1) * 0.5f;
+    const float spacingRadius = kMinSpacing / (2.0f * std::sin(step * 0.5f * kDegToRad));
+    const float radius = std::max(kMinRadius, spacingRadius);
+    return {halfSpan - static_cast<float>(rank - 1) * step, radius};
+}
+
+std::pair<UnityEngine::Vector3, UnityEngine::Quaternion> computeLobbyAnchor(
+    const std::vector<int32_t>& sortedIds, int32_t localId, int32_t playerId) noexcept {
+    auto [viewDeg, radius] = lobbyPolar(sortedIds, localId, playerId);
+    auto [revDeg, _] = lobbyPolar(sortedIds, playerId, localId);
+    const float rad = viewDeg * kDegToRad;
+    UnityEngine::Vector3 pos(std::sin(rad) * radius, 0.0f, std::cos(rad) * radius);
+    UnityEngine::Quaternion rot = UnityEngine::Quaternion::Euler(0.0f, 180.0f + viewDeg - revDeg, 0.0f);
+    return {pos, rot};
+}
+
+UnityEngine::Vector3 computeFrontPos(const std::vector<int32_t>& sortedIds, int32_t localId, int32_t playerId) noexcept {
+    constexpr float kInnerX = 5.8f;
+    constexpr float kStepX = 2.7f;
+    constexpr float kBaseZ = 10.0f;
+    constexpr float kCurveZ = 0.14f;
+    const int count = static_cast<int>(sortedIds.size());
+    if (count <= 1) return UnityEngine::Vector3(kInnerX, 0.0f, kBaseZ);
+
+    const int localIdx = ringIndexOf(sortedIds, localId);
+    const int otherIdx = ringIndexOf(sortedIds, playerId);
+    const int rank = (otherIdx - localIdx + count) % count;
+    if (rank == 0) return UnityEngine::Vector3(kInnerX, 0.0f, kBaseZ);
+
+    int side = 1;
+    int sideSlot = 0;
+    if (count % 2 == 0 && rank == count / 2) {
+        side = (localId < playerId) ? 1 : -1;
+        sideSlot = rank - 1;
+    } else if (rank * 2 < count) {
+        side = 1;
+        sideSlot = rank - 1;
+    } else {
+        side = -1;
+        sideSlot = count - 1 - rank;
+    }
+    const float x = static_cast<float>(side) * (kInnerX + static_cast<float>(sideSlot) * kStepX);
+    const float z = std::max(3.5f, kBaseZ - kCurveZ * static_cast<float>(sideSlot * sideSlot));
+    return UnityEngine::Vector3(x, 0.0f, z);
+}
+
+std::pair<UnityEngine::Vector3, UnityEngine::Quaternion> computeLevelAnchor(
+    xc::protocol::PlayerLayout layout, const std::vector<int32_t>& sortedIds, int32_t localId, int32_t playerId) noexcept {
+    if (layout == xc::protocol::PlayerLayout::Front) {
+        auto pos = computeFrontPos(sortedIds, localId, playerId);
+        auto rev = computeFrontPos(sortedIds, playerId, localId);
+        const float viewDeg = std::atan2(pos.x, pos.z) * kRadToDeg;
+        const float revDeg = std::atan2(rev.x, rev.z) * kRadToDeg;
+        return {pos, UnityEngine::Quaternion::Euler(0.0f, 180.0f + viewDeg - revDeg, 0.0f)};
+    }
+    const bool gallery = (layout == xc::protocol::PlayerLayout::Gallery);
+    const int count = static_cast<int>(sortedIds.size());
+    const int ringSlots = gallery ? std::max(6, count) : std::max(24, count);
+    const float stepDeg = 360.0f / static_cast<float>(ringSlots);
+    const float lanesRadius = 4.5f / (2.0f * std::sin(stepDeg * 0.5f * kDegToRad));
+    UnityEngine::Vector3 centre = gallery ? UnityEngine::Vector3(0.0f, 0.0f, -3.0f)
+                                          : UnityEngine::Vector3(0.0f, 0.0f, lanesRadius);
+    const int offset = ringSlot(ringIndexOf(sortedIds, playerId)) - ringSlot(ringIndexOf(sortedIds, localId));
+    UnityEngine::Quaternion turn = UnityEngine::Quaternion::Euler(0.0f, static_cast<float>(offset) * stepDeg, 0.0f);
+    UnityEngine::Vector3 negCentre(-centre.x, -centre.y, -centre.z);
+    UnityEngine::Vector3 rotated = UnityEngine::Quaternion::op_Multiply(turn, negCentre);
+    UnityEngine::Vector3 pos(centre.x + rotated.x, centre.y + rotated.y, centre.z + rotated.z);
+    return {pos, turn};
+}
+
+void destroyAvatarMap(std::unordered_map<int32_t, RemoteAvatarObjects>& map) noexcept {
+    for (auto& [_, av] : map) {
+        try {
+            if (av.root.isAlive()) {
+                UnityEngine::Object::Destroy(av.root.ptr());
+            }
+        } catch (...) {
+        }
+        av.root = nullptr;
+        av.head = nullptr;
+        av.leftHand = nullptr;
+        av.rightHand = nullptr;
+        av.nameTag = nullptr;
+        av.laneMat = nullptr;
+        av.hitFlashObj = nullptr;
+        av.hitFlashMat = nullptr;
+    }
+    map.clear();
+}
+
+void replayNoteEvent(const xc::protocol::NoteEvent& ev) noexcept {
+    if (ev.result == xc::protocol::NoteResult::Miss) return;
+    constexpr float kTimeToleranceSec = 0.015f;
+    constexpr float kCutDissolveSec = 0.12f;
+    for (auto it = gActiveReplayNotes.begin(); it != gActiveReplayNotes.end();) {
+        if (!it->isAlive()) {
+            it = gActiveReplayNotes.erase(it);
+            continue;
+        }
+        auto* note = it->ptr();
+        auto* data = note->get_noteData();
+        if (!data) {
+            ++it;
+            continue;
+        }
+        const bool isBomb = (data->get_gameplayType() == GlobalNamespace::NoteData_GameplayType::Bomb);
+        const uint8_t color = isBomb ? static_cast<uint8_t>(255)
+                                     : static_cast<uint8_t>(std::clamp(static_cast<int>(data->get_colorType()), 0, 255));
+        const uint8_t col = static_cast<uint8_t>(std::clamp(data->get_lineIndex(), 0, 255));
+        const uint8_t row = static_cast<uint8_t>(std::clamp(static_cast<int>(data->get_noteLineLayer()), 0, 255));
+        if (std::fabs(data->get_time() - ev.noteTimeSec) <= kTimeToleranceSec &&
+            col == ev.lineIndex && row == ev.lineLayer && color == ev.color) {
+            try {
+                note->Dissolve(kCutDissolveSec);
+            } catch (...) {
+            }
+            gActiveReplayNotes.erase(it);
+            ++gReplayAppliedCount;
+            if (gReplayAppliedCount == 1 || (gReplayAppliedCount % 50) == 0) {
+                MLog.info("Spectator replay: {} note event(s) dissolved", gReplayAppliedCount);
+            }
+            return;
+        }
+        ++it;
+    }
+}
 
 int64_t gLastScoreSendMs = 0;
 int64_t gLastPoseSendMs = 0;
@@ -703,6 +957,28 @@ MAKE_HOOK_MATCH(PauseMenuManager_RestartButtonPressed,
     PauseMenuManager_RestartButtonPressed(self);
 }
 
+MAKE_HOOK_MATCH(MainFlowCoordinator_HandleMainMenuViewControllerDidFinish,
+                &GlobalNamespace::MainFlowCoordinator::HandleMainMenuViewControllerDidFinish,
+                void,
+                GlobalNamespace::MainFlowCoordinator* self,
+                GlobalNamespace::MainMenuViewController* viewController,
+                GlobalNamespace::MainMenuViewController_MenuButton subMenuType) {
+    if (subMenuType == GlobalNamespace::MainMenuViewController_MenuButton::Multiplayer &&
+        gMpEnabled && gMpSession && gMpSession->config().replaceOnlineButton) {
+        try {
+            auto snap = gMpSession->snapshot();
+            MLog.info("Online button: opening XC Multiplayer (inRoom={})", snap.inRoom);
+            xc::quest::ui::openXcFlowToPage(snap.inRoom ? xc::quest::ui::XcPage::MpLobby
+                                                        : xc::quest::ui::XcPage::MpHome);
+            return;
+        } catch (const std::exception& e) {
+            MLog.error("Online button redirect exception: {}", e.what());
+        } catch (...) {
+        }
+    }
+    MainFlowCoordinator_HandleMainMenuViewControllerDidFinish(self, viewController, subMenuType);
+}
+
 }  // namespace
 
 MultiplayerBridge& MultiplayerBridge::instance() noexcept {
@@ -718,8 +994,9 @@ void MultiplayerBridge::installGameplayHooks() noexcept {
         INSTALL_HOOK(MLog, PauseController_Pause);
         INSTALL_HOOK(MLog, PauseMenuManager_Start);
         INSTALL_HOOK(MLog, PauseMenuManager_RestartButtonPressed);
+        INSTALL_HOOK(MLog, MainFlowCoordinator_HandleMainMenuViewControllerDidFinish);
         gHooksInstalled = true;
-        MLog.info("Installed 4 gameplay-only multiplayer hooks (GameSongController.StartSong, PauseController.Pause, PauseMenuManager.Start/Restart)");
+        MLog.info("Installed 5 multiplayer hooks (StartSong, Pause, PauseMenu Start/Restart, Online button)");
     } catch (const std::exception& e) {
         MLog.error("Failed installing multiplayer gameplay hooks: {}", e.what());
     } catch (...) {
@@ -752,10 +1029,25 @@ void MultiplayerBridge::registerModule(const std::string& configDir) noexcept {
             MultiplayerBridge::instance().onLevelStart(localStartMonoMs);
         };
         cbs.onPlayerPose = [](const xc::protocol::PlayerPosePacket& pkt) {
-            gLatestPoses[pkt.playerId] = pkt.pose;
+            int64_t now = xc::multiplayer::MultiplayerSession::nowMonoMs();
+            PoseSample sample{now, pkt.pose};
+            gLatestPoses[pkt.playerId] = sample;
+            auto& hist = gPoseHistory[pkt.playerId];
+            hist.push_back(sample);
+            while (hist.size() > 1 && (now - hist.front().monoMs) > 2500) {
+                hist.pop_front();
+            }
+            if (hist.size() > 120) {
+                hist.pop_front();
+            }
         };
         cbs.onPlayerNoteEvents = [](const xc::protocol::PlayerNoteEventsPacket& pkt) {
             if (!gInGameplay || pkt.events.empty()) return;
+            if (gIsSpectating && pkt.playerId == gSpectateTargetId) {
+                for (const auto& ev : pkt.events) {
+                    replayNoteEvent(ev);
+                }
+            }
             auto& q = gIncomingNoteEvents[pkt.playerId];
             q.insert(q.end(), pkt.events.begin(), pkt.events.end());
             if (q.size() > 64) {
@@ -764,6 +1056,9 @@ void MultiplayerBridge::registerModule(const std::string& configDir) noexcept {
         };
         cbs.onResults = [](const xc::protocol::ResultsPacket&) {
             MultiplayerBridge::instance().onResults();
+        };
+        cbs.onUploadMapShare = [](const xc::protocol::UploadMapSharePacket& pkt) {
+            MultiplayerBridge::instance().handleMapUploadRequest(pkt.hash, pkt.token);
         };
         cbs.onMapShareStatus = [](const xc::protocol::MapShareStatusPacket& pkt) {
             if (!pkt.available || pkt.hash.empty() || !gMpSession) {
@@ -829,6 +1124,8 @@ void MultiplayerBridge::setLocalUser(const std::string& userId, const std::strin
         id.userName = userName.empty() ? "QuestPlayer" : userName;
         id.platform = xc::protocol::Platform::Oculus;
         id.modVersion = VERSION;
+        id.installedModIds = collectInstalledModIds();
+        MLog.info("Identity configured: user='{}', installedMods={}", id.userName, id.installedModIds.size());
         gMpSession->setIdentity(std::move(id));
         notifyUiChanged();
     } catch (...) {
@@ -941,6 +1238,8 @@ void MultiplayerBridge::joinRoom(const std::string& code) noexcept {
 void MultiplayerBridge::leaveRoom() noexcept {
     if (!gMpSession) return;
     cancelActiveDownload();
+    stopLobbyMusic();
+    cleanupLobbyAvatars();
     gUiNotice.clear();
     resetAvailabilityTracking();
     gMpSession->leaveRoom();
@@ -988,6 +1287,151 @@ void MultiplayerBridge::transferHost(int32_t playerId) noexcept {
 void MultiplayerBridge::updateRoomSettings(const xc::protocol::RoomSettings& s) noexcept {
     if (!gMpSession) return;
     gMpSession->updateSettings(s);
+}
+
+void MultiplayerBridge::updateRules(const std::vector<std::string>& forbiddenMods) noexcept {
+    if (!gMpSession) return;
+    gMpSession->updateRules(forbiddenMods);
+    notifyUiChanged();
+}
+
+void MultiplayerBridge::joinRunningRound() noexcept {
+    try {
+        if (!gMpSession || gInGameplay) return;
+        auto snap = gMpSession->snapshot();
+        if (!snap.inRoom || snap.phase != xc::protocol::RoomPhase::Playing || !snap.selection.has_value()) {
+            return;
+        }
+        if (findBeatmapLevel(snap.selection->level.levelId) == nullptr) {
+            gUiNotice = "Map not installed locally — cannot join running round.";
+            notifyUiChanged();
+            return;
+        }
+        MLog.info("Requesting Jump-In to running round...");
+        gMpSession->joinRunningRound();
+    } catch (const std::exception& e) {
+        MLog.error("joinRunningRound exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void MultiplayerBridge::startSpectating() noexcept {
+    try {
+        if (!gMpSession || gInGameplay) return;
+        auto snap = gMpSession->snapshot();
+        if (!snap.inRoom || snap.phase != xc::protocol::RoomPhase::Playing || !snap.selection.has_value()) {
+            return;
+        }
+        if (findBeatmapLevel(snap.selection->level.levelId) == nullptr) {
+            gUiNotice = "Map not installed locally — cannot watch running round.";
+            notifyUiChanged();
+            return;
+        }
+
+        std::vector<int32_t> targets;
+        if (!snap.currentParticipants.empty()) {
+            for (int32_t id : snap.currentParticipants) {
+                if (id != snap.localPlayerId) targets.push_back(id);
+            }
+        }
+        if (targets.empty()) {
+            for (const auto& p : snap.players) {
+                if (p.info.playerId != snap.localPlayerId) targets.push_back(p.info.playerId);
+            }
+        }
+        if (targets.empty()) {
+            gUiNotice = "No active players to watch.";
+            notifyUiChanged();
+            return;
+        }
+
+        auto cfg = gMpSession->config();
+        const int64_t delayedStartServerMs =
+            snap.roundStartTimeServerMs + static_cast<int64_t>(cfg.replayDelaySec * 1000.0f);
+        const float nowSec =
+            static_cast<float>(gMpSession->serverTimeMs() - delayedStartServerMs) / 1000.0f;
+        const float joinOffsetSec = std::max(0.0f, nowSec + cfg.jumpInLoadBufferSec);
+
+        gSpectateParticipants = targets;
+        gSpectateTargetId = targets.front();
+        gPendingLoadLevel = xc::protocol::LoadLevelPacket{};
+        gPendingLoadLevel->selection = *snap.selection;
+        gPendingLoadLevel->participantIds = targets;
+        gPendingLoadLevel->allowScoreSubmission = false;
+
+        MLog.info("Starting Spectate (live replay) targeting player {} from {:.1f}s",
+                  gSpectateTargetId, joinOffsetSec);
+        launchSynchronizedLevel(joinOffsetSec, true, gSpectateTargetId);
+        // Set delayed spectator start clock AFTER launchSynchronizedLevel resets state!
+        gLocalStartMonoMs = gMpSession->toLocalMonoMs(delayedStartServerMs);
+    } catch (const std::exception& e) {
+        MLog.error("startSpectating exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void MultiplayerBridge::cycleSpectateTarget(int delta) noexcept {
+    if (!gIsSpectating || gSpectateParticipants.empty()) return;
+    int idx = 0;
+    for (std::size_t i = 0; i < gSpectateParticipants.size(); ++i) {
+        if (gSpectateParticipants[i] == gSpectateTargetId) {
+            idx = static_cast<int>(i);
+            break;
+        }
+    }
+    const int n = static_cast<int>(gSpectateParticipants.size());
+    const int nextIdx = ((idx + delta) % n + n) % n;
+    gSpectateTargetId = gSpectateParticipants[static_cast<std::size_t>(nextIdx)];
+    MLog.info("Spectate target switched to {} ({})", gSpectateTargetId, spectateTargetName());
+    refreshSpectatorControls();
+}
+
+bool MultiplayerBridge::isSpectating() const noexcept {
+    return gInGameplay && gIsSpectating;
+}
+
+bool MultiplayerBridge::isInGameplay() const noexcept {
+    return gInGameplay;
+}
+
+std::string MultiplayerBridge::spectateTargetName() const noexcept {
+    if (!gMpSession || gSpectateTargetId == 0) return "";
+    auto snap = gMpSession->snapshot();
+    if (const auto* p = snap.findPlayer(gSpectateTargetId)) {
+        if (!p->info.name.empty()) return p->info.name;
+    }
+    return "Player " + std::to_string(gSpectateTargetId);
+}
+
+std::vector<xc::protocol::Difficulty> MultiplayerBridge::availableDifficulties(
+    const std::string& levelId, const std::string& characteristic) const noexcept {
+    std::vector<xc::protocol::Difficulty> out;
+    try {
+        auto* lvl = findBeatmapLevel(levelId);
+        if (!lvl) return out;
+        auto* charSO = xc::quest::ui::findBeatmapCharacteristic(
+            characteristic.empty() ? "Standard" : characteristic);
+        if (!charSO) return out;
+        static constexpr std::array<xc::protocol::Difficulty, 5> kAll{
+            xc::protocol::Difficulty::Easy,
+            xc::protocol::Difficulty::Normal,
+            xc::protocol::Difficulty::Hard,
+            xc::protocol::Difficulty::Expert,
+            xc::protocol::Difficulty::ExpertPlus,
+        };
+        for (auto d : kAll) {
+            if (lvl->GetDifficultyBeatmapData(charSO, toBeatmapDifficulty(d)) != nullptr) {
+                out.push_back(d);
+            }
+        }
+    } catch (...) {
+    }
+    return out;
+}
+
+std::vector<std::string> MultiplayerBridge::installedModIds() const noexcept {
+    if (!gMpSession) return {};
+    return gMpSession->identity().installedModIds;
 }
 
 void MultiplayerBridge::selectLevel(const xc::protocol::LevelSelection& sel) noexcept {
@@ -1242,6 +1686,39 @@ std::string MultiplayerBridge::harnessQuitLevel() noexcept {
     }
 }
 
+std::string MultiplayerBridge::harnessJoinRound() noexcept {
+    if (!gMpSession) return "No session";
+    joinRunningRound();
+    return "OK join_round requested";
+}
+
+std::string MultiplayerBridge::harnessSpectate() noexcept {
+    if (!gMpSession) return "No session";
+    startSpectating();
+    return gIsSpectating ? ("OK spectating target=" + spectateTargetName()) : ("ERR spectate: " + gUiNotice);
+}
+
+std::string MultiplayerBridge::harnessCycleSpectate(int delta) noexcept {
+    if (!gIsSpectating) return "Not spectating";
+    cycleSpectateTarget(delta);
+    return "OK spectate target=" + spectateTargetName();
+}
+
+std::string MultiplayerBridge::harnessSetRules(const std::string& csv) noexcept {
+    if (!gMpSession) return "No session";
+    std::vector<std::string> ids;
+    std::stringstream ss(csv);
+    std::string item;
+    while (std::getline(ss, item, ',')) {
+        std::size_t a = item.find_first_not_of(" \t\r\n");
+        if (a == std::string::npos) continue;
+        std::size_t b = item.find_last_not_of(" \t\r\n");
+        ids.push_back(item.substr(a, b - a + 1));
+    }
+    updateRules(ids);
+    return "OK set_rules count=" + std::to_string(ids.size());
+}
+
 std::string MultiplayerBridge::harnessStateSummary() const noexcept {
     auto snap = roomSnapshot();
     std::ostringstream ss;
@@ -1250,6 +1727,11 @@ std::string MultiplayerBridge::harnessStateSummary() const noexcept {
        << " phase=" << phaseName(snap.phase)
        << " players=" << snap.players.size()
        << " inGameplay=" << (gInGameplay ? "true" : "false")
+       << " spectating=" << (gIsSpectating ? "true" : "false")
+       << " spectateTarget=" << (gIsSpectating ? spectateTargetName() : "")
+       << " lobbyMusic=" << (gLobbyMusicActive ? "true" : "false")
+       << " mods=" << (gMpSession ? gMpSession->identity().installedModIds.size() : 0)
+       << " blockedMods=" << snap.forbiddenModIds.size()
        << " waiting=" << (gWaitingForStart ? "true" : "false")
        << " held=" << (gSongHeld ? "true" : "false")
        << " started=" << (gSongStarted ? "true" : "false")
@@ -1320,6 +1802,9 @@ void MultiplayerBridge::tickMainThread() noexcept {
 
         if (gInGameplay) {
             tickGameplay();
+        } else {
+            tickLobbyMusic();
+            tickLobbyAvatarsAndPoses();
         }
     } catch (const std::exception& e) {
         MLog.error("XC.Multiplayer tickMainThread exception: {}", e.what());
@@ -1330,7 +1815,15 @@ void MultiplayerBridge::tickMainThread() noexcept {
 void MultiplayerBridge::onGameDidRestart() noexcept {
     try {
         cancelActiveDownload();
+        stopLobbyMusic();
+        cleanupLobbyAvatars();
         cleanupGameplayObjects();
+        gSongPreviewPlayer = nullptr;
+        gLobbyMusicTask = nullptr;
+        gMenuLeftCtrl = nullptr;
+        gMenuRightCtrl = nullptr;
+        gLatestPoses.clear();
+        gPoseHistory.clear();
         gCountdownPrefabRequested = false;
         gCountdownPrefabHandleActive = false;
         gCountdownPrefab = nullptr;
@@ -1344,6 +1837,235 @@ void MultiplayerBridge::onGameDidRestart() noexcept {
         gPreviewCacheOrder.clear();
         gPreviewInFlight.clear();
         gUiChangedCb = nullptr;
+    } catch (...) {
+    }
+}
+
+void MultiplayerBridge::handleMapUploadRequest(std::string hash, std::string token) noexcept {
+    try {
+        if (!gMpSession || hash.empty() || token.empty()) return;
+        std::string upperHash = hash;
+        for (char& c : upperHash) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+
+        auto* customLvl = SongCore::API::Loading::GetLevelByHash(upperHash);
+        if (!customLvl) {
+            MLog.warn("MapShare upload requested for {}, but map is not loaded locally", upperHash);
+            return;
+        }
+        std::string folder(customLvl->get_customLevelPath());
+        if (folder.empty()) {
+            MLog.warn("MapShare upload requested for {}, but customLevelPath is empty", upperHash);
+            return;
+        }
+
+        {
+            std::lock_guard<std::mutex> lk(gMapUploadMutex);
+            if (!gActiveMapUploads.insert(upperHash).second) {
+                MLog.info("MapShare upload for {} already in progress; ignoring duplicate request", upperHash);
+                return;
+            }
+        }
+
+        std::string serverUrl = gMpSession->config().serverUrl;
+        std::string tmpDir = SongCore::API::Loading::GetPreferredCustomLevelPath().string();
+        if (tmpDir.empty()) {
+            tmpDir = "/sdcard/ModData/com.beatgames.beatsaber/Mods/SongCore/CustomLevels";
+        }
+        std::string tmpZip = tmpDir + "/.xc_share_" + upperHash + ".zip";
+
+        MLog.info("Packing & uploading MapShare {} from '{}'", upperHash, folder);
+        std::thread([upperHash = std::move(upperHash), token = std::move(token),
+                     folder = std::move(folder), serverUrl = std::move(serverUrl),
+                     tmpZip = std::move(tmpZip)]() {
+            try {
+                auto packed = xc::multiplayer::createMapZip(folder, tmpZip);
+                if (!packed.ok) {
+                    MLog.warn("MapShare pack failed for {}: {}", upperHash, packed.error);
+                } else {
+                    auto http = createWebUtilsHttpTransport();
+                    xc::multiplayer::RestClient rest(http);
+                    auto res = rest.uploadSharedMap(serverUrl, upperHash, token, tmpZip);
+                    if (res.ok) {
+                        MLog.info("MapShare {} uploaded cleanly ({} files, {} bytes)",
+                                  upperHash, packed.filesProcessed, packed.bytesProcessed);
+                    } else {
+                        MLog.warn("MapShare upload failed for {}: http={} err={}",
+                                  upperHash, res.httpStatus, res.error);
+                    }
+                }
+            } catch (const std::exception& e) {
+                MLog.error("MapShare upload worker exception for {}: {}", upperHash, e.what());
+            } catch (...) {
+            }
+            std::error_code ec;
+            std::filesystem::remove(tmpZip, ec);
+            std::lock_guard<std::mutex> lk(gMapUploadMutex);
+            gActiveMapUploads.erase(upperHash);
+        }).detach();
+    } catch (const std::exception& e) {
+        MLog.error("handleMapUploadRequest exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void MultiplayerBridge::stopLobbyMusic() noexcept {
+    try {
+        ++gLobbyMusicVersion;
+        gLobbyMusicTask = nullptr;
+        gLobbyMusicPlayingRoundStartMs = 0;
+        if (gLobbyMusicActive) {
+            gLobbyMusicActive = false;
+            if (gSongPreviewPlayer.isAlive()) {
+                gSongPreviewPlayer->CrossfadeToDefault();
+            }
+        }
+    } catch (...) {
+        gLobbyMusicActive = false;
+    }
+}
+
+void MultiplayerBridge::tickLobbyMusic() noexcept {
+    try {
+        if (!gMpSession || gInGameplay) {
+            stopLobbyMusic();
+            return;
+        }
+
+        // Poll any in-flight GetPreviewAudioClip task every frame until complete.
+        if (gLobbyMusicTask.isHandleValid() && gLobbyMusicTask.ptr()) {
+            auto* t = gLobbyMusicTask.ptr();
+            if (t->get_IsCompleted()) {
+                gLobbyMusicTask = nullptr;
+                if (gLobbyMusicTaskVersion == gLobbyMusicVersion && t->get_IsCompletedSuccessfully()) {
+                    auto clipW = t->get_Result();
+                    auto* clip = xc::quest::ui::safePtr(clipW);
+                    if (!gSongPreviewPlayer.isAlive()) {
+                        gSongPreviewPlayer = UnityEngine::Object::FindObjectOfType<GlobalNamespace::SongPreviewPlayer*>();
+                    }
+                    if (clip && gSongPreviewPlayer.isAlive()) {
+                        const float len = clip->get_length();
+                        if (gLobbyMusicPendingPosSec < len) {
+                            const float maxStart = std::max(0.0f, len - 0.1f);
+                            const float start = std::clamp(
+                                gLobbyMusicPendingPosSec + gLobbyMusicPendingSongOffset, 0.0f, maxStart);
+                            const float dur = std::max(0.0f, len - start);
+                            gSongPreviewPlayer->CrossfadeTo(clip, gLobbyMusicPendingVolume, start, dur, nullptr);
+                            gLobbyMusicActive = true;
+                            MLog.info("Lobby music: playing '{}' at {:.1f}s (vol={:.0f}%)",
+                                      gLobbyMusicPendingSongName, start, gLobbyMusicPendingVolume * 100.0f);
+                        }
+                    }
+                }
+            }
+        }
+
+        const int64_t nowMs = xc::multiplayer::MultiplayerSession::nowMonoMs();
+        if (nowMs < gLobbyMusicNextCheckMs) return;
+        gLobbyMusicNextCheckMs = nowMs + 500;
+
+        auto snap = gMpSession->snapshot();
+        auto cfg = gMpSession->config();
+        const bool shouldPlay =
+            snap.inRoom &&
+            snap.phase == xc::protocol::RoomPhase::Playing &&
+            snap.selection.has_value() &&
+            snap.roundStartTimeServerMs > 0 &&
+            cfg.lobbyMusicVolume > 0.0f &&
+            snap.selection->songSpeed == xc::protocol::SongSpeed::Normal &&
+            snap.clockSynced;
+
+        if (!shouldPlay) {
+            stopLobbyMusic();
+            return;
+        }
+
+        if (gLobbyMusicPlayingRoundStartMs != snap.roundStartTimeServerMs) {
+            gLobbyMusicPlayingRoundStartMs = snap.roundStartTimeServerMs;
+            auto* lvl = findBeatmapLevel(snap.selection->level.levelId);
+            if (!lvl || !lvl->previewMediaData) {
+                MLog.info("Lobby music: '{}' is not available locally", snap.selection->songName);
+                return;
+            }
+            if (!gSongPreviewPlayer.isAlive()) {
+                gSongPreviewPlayer = UnityEngine::Object::FindObjectOfType<GlobalNamespace::SongPreviewPlayer*>();
+            }
+            if (!gSongPreviewPlayer.isAlive()) return;
+
+            auto* task = lvl->previewMediaData->GetPreviewAudioClip();
+            if (!task) return;
+            gLobbyMusicTask = task;
+            gLobbyMusicTaskVersion = ++gLobbyMusicVersion;
+            gLobbyMusicPendingPosSec = std::max(
+                0.0f, static_cast<float>(gMpSession->serverTimeMs() - snap.roundStartTimeServerMs) / 1000.0f);
+            gLobbyMusicPendingSongOffset = lvl->songTimeOffset;
+            gLobbyMusicPendingVolume = cfg.lobbyMusicVolume;
+            gLobbyMusicPendingSongName = snap.selection->songName;
+        }
+    } catch (const std::exception& e) {
+        MLog.warn("tickLobbyMusic exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void MultiplayerBridge::cleanupLobbyAvatars() noexcept {
+    destroyAvatarMap(gLobbyAvatars);
+}
+
+void MultiplayerBridge::tickLobbyAvatarsAndPoses() noexcept {
+    try {
+        if (!gMpSession || gInGameplay) return;
+        auto snap = gMpSession->snapshot();
+        if (!snap.inRoom || !gMpSession->config().showAvatars) {
+            if (!gLobbyAvatars.empty()) {
+                cleanupLobbyAvatars();
+            }
+            return;
+        }
+
+        const int64_t nowMs = xc::multiplayer::MultiplayerSession::nowMonoMs();
+        const int poseIntervalMs = std::max(25, 1000 / std::max(1, gMpSession->config().poseSendRateHz));
+        if ((nowMs - gLastLobbyPoseSendMs) >= poseIntervalMs) {
+            gLastLobbyPoseSendMs = nowMs;
+            if (auto mainCam = UnityEngine::Camera::get_main()) {
+                const bool staleCtrls =
+                    !gMenuLeftCtrl.isAlive() || !gMenuRightCtrl.isAlive() ||
+                    !gMenuLeftCtrl->get_isActiveAndEnabled() || !gMenuRightCtrl->get_isActiveAndEnabled();
+                if (staleCtrls && nowMs >= gNextMenuCtrlLookupMs) {
+                    gNextMenuCtrlLookupMs = nowMs + 1000;
+                    gMenuLeftCtrl = nullptr;
+                    gMenuRightCtrl = nullptr;
+                    auto ctrls = UnityEngine::Object::FindObjectsOfType<GlobalNamespace::VRController*>();
+                    if (ctrls) {
+                        for (int i = 0; i < static_cast<int>(ctrls.size()); ++i) {
+                            auto* c = ctrls[i];
+                            if (!c || !c->get_isActiveAndEnabled()) continue;
+                            if (c->get_node() == UnityEngine::XR::XRNode::LeftHand && !gMenuLeftCtrl.isAlive()) {
+                                gMenuLeftCtrl = c;
+                            } else if (c->get_node() == UnityEngine::XR::XRNode::RightHand && !gMenuRightCtrl.isAlive()) {
+                                gMenuRightCtrl = c;
+                            }
+                        }
+                    }
+                }
+                xc::protocol::PlayerPose pose;
+                auto hp = mainCam->get_transform()->get_position();
+                auto hr = mainCam->get_transform()->get_rotation();
+                pose.head = {hp.x, hp.y, hp.z, hr.x, hr.y, hr.z, hr.w};
+                if (gMenuLeftCtrl.isAlive() && gMenuLeftCtrl->get_isActiveAndEnabled()) {
+                    auto lp = gMenuLeftCtrl->get_position();
+                    auto lr = gMenuLeftCtrl->get_rotation();
+                    pose.leftHand = {lp.x, lp.y, lp.z, lr.x, lr.y, lr.z, lr.w};
+                }
+                if (gMenuRightCtrl.isAlive() && gMenuRightCtrl->get_isActiveAndEnabled()) {
+                    auto rp = gMenuRightCtrl->get_position();
+                    auto rr = gMenuRightCtrl->get_rotation();
+                    pose.rightHand = {rp.x, rp.y, rp.z, rr.x, rr.y, rr.z, rr.w};
+                }
+                gMpSession->sendPose(pose);
+            }
+        }
+
+        updateRemoteAvatars(false);
     } catch (...) {
     }
 }
@@ -1371,6 +2093,9 @@ void MultiplayerBridge::onRoomStateChanged() noexcept {
         }
         cleanupGameplayObjects();
         gInGameplay = false;
+        gIsSpectating = false;
+        gSpectateTargetId = 0;
+        gSpectateParticipants.clear();
         gWaitingForStart = false;
         gSongHeld = false;
         gSongStarted = false;
@@ -1923,9 +2648,63 @@ void MultiplayerBridge::createLiveScoreboard() noexcept {
     }
 }
 
+void MultiplayerBridge::createSpectatorControls() noexcept {
+    try {
+        if (gSpectateHudRoot.isAlive()) return;
+        // Exact 1:1 PC SpectatorView.cs placement: low center panel angled toward viewer.
+        auto* screen = BSML::FloatingScreen::CreateFloatingScreen(
+            UnityEngine::Vector2(90.0f, 12.0f),
+            false,
+            UnityEngine::Vector3(0.0f, 0.9f, 1.6f),
+            UnityEngine::Quaternion::Euler(35.0f, 0.0f, 0.0f),
+            0.0f,
+            false);
+        if (!screen) return;
+        screen->get_gameObject()->set_name("XC_SpectatorControls");
+
+        static constexpr std::string_view kSpecControlsBsml = R"xml(
+<horizontal bg='round-rect-panel' background-color='#000000' background-alpha='0.73'
+            pad-left='3' pad-right='3' pad-top='2' pad-bottom='2'
+            spacing='2' child-expand-width='false' child-align='MiddleCenter' pref-width='90' pref-height='12'>
+  <button tags='spec-prev' text='Previous' pref-width='22' pref-height='7.5' font-size='3.4' />
+  <text tags='spec-target' text='' font-size='3.8' align='Center' pref-width='42' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
+  <button tags='spec-next' text='Next' pref-width='22' pref-height='7.5' font-size='3.4' />
+</horizontal>
+)xml";
+
+        auto parser = xc::quest::ui::parseBsml(kSpecControlsBsml, screen->get_transform(), nullptr, 0.73f);
+        gSpectateTargetText = xc::quest::ui::findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "spec-target");
+        xc::quest::ui::bindButton(parser, "spec-prev", []() {
+            MultiplayerBridge::instance().cycleSpectateTarget(-1);
+        });
+        xc::quest::ui::bindButton(parser, "spec-next", []() {
+            MultiplayerBridge::instance().cycleSpectateTarget(1);
+        });
+
+        gSpectateHudRoot = screen->get_gameObject();
+        refreshSpectatorControls();
+    } catch (const std::exception& e) {
+        MLog.warn("createSpectatorControls exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void MultiplayerBridge::refreshSpectatorControls() noexcept {
+    try {
+        if (!gSpectateTargetText.isAlive()) return;
+        std::string target = escapeRichText(spectateTargetName());
+        gSpectateTargetText->set_text("Spectating <color=#00E5FF>" + target + "</color>");
+    } catch (...) {
+    }
+}
+
 void MultiplayerBridge::onSongHeldOnMainThread() noexcept {
     try {
         if (!gMpSession) return;
+        if (gIsSpectating) {
+            MLog.info("Spectator level held at start gate (no LevelLoaded sent to server)");
+            return;
+        }
         if (gLocalStartMonoMs == 0) {
             showWaitingBanner();
         }
@@ -2258,31 +3037,84 @@ void MultiplayerBridge::tickIntroCountdown(int64_t nowMs) noexcept {
 
 void MultiplayerBridge::onLoadLevel(const void* loadPacketPtr) noexcept {
     if (!loadPacketPtr || !gMpSession) return;
-    gPendingLoadLevel = *static_cast<const xc::protocol::LoadLevelPacket*>(loadPacketPtr);
-    MLog.info("Received LoadLevel: {} [{}]",
-              gPendingLoadLevel->selection.songName,
-              difficultyName(gPendingLoadLevel->selection.level.difficulty));
-    launchSynchronizedLevel();
+    const auto& pkt = *static_cast<const xc::protocol::LoadLevelPacket*>(loadPacketPtr);
+    auto snap = gMpSession->snapshot();
+
+    bool participating = false;
+    for (int32_t id : pkt.participantIds) {
+        if (id == snap.localPlayerId) {
+            participating = true;
+            break;
+        }
+    }
+    if (!participating) {
+        MLog.info("Received LoadLevel without local player in participants -> staying in lobby");
+        return;
+    }
+    if (gInGameplay) {
+        MLog.info("Received LoadLevel while already in gameplay (late joiner update) -> ignoring re-launch");
+        return;
+    }
+
+    gPendingLoadLevel = pkt;
+    float joinOffsetSec = 0.0f;
+    if (snap.phase == xc::protocol::RoomPhase::Playing && snap.roundStartTimeServerMs > 0) {
+        float nowSec = static_cast<float>(gMpSession->serverTimeMs() - snap.roundStartTimeServerMs) / 1000.0f;
+        joinOffsetSec = std::max(0.0f, nowSec + gMpSession->config().jumpInLoadBufferSec);
+        MLog.info("Received Jump-In LoadLevel: {} [{}] offset={:.1f}s",
+                  pkt.selection.songName, difficultyName(pkt.selection.level.difficulty), joinOffsetSec);
+    } else {
+        MLog.info("Received LoadLevel: {} [{}]",
+                  pkt.selection.songName, difficultyName(pkt.selection.level.difficulty));
+    }
+    launchSynchronizedLevel(joinOffsetSec, false, 0);
 }
 
-void MultiplayerBridge::launchSynchronizedLevel() noexcept {
+void MultiplayerBridge::launchSynchronizedLevel(float joinOffsetSec,
+                                                bool spectating,
+                                                int32_t spectateTargetId) noexcept {
     try {
         if (!gPendingLoadLevel.has_value() || !gMpSession) return;
-        const auto& sel = gPendingLoadLevel->selection;
+        stopLobbyMusic();
+        cleanupLobbyAvatars();
 
-        preloadCountdownAssets();
+        auto snap = gMpSession->snapshot();
+        xc::protocol::LevelSelection sel = gPendingLoadLevel->selection;
+
+        // Apply per-player difficulty & per-player modifiers (exact PC RoundLauncher.cs parity!).
+        const int32_t optionsOwner = spectating ? spectateTargetId : snap.localPlayerId;
+        if (auto optIt = snap.playerOptions.find(optionsOwner); optIt != snap.playerOptions.end()) {
+            if (snap.settings.perPlayerDifficulty && optIt->second.hasDifficulty) {
+                auto avail = availableDifficulties(sel.level.levelId, sel.level.characteristic);
+                if (std::find(avail.begin(), avail.end(), optIt->second.difficulty) != avail.end()) {
+                    sel.level.difficulty = optIt->second.difficulty;
+                }
+            }
+            if (snap.settings.perPlayerModifiers && optIt->second.hasModifiers) {
+                sel.modifiers = optIt->second.modifiers;
+            }
+        }
+        if (spectating) {
+            sel.modifiers = static_cast<xc::protocol::ModifierFlags>(
+                static_cast<uint32_t>(sel.modifiers) |
+                static_cast<uint32_t>(xc::protocol::ModifierFlags::NoFail));
+        }
+
+        if (!spectating) {
+            preloadCountdownAssets();
+        }
 
         auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator();
         if (!mainFlow || !mainFlow->_menuTransitionsHelper || !mainFlow->_playerDataModel) {
             MLog.error("MainFlowCoordinator or MenuTransitionsHelper unavailable");
-            gMpSession->sendLevelLoaded(false);
+            if (!spectating) gMpSession->sendLevelLoaded(false);
             return;
         }
 
         auto* level = findBeatmapLevel(sel.level.levelId);
         if (!level) {
             MLog.warn("Level not found locally: {}", sel.level.levelId);
-            gMpSession->sendLevelLoaded(false);
+            if (!spectating) gMpSession->sendLevelLoaded(false);
             return;
         }
 
@@ -2290,13 +3122,15 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
             sel.level.characteristic.empty() ? "Standard" : sel.level.characteristic);
         if (!charSO) {
             MLog.error("BeatmapCharacteristicSO not found for '{}'", sel.level.characteristic);
-            gMpSession->sendLevelLoaded(false);
+            if (!spectating) gMpSession->sendLevelLoaded(false);
             return;
         }
 
         auto diff = toBeatmapDifficulty(sel.level.difficulty);
         GlobalNamespace::BeatmapKey key(charSO, diff, level->levelID);
         auto* modifiers = buildModifiers(sel.modifiers, sel.songSpeed);
+        GlobalNamespace::PracticeSettings* practiceSettings =
+            (joinOffsetSec > 0.0f) ? GlobalNamespace::PracticeSettings::New_ctor(joinOffsetSec, 1.0f) : nullptr;
 
         auto* playerData = mainFlow->_playerDataModel->playerData;
         auto* overrideEnv = playerData ? playerData->overrideEnvironmentSettings : nullptr;
@@ -2322,6 +3156,10 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
         // Arm the synced start gate & multiplayer pause hooks BEFORE transitioning!
         cleanupGameplayObjects();
         gInGameplay = true;
+        gIsSpectating = spectating;
+        gSpectateTargetId = spectating ? spectateTargetId : 0;
+        gSpectateHideSabersUntilMs = spectating ? (xc::multiplayer::MultiplayerSession::nowMonoMs() + 6000) : 0;
+        gSpectateNextHideCheckMs = 0;
         gWaitingForStart = true;
         gSongHeld = false;
         gSongStarted = false;
@@ -2334,12 +3172,12 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
         gLocalStartMonoMs = 0;
         gNextDriftCheckMonoMs = 0;
         gCountdownTriggered = false;
-        gLatestPoses.clear();
+        gReplayAppliedCount = 0;
 
         auto afterScene = custom_types::MakeDelegate<System::Action_1<Zenject::DiContainer*>*>(
             std::function<void(Zenject::DiContainer*)>([](Zenject::DiContainer* container) {
                 try {
-                    MLog.info("Gameplay scene loaded -> resolving controllers & creating multiplayer HUD");
+                    MLog.info("Gameplay scene loaded (spectating={}) -> resolving controllers & HUD", gIsSpectating);
                     if (container) {
                         gAudioSync = container->TryResolve<GlobalNamespace::AudioTimeSyncController*>();
                         gGameSongController = container->TryResolve<GlobalNamespace::GameSongController*>();
@@ -2353,49 +3191,72 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
                         gBeatmapObjectManager = container->TryResolve<GlobalNamespace::BeatmapObjectManager*>();
                     }
                     if (gBeatmapObjectManager.isHandleValid() && gBeatmapObjectManager.ptr()) {
-                        auto* cutDel = custom_types::MakeDelegate<GlobalNamespace::BeatmapObjectManager_NoteWasCutDelegate*>(
-                            std::function<void(GlobalNamespace::NoteController*, ByRef<GlobalNamespace::NoteCutInfo>)>(
-                                [](GlobalNamespace::NoteController* ctrl, ByRef<GlobalNamespace::NoteCutInfo> info) {
-                                    try {
-                                        if (!gInGameplay || !ctrl) return;
-                                        auto* data = ctrl->get_noteData();
-                                        if (!data) return;
-                                        xc::protocol::NoteEvent ev;
-                                        ev.noteTimeSec = data->get_time();
-                                        ev.lineIndex = static_cast<uint8_t>(std::clamp(data->get_lineIndex(), 0, 255));
-                                        ev.lineLayer = static_cast<uint8_t>(std::clamp(static_cast<int>(data->get_noteLineLayer()), 0, 255));
-                                        const bool isBomb = (data->get_gameplayType() == GlobalNamespace::NoteData_GameplayType::Bomb);
-                                        ev.color = isBomb ? static_cast<uint8_t>(255)
-                                                          : static_cast<uint8_t>(std::clamp(static_cast<int>(data->get_colorType()), 0, 255));
-                                        ev.result = isBomb ? xc::protocol::NoteResult::BombHit
-                                                           : (info->get_allIsOK() ? xc::protocol::NoteResult::GoodCut
-                                                                                  : xc::protocol::NoteResult::BadCut);
-                                        gPendingNoteEvents.push_back(ev);
-                                    } catch (...) {
-                                    }
-                                }));
-                        auto* missDel = custom_types::MakeDelegate<System::Action_1<UnityW<GlobalNamespace::NoteController>>*>(
-                            std::function<void(UnityW<GlobalNamespace::NoteController>)>(
-                                [](UnityW<GlobalNamespace::NoteController> ctrlW) {
-                                    try {
+                        if (gIsSpectating) {
+                            auto* spawnDel = custom_types::MakeDelegate<System::Action_1<UnityW<GlobalNamespace::NoteController>>*>(
+                                std::function<void(UnityW<GlobalNamespace::NoteController>)>(
+                                    [](UnityW<GlobalNamespace::NoteController> ctrlW) {
+                                        if (auto* ctrl = xc::quest::ui::safePtr(ctrlW)) {
+                                            gActiveReplayNotes.emplace_back(ctrl);
+                                        }
+                                    }));
+                            auto* despawnDel = custom_types::MakeDelegate<System::Action_1<UnityW<GlobalNamespace::NoteController>>*>(
+                                std::function<void(UnityW<GlobalNamespace::NoteController>)>(
+                                    [](UnityW<GlobalNamespace::NoteController> ctrlW) {
                                         auto* ctrl = xc::quest::ui::safePtr(ctrlW);
-                                        if (!gInGameplay || !ctrl) return;
-                                        auto* data = ctrl->get_noteData();
-                                        if (!data || data->get_gameplayType() == GlobalNamespace::NoteData_GameplayType::Bomb) return;
-                                        xc::protocol::NoteEvent ev;
-                                        ev.noteTimeSec = data->get_time();
-                                        ev.lineIndex = static_cast<uint8_t>(std::clamp(data->get_lineIndex(), 0, 255));
-                                        ev.lineLayer = static_cast<uint8_t>(std::clamp(static_cast<int>(data->get_noteLineLayer()), 0, 255));
-                                        ev.color = static_cast<uint8_t>(std::clamp(static_cast<int>(data->get_colorType()), 0, 255));
-                                        ev.result = xc::protocol::NoteResult::Miss;
-                                        gPendingNoteEvents.push_back(ev);
-                                    } catch (...) {
-                                    }
-                                }));
-                        gNoteWasCutDel = cutDel;
-                        gNoteWasMissedDel = missDel;
-                        gBeatmapObjectManager->add_noteWasCutEvent(cutDel);
-                        gBeatmapObjectManager->add_noteWasMissedEvent(missDel);
+                                        gActiveReplayNotes.remove_if(
+                                            [ctrl](const SafePtrUnity<GlobalNamespace::NoteController>& p) {
+                                                return !p.isAlive() || p.ptr() == ctrl;
+                                            });
+                                    }));
+                            gNoteWasSpawnedDel = spawnDel;
+                            gNoteWasDespawnedDel = despawnDel;
+                            gBeatmapObjectManager->add_noteWasSpawnedEvent(spawnDel);
+                            gBeatmapObjectManager->add_noteWasDespawnedEvent(despawnDel);
+                        } else {
+                            auto* cutDel = custom_types::MakeDelegate<GlobalNamespace::BeatmapObjectManager_NoteWasCutDelegate*>(
+                                std::function<void(GlobalNamespace::NoteController*, ByRef<GlobalNamespace::NoteCutInfo>)>(
+                                    [](GlobalNamespace::NoteController* ctrl, ByRef<GlobalNamespace::NoteCutInfo> info) {
+                                        try {
+                                            if (!gInGameplay || gIsSpectating || !ctrl) return;
+                                            auto* data = ctrl->get_noteData();
+                                            if (!data) return;
+                                            xc::protocol::NoteEvent ev;
+                                            ev.noteTimeSec = data->get_time();
+                                            ev.lineIndex = static_cast<uint8_t>(std::clamp(data->get_lineIndex(), 0, 255));
+                                            ev.lineLayer = static_cast<uint8_t>(std::clamp(static_cast<int>(data->get_noteLineLayer()), 0, 255));
+                                            const bool isBomb = (data->get_gameplayType() == GlobalNamespace::NoteData_GameplayType::Bomb);
+                                            ev.color = isBomb ? static_cast<uint8_t>(255)
+                                                              : static_cast<uint8_t>(std::clamp(static_cast<int>(data->get_colorType()), 0, 255));
+                                            ev.result = isBomb ? xc::protocol::NoteResult::BombHit
+                                                               : (info->get_allIsOK() ? xc::protocol::NoteResult::GoodCut
+                                                                                      : xc::protocol::NoteResult::BadCut);
+                                            gPendingNoteEvents.push_back(ev);
+                                        } catch (...) {
+                                        }
+                                    }));
+                            auto* missDel = custom_types::MakeDelegate<System::Action_1<UnityW<GlobalNamespace::NoteController>>*>(
+                                std::function<void(UnityW<GlobalNamespace::NoteController>)>(
+                                    [](UnityW<GlobalNamespace::NoteController> ctrlW) {
+                                        try {
+                                            auto* ctrl = xc::quest::ui::safePtr(ctrlW);
+                                            if (!gInGameplay || gIsSpectating || !ctrl) return;
+                                            auto* data = ctrl->get_noteData();
+                                            if (!data || data->get_gameplayType() == GlobalNamespace::NoteData_GameplayType::Bomb) return;
+                                            xc::protocol::NoteEvent ev;
+                                            ev.noteTimeSec = data->get_time();
+                                            ev.lineIndex = static_cast<uint8_t>(std::clamp(data->get_lineIndex(), 0, 255));
+                                            ev.lineLayer = static_cast<uint8_t>(std::clamp(static_cast<int>(data->get_noteLineLayer()), 0, 255));
+                                            ev.color = static_cast<uint8_t>(std::clamp(static_cast<int>(data->get_colorType()), 0, 255));
+                                            ev.result = xc::protocol::NoteResult::Miss;
+                                            gPendingNoteEvents.push_back(ev);
+                                        } catch (...) {
+                                        }
+                                    }));
+                            gNoteWasCutDel = cutDel;
+                            gNoteWasMissedDel = missDel;
+                            gBeatmapObjectManager->add_noteWasCutEvent(cutDel);
+                            gBeatmapObjectManager->add_noteWasMissedEvent(missDel);
+                        }
                     }
                     if (!gSaberManager.isAlive()) {
                         gSaberManager = UnityEngine::Object::FindObjectOfType<GlobalNamespace::SaberManager*>();
@@ -2417,23 +3278,27 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
                     }
 
                     MultiplayerBridge::instance().createLiveScoreboard();
-                    if (gWaitingForStart && !gSongStarted && gLocalStartMonoMs == 0) {
+                    if (gIsSpectating) {
+                        gSpectateHideSabersUntilMs = xc::multiplayer::MultiplayerSession::nowMonoMs() + 5000;
+                        gSpectateNextHideCheckMs = 0;
+                        MultiplayerBridge::instance().createSpectatorControls();
+                    } else if (gWaitingForStart && !gSongStarted && gLocalStartMonoMs == 0) {
                         MultiplayerBridge::instance().showWaitingBanner();
                     }
 
                     // Fallback: if hooks weren't installed for any reason, still report LevelLoaded.
-                    if (!gHooksInstalled && !gLoadedReported && gMpSession) {
+                    if (!gIsSpectating && !gHooksInstalled && !gLoadedReported && gMpSession) {
                         gLoadedReported = true;
                         gMpSession->sendLevelLoaded(true);
                     }
                 } catch (const std::exception& e) {
                     MLog.error("afterSceneSwitchCallback exception: {}", e.what());
-                    if (gMpSession && !gLoadedReported) {
+                    if (!gIsSpectating && gMpSession && !gLoadedReported) {
                         gLoadedReported = true;
                         gMpSession->sendLevelLoaded(false);
                     }
                 } catch (...) {
-                    if (gMpSession && !gLoadedReported) {
+                    if (!gIsSpectating && gMpSession && !gLoadedReported) {
                         gLoadedReported = true;
                         gMpSession->sendLevelLoaded(false);
                     }
@@ -2448,52 +3313,58 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
                 [](UnityW<GlobalNamespace::StandardLevelScenesTransitionSetupDataSO>,
                    GlobalNamespace::LevelCompletionResults* results) {
                     try {
-                        MLog.info("Gameplay finished -> reporting result and returning to lobby");
+                        const bool wasSpectating = gIsSpectating;
+                        const bool wasForcedReturn = gForcedReturnToLobby;
+                        gForcedReturnToLobby = false;
+
+                        MLog.info("Gameplay finished (spectating={}, forced={}) -> returning to lobby",
+                                  wasSpectating, wasForcedReturn);
+
                         xc::protocol::PlayerResult pr;
-                        if (gMpSession) {
+                        if (!wasSpectating && gMpSession) {
                             auto snap = gMpSession->snapshot();
                             pr.playerId = snap.localPlayerId;
                             pr.playerName = gMpSession->identity().userName;
-                        }
-                        if (results) {
-                            pr.score = results->modifiedScore;
-                            pr.maxCombo = results->maxCombo;
-                            pr.misses = results->missedCount + results->badCutsCount;
-                            int totalNotes = results->goodCutsCount + results->badCutsCount + results->missedCount;
-                            if (totalNotes > 0) {
-                                int acc = static_cast<int>((static_cast<double>(results->goodCutsCount) / totalNotes) * 10000.0);
-                                pr.accuracyBasisPoints = static_cast<uint16_t>(std::clamp(acc, 0, 10000));
-                            }
-                            if (results->levelEndStateType == GlobalNamespace::LevelCompletionResults_LevelEndStateType::Cleared) {
-                                pr.endReason = xc::protocol::LevelEndReason::Cleared;
-                            } else if (results->levelEndStateType == GlobalNamespace::LevelCompletionResults_LevelEndStateType::Failed) {
-                                pr.endReason = xc::protocol::LevelEndReason::Failed;
+                            if (results) {
+                                pr.score = results->modifiedScore;
+                                pr.maxCombo = results->maxCombo;
+                                pr.misses = results->missedCount + results->badCutsCount;
+                                int totalNotes = results->goodCutsCount + results->badCutsCount + results->missedCount;
+                                if (totalNotes > 0) {
+                                    int acc = static_cast<int>((static_cast<double>(results->goodCutsCount) / totalNotes) * 10000.0);
+                                    pr.accuracyBasisPoints = static_cast<uint16_t>(std::clamp(acc, 0, 10000));
+                                }
+                                if (results->levelEndStateType == GlobalNamespace::LevelCompletionResults_LevelEndStateType::Cleared) {
+                                    pr.endReason = xc::protocol::LevelEndReason::Cleared;
+                                } else if (results->levelEndStateType == GlobalNamespace::LevelCompletionResults_LevelEndStateType::Failed) {
+                                    pr.endReason = xc::protocol::LevelEndReason::Failed;
+                                } else {
+                                    pr.endReason = xc::protocol::LevelEndReason::Quit;
+                                }
                             } else {
                                 pr.endReason = xc::protocol::LevelEndReason::Quit;
                             }
-                        } else {
-                            pr.endReason = xc::protocol::LevelEndReason::Quit;
                         }
-
-                        const bool wasForcedReturn = gForcedReturnToLobby;
-                        gForcedReturnToLobby = false;
 
                         if (gSabersDisabledByPause && gSaberManager.isAlive()) {
                             gSaberManager->set_disableSabers(false);
                         }
-                        if (gMpSession && !gPendingNoteEvents.empty()) {
+                        if (!wasSpectating && gMpSession && !gPendingNoteEvents.empty()) {
                             gMpSession->sendNoteEvents(gPendingNoteEvents);
                             gPendingNoteEvents.clear();
                         }
                         MultiplayerBridge::instance().cleanupGameplayObjects();
                         gInGameplay = false;
+                        gIsSpectating = false;
+                        gSpectateTargetId = 0;
+                        gSpectateParticipants.clear();
                         gWaitingForStart = false;
                         gSongHeld = false;
                         gSongStarted = false;
                         gLoadedReported = false;
                         gSabersDisabledByPause = false;
 
-                        if (gMpSession && !wasForcedReturn) {
+                        if (!wasSpectating && gMpSession && !wasForcedReturn) {
                             auto curSnap = gMpSession->snapshot();
                             if (curSnap.inRoom &&
                                 (curSnap.phase == xc::protocol::RoomPhase::Playing ||
@@ -2505,11 +3376,13 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
                     } catch (const std::exception& e) {
                         MLog.error("levelFinishedCallback exception: {}", e.what());
                         gInGameplay = false;
+                        gIsSpectating = false;
                         gWaitingForStart = false;
                         gSongHeld = false;
                         gSongStarted = false;
                     } catch (...) {
                         gInGameplay = false;
+                        gIsSpectating = false;
                         gWaitingForStart = false;
                         gSongHeld = false;
                         gSongStarted = false;
@@ -2527,7 +3400,7 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
             levelColorScheme,
             modifiers,
             playerSettings,
-            nullptr,
+            practiceSettings,
             envModel,
             "XC Lobby",
             false,
@@ -2540,25 +3413,32 @@ void MultiplayerBridge::launchSynchronizedLevel() noexcept {
     } catch (const std::exception& e) {
         MLog.error("launchSynchronizedLevel exception: {}", e.what());
         gInGameplay = false;
+        gIsSpectating = false;
         gWaitingForStart = false;
         gSongHeld = false;
         gSongStarted = false;
-        if (gMpSession) gMpSession->sendLevelLoaded(false);
+        if (!spectating && gMpSession) gMpSession->sendLevelLoaded(false);
     } catch (...) {
         gInGameplay = false;
+        gIsSpectating = false;
         gWaitingForStart = false;
         gSongHeld = false;
         gSongStarted = false;
-        if (gMpSession) gMpSession->sendLevelLoaded(false);
+        if (!spectating && gMpSession) gMpSession->sendLevelLoaded(false);
     }
 }
 
 void MultiplayerBridge::onLevelStart(int64_t localStartMonoMs) noexcept {
+    if (gIsSpectating) {
+        // Keep spectator's delayed replay clock untouched (exact PC MultiplayerSession.cs line 574).
+        return;
+    }
     gLocalStartMonoMs = localStartMonoMs;
     const int64_t remainingMs = localStartMonoMs - xc::multiplayer::MultiplayerSession::nowMonoMs();
     MLog.info("LevelStart scheduled in {} ms (songHeld={})", remainingMs, gSongHeld);
 
-    if (gInGameplay && !gSongStarted && !gCountdownTriggered) {
+    const float levelStartRoundSec = (gLevelTimeScale > 0.0f) ? (gLevelStartSongTime / gLevelTimeScale) : 0.0f;
+    if (gInGameplay && !gSongStarted && !gCountdownTriggered && levelStartRoundSec <= 0.0f) {
         gCountdownTriggered = true;
         startIntroCountdown(static_cast<float>(remainingMs) / 1000.0f);
     }
@@ -2585,12 +3465,21 @@ void MultiplayerBridge::cleanupGameplayObjects() noexcept {
             if (gNoteWasMissedDel.isHandleValid() && gNoteWasMissedDel.ptr()) {
                 gBeatmapObjectManager->remove_noteWasMissedEvent(gNoteWasMissedDel.ptr());
             }
+            if (gNoteWasSpawnedDel.isHandleValid() && gNoteWasSpawnedDel.ptr()) {
+                gBeatmapObjectManager->remove_noteWasSpawnedEvent(gNoteWasSpawnedDel.ptr());
+            }
+            if (gNoteWasDespawnedDel.isHandleValid() && gNoteWasDespawnedDel.ptr()) {
+                gBeatmapObjectManager->remove_noteWasDespawnedEvent(gNoteWasDespawnedDel.ptr());
+            }
         }
     } catch (...) {
     }
     gBeatmapObjectManager = nullptr;
     gNoteWasCutDel = nullptr;
     gNoteWasMissedDel = nullptr;
+    gNoteWasSpawnedDel = nullptr;
+    gNoteWasDespawnedDel = nullptr;
+    gActiveReplayNotes.clear();
     gPendingNoteEvents.clear();
     gIncomingNoteEvents.clear();
 
@@ -2598,19 +3487,10 @@ void MultiplayerBridge::cleanupGameplayObjects() noexcept {
     destroyCountdownAnim();
     destroyObjectSafe(gLiveHudRoot);
     gLiveHudText = nullptr;
+    destroyObjectSafe(gSpectateHudRoot);
+    gSpectateTargetText = nullptr;
 
-    for (auto& [_, av] : gRemoteAvatars) {
-        destroyObjectSafe(av.root);
-        av.head = nullptr;
-        av.leftHand = nullptr;
-        av.rightHand = nullptr;
-        av.nameTag = nullptr;
-        av.laneMat = nullptr;
-        av.hitFlashObj = nullptr;
-        av.hitFlashMat = nullptr;
-    }
-    gRemoteAvatars.clear();
-    gLatestPoses.clear();
+    destroyAvatarMap(gRemoteAvatars);
 
     gAudioSync = nullptr;
     gGameSongController = nullptr;
@@ -2686,10 +3566,21 @@ void MultiplayerBridge::updateLiveLeaderboardHud() noexcept {
     gLiveHudText->set_text(ss.str());
 }
 
-void MultiplayerBridge::updateRemoteAvatars() noexcept {
-    if (!gMpSession || !gMpSession->config().showAvatars) return;
+void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
+    auto& avatarMap = inLevel ? gRemoteAvatars : gLobbyAvatars;
+    if (!gMpSession || !gMpSession->config().showAvatars) {
+        if (!avatarMap.empty()) destroyAvatarMap(avatarMap);
+        return;
+    }
     auto snap = gMpSession->snapshot();
+    if (!snap.inRoom) {
+        if (!avatarMap.empty()) destroyAvatarMap(avatarMap);
+        return;
+    }
+
+    const auto cfg = gMpSession->config();
     const int64_t nowMs = xc::multiplayer::MultiplayerSession::nowMonoMs();
+    constexpr int64_t kStalePoseMs = 3000;
     const float dt = std::clamp(UnityEngine::Time::get_deltaTime(), 0.0f, 0.1f);
     const float lerpAlpha = 1.0f - std::exp(-28.0f * dt);
     auto mainCam = UnityEngine::Camera::get_main();
@@ -2699,53 +3590,87 @@ void MultiplayerBridge::updateRemoteAvatars() noexcept {
     static const UnityEngine::Color kRightHitColor(0.18f, 0.48f, 1.0f, 0.70f);
     static const UnityEngine::Color kMissColor(1.0f, 0.08f, 0.08f, 0.85f);
 
-    int slotIdx = 0;
+    // Build sorted player ID list for exact PC RingLayout parity!
+    std::vector<int32_t> sortedIds;
+    sortedIds.reserve(snap.players.size());
+    std::unordered_set<int32_t> activeRemoteIds;
     for (const auto& p : snap.players) {
-        if (p.info.playerId == snap.localPlayerId) continue;
+        sortedIds.push_back(p.info.playerId);
+        if (p.info.playerId != snap.localPlayerId) {
+            activeRemoteIds.insert(p.info.playerId);
+        }
+    }
+    std::sort(sortedIds.begin(), sortedIds.end());
 
-        auto& av = gRemoteAvatars[p.info.playerId];
+    // Prune players who left the room.
+    for (auto it = avatarMap.begin(); it != avatarMap.end();) {
+        if (activeRemoteIds.find(it->first) == activeRemoteIds.end()) {
+            destroyObjectSafe(it->second.root);
+            it = avatarMap.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    const int32_t spectateTarget = (inLevel && gIsSpectating) ? gSpectateTargetId : 0;
+
+    for (const auto& p : snap.players) {
+        const int32_t pid = p.info.playerId;
+        if (pid == snap.localPlayerId) continue;
+
+        auto poseIt = gLatestPoses.find(pid);
+        const bool fresh = (poseIt != gLatestPoses.end()) && ((nowMs - poseIt->second.monoMs) < kStalePoseMs);
+
+        auto& av = avatarMap[pid];
         if (!av.root.isAlive()) {
-            auto* root = UnityEngine::GameObject::New_ctor("XC_Avatar_" + std::to_string(p.info.playerId));
+            if (!fresh) continue;
+            auto* root = UnityEngine::GameObject::New_ctor(
+                (inLevel ? "XC_Avatar_" : "XC_LobbyAvatar_") + std::to_string(pid));
             if (!root) continue;
-
-            int side = (slotIdx % 2 == 0) ? -1 : 1;
-            int rank = (slotIdx / 2) + 1;
-            float laneX = static_cast<float>(side * rank) * 3.0f;
-            float laneZ = (snap.settings.layout == xc::protocol::PlayerLayout::Gallery) ? 6.0f : 0.0f;
-            root->get_transform()->set_position(UnityEngine::Vector3(laneX, 0.0f, laneZ));
 
             auto* head = createColoredPrimitive(UnityEngine::PrimitiveType::Cube, root->get_transform(),
                                                 UnityEngine::Vector3(0.22f, 0.22f, 0.22f),
                                                 UnityEngine::Color(0.15f, 0.85f, 0.98f, 0.75f));
 
-            // Proper hand pivots with saber handle + 1.0m blade extending forward along +Z!
             auto* leftPivot = UnityEngine::GameObject::New_ctor("LeftHand");
             if (leftPivot) {
                 leftPivot->get_transform()->SetParent(root->get_transform(), false);
-                createColoredPrimitive(UnityEngine::PrimitiveType::Cube, leftPivot->get_transform(),
-                                       UnityEngine::Vector3(0.042f, 0.042f, 0.16f),
-                                       UnityEngine::Color(0.18f, 0.18f, 0.22f, 1.0f),
-                                       UnityEngine::Vector3(0.0f, 0.0f, -0.02f));
-                createColoredPrimitive(UnityEngine::PrimitiveType::Cube, leftPivot->get_transform(),
-                                       UnityEngine::Vector3(0.032f, 0.032f, 1.00f),
-                                       UnityEngine::Color(0.95f, 0.16f, 0.20f, 0.95f),
-                                       UnityEngine::Vector3(0.0f, 0.0f, 0.50f));
+                if (inLevel) {
+                    createColoredPrimitive(UnityEngine::PrimitiveType::Cube, leftPivot->get_transform(),
+                                           UnityEngine::Vector3(0.042f, 0.042f, 0.16f),
+                                           UnityEngine::Color(0.18f, 0.18f, 0.22f, 1.0f),
+                                           UnityEngine::Vector3(0.0f, 0.0f, -0.02f));
+                    createColoredPrimitive(UnityEngine::PrimitiveType::Cube, leftPivot->get_transform(),
+                                           UnityEngine::Vector3(0.032f, 0.032f, 1.00f),
+                                           UnityEngine::Color(0.95f, 0.16f, 0.20f, 0.95f),
+                                           UnityEngine::Vector3(0.0f, 0.0f, 0.50f));
+                } else {
+                    createColoredPrimitive(UnityEngine::PrimitiveType::Cube, leftPivot->get_transform(),
+                                           UnityEngine::Vector3(0.10f, 0.10f, 0.14f),
+                                           UnityEngine::Color(0.95f, 0.20f, 0.25f, 0.85f));
+                }
             }
             auto* rightPivot = UnityEngine::GameObject::New_ctor("RightHand");
             if (rightPivot) {
                 rightPivot->get_transform()->SetParent(root->get_transform(), false);
-                createColoredPrimitive(UnityEngine::PrimitiveType::Cube, rightPivot->get_transform(),
-                                       UnityEngine::Vector3(0.042f, 0.042f, 0.16f),
-                                       UnityEngine::Color(0.18f, 0.18f, 0.22f, 1.0f),
-                                       UnityEngine::Vector3(0.0f, 0.0f, -0.02f));
-                createColoredPrimitive(UnityEngine::PrimitiveType::Cube, rightPivot->get_transform(),
-                                       UnityEngine::Vector3(0.032f, 0.032f, 1.00f),
-                                       UnityEngine::Color(0.16f, 0.45f, 1.00f, 0.95f),
-                                       UnityEngine::Vector3(0.0f, 0.0f, 0.50f));
+                if (inLevel) {
+                    createColoredPrimitive(UnityEngine::PrimitiveType::Cube, rightPivot->get_transform(),
+                                           UnityEngine::Vector3(0.042f, 0.042f, 0.16f),
+                                           UnityEngine::Color(0.18f, 0.18f, 0.22f, 1.0f),
+                                           UnityEngine::Vector3(0.0f, 0.0f, -0.02f));
+                    createColoredPrimitive(UnityEngine::PrimitiveType::Cube, rightPivot->get_transform(),
+                                           UnityEngine::Vector3(0.032f, 0.032f, 1.00f),
+                                           UnityEngine::Color(0.16f, 0.45f, 1.00f, 0.95f),
+                                           UnityEngine::Vector3(0.0f, 0.0f, 0.50f));
+                } else {
+                    createColoredPrimitive(UnityEngine::PrimitiveType::Cube, rightPivot->get_transform(),
+                                           UnityEngine::Vector3(0.10f, 0.10f, 0.14f),
+                                           UnityEngine::Color(0.16f, 0.45f, 1.00f, 0.85f));
+                }
             }
 
-            // Player lane rails + live block-cut flash cube (matches PC PlayerLane visually!)
-            if (snap.settings.layout == xc::protocol::PlayerLayout::Lanes) {
+            // Player lane rails + live block-cut flash cube (only in Lanes level layout & non-spectate target)
+            if (inLevel && snap.settings.layout == xc::protocol::PlayerLayout::Lanes && pid != spectateTarget) {
                 auto* laneMat = createAvatarMaterial(kLaneIdleColor);
                 if (laneMat) {
                     av.laneMat = laneMat;
@@ -2784,70 +3709,99 @@ void MultiplayerBridge::updateRemoteAvatars() noexcept {
             if (leftPivot) av.leftHand = leftPivot->get_transform();
             if (rightPivot) av.rightHand = rightPivot->get_transform();
         }
-        ++slotIdx;
 
-        // Smooth live pose update (0s artificial delay)
-        auto poseIt = gLatestPoses.find(p.info.playerId);
-        if (poseIt != gLatestPoses.end()) {
-            const auto& pose = poseIt->second;
-            auto applyTransform = [&av, lerpAlpha](SafePtrUnity<UnityEngine::Transform>& tr, const std::array<float, 7>& arr) {
-                if (!tr.isAlive()) return;
-                UnityEngine::Vector3 pos(arr[0], arr[1], arr[2]);
-                UnityEngine::Quaternion rot(arr[3], arr[4], arr[5], arr[6]);
-                if (!av.hasPose) {
-                    tr->set_localPosition(pos);
-                    tr->set_localRotation(rot);
-                } else {
-                    tr->set_localPosition(UnityEngine::Vector3::Lerp(tr->get_localPosition(), pos, lerpAlpha));
-                    tr->set_localRotation(UnityEngine::Quaternion::Slerp(tr->get_localRotation(), rot, lerpAlpha));
-                }
-            };
-            applyTransform(av.head, pose.head);
-            applyTransform(av.leftHand, pose.leftHand);
-            applyTransform(av.rightHand, pose.rightHand);
-            av.hasPose = true;
+        if (av.root.isAlive()) {
+            if (av.root->get_activeSelf() != fresh) {
+                av.root->SetActive(fresh);
+            }
+        }
+        if (!fresh || !av.root.isAlive()) continue;
 
-            if (av.nameTag.isAlive() && av.head.isAlive()) {
-                auto headWorld = av.head->get_position();
-                av.nameTag->get_transform()->set_position(
-                    UnityEngine::Vector3(headWorld.x, headWorld.y + 0.42f, headWorld.z));
-                if (mainCam) {
-                    auto camPos = mainCam->get_transform()->get_position();
-                    auto tagPos = av.nameTag->get_transform()->get_position();
-                    UnityEngine::Vector3 dir(tagPos.x - camPos.x, tagPos.y - camPos.y, tagPos.z - camPos.z);
-                    if (dir.x * dir.x + dir.y * dir.y + dir.z * dir.z > 0.0001f) {
-                        av.nameTag->get_transform()->set_rotation(UnityEngine::Quaternion::LookRotation(dir));
-                    }
+        // Place using exact PC RingLayout (or SpectateTargetAnchor front-left when spectating target!).
+        UnityEngine::Vector3 anchorPos(0.0f, 0.0f, 0.0f);
+        UnityEngine::Quaternion anchorRot = UnityEngine::Quaternion::get_identity();
+        if (inLevel && pid == spectateTarget) {
+            anchorPos = UnityEngine::Vector3(-0.6f, 0.0f, 1.1f);
+            anchorRot = UnityEngine::Quaternion::get_identity();
+        } else if (inLevel) {
+            auto [pos, rot] = computeLevelAnchor(snap.settings.layout, sortedIds, snap.localPlayerId, pid);
+            anchorPos = pos;
+            anchorRot = rot;
+        } else {
+            auto [pos, rot] = computeLobbyAnchor(sortedIds, snap.localPlayerId, pid);
+            anchorPos = pos;
+            anchorRot = rot;
+        }
+        av.root->get_transform()->set_position(anchorPos);
+        av.root->get_transform()->set_rotation(anchorRot);
+
+        // Live side-by-side play & lobby use real-time poses; spectating target uses ReplayDelaySec buffer!
+        xc::protocol::PlayerPose pose = poseIt->second.pose;
+        if (inLevel && pid == spectateTarget) {
+            tryGetDelayedPose(pid, cfg.replayDelaySec, nowMs, pose);
+        }
+
+        auto applyTransform = [&av, lerpAlpha](SafePtrUnity<UnityEngine::Transform>& tr, const std::array<float, 7>& arr) {
+            if (!tr.isAlive()) return;
+            UnityEngine::Vector3 pos(arr[0], arr[1], arr[2]);
+            UnityEngine::Quaternion rot(arr[3], arr[4], arr[5], arr[6]);
+            if (!av.hasPose) {
+                tr->set_localPosition(pos);
+                tr->set_localRotation(rot);
+            } else {
+                tr->set_localPosition(UnityEngine::Vector3::Lerp(tr->get_localPosition(), pos, lerpAlpha));
+                tr->set_localRotation(UnityEngine::Quaternion::Slerp(tr->get_localRotation(), rot, lerpAlpha));
+            }
+        };
+        applyTransform(av.head, pose.head);
+        applyTransform(av.leftHand, pose.leftHand);
+        applyTransform(av.rightHand, pose.rightHand);
+        av.hasPose = true;
+
+        if (av.nameTag.isAlive() && av.head.isAlive()) {
+            auto headWorld = av.head->get_position();
+            av.nameTag->get_transform()->set_position(
+                UnityEngine::Vector3(headWorld.x, headWorld.y + 0.42f, headWorld.z));
+            if (mainCam) {
+                auto camPos = mainCam->get_transform()->get_position();
+                auto tagPos = av.nameTag->get_transform()->get_position();
+                UnityEngine::Vector3 dir(tagPos.x - camPos.x, tagPos.y - camPos.y, tagPos.z - camPos.z);
+                if (dir.x * dir.x + dir.y * dir.y + dir.z * dir.z > 0.0001f) {
+                    av.nameTag->get_transform()->set_rotation(UnityEngine::Quaternion::LookRotation(dir));
                 }
             }
         }
 
-        // Apply remote player note cut / miss events to their lane & hit indicator!
-        if (auto evIt = gIncomingNoteEvents.find(p.info.playerId); evIt != gIncomingNoteEvents.end() && !evIt->second.empty()) {
-            const auto& lastEv = evIt->second.back();
-            UnityEngine::Color c = kMissColor;
-            if (lastEv.result == xc::protocol::NoteResult::GoodCut) {
-                c = (lastEv.color == 0) ? kLeftHitColor : kRightHitColor;
-            }
-            av.laneFlashColor = c;
-            av.laneFlashUntilMs = nowMs + 320;
-            if (av.hitFlashObj.isAlive() && av.hitFlashMat.isAlive()) {
-                float x = (static_cast<float>(std::clamp<int>(lastEv.lineIndex, 0, 3)) - 1.5f) * 0.6f;
-                float y = 0.55f + static_cast<float>(std::clamp<int>(lastEv.lineLayer, 0, 2)) * 0.55f;
-                av.hitFlashObj->get_transform()->set_localPosition(UnityEngine::Vector3(x, y, 0.9f));
-                av.hitFlashObj->get_transform()->set_localScale(
-                    lastEv.result == xc::protocol::NoteResult::GoodCut
-                        ? UnityEngine::Vector3(0.32f, 0.32f, 0.32f)
-                        : UnityEngine::Vector3(0.42f, 0.42f, 0.42f));
-                av.hitFlashMat->set_color(c);
-                av.hitFlashObj->SetActive(true);
-                av.hitFlashUntilMs = nowMs + 160;
+        if (!inLevel) continue;
+
+        // Apply remote player note cut / miss events to their lane & hit indicator (when Others' notes is on).
+        if (auto evIt = gIncomingNoteEvents.find(pid); evIt != gIncomingNoteEvents.end() && !evIt->second.empty()) {
+            if (cfg.showOtherPlayersNotes) {
+                const auto& lastEv = evIt->second.back();
+                UnityEngine::Color c = kMissColor;
+                if (lastEv.result == xc::protocol::NoteResult::GoodCut) {
+                    c = (lastEv.color == 0) ? kLeftHitColor : kRightHitColor;
+                }
+                av.laneFlashColor = c;
+                av.laneFlashUntilMs = nowMs + 320;
+                if (av.hitFlashObj.isAlive() && av.hitFlashMat.isAlive()) {
+                    float x = (static_cast<float>(std::clamp<int>(lastEv.lineIndex, 0, 3)) - 1.5f) * 0.6f;
+                    float y = 0.55f + static_cast<float>(std::clamp<int>(lastEv.lineLayer, 0, 2)) * 0.55f;
+                    av.hitFlashObj->get_transform()->set_localPosition(UnityEngine::Vector3(x, y, 0.9f));
+                    av.hitFlashObj->get_transform()->set_localScale(
+                        lastEv.result == xc::protocol::NoteResult::GoodCut
+                            ? UnityEngine::Vector3(0.32f, 0.32f, 0.32f)
+                            : UnityEngine::Vector3(0.42f, 0.42f, 0.42f));
+                    av.hitFlashMat->set_color(c);
+                    av.hitFlashObj->SetActive(true);
+                    av.hitFlashUntilMs = nowMs + 160;
+                }
             }
             evIt->second.clear();
         }
 
         if (av.laneMat.isAlive()) {
-            if (nowMs < av.laneFlashUntilMs) {
+            if (cfg.showOtherPlayersNotes && nowMs < av.laneFlashUntilMs) {
                 float t = static_cast<float>(av.laneFlashUntilMs - nowMs) / 320.0f;
                 av.laneMat->set_color(UnityEngine::Color::Lerp(kLaneIdleColor, av.laneFlashColor, std::clamp(t, 0.0f, 1.0f)));
             } else {
@@ -2863,6 +3817,30 @@ void MultiplayerBridge::updateRemoteAvatars() noexcept {
 void MultiplayerBridge::tickGameplay() noexcept {
     int64_t nowMs = xc::multiplayer::MultiplayerSession::nowMonoMs();
 
+    // Spectator mode: hide local player's own sabers (never remote avatars' sabers!) during startup window.
+    if (gIsSpectating && nowMs < gSpectateHideSabersUntilMs && nowMs >= gSpectateNextHideCheckMs) {
+        gSpectateNextHideCheckMs = nowMs + 400;
+        try {
+            int hiddenOwn = 0;
+            auto models = UnityEngine::Object::FindObjectsOfType<GlobalNamespace::SaberModelController*>();
+            if (models) {
+                for (int i = 0; i < static_cast<int>(models.size()); ++i) {
+                    auto* m = models[i];
+                    if (!m) continue;
+                    if (m->GetComponentInParent<GlobalNamespace::Saber*>() != nullptr) {
+                        m->get_gameObject()->SetActive(false);
+                        ++hiddenOwn;
+                    }
+                }
+            }
+            if (hiddenOwn >= 2) {
+                gSpectateHideSabersUntilMs = 0;
+                MLog.info("Spectator mode: hid {} local saber model(s)", hiddenOwn);
+            }
+        } catch (...) {
+        }
+    }
+
     // Re-enable sabers the exact frame Beat Saber finishes closing the multiplayer pause menu.
     if (gSabersDisabledByPause && gPauseController.isAlive() &&
         gPauseController->_paused == GlobalNamespace::PauseController_PauseState::Playing) {
@@ -2873,25 +3851,31 @@ void MultiplayerBridge::tickGameplay() noexcept {
         }
     }
 
-    // Trigger countdown if LevelStart arrived right before scene/hold finished.
-    if (gWaitingForStart && !gSongStarted && gLocalStartMonoMs > 0 && !gCountdownTriggered) {
+    const float levelStartRoundSec = (gLevelTimeScale > 0.0f) ? (gLevelStartSongTime / gLevelTimeScale) : 0.0f;
+
+    // Trigger countdown if LevelStart arrived right before scene/hold finished (not for Jump-In or Spectating).
+    if (gWaitingForStart && !gSongStarted && gLocalStartMonoMs > 0 && !gCountdownTriggered &&
+        !gIsSpectating && levelStartRoundSec <= 0.0f) {
         gCountdownTriggered = true;
         float remSec = static_cast<float>(gLocalStartMonoMs - nowMs) / 1000.0f;
         startIntroCountdown(remSec);
     }
 
-    // Release the held GameSongController at the exact synchronized server start instant!
+    // Release the held GameSongController at the exact synchronized round/jump-in/spectate instant!
     if (gWaitingForStart && !gSongStarted && gSongHeld && gLocalStartMonoMs > 0) {
-        int64_t remaining = gLocalStartMonoMs - nowMs;
-        if (remaining <= 0) {
+        const int64_t releaseMonoMs =
+            gLocalStartMonoMs + static_cast<int64_t>(levelStartRoundSec * 1000.0f);
+        if (nowMs >= releaseMonoMs) {
             hideWaitingBanner();
             gSongStarted = true;
             gWaitingForStart = false;
             gNextDriftCheckMonoMs = nowMs + 2500;
-            float lateBySec = std::max(0.0f, static_cast<float>(-remaining) / 1000.0f);
+            float roundSec = static_cast<float>(nowMs - gLocalStartMonoMs) / 1000.0f;
+            float lateBySec = std::max(0.0f, roundSec - levelStartRoundSec);
             if (gGameSongController.isAlive()) {
                 gGameSongController->StartSong(gHeldStartOffsetSec + lateBySec);
-                MLog.info("Synchronized song start released (lateBy={:.0f} ms)!", lateBySec * 1000.0f);
+                MLog.info("Synchronized song start released (spectating={}, levelStart={:.1f}s, lateBy={:.0f}ms)",
+                          gIsSpectating, levelStartRoundSec, lateBySec * 1000.0f);
             } else if (gAudioSync.isAlive()) {
                 gAudioSync->StartSong(gHeldStartOffsetSec + lateBySec);
                 MLog.info("Synchronized song start released via AudioSync fallback!");
@@ -2904,45 +3888,48 @@ void MultiplayerBridge::tickGameplay() noexcept {
         tickIntroCountdown(nowMs);
     }
 
-    // Drift resync check every 2.5s (keeps Quest locked with PC peers on shared round clock).
+    // Drift resync check every 2.5s using exact PC SongStartGate math (works for normal, Jump-In & Spectate!).
     if (gSongStarted && gLocalStartMonoMs > 0 && nowMs >= gNextDriftCheckMonoMs &&
         gAudioSync.isAlive() && gGameSongController.isAlive() &&
         gAudioSync->state == GlobalNamespace::AudioTimeSyncController_State::Playing) {
         gNextDriftCheckMonoMs = nowMs + 2500;
         float roundSec = static_cast<float>(nowMs - gLocalStartMonoMs) / 1000.0f;
-        float expectedSongTime = gLevelStartSongTime + (gHeldStartOffsetSec + roundSec) * gLevelTimeScale;
-        float driftSec = (gAudioSync->songTime - expectedSongTime) / gLevelTimeScale;
-        if (std::fabs(driftSec) > 0.08f && roundSec > 0.5f) {
-            gGameSongController->SeekTo(gHeldStartOffsetSec + std::max(0.0f, roundSec));
+        float expected = gLevelStartSongTime + (gHeldStartOffsetSec + roundSec - levelStartRoundSec) * gLevelTimeScale;
+        float audioTime = gAudioSync->songTime + gAudioSync->get_songTimeOffset() + gAudioSync->_audioLatency;
+        float driftSec = (audioTime - expected) / gLevelTimeScale;
+        if (std::fabs(driftSec) > 0.08f && (roundSec - levelStartRoundSec) > 0.5f) {
+            gGameSongController->SeekTo(gHeldStartOffsetSec + std::max(0.0f, roundSec - levelStartRoundSec));
             MLog.info("Resynced song clock (drift={:.0f} ms)", driftSec * 1000.0f);
         }
     }
 
-    int scoreIntervalMs = std::max(100, 1000 / std::max(1, gMpSession->config().scoreSendRateHz));
-    if (gSongStarted && gScoreController.isAlive() && (nowMs - gLastScoreSendMs) >= scoreIntervalMs) {
-        gLastScoreSendMs = nowMs;
-        xc::protocol::ScoreSnapshot s;
-        s.score = gScoreController->modifiedScore;
-        int maxPossible = gScoreController->immediateMaxPossibleModifiedScore;
-        s.accuracyBasisPoints = maxPossible > 0
-            ? static_cast<uint16_t>(std::clamp((s.score * 10000) / maxPossible, 0, 10000))
-            : 10000;
-        if (gComboController.isAlive()) {
-            s.combo = gComboController->_combo;
+    if (!gIsSpectating) {
+        int scoreIntervalMs = std::max(100, 1000 / std::max(1, gMpSession->config().scoreSendRateHz));
+        if (gSongStarted && gScoreController.isAlive() && (nowMs - gLastScoreSendMs) >= scoreIntervalMs) {
+            gLastScoreSendMs = nowMs;
+            xc::protocol::ScoreSnapshot s;
+            s.score = gScoreController->modifiedScore;
+            int maxPossible = gScoreController->immediateMaxPossibleModifiedScore;
+            s.accuracyBasisPoints = maxPossible > 0
+                ? static_cast<uint16_t>(std::clamp((s.score * 10000) / maxPossible, 0, 10000))
+                : 10000;
+            if (gComboController.isAlive()) {
+                s.combo = gComboController->_combo;
+            }
+            if (gEnergyCounter.isAlive()) {
+                s.energyPercent = static_cast<uint8_t>(std::clamp(static_cast<int>(gEnergyCounter->energy * 100.0f), 0, 100));
+            }
+            if (gAudioSync.isAlive()) {
+                s.songTimeMs = static_cast<int32_t>(std::max(0.0f, gAudioSync->songTime * 1000.0f));
+            }
+            gMpSession->sendScore(s);
         }
-        if (gEnergyCounter.isAlive()) {
-            s.energyPercent = static_cast<uint8_t>(std::clamp(static_cast<int>(gEnergyCounter->energy * 100.0f), 0, 100));
-        }
-        if (gAudioSync.isAlive()) {
-            s.songTimeMs = static_cast<int32_t>(std::max(0.0f, gAudioSync->songTime * 1000.0f));
-        }
-        gMpSession->sendScore(s);
-    }
 
-    if (!gPendingNoteEvents.empty() && (nowMs - gLastNoteEventsSendMs) >= 35) {
-        gLastNoteEventsSendMs = nowMs;
-        gMpSession->sendNoteEvents(gPendingNoteEvents);
-        gPendingNoteEvents.clear();
+        if (!gPendingNoteEvents.empty() && (nowMs - gLastNoteEventsSendMs) >= 35) {
+            gLastNoteEventsSendMs = nowMs;
+            gMpSession->sendNoteEvents(gPendingNoteEvents);
+            gPendingNoteEvents.clear();
+        }
     }
 
     int poseIntervalMs = std::max(25, 1000 / std::max(1, gMpSession->config().poseSendRateHz));
@@ -2964,7 +3951,7 @@ void MultiplayerBridge::tickGameplay() noexcept {
         gMpSession->sendPose(pose);
     }
 
-    updateRemoteAvatars();
+    updateRemoteAvatars(true);
 
     if (nowMs - gLastHudUpdateMs >= 250) {
         gLastHudUpdateMs = nowMs;

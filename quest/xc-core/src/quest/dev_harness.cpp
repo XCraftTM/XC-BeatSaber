@@ -245,6 +245,33 @@ std::string executeCommand(const std::string& line) noexcept {
     if (cmd == "quit_level") {
         return MultiplayerBridge::instance().harnessQuitLevel();
     }
+    if (cmd == "join_round") {
+        return MultiplayerBridge::instance().harnessJoinRound();
+    }
+    if (cmd == "spectate") {
+        return MultiplayerBridge::instance().harnessSpectate();
+    }
+    if (cmd == "spectate_next") {
+        return MultiplayerBridge::instance().harnessCycleSpectate(1);
+    }
+    if (cmd == "spectate_prev") {
+        return MultiplayerBridge::instance().harnessCycleSpectate(-1);
+    }
+    if (cmd == "set_rules") {
+        std::string csv;
+        std::getline(iss, csv);
+        while (!csv.empty() && csv.front() == ' ') csv.erase(csv.begin());
+        return MultiplayerBridge::instance().harnessSetRules(csv);
+    }
+    if (cmd == "mods") {
+        auto mods = MultiplayerBridge::instance().installedModIds();
+        std::ostringstream out;
+        out << "mods(" << mods.size() << "):";
+        for (std::size_t i = 0; i < mods.size(); ++i) {
+            out << (i == 0 ? " " : ", ") << mods[i];
+        }
+        return out.str();
+    }
     if (cmd == "tab_lobby") {
         if (ui::isShowingLobbyLeaderboard()) {
             ui::toggleLobbyRightLeaderboard();

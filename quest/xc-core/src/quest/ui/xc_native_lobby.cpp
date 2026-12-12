@@ -43,6 +43,8 @@
 #include "GlobalNamespace/SongPackMask.hpp"
 #include "HMUI/CurvedTextMeshPro.hpp"
 #include "HMUI/ImageView.hpp"
+#include "HMUI/InputFieldView.hpp"
+#include "HMUI/TextSegmentedControl.hpp"
 #include "System/Action_1.hpp"
 #include "System/Collections/Generic/Dictionary_2.hpp"
 #include "System/Collections/Generic/List_1.hpp"
@@ -51,12 +53,16 @@
 #include "TMPro/TMP_Text.hpp"
 #include "TMPro/TextMeshProUGUI.hpp"
 #include "UnityEngine/CanvasGroup.hpp"
+#include "UnityEngine/Color.hpp"
 #include "UnityEngine/GameObject.hpp"
+#include "UnityEngine/Material.hpp"
 #include "UnityEngine/Quaternion.hpp"
+#include "UnityEngine/Rect.hpp"
 #include "UnityEngine/RectOffset.hpp"
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/Sprite.hpp"
 #include "UnityEngine/UI/Button.hpp"
+#include "UnityEngine/UI/Image.hpp"
 #include "UnityEngine/UI/LayoutElement.hpp"
 #include "UnityEngine/UI/LayoutGroup.hpp"
 #include "UnityEngine/Vector2.hpp"
@@ -186,6 +192,7 @@ const char* pingColorHex(int rttMs) noexcept {
 
 // --- Left Multiplayer Tab overlays ---
 SafePtrUnity<UnityEngine::GameObject> gLeftTabRoot;
+SafePtrUnity<UnityEngine::Transform> gLtScrollContent;
 SafePtrUnity<BSML::ToggleSetting> gLtPublic;
 SafePtrUnity<BSML::DropdownListSetting> gLtLayout;
 SafePtrUnity<BSML::DropdownListSetting> gLtPickMode;
@@ -195,7 +202,19 @@ SafePtrUnity<BSML::IncrementSetting> gLtCountdown;
 SafePtrUnity<BSML::ToggleSetting> gLtSkipResults;
 SafePtrUnity<BSML::IncrementSetting> gLtResultsWait;
 SafePtrUnity<BSML::ToggleSetting> gLtSubmission;
+SafePtrUnity<HMUI::InputFieldView> gLtBlockedMods;
 bool gLtSyncing = false;
+
+// --- Center Difficulty Picker bar (exact 1:1 PC DifficultyPicker.cs) ---
+SafePtrUnity<UnityEngine::GameObject> gDiffPickerRoot;
+SafePtrUnity<UnityEngine::CanvasGroup> gDiffPickerGroup;
+SafePtrUnity<HMUI::TextSegmentedControl> gDiffPickerSegs;
+SafePtrUnity<HMUI::ImageView> gDiffPickerBg;
+std::vector<xc::protocol::Difficulty> gDiffPickerShown;
+std::string gDiffPickerShownKey;
+bool gDiffPickerSyncing = false;
+bool gDiffPickerHasLastY = false;
+float gDiffPickerLastY = 0.0f;
 
 // --- Center floating PC SongCard ---
 SafePtrUnity<UnityEngine::GameObject> gSongCardRoot;
@@ -206,9 +225,13 @@ SafePtrUnity<TMPro::TextMeshProUGUI> gScMeta;
 SafePtrUnity<TMPro::TextMeshProUGUI> gScDiff;
 std::string gScLoadedCoverId;
 
-// --- Center below-Start status / results bar ---
+// --- Center below-Start status / Join / Watch controls ---
 SafePtrUnity<UnityEngine::GameObject> gStatusBarRoot;
+SafePtrUnity<UnityEngine::GameObject> gStatusBarCard;
 SafePtrUnity<TMPro::TextMeshProUGUI> gStatusBarText;
+SafePtrUnity<UnityEngine::GameObject> gRunningBtnsRow;
+SafePtrUnity<UnityEngine::UI::Button> gBtnJoinRound;
+SafePtrUnity<UnityEngine::UI::Button> gBtnWatchRound;
 
 // --- Top TitleBar quick icon buttons (exact PC LobbyIconBarView.bsml!) ---
 SafePtrUnity<UnityEngine::GameObject> gTitleIconsRoot;
@@ -397,12 +420,50 @@ constexpr std::string_view kFloatingSongCardBsml = R"xml(
 )xml";
 
 constexpr std::string_view kLobbyStatusBarBsml = R"xml(
-<vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.56'
-          pad-left='3.5' pad-right='3.5' pad-top='1.2' pad-bottom='1.2'
-          pref-width='96' child-control-height='true' child-expand-height='false'>
-  <text tags='sb-text' text='' font-size='2.9' color='#EEEEEE' align='Center' pref-width='88' rich-text='true' word-wrapping='true' />
+<vertical pad='0' spacing='1.2' child-control-height='true' child-expand-height='false'
+          child-align='UpperCenter' pref-width='98'>
+  <horizontal tags='sb-card' bg='round-rect-panel' background-color='#000000' background-alpha='0.58'
+              pad-left='3.5' pad-right='3.5' pad-top='1.0' pad-bottom='1.0'
+              pref-width='96' child-align='MiddleCenter'>
+    <text tags='sb-text' text='' font-size='2.9' color='#EEEEEE' align='Center' pref-width='88' rich-text='true' word-wrapping='true' />
+  </horizontal>
+  <horizontal tags='sb-run-row' spacing='2.5' child-expand-width='false' child-align='MiddleCenter' pref-height='7'>
+    <button tags='sb-btn-join' text='Join' pref-width='24' pref-height='6.8' font-size='3.2'
+            hover-hint='Join the running song at the current position (no leaderboard upload)' />
+    <button tags='sb-btn-watch' text='Watch' pref-width='24' pref-height='6.8' font-size='3.2'
+            hover-hint='Watch a player of the running song (live replay)' />
+  </horizontal>
 </vertical>
 )xml";
+
+std::string joinCsv(const std::vector<std::string>& items) {
+    std::string out;
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        if (i > 0) out += ", ";
+        out += items[i];
+    }
+    return out;
+}
+
+std::vector<std::string> splitCsv(const std::string& raw) {
+    std::vector<std::string> ids;
+    std::stringstream ss(raw);
+    std::string item;
+    while (std::getline(ss, item, ',')) {
+        std::size_t a = item.find_first_not_of(" \t\r\n");
+        if (a == std::string::npos) continue;
+        std::size_t b = item.find_last_not_of(" \t\r\n");
+        ids.push_back(item.substr(a, b - a + 1));
+    }
+    return ids;
+}
+
+std::string nameOfPlayer(const xc::multiplayer::RoomSnapshot& snap, int32_t playerId) {
+    if (const auto* p = snap.findPlayer(playerId)) {
+        if (!p->info.name.empty()) return p->info.name;
+    }
+    return "Player " + std::to_string(playerId);
+}
 
 constexpr std::string_view kTitleQuickBarBsml = R"xml(
 <horizontal spacing='1.5' child-expand-width='false' child-align='MiddleLeft' pref-height='8'>
@@ -472,6 +533,7 @@ void NativeLobbyUi::attach(GlobalNamespace::LobbySetupViewController* lobbySetup
 
         attachLeftMultiplayerTab();
         attachSongCardAndControls();
+        attachDifficultyPicker();
         attachTitleQuickButtons();
         attachRightTabBar();
     } catch (const std::exception& e) {
@@ -508,7 +570,9 @@ void NativeLobbyUi::attachLeftMultiplayerTab() noexcept {
         if (auto* scrollBox = findTagged(parser, "lt-scroll-box")) {
             auto* content = createBoundedScrollContent(scrollBox->get_transform().ptr(), 84.0f, 1.2f);
             if (content) {
-                auto s = MultiplayerBridge::instance().roomSnapshot().settings;
+                gLtScrollContent = content;
+                auto initSnap = MultiplayerBridge::instance().roomSnapshot();
+                auto s = initSnap.settings;
                 constexpr float kRowH = 7.4f;
                 constexpr float kRowW = 82.0f;
 
@@ -578,6 +642,15 @@ void NativeLobbyUi::attachLeftMultiplayerTab() noexcept {
                     sendSettingChange([v](auto& st) { st.allowScoreSubmission = v; });
                 });
                 fixSettingRow(gLtSubmission.ptr(), content, kRowH, kRowW);
+
+                gLtBlockedMods = BSML::Lite::CreateStringSetting(
+                    content, "Blocked mods", joinCsv(initSnap.forbiddenModIds), [](StringW val) {
+                        if (gLtSyncing) return;
+                        auto cur = MultiplayerBridge::instance().roomSnapshot();
+                        if (!cur.inRoom || !cur.isHost()) return;
+                        MultiplayerBridge::instance().updateRules(splitCsv(static_cast<std::string>(val)));
+                    });
+                fixSettingRow(gLtBlockedMods.ptr(), content, kRowH, kRowW);
             }
         }
 
@@ -621,7 +694,7 @@ void NativeLobbyUi::attachSongCardAndControls() noexcept {
             gSongCardRoot = root;
         }
 
-        // 2. Compact XC status / results banner below Beat Saber's native Start button
+        // 2. Compact XC status / Join / Watch controls below Beat Saber's native Start button
         if (!gStatusBarRoot.isAlive()) {
             auto* root = UnityEngine::GameObject::New_ctor("XcLobbyStatusBar");
             auto* rt = root->AddComponent<UnityEngine::RectTransform*>();
@@ -629,20 +702,155 @@ void NativeLobbyUi::attachSongCardAndControls() noexcept {
             rt->set_anchorMin(UnityEngine::Vector2(0.5f, 0.0f));
             rt->set_anchorMax(UnityEngine::Vector2(0.5f, 0.0f));
             rt->set_pivot(UnityEngine::Vector2(0.5f, 0.0f));
-            rt->set_anchoredPosition(UnityEngine::Vector2(0.0f, 4.0f));
-            rt->set_sizeDelta(UnityEngine::Vector2(96.0f, 12.0f));
+            rt->set_anchoredPosition(UnityEngine::Vector2(0.0f, 1.5f));
+            rt->set_sizeDelta(UnityEngine::Vector2(98.0f, 18.0f));
             rt->set_localScale(UnityEngine::Vector3::get_one());
             rt->set_localRotation(UnityEngine::Quaternion::get_identity());
             auto* le = root->AddComponent<UnityEngine::UI::LayoutElement*>();
             if (le) le->set_ignoreLayout(true);
 
             auto parser = parseBsml(kLobbyStatusBarBsml, rt, nullptr, 0.56f);
+            gStatusBarCard = findTagged(parser, "sb-card");
             gStatusBarText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "sb-text");
+            gRunningBtnsRow = findTagged(parser, "sb-run-row");
+            gBtnJoinRound = bindButton(parser, "sb-btn-join", []() {
+                MultiplayerBridge::instance().joinRunningRound();
+            });
+            gBtnWatchRound = bindButton(parser, "sb-btn-watch", []() {
+                MultiplayerBridge::instance().startSpectating();
+            });
+            if (gStatusBarCard.isAlive()) gStatusBarCard->SetActive(false);
+            if (gRunningBtnsRow.isAlive()) gRunningBtnsRow->SetActive(false);
             root->SetActive(false);
             gStatusBarRoot = root;
         }
     } catch (const std::exception& e) {
         UiLog.error("attachSongCardAndControls exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void NativeLobbyUi::attachDifficultyPicker() noexcept {
+    try {
+        if (gDiffPickerRoot.isAlive() || !gLobbySetup.isAlive()) return;
+        auto lobbyRt = gLobbySetup->get_rectTransform();
+        if (!lobbyRt) return;
+
+        auto* root = UnityEngine::GameObject::New_ctor("XcDifficultyPicker");
+        if (!root) return;
+        auto* rt = root->AddComponent<UnityEngine::RectTransform*>();
+        rt->SetParent(lobbyRt, false);
+        rt->set_anchorMin(UnityEngine::Vector2(0.5f, 0.5f));
+        rt->set_anchorMax(UnityEngine::Vector2(0.5f, 0.5f));
+        rt->set_pivot(UnityEngine::Vector2(0.5f, 0.5f));
+        rt->set_sizeDelta(UnityEngine::Vector2(80.0f, 6.0f));
+        rt->set_localScale(UnityEngine::Vector3::get_one());
+        rt->set_localRotation(UnityEngine::Quaternion::get_identity());
+        auto* le = root->AddComponent<UnityEngine::UI::LayoutElement*>();
+        if (le) le->set_ignoreLayout(true);
+        auto* cg = root->AddComponent<UnityEngine::CanvasGroup*>();
+
+        // Translucent panel matching Beat Saber's modifier bar above (exact PC DifficultyPicker.cs).
+        auto* bgObj = UnityEngine::GameObject::New_ctor("BG");
+        if (bgObj) {
+            auto* bgRt = bgObj->AddComponent<UnityEngine::RectTransform*>();
+            bgRt->SetParent(rt, false);
+            bgRt->set_anchorMin(UnityEngine::Vector2(0.0f, 0.0f));
+            bgRt->set_anchorMax(UnityEngine::Vector2(1.0f, 1.0f));
+            bgRt->set_offsetMin(UnityEngine::Vector2(0.0f, 0.0f));
+            bgRt->set_offsetMax(UnityEngine::Vector2(0.0f, 0.0f));
+            auto* img = bgObj->AddComponent<HMUI::ImageView*>();
+            if (img) {
+                img->set_raycastTarget(false);
+                img->set_color(UnityEngine::Color(0.0f, 0.0f, 0.0f, 0.55f));
+                // Copy exact sprite/gradient/material from Beat Saber's modifier bar above!
+                if (auto* msv = safePtr(gLobbySetup->_modifiersSelectionView)) {
+                    auto imgs = msv->GetComponentsInChildren<HMUI::ImageView*>(true);
+                    HMUI::ImageView* best = nullptr;
+                    float bestArea = 0.0f;
+                    if (imgs) {
+                        for (int i = 0; i < static_cast<int>(imgs.size()); ++i) {
+                            auto* cand = imgs[i];
+                            if (!cand) continue;
+                            auto crt = cand->get_rectTransform();
+                            if (!crt) continue;
+                            auto r = crt->get_rect();
+                            float area = std::fabs(r.get_width() * r.get_height());
+                            bool nameMatch = cand->get_gameObject()->get_name() &&
+                                             static_cast<std::string>(cand->get_gameObject()->get_name()).find("BG") != std::string::npos;
+                            if ((r.get_width() >= 30.0f || nameMatch) && area >= bestArea) {
+                                bestArea = area;
+                                best = cand;
+                            }
+                        }
+                    }
+                    if (best) {
+                        img->set_sprite(best->get_sprite());
+                        img->set_material(best->get_material());
+                        img->set_color(best->get_color());
+                        img->set_type(best->get_type());
+                        img->set_pixelsPerUnitMultiplier(best->get_pixelsPerUnitMultiplier());
+                        img->set_gradient(best->get_gradient());
+                        img->set_color0(best->get_color0());
+                        img->set_color1(best->get_color1());
+                    }
+                }
+                gDiffPickerBg = img;
+            }
+        }
+
+        static std::array<std::string_view, 1> kInit{"-"};
+        auto* segs = BSML::Lite::CreateTextSegmentedControl(
+            rt, UnityEngine::Vector2(0.0f, 0.0f), UnityEngine::Vector2(80.0f, 6.0f),
+            std::span<std::string_view>(kInit),
+            [](int idx) {
+                try {
+                    if (gDiffPickerSyncing) return;
+                    if (idx < 0 || idx >= static_cast<int>(gDiffPickerShown.size())) return;
+                    auto snap = MultiplayerBridge::instance().roomSnapshot();
+                    if (!snap.inRoom || !snap.selection.has_value()) return;
+                    if (snap.phase != xc::protocol::RoomPhase::Lobby ||
+                        snap.startStage != xc::protocol::StartStage::None) {
+                        return;
+                    }
+                    xc::protocol::Difficulty picked = gDiffPickerShown[static_cast<std::size_t>(idx)];
+                    if (!snap.isHost()) {
+                        if (snap.settings.perPlayerDifficulty) {
+                            xc::protocol::PlayerOptions opts;
+                            if (auto it = snap.playerOptions.find(snap.localPlayerId);
+                                it != snap.playerOptions.end()) {
+                                opts = it->second;
+                            }
+                            if (!opts.hasDifficulty || opts.difficulty != picked) {
+                                opts.hasDifficulty = true;
+                                opts.difficulty = picked;
+                                MultiplayerBridge::instance().setPlayerOptions(opts);
+                            }
+                        }
+                        return;
+                    }
+                    if (picked == snap.selection->level.difficulty) return;
+                    auto nextSel = *snap.selection;
+                    nextSel.level.difficulty = picked;
+                    MultiplayerBridge::instance().selectLevel(nextSel);
+                } catch (...) {
+                }
+            });
+        if (segs) {
+            if (auto* srt = segs->GetComponent<UnityEngine::RectTransform*>()) {
+                srt->set_anchorMin(UnityEngine::Vector2(0.0f, 0.0f));
+                srt->set_anchorMax(UnityEngine::Vector2(1.0f, 1.0f));
+                srt->set_offsetMin(UnityEngine::Vector2(0.0f, 0.0f));
+                srt->set_offsetMax(UnityEngine::Vector2(0.0f, 0.0f));
+            }
+            gDiffPickerSegs = segs;
+        }
+
+        root->SetActive(false);
+        gDiffPickerRoot = root;
+        gDiffPickerGroup = cg;
+    } catch (const std::exception& e) {
+        UiLog.error("attachDifficultyPicker exception: {}", e.what());
     } catch (...) {
     }
 }
@@ -914,6 +1122,7 @@ void NativeLobbyUi::setActive(bool active, HMUI::ViewController* activeRightScre
         subscribePlayerTableEvents(active);
         if (!active) {
             if (gSongCardRoot.isAlive()) gSongCardRoot->SetActive(false);
+            if (gDiffPickerRoot.isAlive()) gDiffPickerRoot->SetActive(false);
             if (gStatusBarRoot.isAlive()) gStatusBarRoot->SetActive(false);
             if (gRightTabRoot.isAlive()) gRightTabRoot->SetActive(false);
         } else if (activeRightScreen) {
@@ -972,6 +1181,7 @@ void NativeLobbyUi::syncLeaderboardStatsFooter() noexcept {
 void NativeLobbyUi::invalidate() noexcept {
     gLastLobbySig.clear();
     gLastPlayerListSig.clear();
+    gDiffPickerShownKey.clear();
     gSetupAsHost = -1;
 }
 
@@ -985,6 +1195,7 @@ void NativeLobbyUi::refresh(const xc::multiplayer::RoomSnapshot& snap) noexcept 
     refreshPlayerList(snap);
     refreshLeftMultiplayerTab(snap);
     refreshSongCard(snap);
+    refreshDifficultyPicker(snap);
     refreshStatusAndTitleIcons(snap);
     refreshRightTabBar(snap);
 }
@@ -1604,9 +1815,133 @@ void NativeLobbyUi::refreshLeftMultiplayerTab(const xc::multiplayer::RoomSnapsho
         if (gLtSkipResults.isAlive()) { gLtSkipResults->set_Value(s.skipResults); gLtSkipResults->set_interactable(isHost); }
         if (gLtResultsWait.isAlive()) { gLtResultsWait->set_Value(static_cast<float>(s.resultsTimeoutSec)); }
         if (gLtSubmission.isAlive()) { gLtSubmission->set_Value(s.allowScoreSubmission); gLtSubmission->set_interactable(isHost); }
+        if (gLtBlockedMods.isAlive()) {
+            std::string csv = joinCsv(snap.forbiddenModIds);
+            auto curTxt = gLtBlockedMods->get_text();
+            if (!curTxt || static_cast<std::string>(curTxt) != csv) {
+                gLtBlockedMods->SetText(csv);
+            }
+            gLtBlockedMods->set_interactable(isHost);
+        }
+        // Apply per-row read-only CanvasGroup for guests (exact 1:1 PC LobbyMultiplayerTab.cs),
+        // keeping scroll drag & XC Settings button fully interactive!
+        if (gLtScrollContent.isAlive()) {
+            int count = gLtScrollContent->get_childCount();
+            for (int i = 0; i < count; ++i) {
+                auto* childTr = safePtr(gLtScrollContent->GetChild(i));
+                if (!childTr) continue;
+                auto* rowObj = safePtr(childTr->get_gameObject());
+                if (!rowObj) continue;
+                auto* cg = rowObj->GetComponent<UnityEngine::CanvasGroup*>();
+                if (!cg) cg = rowObj->AddComponent<UnityEngine::CanvasGroup*>();
+                if (cg) {
+                    cg->set_interactable(isHost);
+                    cg->set_alpha(isHost ? 1.0f : 0.6f);
+                }
+            }
+        }
         gLtSyncing = false;
     } catch (...) {
         gLtSyncing = false;
+    }
+}
+
+void NativeLobbyUi::placeDifficultyPicker() noexcept {
+    try {
+        if (!gDiffPickerRoot.isAlive() || !gLobbySetup.isAlive()) return;
+        auto* msv = safePtr(gLobbySetup->_modifiersSelectionView);
+        auto* startBtn = safePtr(gLobbySetup->_startGameReadyButton);
+        auto* cancelBtn = safePtr(gLobbySetup->_cancelGameUnreadyButton);
+        if (!msv || !startBtn) return;
+
+        auto* above = msv->GetComponent<UnityEngine::RectTransform*>();
+        auto* below = startBtn->GetComponent<UnityEngine::RectTransform*>();
+        auto* belowFallback = cancelBtn ? cancelBtn->GetComponent<UnityEngine::RectTransform*>() : nullptr;
+        auto* parent = safePtr(gDiffPickerRoot->get_transform()->get_parent());
+        if (!above || !below || !parent) return;
+        auto aboveRect = above->get_rect();
+        if (aboveRect.get_height() <= 0.0f) return;
+
+        float top = parent->InverseTransformPoint(
+            above->TransformPoint(UnityEngine::Vector3(0.0f, aboveRect.get_yMin(), 0.0f))).y;
+        UnityEngine::RectTransform* activeBelow = nullptr;
+        if (below->get_gameObject()->get_activeInHierarchy()) {
+            activeBelow = below;
+        } else if (belowFallback && belowFallback->get_gameObject()->get_activeInHierarchy()) {
+            activeBelow = belowFallback;
+        }
+
+        float y = top - 6.0f;
+        if (activeBelow) {
+            float bottom = parent->InverseTransformPoint(
+                activeBelow->TransformPoint(UnityEngine::Vector3(0.0f, activeBelow->get_rect().get_yMax(), 0.0f))).y;
+            y = (top + bottom) * 0.5f;
+            gDiffPickerLastY = y;
+            gDiffPickerHasLastY = true;
+        } else if (gDiffPickerHasLastY) {
+            y = gDiffPickerLastY;
+        }
+        gDiffPickerRoot->get_transform()->set_localPosition(UnityEngine::Vector3(0.0f, y, 0.0f));
+    } catch (...) {
+    }
+}
+
+void NativeLobbyUi::refreshDifficultyPicker(const xc::multiplayer::RoomSnapshot& snap) noexcept {
+    try {
+        if (!gDiffPickerRoot.isAlive() || !gDiffPickerSegs.isAlive()) return;
+        std::vector<xc::protocol::Difficulty> avail;
+        if (snap.inRoom && snap.selection.has_value()) {
+            avail = MultiplayerBridge::instance().availableDifficulties(
+                snap.selection->level.levelId, snap.selection->level.characteristic);
+        }
+        const bool show = gXcActive && snap.inRoom && snap.selection.has_value() &&
+                          !avail.empty() && snap.phase == xc::protocol::RoomPhase::Lobby;
+        gDiffPickerRoot->SetActive(show);
+        placeDifficultyPicker();
+        if (!show) {
+            gDiffPickerShownKey.clear();
+            return;
+        }
+
+        const auto& sel = *snap.selection;
+        const bool own = !snap.isHost() && snap.settings.perPlayerDifficulty;
+        xc::protocol::Difficulty shownDiff = sel.level.difficulty;
+        if (own) {
+            if (auto it = snap.playerOptions.find(snap.localPlayerId);
+                it != snap.playerOptions.end() && it->second.hasDifficulty) {
+                shownDiff = it->second.difficulty;
+            }
+        }
+
+        std::ostringstream key;
+        key << sel.level.levelId << "|" << sel.level.characteristic << "|"
+            << static_cast<int>(shownDiff) << "|" << own << "|";
+        for (auto d : avail) key << static_cast<int>(d) << ",";
+        std::string keyStr = key.str();
+        if (keyStr != gDiffPickerShownKey) {
+            gDiffPickerShownKey = keyStr;
+            gDiffPickerShown = avail;
+            auto* list = System::Collections::Generic::List_1<StringW>::New_ctor();
+            int selectedIdx = 0;
+            for (std::size_t i = 0; i < avail.size(); ++i) {
+                list->Add(StringW(diffLabel(avail[i])));
+                if (avail[i] == shownDiff) {
+                    selectedIdx = static_cast<int>(i);
+                }
+            }
+            gDiffPickerSyncing = true;
+            gDiffPickerSegs->SetTexts(list->i___System__Collections__Generic__IReadOnlyList_1_T_(), nullptr);
+            gDiffPickerSegs->SelectCellWithNumber(selectedIdx);
+            gDiffPickerSyncing = false;
+        }
+
+        const bool canChange = (snap.isHost() || own) && snap.startStage == xc::protocol::StartStage::None;
+        if (gDiffPickerGroup.isAlive()) {
+            gDiffPickerGroup->set_interactable(canChange);
+            gDiffPickerGroup->set_alpha(canChange ? 1.0f : 0.6f);
+        }
+    } catch (...) {
+        gDiffPickerSyncing = false;
     }
 }
 
@@ -1717,19 +2052,36 @@ void NativeLobbyUi::refreshStatusAndTitleIcons(const xc::multiplayer::RoomSnapsh
             gIconTogglePublic->SetIcon(snap.settings.isPublic ? "#GlobalIcon" : "#LockIcon");
         }
 
-        // Compact status / notice / last-results strip below native Start button
+        // Compact status + Join / Watch controls below native Start button (exact 1:1 PC LobbyControlsPanel.cs)
         if (!gStatusBarRoot.isAlive() || !gStatusBarText.isAlive()) return;
+        const bool inGameplay = MultiplayerBridge::instance().isInGameplay();
+        const bool canJoinRound = snap.inRoom && snap.phase == xc::protocol::RoomPhase::Playing && !inGameplay;
+
         std::string line;
-        if (snap.startStage == xc::protocol::StartStage::Countdown && snap.countdownEndServerMs > 0) {
-            int64_t estServerNow = xc::multiplayer::MultiplayerSession::nowMonoMs() + snap.clockOffsetMs;
-            int sec = static_cast<int>(std::max<int64_t>(0, (snap.countdownEndServerMs - estServerNow + 999) / 1000));
-            line = "<color=#FFD54F>Starting in " + std::to_string(sec) + " s...</color>";
-        } else if (snap.startStage == xc::protocol::StartStage::WaitingForMaps) {
-            line = "<color=#FFD54F>Waiting for players to download map...</color>";
-        } else if (snap.phase == xc::protocol::RoomPhase::Playing) {
+        int64_t estServerNow = xc::multiplayer::MultiplayerSession::nowMonoMs() + snap.clockOffsetMs;
+        int secLeft = (snap.countdownEndServerMs > 0)
+            ? static_cast<int>(std::max<int64_t>(0, (snap.countdownEndServerMs - estServerNow + 999) / 1000))
+            : 0;
+
+        if (snap.startStage == xc::protocol::StartStage::WaitingForMaps) {
+            line = "<color=#FFD54F>Waiting for downloads (" + std::to_string(secLeft) + " s)</color>";
+        } else if (snap.startStage == xc::protocol::StartStage::Countdown) {
+            line = "<color=#FFD54F>Starting in " + std::to_string(secLeft) + " s</color>";
+        } else if (snap.phase == xc::protocol::RoomPhase::Playing && !inGameplay) {
             line = "<color=#00E5FF>Round in progress</color>";
-        } else if (snap.phase == xc::protocol::RoomPhase::Loading) {
-            line = "<color=#FFD54F>Players loading level...</color>";
+        } else if (snap.phase == xc::protocol::RoomPhase::Loading && !inGameplay) {
+            line = "<color=#FFD54F>Players loading level…</color>";
+        } else if (snap.kind == xc::protocol::RoomKind::QuickPlay && snap.phase == xc::protocol::RoomPhase::Lobby) {
+            line = "Suggest a level and press Ready";
+        } else if (snap.phase == xc::protocol::RoomPhase::Lobby &&
+                   snap.pickerPlayerId == snap.localPlayerId && !snap.isHost()) {
+            line = "<color=#00E5FF>Your turn: pick the song</color>";
+        } else if (snap.phase == xc::protocol::RoomPhase::Lobby &&
+                   snap.pickerPlayerId != snap.hostPlayerId && snap.pickerPlayerId != 0) {
+            line = nameOfPlayer(snap, snap.pickerPlayerId) + " picks the song";
+        } else if (snap.phase == xc::protocol::RoomPhase::Lobby &&
+                   snap.settings.songSelection == xc::protocol::SongPickMode::Vote) {
+            line = "Vote: suggest a song, the most wanted one is played";
         } else {
             std::string notice = MultiplayerBridge::instance().lastNotice();
             if (!notice.empty()) {
@@ -1742,9 +2094,24 @@ void NativeLobbyUi::refreshStatusAndTitleIcons(const xc::multiplayer::RoomSnapsh
                 line = rs.str();
             }
         }
-        gStatusBarRoot->SetActive(!line.empty());
-        if (!line.empty()) {
+
+        const bool hasStatus = !line.empty();
+        gStatusBarRoot->SetActive(hasStatus || canJoinRound);
+        if (gStatusBarCard.isAlive()) {
+            gStatusBarCard->SetActive(hasStatus);
+        }
+        if (hasStatus) {
             gStatusBarText->set_text(line);
+        }
+        if (gRunningBtnsRow.isAlive()) {
+            gRunningBtnsRow->SetActive(canJoinRound);
+        }
+        if (canJoinRound && gBtnJoinRound.isAlive() && gBtnWatchRound.isAlive()) {
+            bool hasMap = snap.selection.has_value() &&
+                          MultiplayerBridge::instance().findLevel(snap.selection->level.levelId) != nullptr;
+            bool hasTargets = !snap.currentParticipants.empty() || snap.players.size() > 1;
+            gBtnJoinRound->set_interactable(hasMap);
+            gBtnWatchRound->set_interactable(hasMap && hasTargets);
         }
     } catch (...) {
     }
@@ -1784,6 +2151,7 @@ void NativeLobbyUi::resetHandles() noexcept {
     gOnCodeVisChanged = nullptr;
 
     gLeftTabRoot = nullptr;
+    gLtScrollContent = nullptr;
     gLtPublic = nullptr;
     gLtLayout = nullptr;
     gLtPickMode = nullptr;
@@ -1793,6 +2161,17 @@ void NativeLobbyUi::resetHandles() noexcept {
     gLtSkipResults = nullptr;
     gLtResultsWait = nullptr;
     gLtSubmission = nullptr;
+    gLtBlockedMods = nullptr;
+
+    gDiffPickerRoot = nullptr;
+    gDiffPickerGroup = nullptr;
+    gDiffPickerSegs = nullptr;
+    gDiffPickerBg = nullptr;
+    gDiffPickerShown.clear();
+    gDiffPickerShownKey.clear();
+    gDiffPickerSyncing = false;
+    gDiffPickerHasLastY = false;
+    gDiffPickerLastY = 0.0f;
 
     gSongCardRoot = nullptr;
     gScCover = nullptr;
@@ -1803,7 +2182,11 @@ void NativeLobbyUi::resetHandles() noexcept {
     gScLoadedCoverId.clear();
 
     gStatusBarRoot = nullptr;
+    gStatusBarCard = nullptr;
     gStatusBarText = nullptr;
+    gRunningBtnsRow = nullptr;
+    gBtnJoinRound = nullptr;
+    gBtnWatchRound = nullptr;
 
     gTitleIconsRoot = nullptr;
     gBtnToggleCode = nullptr;

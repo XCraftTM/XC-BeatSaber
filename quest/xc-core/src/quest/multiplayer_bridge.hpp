@@ -82,9 +82,21 @@ public:
     void kickPlayer(int32_t playerId) noexcept;
     void transferHost(int32_t playerId) noexcept;
     void updateRoomSettings(const xc::protocol::RoomSettings& s) noexcept;
+    void updateRules(const std::vector<std::string>& forbiddenMods) noexcept;
     void selectLevel(const xc::protocol::LevelSelection& sel) noexcept;
     void suggest(const xc::protocol::Suggestion& suggestion) noexcept;
     void setPlayerOptions(const xc::protocol::PlayerOptions& opts) noexcept;
+
+    void joinRunningRound() noexcept;
+    void startSpectating() noexcept;
+    void cycleSpectateTarget(int delta) noexcept;
+    bool isSpectating() const noexcept;
+    bool isInGameplay() const noexcept;
+    std::string spectateTargetName() const noexcept;
+
+    std::vector<xc::protocol::Difficulty> availableDifficulties(
+        const std::string& levelId, const std::string& characteristic) const noexcept;
+    std::vector<std::string> installedModIds() const noexcept;
 
     /// Persisted modifiers remembered across songs, rounds, and rooms (initialized from PlayerData).
     xc::protocol::ModifierFlags rememberedModifiers() const noexcept;
@@ -109,6 +121,10 @@ public:
     std::string harnessPause() noexcept;
     std::string harnessResume() noexcept;
     std::string harnessQuitLevel() noexcept;
+    std::string harnessJoinRound() noexcept;
+    std::string harnessSpectate() noexcept;
+    std::string harnessCycleSpectate(int delta) noexcept;
+    std::string harnessSetRules(const std::string& csv) noexcept;
     std::string harnessStateSummary() const noexcept;
 
     void setUiChangedCallback(std::function<void()> cb) noexcept;
@@ -127,17 +143,24 @@ private:
     void startDownloadForSelection(std::string selKey, std::string levelId, std::string hash) noexcept;
     void cancelActiveDownload() noexcept;
 
-    void launchSynchronizedLevel() noexcept;
+    void launchSynchronizedLevel(float joinOffsetSec = 0.0f, bool spectating = false, int32_t spectateTargetId = 0) noexcept;
     void preloadCountdownAssets() noexcept;
     void showWaitingBanner() noexcept;
     void hideWaitingBanner() noexcept;
     void startIntroCountdown(float remainingSec) noexcept;
     void tickIntroCountdown(int64_t nowMs) noexcept;
     void createLiveScoreboard() noexcept;
+    void createSpectatorControls() noexcept;
+    void refreshSpectatorControls() noexcept;
     void tickGameplay() noexcept;
+    void tickLobbyMusic() noexcept;
+    void stopLobbyMusic() noexcept;
+    void tickLobbyAvatarsAndPoses() noexcept;
+    void cleanupLobbyAvatars() noexcept;
+    void handleMapUploadRequest(std::string hash, std::string token) noexcept;
     void cleanupGameplayObjects() noexcept;
     void updateLiveLeaderboardHud() noexcept;
-    void updateRemoteAvatars() noexcept;
+    void updateRemoteAvatars(bool inLevel) noexcept;
 };
 
 }  // namespace xc::quest

@@ -63,6 +63,7 @@ private:
 
     void attachLeftMultiplayerTab() noexcept;
     void attachSongCardAndControls() noexcept;
+    void attachDifficultyPicker() noexcept;
     void attachTitleQuickButtons() noexcept;
     void attachRightTabBar() noexcept;
     void subscribePlayerTableEvents(bool on) noexcept;
@@ -72,6 +73,8 @@ private:
     void refreshPlayerList(const xc::multiplayer::RoomSnapshot& snap) noexcept;
     void refreshLeftMultiplayerTab(const xc::multiplayer::RoomSnapshot& snap) noexcept;
     void refreshSongCard(const xc::multiplayer::RoomSnapshot& snap) noexcept;
+    void refreshDifficultyPicker(const xc::multiplayer::RoomSnapshot& snap) noexcept;
+    void placeDifficultyPicker() noexcept;
     void refreshStatusAndTitleIcons(const xc::multiplayer::RoomSnapshot& snap) noexcept;
     void refreshRightTabBar(const xc::multiplayer::RoomSnapshot& snap) noexcept;
     void syncLeaderboardStatsFooter() noexcept;

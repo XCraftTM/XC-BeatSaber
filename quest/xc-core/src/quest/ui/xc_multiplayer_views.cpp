@@ -15,6 +15,7 @@
 #include "GlobalNamespace/IPreviewMediaData.hpp"
 #include "HMUI/CurvedTextMeshPro.hpp"
 #include "HMUI/ImageView.hpp"
+#include "HMUI/InputFieldView.hpp"
 #include "System/Threading/Tasks/Task_1.hpp"
 #include "TMPro/FontStyles.hpp"
 #include "TMPro/TextAlignmentOptions.hpp"
@@ -55,6 +56,7 @@ SafePtrUnity<BSML::IncrementSetting> gRsCountdown;
 SafePtrUnity<BSML::ToggleSetting> gRsSkipResults;
 SafePtrUnity<BSML::IncrementSetting> gRsResultsWait;
 SafePtrUnity<BSML::ToggleSetting> gRsSubmission;
+SafePtrUnity<HMUI::InputFieldView> gRsBlockedMods;
 SafePtrUnity<UnityEngine::GameObject> gRsHostActionsRow;
 SafePtrUnity<UnityEngine::GameObject> gRsCancelStartObj;
 bool gRoomSetSyncing = false;
@@ -472,6 +474,7 @@ void resetMultiplayerViewsHandles() noexcept {
     gRsSkipResults = nullptr;
     gRsResultsWait = nullptr;
     gRsSubmission = nullptr;
+    gRsBlockedMods = nullptr;
     gRsHostActionsRow = nullptr;
     gRsCancelStartObj = nullptr;
     gLobbyCodeText = nullptr;
@@ -728,6 +731,30 @@ void XCQuestUI::XcRoomSettingsViewController::DidActivate(bool firstActivation, 
                         sendUpdatedSettings([v](auto& st) { st.allowScoreSubmission = v; });
                     });
                     fixSettingRow(gRsSubmission.ptr(), content, kRowH, kRowW);
+
+                    std::string initialBlocked;
+                    auto initSnap = xc::quest::MultiplayerBridge::instance().roomSnapshot();
+                    for (std::size_t i = 0; i < initSnap.forbiddenModIds.size(); ++i) {
+                        if (i > 0) initialBlocked += ", ";
+                        initialBlocked += initSnap.forbiddenModIds[i];
+                    }
+                    gRsBlockedMods = BSML::Lite::CreateStringSetting(content, "Blocked mods", initialBlocked, [](StringW val) {
+                        if (gRoomSetSyncing) return;
+                        auto cur = xc::quest::MultiplayerBridge::instance().roomSnapshot();
+                        if (!cur.isHost()) return;
+                        std::string raw = static_cast<std::string>(val);
+                        std::vector<std::string> ids;
+                        std::stringstream ss(raw);
+                        std::string item;
+                        while (std::getline(ss, item, ',')) {
+                            std::size_t a = item.find_first_not_of(" \t\r\n");
+                            if (a == std::string::npos) continue;
+                            std::size_t b = item.find_last_not_of(" \t\r\n");
+                            ids.push_back(item.substr(a, b - a + 1));
+                        }
+                        xc::quest::MultiplayerBridge::instance().updateRules(ids);
+                    });
+                    fixSettingRow(gRsBlockedMods.ptr(), content, kRowH, kRowW);
                 }
             }
         }
@@ -765,6 +792,18 @@ void XCQuestUI::XcRoomSettingsViewController::RefreshContent() {
         if (gRsSkipResults.isAlive()) { gRsSkipResults->set_Value(s.skipResults); gRsSkipResults->set_interactable(isHost); }
         if (gRsResultsWait.isAlive()) { gRsResultsWait->set_Value(static_cast<float>(s.resultsTimeoutSec)); }
         if (gRsSubmission.isAlive()) { gRsSubmission->set_Value(s.allowScoreSubmission); gRsSubmission->set_interactable(isHost); }
+        if (gRsBlockedMods.isAlive()) {
+            std::string csv;
+            for (std::size_t i = 0; i < snap.forbiddenModIds.size(); ++i) {
+                if (i > 0) csv += ", ";
+                csv += snap.forbiddenModIds[i];
+            }
+            auto curTxt = gRsBlockedMods->get_text();
+            if (!curTxt || static_cast<std::string>(curTxt) != csv) {
+                gRsBlockedMods->SetText(csv);
+            }
+            gRsBlockedMods->set_interactable(isHost);
+        }
         gRoomSetSyncing = false;
     } catch (...) {
         xc::quest::ui::gRoomSetSyncing = false;
