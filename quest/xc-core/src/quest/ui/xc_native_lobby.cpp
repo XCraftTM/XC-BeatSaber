@@ -28,6 +28,9 @@
 #include "GlobalNamespace/GameServerPlayersTableView.hpp"
 #include "GlobalNamespace/GameplayModifierMask.hpp"
 #include "GlobalNamespace/GameplayModifiers.hpp"
+#ifdef XC_BS_1_45_3
+#include "GlobalNamespace/IBeatSaberConnectedPlayer.hpp"
+#endif
 #include "GlobalNamespace/IConnectedPlayer.hpp"
 #include "GlobalNamespace/ILobbyPlayerData.hpp"
 #include "GlobalNamespace/ILobbyPlayersDataModel.hpp"
@@ -81,8 +84,7 @@
 #include "UnityEngine/UI/RectMask2D.hpp"
 #include "UnityEngine/Vector2.hpp"
 #include "UnityEngine/Vector3.hpp"
-#include "beatsaber-hook/shared/utils/hooking.hpp"
-#include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
+#include "quest/bs_compat.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
 #include "bsml/shared/BSML/Components/ButtonIconImage.hpp"
 #include "bsml/shared/BSML/Components/ModalView.hpp"
@@ -1522,9 +1524,7 @@ void NativeLobbyUi::subscribePlayerTableEvents(bool on) noexcept {
                         if (!snap.inRoom || snap.phase != xc::protocol::RoomPhase::Lobby ||
                             snap.startStage != xc::protocol::StartStage::None || !key.IsValid()) return;
                         std::string lid = key.levelId ? static_cast<std::string>(key.levelId) : "";
-                        std::string ch = (key.beatmapCharacteristic && key.beatmapCharacteristic->serializedName)
-                                             ? static_cast<std::string>(key.beatmapCharacteristic->serializedName)
-                                             : "Standard";
+                        std::string ch = beatmapKeyCharacteristicName(key);
                         auto diff = static_cast<xc::protocol::Difficulty>(static_cast<int>(key.difficulty));
 
                         // Prefer network suggestion/selection metadata (works even if map is not installed locally yet!)
@@ -1888,16 +1888,15 @@ void NativeLobbyUi::refreshLobbySetup(const xc::multiplayer::RoomSnapshot& snap)
 
             if (barSelection.has_value()) {
                 const auto& sel = *barSelection;
-                auto* charSO = findBeatmapCharacteristic(sel.level.characteristic);
-                if (charSO) {
-                    StringW resolvedId =
-                        (barLocalLvl && barLocalLvl->levelID)
-                            ? barLocalLvl->levelID
-                            : StringW(sel.level.levelId);
-                    GlobalNamespace::BeatmapKey key(
-                        charSO,
-                        static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(sel.level.difficulty)),
-                        resolvedId);
+                StringW resolvedId =
+                    (barLocalLvl && barLocalLvl->levelID)
+                        ? barLocalLvl->levelID
+                        : StringW(sel.level.levelId);
+                GlobalNamespace::BeatmapKey key = makeBeatmapKey(
+                    resolvedId,
+                    sel.level.characteristic,
+                    static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(sel.level.difficulty)));
+                if (key.IsValid()) {
                     lpd->SetBeatmapKey(byref(key));
                 }
             }
@@ -2023,10 +2022,17 @@ void NativeLobbyUi::applyFallbackLevelBarIfMissing(const xc::multiplayer::RoomSn
             (localLvl && localLvl->levelID) ? localLvl->levelID : StringW(sel.level.levelId);
 
         // Check the EXACT same BeatmapLevelsModel that LevelBar.Setup(BeatmapKey) queries.
+#ifdef XC_BS_1_45_3
+        if (levelBar->_beatmapLevelsModel &&
+            levelBar->_beatmapLevelsModel->GetBeatmapLevel(resolvedId, false) != nullptr) {
+            return;
+        }
+#else
         if (levelBar->_beatmapLevelsModel &&
             levelBar->_beatmapLevelsModel->GetBeatmapLevel(resolvedId) != nullptr) {
             return;
         }
+#endif
 
         // If SongCore already loaded the BeatmapLevel locally even though _beatmapLevelsModel
         // did not resolve it by key, bind it directly via LevelBar::Setup(BeatmapLevel*, ...)
@@ -2036,6 +2042,13 @@ void NativeLobbyUi::applyFallbackLevelBarIfMissing(const xc::multiplayer::RoomSn
                 noLvl->set_enabled(false);
             }
             levelBar->set_hide(false);
+#ifdef XC_BS_1_45_3
+            levelBar->Setup(
+                localLvl,
+                static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(sel.level.difficulty)),
+                findBeatmapCharacteristicEnum(sel.level.characteristic));
+            return;
+#else
             if (auto* charSO = findBeatmapCharacteristic(sel.level.characteristic)) {
                 levelBar->Setup(
                     localLvl,
@@ -2043,6 +2056,7 @@ void NativeLobbyUi::applyFallbackLevelBarIfMissing(const xc::multiplayer::RoomSn
                     charSO);
                 return;
             }
+#endif
         }
 
         if (levelBar->_cancellationTokenSource) {
@@ -2188,7 +2202,11 @@ void NativeLobbyUi::refreshPlayerList(const xc::multiplayer::RoomSnapshot& snap)
         model->_playersData->Clear();
         model->set_partyOwnerId(std::to_string(snap.hostPlayerId));
 
+#ifdef XC_BS_1_45_3
+        auto* players = System::Collections::Generic::List_1<GlobalNamespace::IBeatSaberConnectedPlayer*>::New_ctor();
+#else
         auto* players = System::Collections::Generic::List_1<GlobalNamespace::IConnectedPlayer*>::New_ctor();
+#endif
         std::vector<std::string> fallbackSongNames;
         fallbackSongNames.reserve(snap.players.size());
         gPlayerRowIds.clear();
@@ -2252,7 +2270,11 @@ void NativeLobbyUi::refreshPlayerList(const xc::multiplayer::RoomSnapshot& snap)
             mp->set_isConnected(true);
             mp->set_isConnectionOwner(id == snap.hostPlayerId);
             mp->set_isKicked(false);
+#ifdef XC_BS_1_45_3
+            players->Add(mp->i___GlobalNamespace__IBeatSaberConnectedPlayer());
+#else
             players->Add(mp->i___GlobalNamespace__IConnectedPlayer());
+#endif
 
             auto* pd = GlobalNamespace::LobbyPlayerData::New_ctor();
             pd->set_isPartyOwner(id == snap.hostPlayerId);
@@ -2283,22 +2305,22 @@ void NativeLobbyUi::refreshPlayerList(const xc::multiplayer::RoomSnapshot& snap)
                 if (snap.settings.perPlayerModifiers && optIt->second.hasModifiers) {
                     played.modifiers = optIt->second.modifiers;
                 }
-                if (auto* charSO = findBeatmapCharacteristic(played.level.characteristic)) {
-                    GlobalNamespace::BeatmapKey key(
-                        charSO,
-                        static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(played.level.difficulty)),
-                        resolveLocalLevelId(played.level.levelId));
+                GlobalNamespace::BeatmapKey key = makeBeatmapKey(
+                    resolveLocalLevelId(played.level.levelId),
+                    played.level.characteristic,
+                    static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(played.level.difficulty)));
+                if (key.IsValid()) {
                     pd->SetBeatmapKey(byref(key));
                 }
                 pd->SetGameplayModifiers(toGameModifiers(played.modifiers, played.songSpeed));
                 fallbackName = played.songName.empty() ? played.level.levelId : played.songName;
             } else if (id == snap.hostPlayerId && snap.selection.has_value()) {
                 const auto& sel = *snap.selection;
-                if (auto* charSO = findBeatmapCharacteristic(sel.level.characteristic)) {
-                    GlobalNamespace::BeatmapKey key(
-                        charSO,
-                        static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(sel.level.difficulty)),
-                        resolveLocalLevelId(sel.level.levelId));
+                GlobalNamespace::BeatmapKey key = makeBeatmapKey(
+                    resolveLocalLevelId(sel.level.levelId),
+                    sel.level.characteristic,
+                    static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(sel.level.difficulty)));
+                if (key.IsValid()) {
                     pd->SetBeatmapKey(byref(key));
                 }
                 pd->SetGameplayModifiers(toGameModifiers(sel.modifiers, sel.songSpeed));
@@ -2306,11 +2328,11 @@ void NativeLobbyUi::refreshPlayerList(const xc::multiplayer::RoomSnapshot& snap)
             } else if (auto sugIt = snap.suggestions.find(id); sugIt != snap.suggestions.end()) {
                 const auto& sug = sugIt->second;
                 if (sug.level.has_value()) {
-                    if (auto* charSO = findBeatmapCharacteristic(sug.level->level.characteristic)) {
-                        GlobalNamespace::BeatmapKey key(
-                            charSO,
-                            static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(sug.level->level.difficulty)),
-                            resolveLocalLevelId(sug.level->level.levelId));
+                    GlobalNamespace::BeatmapKey key = makeBeatmapKey(
+                        resolveLocalLevelId(sug.level->level.levelId),
+                        sug.level->level.characteristic,
+                        static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(sug.level->level.difficulty)));
+                    if (key.IsValid()) {
                         pd->SetBeatmapKey(byref(key));
                         fallbackName = sug.level->songName.empty() ? sug.level->level.levelId : sug.level->songName;
                     }
@@ -2634,10 +2656,19 @@ void NativeLobbyUi::refreshSongCard(const xc::multiplayer::RoomSnapshot& snap) n
 
         const auto& sel = *snap.selection;
         auto* lvl = MultiplayerBridge::instance().findLevel(sel.level.levelId);
-        auto* charSO = lvl ? findBeatmapCharacteristic(sel.level.characteristic) : nullptr;
         auto bd = static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(sel.level.difficulty));
+#ifdef XC_BS_1_45_3
+        GlobalNamespace::BeatmapBasicData* basic =
+            lvl ? lvl->GetDifficultyBeatmapData(
+                      GlobalNamespace::GameplayType::BeatSaber,
+                      findBeatmapCharacteristicEnum(sel.level.characteristic),
+                      bd)
+                : nullptr;
+#else
+        auto* charSO = lvl ? findBeatmapCharacteristic(sel.level.characteristic) : nullptr;
         GlobalNamespace::BeatmapBasicData* basic =
             (lvl && charSO) ? lvl->GetDifficultyBeatmapData(charSO, bd) : nullptr;
+#endif
 
         const bool missingLocalCounts =
             (lvl == nullptr) ||

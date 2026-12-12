@@ -3,12 +3,13 @@
 #include "GlobalNamespace/ColorManager.hpp"
 #include "GlobalNamespace/SaberModelController.hpp"
 #include "GlobalNamespace/SaberMovementData.hpp"
+#include "GlobalNamespace/TimeHelper.hpp"
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/Quaternion.hpp"
 #include "UnityEngine/Transform.hpp"
 #include "UnityEngine/Vector3.hpp"
 #include "Zenject/DiContainer.hpp"
-#include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
+#include "quest/bs_compat.hpp"
 
 namespace xc::quest {
 
@@ -16,6 +17,9 @@ namespace xc::quest {
 struct RemoteSaberHandle {
     SafePtrUnity<UnityEngine::GameObject> holder;
     SafePtr<GlobalNamespace::SaberMovementData> movement;
+#ifdef XC_BS_1_45_3
+    SafePtrUnity<GlobalNamespace::TimeHelper> timeHelper;
+#endif
     UnityEngine::Vector3 bottomLocal{0.0f, 0.0f, 0.0f};
     UnityEngine::Vector3 topLocal{0.0f, 0.0f, 1.0f};
 

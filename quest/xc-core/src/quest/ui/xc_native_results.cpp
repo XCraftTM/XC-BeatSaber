@@ -9,6 +9,11 @@
 #include "GlobalNamespace/BeatmapKey.hpp"
 #include "GlobalNamespace/BeatmapLevel.hpp"
 #include "GlobalNamespace/GameplayModifiers.hpp"
+#ifdef XC_BS_1_45_3
+#include "GlobalNamespace/IBeatSaberConnectedPlayer.hpp"
+#include "GlobalNamespace/LevelCompletionResultsBase.hpp"
+#include "GlobalNamespace/LevelScore.hpp"
+#endif
 #include "GlobalNamespace/IConnectedPlayer.hpp"
 #include "GlobalNamespace/LevelCompletionResults.hpp"
 #include "GlobalNamespace/MockPlayer.hpp"
@@ -20,9 +25,7 @@
 #include "System/Action_1.hpp"
 #include "System/Collections/Generic/IReadOnlyList_1.hpp"
 #include "System/Collections/Generic/List_1.hpp"
-#include "beatsaber-hook/shared/utils/il2cpp-functions.hpp"
-#include "beatsaber-hook/shared/utils/il2cpp-utils.hpp"
-#include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
+#include "quest/bs_compat.hpp"
 #include "custom-types/shared/delegate.hpp"
 
 #include "quest/multiplayer_bridge.hpp"
@@ -53,8 +56,13 @@ GlobalNamespace::RankModel_Rank rankForAccuracy(float accuracyPercent) noexcept 
 
 GlobalNamespace::MultiplayerLevelCompletionResults* toMultiplayerCompletion(const xc::protocol::PlayerResult& r) {
     using EndReason = xc::protocol::LevelEndReason;
+#ifdef XC_BS_1_45_3
+    using LcrEndState = GlobalNamespace::LevelCompletionResultsBase_LevelEndStateType;
+    using LcrEndAction = GlobalNamespace::LevelCompletionResultsBase_LevelEndAction;
+#else
     using LcrEndState = GlobalNamespace::LevelCompletionResults_LevelEndStateType;
     using LcrEndAction = GlobalNamespace::LevelCompletionResults_LevelEndAction;
+#endif
     using MpEndState = GlobalNamespace::MultiplayerLevelCompletionResults_MultiplayerPlayerLevelEndState;
     using MpEndReason = GlobalNamespace::MultiplayerLevelCompletionResults_MultiplayerPlayerLevelEndReason;
 
@@ -69,6 +77,35 @@ GlobalNamespace::MultiplayerLevelCompletionResults* toMultiplayerCompletion(cons
     const LcrEndAction endAction = (r.endReason == EndReason::Quit) ? LcrEndAction::Quit : LcrEndAction::None;
     const float accPercent = static_cast<float>(r.accuracyBasisPoints) / 100.0f;
     auto* modifiers = GlobalNamespace::GameplayModifiers::New_ctor();
+#ifdef XC_BS_1_45_3
+    GlobalNamespace::LevelScore levelScore(r.score, r.score, r.score, r.score);
+    auto* completion = GlobalNamespace::LevelCompletionResults::New_ctor(
+        modifiers,
+        levelScore,
+        rankForAccuracy(accPercent),
+        (r.misses == 0 && finished),
+        0.0f,
+        0.0f,
+        0.0f,
+        0.0f,
+        endState,
+        endAction,
+        finished ? 1.0f : 0.0f,
+        0,
+        0,
+        r.misses,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0.0f,
+        0.0f,
+        r.maxCombo,
+        0.0f,
+        false,
+        0.0f);
+#else
     auto* completion = GlobalNamespace::LevelCompletionResults::New_ctor(
         modifiers,
         r.score,
@@ -95,6 +132,7 @@ GlobalNamespace::MultiplayerLevelCompletionResults* toMultiplayerCompletion(cons
         r.maxCombo,
         0.0f,
         false);
+#endif
 
     MpEndReason mpReason = MpEndReason::WasInactive;
     if (r.endReason == EndReason::Cleared) {
@@ -132,8 +170,13 @@ GlobalNamespace::MultiplayerResultsData* buildResultsData(const xc::protocol::Re
         mp->set_isKicked(false);
 
         auto* mpCompletion = toMultiplayerCompletion(r);
+#ifdef XC_BS_1_45_3
+        auto* row = GlobalNamespace::MultiplayerPlayerResultsData::New_ctor(
+            mp->i___GlobalNamespace__IBeatSaberConnectedPlayer(), mpCompletion);
+#else
         auto* row = GlobalNamespace::MultiplayerPlayerResultsData::New_ctor(
             mp->i___GlobalNamespace__IConnectedPlayer(), mpCompletion);
+#endif
 
         all->Add(row);
         if (isMe && !localData) {
@@ -172,15 +215,10 @@ GlobalNamespace::BeatmapKey resolvePlayedBeatmapKey(const xc::multiplayer::RoomS
             return GlobalNamespace::BeatmapKey{};
         }
 
-        auto* charSO = findBeatmapCharacteristic(ref->characteristic);
-        if (!charSO) {
-            return GlobalNamespace::BeatmapKey{};
-        }
-
         auto* localLvl = MultiplayerBridge::instance().findLevel(ref->levelId);
         StringW resolvedId = (localLvl && localLvl->levelID) ? localLvl->levelID : StringW(ref->levelId);
         auto diff = static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(ref->difficulty));
-        return GlobalNamespace::BeatmapKey(charSO, diff, resolvedId);
+        return makeBeatmapKey(resolvedId, ref->characteristic, diff);
     } catch (...) {
         return GlobalNamespace::BeatmapKey{};
     }

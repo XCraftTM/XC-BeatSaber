@@ -5,10 +5,14 @@
 #include "GlobalNamespace/BeatmapLevelSelectionMask.hpp"
 #include "GlobalNamespace/GameServerBrowserViewController.hpp"
 #include "GlobalNamespace/GameplayServerConfiguration.hpp"
+#ifdef XC_BS_1_45_3
+#include "GlobalNamespace/IBeatSaberConnectedPlayer.hpp"
+#endif
 #include "GlobalNamespace/IConnectedPlayer.hpp"
 #include "GlobalNamespace/INetworkPlayer.hpp"
 #include "System/Object.hpp"
 #include "custom-types/shared/macros.hpp"
+#include "quest/bs_compat.hpp"
 
 #include "xc/multiplayer/rest_client.hpp"
 
@@ -31,8 +35,13 @@ DECLARE_CLASS_CODEGEN_INTERFACES(XCQuestUI, XcBrowserEntry, System::Object, Glob
     DECLARE_OVERRIDE_METHOD_MATCH(bool, get_isMe, &GlobalNamespace::INetworkPlayer::get_isMe);
     DECLARE_OVERRIDE_METHOD_MATCH(int32_t, get_currentPartySize, &GlobalNamespace::INetworkPlayer::get_currentPartySize);
     DECLARE_OVERRIDE_METHOD_MATCH(bool, get_isMyPartyOwner, &GlobalNamespace::INetworkPlayer::get_isMyPartyOwner);
+#ifdef XC_BS_1_45_3
+    DECLARE_OVERRIDE_METHOD_MATCH(GlobalNamespace::IBeatSaberConnectedPlayer*, get_connectedPlayer,
+                                  &GlobalNamespace::INetworkPlayer::get_connectedPlayer);
+#else
     DECLARE_OVERRIDE_METHOD_MATCH(GlobalNamespace::IConnectedPlayer*, get_connectedPlayer,
                                   &GlobalNamespace::INetworkPlayer::get_connectedPlayer);
+#endif
     DECLARE_OVERRIDE_METHOD_MATCH(GlobalNamespace::GameplayServerConfiguration, get_configuration,
                                   &GlobalNamespace::INetworkPlayer::get_configuration);
     DECLARE_OVERRIDE_METHOD_MATCH(GlobalNamespace::BeatmapLevelSelectionMask, get_selectionMask,

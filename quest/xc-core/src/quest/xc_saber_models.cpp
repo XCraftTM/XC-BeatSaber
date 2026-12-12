@@ -25,10 +25,11 @@
 #include "UnityEngine/Renderer.hpp"
 #include "UnityEngine/Resources.hpp"
 #include "UnityEngine/SceneManagement/Scene.hpp"
+#include "UnityEngine/Time.hpp"
 #include "UnityEngine/Transform.hpp"
 #include "UnityEngine/Vector3.hpp"
 #include "Zenject/DiContainer.hpp"
-#include "beatsaber-hook/shared/utils/il2cpp-utils-classes.hpp"
+#include "quest/bs_compat.hpp"
 #include "paper2_scotland2/shared/logger.hpp"
 
 namespace xc::quest {
@@ -124,10 +125,16 @@ void RemoteSaberHandle::update() noexcept {
         if (!holder.isAlive() || !movement) return;
         auto* t = safeUnityPtr(holder->get_transform());
         if (!t) return;
+        float nowTime = 0.0f;
+#ifdef XC_BS_1_45_3
+        nowTime = timeHelper.isAlive() ? timeHelper->get_Time() : UnityEngine::Time::get_time();
+#else
+        nowTime = GlobalNamespace::TimeHelper::get_time();
+#endif
         movement->AddNewData(
             t->TransformPoint(topLocal),
             t->TransformPoint(bottomLocal),
-            GlobalNamespace::TimeHelper::get_time());
+            nowTime);
     } catch (...) {
     }
 }
@@ -169,6 +176,9 @@ void RemoteSaberHandle::destroy() noexcept {
     }
     holder.clear();
     movement.clear();
+#ifdef XC_BS_1_45_3
+    timeHelper.clear();
+#endif
 }
 
 void QuestSaberModels::beginGameplay(Zenject::DiContainer* container,
@@ -438,6 +448,17 @@ bool QuestSaberModels::createSaber(bool left, UnityEngine::Transform* hand, Remo
         auto* movement = GlobalNamespace::SaberMovementData::New_ctor();
         out.holder = holderGo;
         out.movement = movement;
+#ifdef XC_BS_1_45_3
+        GlobalNamespace::TimeHelper* th = nullptr;
+        if (auto* cont = container_.ptr()) {
+            th = cont->TryResolve<GlobalNamespace::TimeHelper*>();
+        }
+        if (!th) {
+            auto allTh = UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::TimeHelper*>();
+            if (allTh && allTh.size() > 0) th = allTh[0];
+        }
+        out.timeHelper = th;
+#endif
         out.bottomLocal = bottomLocal_;
         out.topLocal = topLocal_;
         out.update();
@@ -447,7 +468,11 @@ bool QuestSaberModels::createSaber(bool left, UnityEngine::Transform* hand, Remo
                                          ? cm->ColorForSaberType(saberType)
                                          : (left ? UnityEngine::Color(0.784f, 0.078f, 0.078f, 1.0f)
                                                  : UnityEngine::Color(0.157f, 0.557f, 0.824f, 1.0f));
+#ifdef XC_BS_1_45_3
+            trail->Setup(col.get_linear(), movement->i___GlobalNamespace__IBladeMovementData(), saberType);
+#else
             trail->Setup(col.get_linear(), movement->i___GlobalNamespace__IBladeMovementData());
+#endif
         }
 
         return true;

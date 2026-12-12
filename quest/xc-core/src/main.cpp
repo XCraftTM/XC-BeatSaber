@@ -8,27 +8,33 @@
 #include <variant>
 #include <vector>
 
+#ifdef XC_BS_1_45_3
+#include "OculusStudios/Platform/Core/IPlatform.hpp"
+#include "OculusStudios/Platform/Core/IPlatformUser.hpp"
+#else
 #include "GlobalNamespace/IPlatformUserModel.hpp"
-#include "GlobalNamespace/PlatformLeaderboardsModel.hpp"
 #include "GlobalNamespace/UserInfo.hpp"
 #include "System/Threading/CancellationToken.hpp"
 #include "System/Threading/Tasks/Task_1.hpp"
+#include "web-utils/shared/WebUtils.hpp"
+#endif
+#include "GlobalNamespace/PlatformLeaderboardsModel.hpp"
 #include "UnityEngine/Resources.hpp"
-#include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
 #include "bsml/shared/BSML.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "bsml/shared/Helpers/getters.hpp"
 #include "custom-types/shared/register.hpp"
 #include "paper2_scotland2/shared/logger.hpp"
 #include "scotland2/shared/modloader.h"
-#include "web-utils/shared/WebUtils.hpp"
 
+#include "quest/bs_compat.hpp"
 #include "quest/dev_harness.hpp"
 #include "quest/multiplayer_bridge.hpp"
 #include "quest/ui/bsml_helpers.hpp"
 #include "quest/ui/xc_native_lobby.hpp"
 #include "quest/ui/xc_views.hpp"
 #include "quest/voice_bridge.hpp"
+#include "quest/web_utils_http.hpp"
 #include "xc/core/config.hpp"
 #include "xc/core/enet_client.hpp"
 #include "xc/core/runtime.hpp"
@@ -71,6 +77,47 @@ void runHttpStatusCheck(std::function<void(std::string)> onResult) {
 
     Logger.info("Checking XC server status at {}", url);
 
+#ifdef XC_BS_1_45_3
+    std::thread([url, onResult = std::move(onResult)]() mutable {
+        std::string summary;
+        try {
+            auto http = xc::quest::createWebUtilsHttpTransport();
+            if (!http) {
+                summary = "REST error: HTTP transport unavailable";
+            } else {
+                auto response = http->getText(url, 8);
+                if (response.isSuccess()) {
+                    std::string body = response.body;
+                    if (body.size() > 110) {
+                        body.resize(110);
+                        body += "...";
+                    }
+                    summary = "REST OK (" + std::to_string(response.statusCode) + "): " + body;
+                    Logger.info("XC server status OK ({}): {}", response.statusCode, body);
+                } else {
+                    summary = "REST FAIL (http=" + std::to_string(response.statusCode) +
+                              ", err=" + response.error + ")";
+                    Logger.warn("XC server status failed for {}: http={} err={}",
+                                url, response.statusCode, response.error);
+                }
+            }
+        } catch (const std::exception& e) {
+            Logger.error("Exception in HTTP status check: {}", e.what());
+            summary = "REST error: internal exception";
+        } catch (...) {
+            summary = "REST error: unknown exception";
+        }
+        gHttpCheckRunning.store(false, std::memory_order_release);
+        if (onResult) {
+            BSML::MainThreadScheduler::Schedule([cb = std::move(onResult), msg = std::move(summary)]() {
+                try {
+                    cb(msg);
+                } catch (...) {
+                }
+            });
+        }
+    }).detach();
+#else
     WebUtils::URLOptions opts(url);
     opts.timeOut = 8;
 
@@ -107,6 +154,7 @@ void runHttpStatusCheck(std::function<void(std::string)> onResult) {
             });
         }
     });
+#endif
 }
 
 void runUdpEnetCheck(std::function<void(std::string)> onResult) {
@@ -211,6 +259,75 @@ void runUdpEnetCheck(std::function<void(std::string)> onResult) {
     }).detach();
 }
 
+#ifdef XC_BS_1_45_3
+OculusStudios::Platform::Core::IPlatform* findPlatform() noexcept {
+    try {
+        if (auto* container = BSML::Helpers::GetDiContainer()) {
+            if (auto* p = container->TryResolve<OculusStudios::Platform::Core::IPlatform*>()) {
+                Logger.info("Found IPlatform via Zenject DiContainer");
+                return p;
+            }
+        }
+        auto models = UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::PlatformLeaderboardsModel*>();
+        if (models) {
+            for (int i = 0; i < models.size(); ++i) {
+                auto* lm = models[i];
+                if (lm && lm->_platform) {
+                    Logger.info("Found IPlatform via PlatformLeaderboardsModel");
+                    return lm->_platform;
+                }
+            }
+        }
+    } catch (const std::exception& e) {
+        Logger.warn("findPlatform exception: {}", e.what());
+    } catch (...) {
+    }
+    return nullptr;
+}
+
+void resolveQuestUserIdentityAsync() noexcept {
+    try {
+        if (gIdentityResolved || gIdentityCheckInFlight) return;
+
+        auto* platform = findPlatform();
+        auto* user = platform ? platform->get_user() : nullptr;
+        if (!user) {
+            if (gIdentityRetriesRemaining > 0) {
+                --gIdentityRetriesRemaining;
+                Logger.info("IPlatform/IPlatformUser not ready yet; scheduling retry ({} left)", gIdentityRetriesRemaining);
+                BSML::MainThreadScheduler::ScheduleAfterTime(2.0f, []() {
+                    resolveQuestUserIdentityAsync();
+                });
+            }
+            return;
+        }
+
+        uint64_t rawId = user->get_userId();
+        StringW rawName = user->get_displayName();
+        std::string uid = rawId != 0 ? std::to_string(rawId) : "";
+        std::string name = rawName ? static_cast<std::string>(rawName) : "";
+        if (!name.empty()) {
+            gIdentityResolved = true;
+            Logger.info("Resolved Quest IPlatformUser: name='{}' id='{}'", name, uid);
+            xc::quest::VoiceBridge::instance().setLocalUser(uid, name);
+            xc::quest::MultiplayerBridge::instance().setLocalUser(uid, name);
+            xc::quest::ui::refreshActiveViews();
+            return;
+        }
+
+        if (gIdentityRetriesRemaining > 0) {
+            --gIdentityRetriesRemaining;
+            Logger.info("IPlatformUser displayName empty; scheduling retry ({} left)", gIdentityRetriesRemaining);
+            BSML::MainThreadScheduler::ScheduleAfterTime(2.0f, []() {
+                resolveQuestUserIdentityAsync();
+            });
+        }
+    } catch (const std::exception& e) {
+        Logger.warn("resolveQuestUserIdentityAsync exception: {}", e.what());
+    } catch (...) {
+    }
+}
+#else
 GlobalNamespace::IPlatformUserModel* findPlatformUserModel() noexcept {
     try {
         if (auto* container = BSML::Helpers::GetDiContainer()) {
@@ -302,6 +419,7 @@ void resolveQuestUserIdentityAsync() noexcept {
         gIdentityCheckInFlight = false;
     }
 }
+#endif
 
 void startPostBootSubsystems() noexcept {
     try {
@@ -346,7 +464,7 @@ extern "C" __attribute__((visibility("default"))) void setup(CModInfo* info) {
         *info = gModInfo.to_c();
         Paper::Logger::RegisterFileContextId(Logger.tag);
         Paper::Logger::RegisterFileContextId(xc::quest::ui::UiLog.tag);
-        Logger.info("XC.Core v{} setup starting (Quest 1.40.8)", VERSION);
+        Logger.info("XC.Core v{} setup starting (Quest {})", VERSION, XC_GAME_VERSION);
 
         xc::core::Runtime::instance().initialize(makeConfigPath());
         auto cfg = xc::core::Runtime::instance().configSnapshot();

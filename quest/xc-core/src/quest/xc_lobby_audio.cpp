@@ -20,11 +20,15 @@
 #include "UnityEngine/ResourceManagement/ResourceProviders/SceneInstance.hpp"
 #include "UnityEngine/Resources.hpp"
 #include "UnityEngine/SceneManagement/LoadSceneMode.hpp"
+#ifdef XC_BS_1_45_3
+#include "UnityEngine/SceneManagement/LoadSceneParameters.hpp"
+#include "UnityEngine/SceneManagement/LocalPhysicsMode.hpp"
+#endif
 #include "UnityEngine/SceneManagement/Scene.hpp"
 #include "UnityEngine/SceneManagement/UnloadSceneOptions.hpp"
 #include "Zenject/RunnableContext.hpp"
 #include "Zenject/SceneContext.hpp"
-#include "beatsaber-hook/shared/utils/hooking.hpp"
+#include "quest/bs_compat.hpp"
 #include "paper2_scotland2/shared/logger.hpp"
 
 namespace xc::quest {
@@ -49,7 +53,7 @@ inline void rootAsyncHandle(
     SafePtr<System::Object>& opRoot,
     SafePtr<Il2CppString>& locRoot) noexcept {
     opRoot = reinterpret_cast<System::Object*>(handle.m_InternalOp);
-    locRoot = static_cast<Il2CppString*>(handle.m_LocationName);
+    locRoot = toIl2CppString(handle.m_LocationName);
 }
 
 inline void clearAsyncHandleRoots(SafePtr<System::Object>& opRoot,
@@ -143,7 +147,7 @@ void QuestLobbyAudio::syncLobbyStartStage(xc::protocol::StartStage stage,
                 playGongClipNow();
             } else if (!gongHandleActive_) {
                 releaseGongHandle();
-                Il2CppString* keyStr = StringW(kGongKey);
+                Il2CppString* keyStr = toIl2CppString(StringW(kGongKey));
                 auto* keyObj = reinterpret_cast<System::Object*>(keyStr);
                 gongHandle_ = UnityEngine::AddressableAssets::Addressables::LoadAssetAsync<UnityEngine::AudioClip*>(keyObj);
                 rootAsyncHandle(gongHandle_, gongHandleOpRoot_, gongHandleLocRoot_);
@@ -367,13 +371,24 @@ void QuestLobbyAudio::ensureCountdownAudioLoading() noexcept {
             return;
         }
 
-        Il2CppString* keyStr = StringW(kMultiplayerGameplaySceneKey);
+        Il2CppString* keyStr = toIl2CppString(StringW(kMultiplayerGameplaySceneKey));
         auto* keyObj = reinterpret_cast<System::Object*>(keyStr);
+#ifdef XC_BS_1_45_3
+        UnityEngine::SceneManagement::LoadSceneParameters loadParams(
+            UnityEngine::SceneManagement::LoadSceneMode::Additive,
+            UnityEngine::SceneManagement::LocalPhysicsMode::None);
+        sceneHandle_ = UnityEngine::AddressableAssets::Addressables::LoadSceneAsync(
+            keyObj,
+            loadParams,
+            false,
+            100);
+#else
         sceneHandle_ = UnityEngine::AddressableAssets::Addressables::LoadSceneAsync(
             keyObj,
             UnityEngine::SceneManagement::LoadSceneMode::Additive,
             false,
             100);
+#endif
         rootAsyncHandle(sceneHandle_, sceneHandleOpRoot_, sceneHandleLocRoot_);
         sceneHandleValid_ = true;
         extractState_ = CountdownExtractState::LoadingScene;

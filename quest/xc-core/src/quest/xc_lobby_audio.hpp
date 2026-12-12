@@ -8,7 +8,7 @@
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/ResourceManagement/AsyncOperations/AsyncOperationHandle_1.hpp"
 #include "UnityEngine/ResourceManagement/ResourceProviders/SceneInstance.hpp"
-#include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
+#include "quest/bs_compat.hpp"
 #include "xc/protocol/models.hpp"
 
 namespace xc::quest {

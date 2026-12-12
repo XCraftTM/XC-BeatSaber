@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Builds and validates the Meta Quest Scotland2 .qmod package for XC (Beat Saber 1.40.8).
+"""Builds and validates the Meta Quest Scotland2 .qmod package for XC (Beat Saber 1.40.8 or 1.45.3).
 
 Bundles:
-  - mod.json (rendered from quest/xc-core/mod.template.json with <XcVersion>)
+  - mod.json (rendered from quest/xc-core[/versions/<gv>]/mod.template.json with <XcVersion>)
   - cover.png (quest/xc-core/cover.png)
   - libxc-core.so (lateModFiles -> Scotland2 mods/, NEVER early_mods/)
   - libzip.so (libraryFiles -> bundled C dependency without an upstream .qmod)
@@ -11,7 +11,8 @@ Cross-checks every DT_NEEDED ELF entry of libxc-core.so against Android system l
 Scotland2 (libsl2.so), declared QMod dependencies in qpm.shared.json, and libraryFiles
 so a package with a missing runtime shared library can never be emitted.
 
-Usage: python3 tools/scripts/package_qmod.py [--out /home/CodeProjects/dist] [--skip-build]
+Usage:
+  python3 tools/scripts/package_qmod.py [--game-version 1.40.8|1.45.3] [--out /home/CodeProjects/dist] [--skip-build]
 """
 import argparse
 import json
@@ -37,6 +38,19 @@ ANDROID_SYSTEM_LIBS = {
     "libsl2.so",  # Scotland2 modloader itself
 }
 
+VERSION_PROFILES = {
+    "1.40.8": {
+        "qpm_dir": QUEST_CORE,
+        "build_dir": os.path.join(QUEST_CORE, "build"),
+        "template": os.path.join(QUEST_CORE, "mod.template.json"),
+    },
+    "1.45.3": {
+        "qpm_dir": os.path.join(QUEST_CORE, "versions", "1.45.3"),
+        "build_dir": os.path.join(QUEST_CORE, "build-1.45.3"),
+        "template": os.path.join(QUEST_CORE, "versions", "1.45.3", "mod.template.json"),
+    },
+}
+
 
 def read_xc_version():
     tree = ET.parse(os.path.join(REPO, "Directory.Build.props"))
@@ -46,12 +60,16 @@ def read_xc_version():
     return elem.text.strip()
 
 
-def run_build():
+def run_build(game_version):
     env = os.environ.copy()
     env.setdefault("XC_BUILD_JOBS", "4")
-    res = subprocess.run([os.path.join(QUEST_CORE, "build.sh")], cwd=QUEST_CORE, env=env)
+    res = subprocess.run(
+        [os.path.join(QUEST_CORE, "build.sh"), "--game-version", game_version],
+        cwd=QUEST_CORE,
+        env=env,
+    )
     if res.returncode != 0:
-        sys.exit(f"Quest build failed with exit code {res.returncode}")
+        sys.exit(f"Quest build ({game_version}) failed with exit code {res.returncode}")
 
 
 def read_elf_needed(so_path):
@@ -66,8 +84,8 @@ def read_elf_needed(so_path):
     return needed
 
 
-def load_qpm_so_map():
-    shared_path = os.path.join(QUEST_CORE, "qpm.shared.json")
+def load_qpm_so_map(qpm_dir):
+    shared_path = os.path.join(qpm_dir, "qpm.shared.json")
     with open(shared_path, "r", encoding="utf-8") as f:
         data = json.load(f)
     id_to_so = {}
@@ -80,9 +98,9 @@ def load_qpm_so_map():
     return id_to_so
 
 
-def verify_dependencies(so_path, mod_json):
+def verify_dependencies(so_path, mod_json, qpm_dir):
     needed = read_elf_needed(so_path)
-    qpm_so_map = load_qpm_so_map()
+    qpm_so_map = load_qpm_so_map(qpm_dir)
 
     provided = set(ANDROID_SYSTEM_LIBS)
     provided.update(mod_json.get("libraryFiles", []))
@@ -103,22 +121,29 @@ def verify_dependencies(so_path, mod_json):
     if "libxc-core.so" not in mod_json.get("lateModFiles", []):
         sys.exit("ERROR: libxc-core.so missing from lateModFiles.")
 
+    return needed
+
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--game-version", choices=sorted(VERSION_PROFILES.keys()), default="1.40.8")
     parser.add_argument("--out", default="/home/CodeProjects/dist")
     parser.add_argument("--skip-build", action="store_true")
     args = parser.parse_args()
 
+    profile = VERSION_PROFILES[args.game_version]
+    qpm_dir = profile["qpm_dir"]
+    build_dir = profile["build_dir"]
+    template_path = profile["template"]
+
     if not args.skip_build:
-        run_build()
+        run_build(args.game_version)
 
     version = read_xc_version()
-    binary_path = os.path.join(QUEST_CORE, "build", "libxc-core.so")
+    binary_path = os.path.join(build_dir, "libxc-core.so")
     if not os.path.isfile(binary_path):
         sys.exit(f"Missing built binary: {binary_path}")
 
-    template_path = os.path.join(QUEST_CORE, "mod.template.json")
     with open(template_path, "r", encoding="utf-8") as f:
         rendered = (
             f.read()
@@ -128,12 +153,12 @@ def main():
             .replace("${binary}", "libxc-core.so")
         )
     mod_json = json.loads(rendered)
-    verify_dependencies(binary_path, mod_json)
+    needed = verify_dependencies(binary_path, mod_json, qpm_dir)
 
     # Resolve all bundled files before writing archive.
     bundle = [("libxc-core.so", binary_path)]
     for lib_name in mod_json.get("libraryFiles", []):
-        lib_path = os.path.realpath(os.path.join(QUEST_CORE, "extern", "libs", lib_name))
+        lib_path = os.path.realpath(os.path.join(qpm_dir, "extern", "libs", lib_name))
         if not os.path.isfile(lib_path):
             sys.exit(f"Missing bundled libraryFile '{lib_name}' at {lib_path}")
         bundle.append((lib_name, lib_path))
@@ -146,7 +171,7 @@ def main():
         bundle.append((cover_name, cover_path))
 
     os.makedirs(args.out, exist_ok=True)
-    qmod_path = os.path.join(args.out, f"XC-{version}-Quest-1.40.8.qmod")
+    qmod_path = os.path.join(args.out, f"XC-{version}-Quest-{args.game_version}.qmod")
     with zipfile.ZipFile(qmod_path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("mod.json", json.dumps(mod_json, indent=2) + "\n")
         for arc_name, src_path in bundle:
@@ -155,7 +180,11 @@ def main():
     print(qmod_path)
     with zipfile.ZipFile(qmod_path, "r") as z:
         parsed = json.loads(z.read("mod.json").decode("utf-8"))
-        print(f"  mod.json OK (id={parsed['id']}, v={parsed['version']}, target={parsed['packageVersion']}, deps={len(parsed['dependencies'])})")
+        print(
+            f"  mod.json OK (id={parsed['id']}, v={parsed['version']}, "
+            f"target={parsed['packageVersion']}, deps={len(parsed['dependencies'])})"
+        )
+        print(f"  DT_NEEDED OK: {', '.join(needed)}")
         for info in z.infolist():
             print(f"  {info.filename} ({info.file_size} bytes, compressed {info.compress_size} bytes)")
 

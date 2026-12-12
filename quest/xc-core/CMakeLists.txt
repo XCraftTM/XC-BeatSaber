@@ -1,13 +1,24 @@
-include(qpm_defines.cmake)
+set(XC_GAME_VERSION "1.40.8" CACHE STRING "Target Beat Saber Quest game version (1.40.8 or 1.45.3)")
+set(XC_QPM_DIR "${CMAKE_CURRENT_SOURCE_DIR}" CACHE PATH "Directory containing QPM extern/ and generated *.cmake files")
+
+include(${XC_QPM_DIR}/qpm_defines.cmake)
+# Override EXTERN_DIR / SHARED_DIR to point into the selected version's QPM directory.
+set(EXTERN_DIR ${XC_QPM_DIR}/${EXTERN_DIR_NAME})
+set(SHARED_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shared)
+
 # Keep runtime CModInfo.id strictly identical to qpm.json / mod.json ("xc-core").
 set(MOD_ID "xc-core")
-# Beat Saber 1.40.8 on Meta Quest has minSdk=29; API 29 provides native AAudio for XC.Voice.
+# Beat Saber 1.40.8+ on Meta Quest has minSdk=29; API 29 provides native AAudio for XC.Voice.
 set(ANDROID_PLATFORM 29)
 
 cmake_minimum_required(VERSION 3.22)
 project(${COMPILE_ID} LANGUAGES C CXX)
 
-set(CMAKE_CXX_STANDARD 20)
+if (XC_GAME_VERSION STREQUAL "1.45.3")
+    set(CMAKE_CXX_STANDARD 23)
+else()
+    set(CMAKE_CXX_STANDARD 20)
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_C_STANDARD 11)
 
@@ -28,9 +39,14 @@ set(XC_CXX_FLAGS -frtti -fexceptions -fdeclspec)
 add_compile_definitions(
     VERSION="${MOD_VERSION}"
     MOD_ID="${MOD_ID}"
-    UNITY_2021
+    XC_GAME_VERSION="${XC_GAME_VERSION}"
     CORDL_RUNTIME_FIELD_NULL_CHECKS
 )
+if (XC_GAME_VERSION STREQUAL "1.45.3")
+    add_compile_definitions(XC_BS_1_45_3)
+else()
+    add_compile_definitions(UNITY_2021)
+endif()
 
 # Static protocol, voice (Opus + AAudio), and multiplayer (Session + REST + Zip) libraries
 # linked into a single libxc-core.so to avoid cross-.so c++_static ABI/allocator hazards.
@@ -47,10 +63,15 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../xc-multiplayer ${CMAKE_CURRENT_B
 # Expose Quest libzip headers to xc_multiplayer so zip_extractor.cpp uses libzip.so natively.
 target_include_directories(xc_multiplayer PRIVATE ${EXTERN_DIR}/includes/zip/shared)
 
+set(XC_HOOK_SOURCES "")
+if (NOT XC_GAME_VERSION STREQUAL "1.45.3")
+    list(APPEND XC_HOOK_SOURCES ${EXTERN_DIR}/includes/beatsaber-hook/shared/inline-hook/And64InlineHook.cpp)
+endif()
+
 add_library(
     ${COMPILE_ID}
     SHARED
-    ${EXTERN_DIR}/includes/beatsaber-hook/shared/inline-hook/And64InlineHook.cpp
+    ${XC_HOOK_SOURCES}
     ${SOURCE_DIR}/main.cpp
     ${SOURCE_DIR}/core/config.cpp
     ${SOURCE_DIR}/core/main_thread_queue.cpp
@@ -92,7 +113,7 @@ target_link_libraries(${COMPILE_ID} PRIVATE
     -laaudio
 )
 
-include(extern.cmake)
+include(${XC_QPM_DIR}/extern.cmake)
 
 # Keep unstripped symbols under build/debug/ for ndk-stack crash analysis,
 # and produce a stripped libxc-core.so for deployment on the Quest.

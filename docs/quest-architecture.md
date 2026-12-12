@@ -1,6 +1,6 @@
 # Multi-Version & Quest Architecture (Crossplay)
 
-> **Status:** Architecture decision made (Option A: unified UDP transport)  
+> **Status:** Active crossplay builds across **PC `1.40.8` & `1.44.1`** and **Meta Quest `1.40.8` & `1.45.3`** (Option A: unified ENet UDP transport)  
 > **Goal:** Unified server (`XC.Server`) with full crossplay between **PC** (`1.40.8`, `1.44.1`) and **Meta Quest** (`1.40.8`, `1.45.3`) for all XC modules (`XC.Core`, `XC.Multiplayer`, `XC.Voice`).
 
 ---
@@ -9,8 +9,8 @@
 
 | Platform | Runtime / Language | Mod Stack | Target Versions |
 |---|---|---|---|
-| **PC (Windows/Proton)** | Mono / C# (`net472`) | BSIPA, SiraUtil, BSML, SongCore | **1.40.8** (active), **1.44.1** (planned) |
-| **Meta Quest (Android ARM64)** | IL2CPP / **C++20** | Scotland2, `beatsaber-hook`, `custom-types`, `lapiz`, Quest-`bsml`, Quest-`songcore` | **1.40.8** (headset version, first), **1.45.3** (latest moddable version) |
+| **PC (Windows/Proton)** | Mono / C# (`net472`) | BSIPA, SiraUtil, BSML, SongCore | **1.40.8** (active), **1.44.1** (active, Unity 6) |
+| **Meta Quest (Android ARM64)** | IL2CPP / **C++20 (`1.40.8`) & C++23 (`1.45.3`)** | Scotland2, `beatsaber-hook`, `custom-types`, `lapiz`, Quest-`bsml`, Quest-`songcore` (`flamingo` + JNI `HttpURLConnection` on `1.45.3`) | **1.40.8** (active, NDK r27d), **1.45.3** (active, NDK r29 / Unity 6.3) |
 | **Server** | .NET 10 (Linux Docker) | ASP.NET Core Minimal API + ENet | platform-independent (serves all clients) |
 
 ---
@@ -80,12 +80,11 @@ XC-BeatSaber/
 - Via an MSBuild property (e.g. `-p:GameVersion=1.40.8` / `-p:GameVersion=1.44.1`), only the matching adapter folder (`Game/V1_40_8/` or `Game/V1_44_1/`) is compiled and the corresponding `manifest.json` is generated.
 - Checklist per new game version: [`docs/updating-game-version.md`](./updating-game-version.md).
 
-### Quest (`1.40.8` → `1.45.3`)
-- Same adapter pattern in C++ (`game/v1_40_8/`, `game/v1_45_3/`), controlled via CMake option `-DXC_GAME_VERSION=1.40.8` / `1.45.3` + separate `qpm.json`/build profiles.
-- **Start with Quest `1.40.8`**, since this version is already installed on the headset and the game classes largely correspond to PC `1.40.8`.
-- **Incremental port:**
-  1. `xc-protocol` (C++ + Linux test vectors, verifiable without a Quest build)
-  2. `xc-core` (ENet client, config, module system, XC menu)
-  3. `xc-voice` (Opus + voice lobby – immediately testable with PC!)
-  4. `xc-multiplayer` (lobby, BeatSaver/map share, synchronized solo start, avatars, spectate)
+### Quest (`1.40.8` + `1.45.3`)
+- Controlled via CMake `-DXC_GAME_VERSION=1.40.8|1.45.3` + isolated QPM profile (`quest/xc-core/` for `1.40.8` with NDK r27d; `quest/xc-core/versions/1.45.3/` for `1.45.3` with NDK r29 & C++23), guarded by `XC_BS_1_45_3` and `src/quest/bs_compat.hpp`.
+- **Key `1.40.8` → `1.45.3` Quest deltas handled:**
+  - `beatsaber-hook 6.4.2` → `9.4.3` (`i2c` namespace, `flamingo`, `safe_ptr<T*, U>`, `by_ref<T>`, flattened `beatsaber-hook/shared/*` headers) bridged via `src/quest/bs_compat.hpp`.
+  - `web-utils 0.6.10` (`fmt 10` / NDK 27 conflict with `paper2_scotland2 4.8.0` `fmt 11`) replaced on `1.45.3` by pure Android JNI `java.net.HttpURLConnection` (supporting GET, POST, streaming download with progress/cancellation, cross-scheme redirects, and PUT upload with zero extra `.so` dependency).
+  - `IPlatformUserModel` → `OculusStudios::Platform::Core::IPlatform` (`get_user()->get_userId()/get_displayName()`).
+  - `BeatmapKey` value-type refactor (`BeatmapCharacteristic` enum + `GameplayType::BeatSaber` instead of `BeatmapCharacteristicSO*`), `IBeatSaberConnectedPlayer`, `GameMode::Solo` + 16-arg `StartStandardLevel` with `GameplayAdditionalInformation` + `StandardLevelScenesTransitionSetupData`, `TryStopStandardLevel()`, `PauseController::Resume()`, `IAudioTimeSource_State`, `TimeHelper::get_Time()`, 3-arg `SaberTrail::Setup(..., saberType)`, `VRPointer::ShowLastSelectedPointer()`, `LevelCompletionResultsBase` + `LevelScore`, Unity 6.3 `SceneHandle`, `LoadSceneParameters`, and 2-arg `ImageConversion::LoadImage`.
   5. Port to Quest `1.45.3` (adapter `game/v1_45_3/`).

@@ -9,6 +9,13 @@
 
 #include "GlobalNamespace/BeatmapCharacteristicCollection.hpp"
 #include "GlobalNamespace/BeatmapCharacteristicSO.hpp"
+#include "GlobalNamespace/BeatmapDifficulty.hpp"
+#include "GlobalNamespace/BeatmapKey.hpp"
+#ifdef XC_BS_1_45_3
+#include "GlobalNamespace/BeatmapCharacteristic.hpp"
+#include "GlobalNamespace/BeatmapCharacteristicExtensions.hpp"
+#include "GlobalNamespace/GameplayType.hpp"
+#endif
 #include "GlobalNamespace/GameplayModifiers.hpp"
 #include "GlobalNamespace/UIKeyboardManager.hpp"
 #include "HMUI/CurvedTextMeshPro.hpp"
@@ -425,9 +432,16 @@ inline GlobalNamespace::BeatmapCharacteristicSO* findBeatmapCharacteristic(const
         }
 
         // 2. SongCore custom characteristics registry.
+#ifdef XC_BS_1_45_3
+        if (auto sc = SongCore::API::Characteristics::GetCharacteristicBySerializedName(target);
+            sc.has_value() && sc->characteristicSO.unchecked_ptr() != nullptr) {
+            return sc->characteristicSO.unchecked_ptr();
+        }
+#else
         if (auto* sc = SongCore::API::Characteristics::GetCharacteristicBySerializedName(target)) {
             return sc;
         }
+#endif
 
         // 3. Universal fallback: scan loaded BeatmapCharacteristicSO assets in memory.
         auto all = UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::BeatmapCharacteristicSO*>();
@@ -445,6 +459,77 @@ inline GlobalNamespace::BeatmapCharacteristicSO* findBeatmapCharacteristic(const
     } catch (...) {
     }
     return nullptr;
+}
+
+#ifdef XC_BS_1_45_3
+inline GlobalNamespace::BeatmapCharacteristic findBeatmapCharacteristicEnum(const std::string& serializedName) noexcept {
+    try {
+        std::string target = serializedName.empty() ? "Standard" : serializedName;
+        GlobalNamespace::BeatmapCharacteristic ch = GlobalNamespace::BeatmapCharacteristic::Standard;
+        if (GlobalNamespace::BeatmapCharacteristicExtensions::BeatmapCharacteristicFromSerializedName(
+                StringW(target), byref(ch))) {
+            return ch;
+        }
+        if (auto* so = findBeatmapCharacteristic(target)) {
+            return GlobalNamespace::BeatmapCharacteristicExtensions::AsEnum(so);
+        }
+    } catch (...) {
+    }
+    return GlobalNamespace::BeatmapCharacteristic::Standard;
+}
+#endif
+
+inline GlobalNamespace::BeatmapKey makeBeatmapKey(const std::string& levelId,
+                                                  const std::string& characteristicName,
+                                                  GlobalNamespace::BeatmapDifficulty difficulty) noexcept {
+    if (levelId.empty()) return GlobalNamespace::BeatmapKey{};
+#ifdef XC_BS_1_45_3
+    return GlobalNamespace::BeatmapKey(
+        findBeatmapCharacteristicEnum(characteristicName),
+        difficulty,
+        StringW(levelId),
+        GlobalNamespace::GameplayType::BeatSaber);
+#else
+    auto* charSO = findBeatmapCharacteristic(characteristicName);
+    if (!charSO) return GlobalNamespace::BeatmapKey{};
+    return GlobalNamespace::BeatmapKey(charSO, difficulty, StringW(levelId));
+#endif
+}
+
+inline GlobalNamespace::BeatmapKey makeBeatmapKey(const StringW& levelId,
+                                                  const std::string& characteristicName,
+                                                  GlobalNamespace::BeatmapDifficulty difficulty) noexcept {
+    if (!levelId) return GlobalNamespace::BeatmapKey{};
+#ifdef XC_BS_1_45_3
+    return GlobalNamespace::BeatmapKey(
+        findBeatmapCharacteristicEnum(characteristicName),
+        difficulty,
+        levelId,
+        GlobalNamespace::GameplayType::BeatSaber);
+#else
+    auto* charSO = findBeatmapCharacteristic(characteristicName);
+    if (!charSO) return GlobalNamespace::BeatmapKey{};
+    return GlobalNamespace::BeatmapKey(charSO, difficulty, levelId);
+#endif
+}
+
+inline std::string beatmapKeyCharacteristicName(GlobalNamespace::BeatmapKey key) noexcept {
+    try {
+#ifdef XC_BS_1_45_3
+        StringW sn = GlobalNamespace::BeatmapCharacteristicExtensions::SerializedName(key.characteristic);
+        if (sn) {
+            std::string s = static_cast<std::string>(sn);
+            if (!s.empty()) return s;
+        }
+#else
+        if (key.beatmapCharacteristic && key.beatmapCharacteristic->serializedName) {
+            std::string s = static_cast<std::string>(key.beatmapCharacteristic->serializedName);
+            if (!s.empty()) return s;
+        }
+#endif
+    } catch (...) {
+    }
+    return "Standard";
 }
 
 }  // namespace xc::quest::ui

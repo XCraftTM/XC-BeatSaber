@@ -32,7 +32,7 @@
 #include "UnityEngine/UI/Image.hpp"
 #include "UnityEngine/Vector2.hpp"
 #include "UnityEngine/Vector3.hpp"
-#include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
+#include "quest/bs_compat.hpp"
 #include "bsml/shared/Helpers/getters.hpp"
 #include "paper2_scotland2/shared/logger.hpp"
 
@@ -70,7 +70,11 @@ UnityEngine::Sprite* loadEmbeddedSprite(const uint8_t* pngData, std::size_t pngL
         if (!tex) return nullptr;
         ArrayW<uint8_t> bytes(static_cast<il2cpp_array_size_t>(pngLen));
         std::copy(pngData, pngData + pngLen, bytes.begin());
+#ifdef XC_BS_1_45_3
+        if (!UnityEngine::ImageConversion::LoadImage(tex, bytes)) {
+#else
         if (!UnityEngine::ImageConversion::LoadImage(tex, bytes, false)) {
+#endif
             UnityEngine::Object::Destroy(tex);
             return nullptr;
         }

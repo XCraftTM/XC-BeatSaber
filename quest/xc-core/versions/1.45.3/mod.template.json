@@ -1,0 +1,60 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Lauriethefish/QuestPatcher.QMod/refs/heads/main/QuestPatcher.QMod/Resources/qmod.schema.json",
+  "_QPVersion": "0.1.1",
+  "name": "XC",
+  "id": "${mod_id}",
+  "modloader": "Scotland2",
+  "author": "XCraftTM",
+  "version": "${version}",
+  "packageId": "com.beatgames.beatsaber",
+  "packageVersion": "1.45.3_30054",
+  "description": "XC for Beat Saber (Quest 1.45.3): modular crossplay ENet multiplayer, live replay spectating, jump-in, synchronized lobby music, map sharing, and Opus voice chat.",
+  "coverImage": "cover.png",
+  "dependencies": [
+    {
+      "id": "beatsaber-hook",
+      "version": "^9.3.0",
+      "downloadIfMissing": "https://github.com/QuestPackageManager/beatsaber-hook/releases/download/v9.4.3/beatsaber-hook.qmod"
+    },
+    {
+      "id": "custom-types",
+      "version": "^0.21.2",
+      "downloadIfMissing": "https://github.com/QuestPackageManager/Il2CppQuestTypePatching/releases/download/v0.21.2/CustomTypes.qmod"
+    },
+    {
+      "id": "paper2_scotland2",
+      "version": "^4.8.0",
+      "downloadIfMissing": "https://github.com/Fernthedev/paperlog/releases/download/v4.8.0/paper2_scotland2.qmod"
+    },
+    {
+      "id": "flamingo",
+      "version": "^1.2.1",
+      "downloadIfMissing": "https://github.com/QuestPackageManager/Flamingo/releases/download/v1.2.1/flamingo.qmod"
+    },
+    {
+      "id": "bsml",
+      "version": "^0.6.8",
+      "downloadIfMissing": "https://github.com/bsq-ports/Quest-BSML/releases/download/v0.6.8/BSML.qmod"
+    },
+    {
+      "id": "lapiz",
+      "version": "^0.3.7",
+      "downloadIfMissing": "https://github.com/raineaeternal/Lapiz/releases/download/v0.3.7/Lapiz.qmod"
+    },
+    {
+      "id": "songcore",
+      "version": "^1.3.7",
+      "downloadIfMissing": "https://github.com/raineaeternal/Quest-SongCore/releases/download/v1.3.7/SongCore.qmod"
+    }
+  ],
+  "modFiles": [],
+  "lateModFiles": [
+    "${binary}"
+  ],
+  "libraryFiles": [
+    "libzip.so"
+  ],
+  "fileCopies": [],
+  "copyExtensions": [],
+  "isLibrary": false
+}

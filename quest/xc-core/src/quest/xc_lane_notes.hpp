@@ -20,7 +20,7 @@
 #include "UnityEngine/MaterialPropertyBlock.hpp"
 #include "UnityEngine/MeshRenderer.hpp"
 #include "UnityEngine/Transform.hpp"
-#include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
+#include "quest/bs_compat.hpp"
 #include "xc/protocol/models.hpp"
 
 namespace xc::quest {

@@ -63,7 +63,7 @@
 #include "UnityEngine/UI/Button.hpp"
 #include "UnityEngine/UI/RectMask2D.hpp"
 #include "UnityEngine/UI/Toggle.hpp"
-#include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
+#include "quest/bs_compat.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
 #include "bsml/shared/BSML/Components/ModalView.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
@@ -1327,12 +1327,10 @@ void updateLeaderboardForSelection(const xc::multiplayer::RoomSnapshot& snap) no
                              (localLvl != nullptr ? "1" : "0");
         if (keySig == gLastLeaderboardKey) return;
 
-        auto* charSO = findBeatmapCharacteristic(lvl.characteristic);
-        if (!charSO) return;
-
         StringW resolvedId = (localLvl && localLvl->levelID) ? localLvl->levelID : StringW(lvl.levelId);
         GlobalNamespace::BeatmapDifficulty bd = static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(lvl.difficulty));
-        GlobalNamespace::BeatmapKey key(charSO, bd, resolvedId);
+        GlobalNamespace::BeatmapKey key = makeBeatmapKey(resolvedId, lvl.characteristic, bd);
+        if (!key.IsValid()) return;
         gNativeLeaderboard->SetData(byref(key));
         gLastLeaderboardKey = keySig;
     } catch (...) {
@@ -1954,13 +1952,10 @@ void openNativeSongSelector() noexcept {
                         pack = loader->get_CustomLevelPack();
                     }
                 }
-                auto* charSO = findBeatmapCharacteristic(snap.selection->level.characteristic);
-                if (charSO) {
-                    key = GlobalNamespace::BeatmapKey(
-                        charSO,
-                        static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(snap.selection->level.difficulty)),
-                        preselected->levelID);
-                }
+                key = makeBeatmapKey(
+                    preselected->levelID,
+                    snap.selection->level.characteristic,
+                    static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(snap.selection->level.difficulty)));
             }
         }
 
@@ -2321,15 +2316,21 @@ void XCQuestUI::XcLevelSelectionFlowCoordinator::LevelSelectionFlowCoordinatorTo
     }
 }
 
+#ifdef XC_BS_1_45_3
+void XCQuestUI::XcLevelSelectionFlowCoordinator::SelectionDidChange(GlobalNamespace::BeatmapLevelPack* /*pack*/,
+                                                                    ByRef<GlobalNamespace::BeatmapKey const> beatmapKey) {
+#else
 void XCQuestUI::XcLevelSelectionFlowCoordinator::SelectionDidChange(GlobalNamespace::BeatmapLevelPack* /*pack*/,
                                                                     ByRef<GlobalNamespace::BeatmapKey> beatmapKey) {
+#endif
     try {
         using namespace xc::quest::ui;
-        if (!beatmapKey->IsValid() || !gNativeLeaderboard.isAlive()) {
+        auto keyCopy = *beatmapKey;
+        if (!keyCopy.IsValid() || !gNativeLeaderboard.isAlive()) {
             this->SetRightScreenViewController(nullptr, HMUI::ViewController_AnimationType::Out);
             return;
         }
-        gNativeLeaderboard->SetData(beatmapKey);
+        gNativeLeaderboard->SetData(byref(keyCopy));
         this->SetRightScreenViewController(gNativeLeaderboard.ptr(), HMUI::ViewController_AnimationType::In);
     } catch (...) {
     }
@@ -2344,9 +2345,7 @@ void XCQuestUI::XcLevelSelectionFlowCoordinator::ActionButtonWasPressed() {
             auto snap = xc::quest::MultiplayerBridge::instance().roomSnapshot();
             xc::protocol::LevelSelection sel;
             sel.level.levelId = key.levelId ? static_cast<std::string>(key.levelId) : "";
-            sel.level.characteristic = (key.beatmapCharacteristic && key.beatmapCharacteristic->serializedName)
-                                           ? static_cast<std::string>(key.beatmapCharacteristic->serializedName)
-                                           : "Standard";
+            sel.level.characteristic = beatmapKeyCharacteristicName(key);
             sel.level.difficulty = static_cast<xc::protocol::Difficulty>(static_cast<int>(key.difficulty));
             sel.songName = level->songName ? static_cast<std::string>(level->songName) : sel.level.levelId;
             sel.songAuthor = level->songAuthorName ? static_cast<std::string>(level->songAuthorName) : "";

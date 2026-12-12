@@ -28,7 +28,7 @@
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/Transform.hpp"
 #include "UnityEngine/UI/Button.hpp"
-#include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
+#include "quest/bs_compat.hpp"
 #include "bsml/shared/Helpers/getters.hpp"
 #include "custom-types/shared/delegate.hpp"
 
@@ -101,9 +101,15 @@ bool XCQuestUI::XcBrowserEntry::get_isMyPartyOwner() {
     return false;
 }
 
+#ifdef XC_BS_1_45_3
+GlobalNamespace::IBeatSaberConnectedPlayer* XCQuestUI::XcBrowserEntry::get_connectedPlayer() {
+    return nullptr;
+}
+#else
 GlobalNamespace::IConnectedPlayer* XCQuestUI::XcBrowserEntry::get_connectedPlayer() {
     return nullptr;
 }
+#endif
 
 GlobalNamespace::GameplayServerConfiguration XCQuestUI::XcBrowserEntry::get_configuration() {
     return _configuration;

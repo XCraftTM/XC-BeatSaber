@@ -4,8 +4,8 @@
 |---|---|---|---|---|
 | **1.40.8** | PC (Steam/Oculus) | 🟢 active (fpfc tested, VR tested) | BSIPA 4.3.6 · SiraUtil 3.2.1 · BSML 1.12.5 · SongCore 3.15.3 · System.IO.Compression 4.6.57 | `src/XC.Multiplayer/Game/V1_40_8` (`-p:GameVersion=1.40.8`) |
 | **1.44.1** | PC (Steam/Oculus, Unity 6 `6000.0.40f1`) | 🟢 active (fpfc tested: 13/13 core scenarios, 411/411 steps) | BSIPA 4.3.7 · SiraUtil 3.3.1 · BSML 1.14.1 · SongCore 3.16.0 · System.IO.Compression 4.6.57 | Multi-version MSBuild (`-p:GameVersion=1.44.1`, `BS_1_44_1`) |
-| **1.40.8** | Meta Quest | 🟢 active (full PC parity, `.qmod` packaged) | Scotland2 · beatsaber-hook 6.4.2 · custom-types 0.18.4 · bsml 0.4.55 · songcore 1.1.26 · web-utils 0.6.10 · zip 1.7.4 (bundled) · Opus 1.5.2 · AAudio API 29 | `quest/xc-core`, `quest/xc-voice`, `quest/xc-multiplayer` |
-| **1.45.3** | Meta Quest | 📋 planned (Phase 14, latest moddable version) | Scotland2 (1.45.3) | `quest/.../game/v1_45_3` (planned) |
+| **1.40.8** | Meta Quest | 🟢 active (full PC parity, Quest 3 E2E tested, `.qmod` packaged) | Scotland2 `0.1.7` · beatsaber-hook `6.4.2` · custom-types `0.18.4` · bsml `0.4.55` · songcore `1.1.26` · web-utils `0.6.10` · zip `1.7.4` (bundled) · Opus `1.5.2` · AAudio API 29 · NDK r27d | `quest/xc-core` (`--game-version 1.40.8`) |
+| **1.45.3** | Meta Quest (`1.45.3_30054`, Unity 6.3) | 🟢 built & ELF-verified (`.qmod` packaged, on-device VR test pending) | Scotland2 `0.1.7` · beatsaber-hook `9.4.3` · flamingo `1.3.1` (`^1.2.1`) · custom-types `0.21.2` · paper2_scotland2 `4.8.0` · bsml `0.6.8` · lapiz `0.3.7` · songcore `1.3.7` · bs-cordl `4503.0.0` · zip `1.7.4` (bundled) · Android JNI `HttpURLConnection` (no `web-utils`) · Opus `1.5.2` · AAudio API 29 · NDK r29 (C++23) | `quest/xc-core/versions/1.45.3` (`--game-version 1.45.3`, `XC_BS_1_45_3`) |
 
 Verified on 2026-11-25 via the BeatMods API:
 `https://beatmods.com/api/mods?gameName=BeatSaber&gameVersion=1.40.8&status=verified&platform=steampc`

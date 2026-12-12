@@ -87,7 +87,21 @@
 #include "GlobalNamespace/ScoreController.hpp"
 #include "GlobalNamespace/SongPreviewPlayer.hpp"
 #include "GlobalNamespace/StandardLevelReturnToMenuController.hpp"
+#include "System/String.hpp"
+#ifdef XC_BS_1_45_3
+#include "GlobalNamespace/BeatmapCharacteristic.hpp"
+#include "GlobalNamespace/BeatmapCharacteristicExtensions.hpp"
+#include "GlobalNamespace/GameMode.hpp"
+#include "GlobalNamespace/GameplayAdditionalInformation.hpp"
+#include "GlobalNamespace/GameplayType.hpp"
+#include "GlobalNamespace/IAudioTimeSource.hpp"
+#include "GlobalNamespace/LevelCompletionResultsBase.hpp"
+#include "GlobalNamespace/PlaymodeOptions.hpp"
+#include "GlobalNamespace/StandardLevelScenesTransitionSetupData.hpp"
+#include "UnityEngine/SceneManagement/SceneHandle.hpp"
+#else
 #include "GlobalNamespace/StandardLevelScenesTransitionSetupDataSO.hpp"
+#endif
 #include "GlobalNamespace/VRController.hpp"
 #include "HMUI/CurvedTextMeshPro.hpp"
 #include "HMUI/ImageView.hpp"
@@ -144,8 +158,7 @@
 #include "VRUIControls/VRLaserPointer.hpp"
 #include "VRUIControls/VRPointer.hpp"
 #include "Zenject/DiContainer.hpp"
-#include "beatsaber-hook/shared/utils/hooking.hpp"
-#include "beatsaber-hook/shared/utils/typedefs-wrappers.hpp"
+#include "quest/bs_compat.hpp"
 #include "bsml/shared/BSML-Lite/Creation/Text.hpp"
 #include "bsml/shared/BSML/FloatingScreen/FloatingScreen.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
@@ -1087,7 +1100,11 @@ GlobalNamespace::BeatmapLevel* findBeatmapLevel(const std::string& levelId) noex
         }
         auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator();
         if (mainFlow && mainFlow->_beatmapLevelsModel) {
+#ifdef XC_BS_1_45_3
+            return mainFlow->_beatmapLevelsModel->GetBeatmapLevel(levelId, false);
+#else
             return mainFlow->_beatmapLevelsModel->GetBeatmapLevel(levelId);
+#endif
         }
     } catch (const std::exception& e) {
         MLog.error("findBeatmapLevel exception: {}", e.what());
@@ -1477,7 +1494,11 @@ void MultiplayerBridge::registerModule(const std::string& configDir) noexcept {
                 if (gIsSpectating && pkt.playerId == gSpectateTargetId) {
                     const bool canCalibrate =
                         gSongStarted && gLocalStartMonoMs > 0 && gAudioSync.isAlive() &&
+#ifdef XC_BS_1_45_3
+                        gAudioSync->state == GlobalNamespace::IAudioTimeSource_State::Playing;
+#else
                         gAudioSync->state == GlobalNamespace::AudioTimeSyncController_State::Playing;
+#endif
                     const float replayDelaySec = gMpSession ? gMpSession->config().replayDelaySec : 0.35f;
                     const int64_t nowMs = xc::multiplayer::MultiplayerSession::nowMonoMs();
                     const float roundSec = canCalibrate ? (static_cast<float>(nowMs - gLocalStartMonoMs) / 1000.0f) : 0.0f;
@@ -2030,9 +2051,18 @@ std::vector<xc::protocol::Difficulty> MultiplayerBridge::availableDifficulties(
             xc::protocol::Difficulty::ExpertPlus,
         };
         for (auto d : kAll) {
+#ifdef XC_BS_1_45_3
+            if (lvl->GetDifficultyBeatmapData(
+                    GlobalNamespace::GameplayType::BeatSaber,
+                    xc::quest::ui::findBeatmapCharacteristicEnum(characteristic),
+                    toBeatmapDifficulty(d)) != nullptr) {
+                out.push_back(d);
+            }
+#else
             if (lvl->GetDifficultyBeatmapData(charSO, toBeatmapDifficulty(d)) != nullptr) {
                 out.push_back(d);
             }
+#endif
         }
     } catch (...) {
     }
@@ -2223,10 +2253,20 @@ std::string MultiplayerBridge::harnessSelectSong(int index, bool withNoFail) noe
             // Prefer Expert (3) -> Hard (2) -> Normal (1) -> Easy (0) -> ExpertPlus (4)
             std::array<int, 5> pref{3, 2, 1, 0, 4};
             for (int want : pref) {
+#ifdef XC_BS_1_45_3
+                if (lvl->GetDifficultyBeatmapData(
+                        GlobalNamespace::GameplayType::BeatSaber,
+                        GlobalNamespace::BeatmapCharacteristic::Standard,
+                        static_cast<GlobalNamespace::BeatmapDifficulty>(want)) != nullptr) {
+                    pickedDiff = want;
+                    break;
+                }
+#else
                 if (lvl->GetDifficultyBeatmapData(stdChar, static_cast<GlobalNamespace::BeatmapDifficulty>(want)) != nullptr) {
                     pickedDiff = want;
                     break;
                 }
+#endif
             }
             if (pickedDiff < 0) continue;
             if (matchIdx < index) {
@@ -2316,7 +2356,11 @@ std::string MultiplayerBridge::harnessPause() noexcept {
             restartActive = gPauseController->_pauseMenuManager->_restartButton->get_gameObject()->get_activeSelf();
         }
         bool audioPlaying = gAudioSync.isAlive() &&
+#ifdef XC_BS_1_45_3
+            gAudioSync->state == GlobalNamespace::IAudioTimeSource_State::Playing;
+#else
             gAudioSync->state == GlobalNamespace::AudioTimeSyncController_State::Playing;
+#endif
         return std::string("Paused: restartActive=") + (restartActive ? "true" : "false") +
                " audioPlaying=" + (audioPlaying ? "true" : "false") +
                " sabersDisabled=" + (gSabersDisabledByPause ? "true" : "false");
@@ -2331,7 +2375,11 @@ std::string MultiplayerBridge::harnessResume() noexcept {
     try {
         if (!gInGameplay) return "Not in gameplay";
         if (!gPauseController.isAlive()) return "PauseController not found";
+#ifdef XC_BS_1_45_3
+        gPauseController->Resume();
+#else
         gPauseController->HandlePauseMenuManagerDidPressContinueButton();
+#endif
         return "Resume triggered";
     } catch (const std::exception& e) {
         return std::string("harnessResume exception: ") + e.what();
@@ -2392,7 +2440,11 @@ std::string MultiplayerBridge::harnessQuitLevel() noexcept {
         }
         if (auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator()) {
             if (mainFlow->_menuTransitionsHelper) {
+#ifdef XC_BS_1_45_3
+                mainFlow->_menuTransitionsHelper->TryStopStandardLevel();
+#else
                 mainFlow->_menuTransitionsHelper->StopStandardLevel();
+#endif
                 return "StopStandardLevel triggered";
             }
         }
@@ -2584,7 +2636,11 @@ void MultiplayerBridge::tickMainThread() noexcept {
                 if (!usedReturnCtrl) {
                     if (auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator()) {
                         if (mainFlow->_menuTransitionsHelper) {
+#ifdef XC_BS_1_45_3
+                            mainFlow->_menuTransitionsHelper->TryStopStandardLevel();
+#else
                             mainFlow->_menuTransitionsHelper->StopStandardLevel();
+#endif
                         }
                     }
                 }
@@ -3134,7 +3190,11 @@ void MultiplayerBridge::onRoomStateChanged() noexcept {
         if (!usedReturnCtrl) {
             if (auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator()) {
                 if (mainFlow->_menuTransitionsHelper) {
+#ifdef XC_BS_1_45_3
+                    mainFlow->_menuTransitionsHelper->TryStopStandardLevel();
+#else
                     mainFlow->_menuTransitionsHelper->StopStandardLevel();
+#endif
                 }
             }
         }
@@ -3247,11 +3307,20 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
         if (gDownloadActive && gActiveDownloadLevelId != levelId) {
             cancelActiveDownload();
         }
+#ifdef XC_BS_1_45_3
+        const bool hasDiff =
+            existing->GetDifficultyBeatmapData(
+                GlobalNamespace::GameplayType::BeatSaber,
+                xc::quest::ui::findBeatmapCharacteristicEnum(
+                    snap.selection->level.characteristic.empty() ? "Standard" : snap.selection->level.characteristic),
+                toBeatmapDifficulty(snap.selection->level.difficulty)) != nullptr;
+#else
         auto* charSO = xc::quest::ui::findBeatmapCharacteristic(
             snap.selection->level.characteristic.empty() ? "Standard" : snap.selection->level.characteristic);
         const bool hasDiff =
             charSO != nullptr &&
             existing->GetDifficultyBeatmapData(charSO, toBeatmapDifficulty(snap.selection->level.difficulty)) != nullptr;
+#endif
         if (!hasDiff) {
             reportAvail(xc::protocol::MapAvailability::Unavailable);
             return;
@@ -3377,9 +3446,13 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
     // so the player immediately sees real cover art, duration & BPM with ZERO disk I/O or SongCore refresh!
     requestBeatSaverPreview(hash);
 
-    // Defer the full map ZIP download + SongCore refresh until the Host actually starts the round
-    // (StartStage::WaitingForMaps), matching PC MapAvailabilityReporter 1:1!
-    const bool shouldDownloadNow = (snap.startStage == xc::protocol::StartStage::WaitingForMaps);
+    // Defer the full map ZIP download + SongCore refresh until the Host starts the round
+    // (WaitingForMaps) OR when joining a round already Loading/Playing (for Watch / Jump-In),
+    // matching PC MapAvailabilityReporter 1:1!
+    const bool shouldDownloadNow =
+        (snap.startStage == xc::protocol::StartStage::WaitingForMaps) ||
+        (snap.phase == xc::protocol::RoomPhase::Loading) ||
+        (snap.phase == xc::protocol::RoomPhase::Playing);
     if (shouldDownloadNow) {
         startDownloadForSelection(selKey, levelId, hash);
         return;
@@ -3438,7 +3511,11 @@ void MultiplayerBridge::requestBeatSaverPreview(std::string hash) noexcept {
                         if (tex) {
                             ArrayW<uint8_t> arr(static_cast<il2cpp_array_size_t>(coverBytes.size()));
                             std::memcpy(arr.begin(), coverBytes.data(), coverBytes.size());
+#ifdef XC_BS_1_45_3
+                            if (UnityEngine::ImageConversion::LoadImage(tex, arr)) {
+#else
                             if (UnityEngine::ImageConversion::LoadImage(tex, arr, true)) {
+#endif
                                 auto sp = UnityEngine::Sprite::Create(
                                     tex,
                                     UnityEngine::Rect(0.0f, 0.0f,
@@ -3680,6 +3757,16 @@ void MultiplayerBridge::startDownloadForSelection(std::string selKey,
                             const bool missingLocalMods =
                                 !localReqs.empty() &&
                                 !MultiplayerBridge::instance().missingCapabilities(localReqs).empty();
+#ifdef XC_BS_1_45_3
+                            const bool hasDiff =
+                                loaded->GetDifficultyBeatmapData(
+                                    GlobalNamespace::GameplayType::BeatSaber,
+                                    xc::quest::ui::findBeatmapCharacteristicEnum(
+                                        curSnap.selection->level.characteristic.empty()
+                                            ? "Standard"
+                                            : curSnap.selection->level.characteristic),
+                                    toBeatmapDifficulty(curSnap.selection->level.difficulty)) != nullptr;
+#else
                             auto* charSO = xc::quest::ui::findBeatmapCharacteristic(
                                 curSnap.selection->level.characteristic.empty()
                                     ? "Standard"
@@ -3688,6 +3775,7 @@ void MultiplayerBridge::startDownloadForSelection(std::string selKey,
                                 charSO != nullptr &&
                                 loaded->GetDifficultyBeatmapData(
                                     charSO, toBeatmapDifficulty(curSnap.selection->level.difficulty)) != nullptr;
+#endif
                             if (missingLocalMods) {
                                 MLog.warn("Map {} loaded in SongCore but missing required capabilities -> reporting MissingMods", hash);
                                 gLastCheckedSelectionKey = curKey;
@@ -3751,12 +3839,12 @@ void MultiplayerBridge::preloadCountdownAssets() noexcept {
     gCountdownPrefabRequested = true;
     try {
         ensureSynthCountdownClips();
-        Il2CppString* keyStr = StringW("Assets/Prefabs/Effects/MultiplayerIntroCountdown.prefab");
+        Il2CppString* keyStr = toIl2CppString(StringW("Assets/Prefabs/Effects/MultiplayerIntroCountdown.prefab"));
         auto* keyObj = reinterpret_cast<System::Object*>(keyStr);
         gCountdownPrefabHandle =
             UnityEngine::AddressableAssets::Addressables::LoadAssetAsync<UnityEngine::GameObject*>(keyObj);
         gCountdownPrefabHandleOpRoot = reinterpret_cast<System::Object*>(gCountdownPrefabHandle.m_InternalOp);
-        gCountdownPrefabHandleLocRoot = static_cast<Il2CppString*>(gCountdownPrefabHandle.m_LocationName);
+        gCountdownPrefabHandleLocRoot = toIl2CppString(gCountdownPrefabHandle.m_LocationName);
         gCountdownPrefabHandleActive = true;
         gCountdownPrefabHandleValid = true;
         MLog.info("Requested Addressables preload for MultiplayerIntroCountdown.prefab");
@@ -3916,21 +4004,28 @@ void MultiplayerBridge::ensureSpectatorPointersEnabled() noexcept {
         if (!gSpectatePointersSearched) {
             bool hasGameplayScene = false;
             int32_t gameplaySceneHandle = -1;
+            auto sceneHandleToInt = [](UnityEngine::SceneManagement::Scene sc) -> int32_t {
+#ifdef XC_BS_1_45_3
+                return UnityEngine::SceneManagement::SceneHandle::op_Implicit_int32_t(sc.get_handle());
+#else
+                return sc.get_handle();
+#endif
+            };
             if (gAudioSync.isAlive() && gAudioSync->get_gameObject()) {
                 auto sc = gAudioSync->get_gameObject()->get_scene();
                 if (sc.IsValid()) {
                     hasGameplayScene = true;
-                    gameplaySceneHandle = sc.get_handle();
+                    gameplaySceneHandle = sceneHandleToInt(sc);
                 }
             }
             if (!hasGameplayScene) {
                 // Wait until gAudioSync is resolved so we NEVER fall back onto MainMenu's VRInputModule/VRPointer!
                 return;
             }
-            auto inGameplayScene = [gameplaySceneHandle](UnityEngine::Component* comp) -> bool {
+            auto inGameplayScene = [gameplaySceneHandle, sceneHandleToInt](UnityEngine::Component* comp) -> bool {
                 if (!comp || !comp->get_gameObject()) return false;
                 auto sc = comp->get_gameObject()->get_scene();
-                return sc.IsValid() && sc.get_handle() == gameplaySceneHandle;
+                return sc.IsValid() && sceneHandleToInt(sc) == gameplaySceneHandle;
             };
 
             gSpectatePointersSearched = true;
@@ -4169,7 +4264,11 @@ void MultiplayerBridge::ensureSpectatorPointersEnabled() noexcept {
             }
             auto* activeLaser = xc::quest::ui::safePtr(ptr->_laserPointer);
             if (!gSpectatePointersActive || !activeLaser || !activeLaser->get_gameObject()->get_activeInHierarchy()) {
+#ifdef XC_BS_1_45_3
+                ptr->ShowLastSelectedPointer();
+#else
                 ptr->EnabledLastSelectedPointer();
+#endif
                 gSpectatePointersActive = true;
             }
         }
@@ -4710,16 +4809,16 @@ void MultiplayerBridge::launchSynchronizedLevel(float joinOffsetSec,
             return;
         }
 
-        auto* charSO = xc::quest::ui::findBeatmapCharacteristic(
-            sel.level.characteristic.empty() ? "Standard" : sel.level.characteristic);
-        if (!charSO) {
-            MLog.error("BeatmapCharacteristicSO not found for '{}'", sel.level.characteristic);
+        auto diff = toBeatmapDifficulty(sel.level.difficulty);
+        GlobalNamespace::BeatmapKey key = xc::quest::ui::makeBeatmapKey(
+            level->levelID,
+            sel.level.characteristic.empty() ? "Standard" : sel.level.characteristic,
+            diff);
+        if (!key.IsValid()) {
+            MLog.error("BeatmapKey invalid for '{}' ({})", sel.level.levelId, sel.level.characteristic);
             if (!spectating) gMpSession->sendLevelLoaded(false);
             return;
         }
-
-        auto diff = toBeatmapDifficulty(sel.level.difficulty);
-        GlobalNamespace::BeatmapKey key(charSO, diff, level->levelID);
         gLastPlayedLevel = sel.level;
         if (level->levelID) {
             gLastPlayedLevel->levelId = static_cast<std::string>(level->levelID);
@@ -4742,7 +4841,11 @@ void MultiplayerBridge::launchSynchronizedLevel(float joinOffsetSec,
         bool overrideLightshow = (playerData && playerData->colorSchemesSettings)
             ? playerData->colorSchemesSettings->ShouldOverrideLightshowColors()
             : false;
-        auto* levelColorScheme = level->GetColorScheme(charSO, diff);
+#ifndef XC_BS_1_45_3
+        auto* charSO = xc::quest::ui::findBeatmapCharacteristic(
+            sel.level.characteristic.empty() ? "Standard" : sel.level.characteristic);
+        auto* levelColorScheme = charSO ? level->GetColorScheme(charSO, diff) : nullptr;
+#endif
         auto* playerSettings = playerData ? playerData->playerSpecificSettings : nullptr;
 
         GlobalNamespace::EnvironmentsListModel* envModel = nullptr;
@@ -5016,12 +5119,19 @@ void MultiplayerBridge::launchSynchronizedLevel(float joinOffsetSec,
                 }
             }));
 
+#ifdef XC_BS_1_45_3
+        using StandardLevelSetupData = GlobalNamespace::StandardLevelScenesTransitionSetupData*;
+        using LcrEndStateType = GlobalNamespace::LevelCompletionResultsBase_LevelEndStateType;
+#else
+        using StandardLevelSetupData = UnityW<GlobalNamespace::StandardLevelScenesTransitionSetupDataSO>;
+        using LcrEndStateType = GlobalNamespace::LevelCompletionResults_LevelEndStateType;
+#endif
         auto onFinished = custom_types::MakeDelegate<
-            System::Action_2<UnityW<GlobalNamespace::StandardLevelScenesTransitionSetupDataSO>,
+            System::Action_2<StandardLevelSetupData,
                              GlobalNamespace::LevelCompletionResults*>*>(
-            std::function<void(UnityW<GlobalNamespace::StandardLevelScenesTransitionSetupDataSO>,
+            std::function<void(StandardLevelSetupData,
                                GlobalNamespace::LevelCompletionResults*)>(
-                [](UnityW<GlobalNamespace::StandardLevelScenesTransitionSetupDataSO>,
+                [](StandardLevelSetupData,
                    GlobalNamespace::LevelCompletionResults* results) {
                     try {
                         const bool wasSpectating = gIsSpectating;
@@ -5037,15 +5147,21 @@ void MultiplayerBridge::launchSynchronizedLevel(float joinOffsetSec,
                             pr.playerId = snap.localPlayerId;
                             pr.playerName = gMpSession->identity().userName;
                             if (results) {
+#ifdef XC_BS_1_45_3
+                                pr.score = results->score.modified;
+                                pr.maxCombo = results->maxCombo;
+                                pr.misses = results->missedCutsCount + results->badCutsCount;
+#else
                                 pr.score = results->modifiedScore;
                                 pr.maxCombo = results->maxCombo;
                                 pr.misses = results->missedCount + results->badCutsCount;
+#endif
                                 // Use Beat Saber's real score accuracy (RelativeScoreAndImmediateRankCounter / last live score),
                                 // NOT goodCuts / totalNotes hit-ratio!
                                 pr.accuracyBasisPoints = computeLocalAccuracyBasisPoints();
-                                if (results->levelEndStateType == GlobalNamespace::LevelCompletionResults_LevelEndStateType::Cleared) {
+                                if (results->levelEndStateType == LcrEndStateType::Cleared) {
                                     pr.endReason = xc::protocol::LevelEndReason::Cleared;
-                                } else if (results->levelEndStateType == GlobalNamespace::LevelCompletionResults_LevelEndStateType::Failed) {
+                                } else if (results->levelEndStateType == LcrEndStateType::Failed) {
                                     pr.endReason = xc::protocol::LevelEndReason::Failed;
                                 } else {
                                     pr.endReason = xc::protocol::LevelEndReason::Quit;
@@ -5104,6 +5220,34 @@ void MultiplayerBridge::launchSynchronizedLevel(float joinOffsetSec,
                     }
                 }));
 
+#ifdef XC_BS_1_45_3
+        auto* additionalInfo = GlobalNamespace::GameplayAdditionalInformation::New_ctor(
+            StringW("XC Lobby"),
+            false,
+            false,
+            GlobalNamespace::PlaymodeOptions::Default,
+            nullptr,
+            false,
+            StringW(""),
+            false);
+        mainFlow->_menuTransitionsHelper->StartStandardLevel(
+            GlobalNamespace::GameMode::Solo,
+            byref(key),
+            level,
+            overrideEnv,
+            colorScheme,
+            overrideLightshow,
+            modifiers,
+            playerSettings,
+            practiceSettings,
+            envModel,
+            additionalInfo,
+            nullptr,
+            afterScene,
+            onFinished,
+            nullptr,
+            nullptr);
+#else
         System::Nullable_1<GlobalNamespace::RecordingToolManager_SetupData> noRec{};
         mainFlow->_menuTransitionsHelper->StartStandardLevel(
             "Solo",
@@ -5125,6 +5269,7 @@ void MultiplayerBridge::launchSynchronizedLevel(float joinOffsetSec,
             onFinished,
             nullptr,
             noRec);
+#endif
     } catch (const std::exception& e) {
         MLog.error("launchSynchronizedLevel exception: {}", e.what());
         gInGameplay = false;
@@ -5986,7 +6131,11 @@ void MultiplayerBridge::tickGameplay() noexcept {
     // AudioTimeSyncController.SeekTo(offset) sets _songTime = _startSongTime + offset * timeScale.
     if (gSongStarted && gLocalStartMonoMs > 0 && nowMs >= gNextDriftCheckMonoMs &&
         gAudioSync.isAlive() && gGameSongController.isAlive() &&
+#ifdef XC_BS_1_45_3
+        gAudioSync->state == GlobalNamespace::IAudioTimeSource_State::Playing) {
+#else
         gAudioSync->state == GlobalNamespace::AudioTimeSyncController_State::Playing) {
+#endif
         const int64_t checkIntervalMs = gIsSpectating ? 1000 : 2000;
         const float driftThresholdSec = gIsSpectating ? 0.045f : 0.03f;
         gNextDriftCheckMonoMs = nowMs + checkIntervalMs;

@@ -10,6 +10,7 @@
 #include "HMUI/FlowCoordinator.hpp"
 #include "HMUI/ViewController.hpp"
 #include "custom-types/shared/macros.hpp"
+#include "quest/bs_compat.hpp"
 
 // Custom-types classes live in namespace XCQuestUI for clean IL2CPP reflection.
 
@@ -37,10 +38,17 @@ DECLARE_CLASS_CODEGEN(XCQuestUI, XcLevelSelectionFlowCoordinator, GlobalNamespac
                                   HMUI::ViewController* oldViewController,
                                   HMUI::ViewController* newViewController,
                                   HMUI::ViewController_AnimationType animationType);
+#ifdef XC_BS_1_45_3
+    DECLARE_OVERRIDE_METHOD_MATCH(void, SelectionDidChange,
+                                  &GlobalNamespace::LevelSelectionFlowCoordinator::SelectionDidChange,
+                                  GlobalNamespace::BeatmapLevelPack* pack,
+                                  ByRef<GlobalNamespace::BeatmapKey const> beatmapKey);
+#else
     DECLARE_OVERRIDE_METHOD_MATCH(void, SelectionDidChange,
                                   &GlobalNamespace::LevelSelectionFlowCoordinator::SelectionDidChange,
                                   GlobalNamespace::BeatmapLevelPack* pack,
                                   ByRef<GlobalNamespace::BeatmapKey> beatmapKey);
+#endif
     DECLARE_OVERRIDE_METHOD_MATCH(void, ActionButtonWasPressed,
                                   &GlobalNamespace::LevelSelectionFlowCoordinator::ActionButtonWasPressed);
     DECLARE_OVERRIDE_METHOD_MATCH(void, BackButtonWasPressed,

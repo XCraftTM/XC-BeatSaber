@@ -31,7 +31,7 @@
 #include "UnityEngine/Time.hpp"
 #include "UnityEngine/Vector3.hpp"
 #include "UnityEngine/Vector4.hpp"
-#include "beatsaber-hook/shared/utils/il2cpp-utils-classes.hpp"
+#include "quest/bs_compat.hpp"
 #include "bsml/shared/Helpers/getters.hpp"
 #include "custom-types/shared/delegate.hpp"
 #include "paper2_scotland2/shared/logger.hpp"
