@@ -495,8 +495,9 @@ namespace XC.Server.Hub
         private void ReplaceOlderSessionsOf(PlayerSession session)
         {
             string userId = session.Info.UserId;
-            if (userId.Length == 0)
+            if (!UserIds.IsUnique(userId))
             {
+                // Nothing to tell this connection from another player's: never displace on a guess.
                 return;
             }
 

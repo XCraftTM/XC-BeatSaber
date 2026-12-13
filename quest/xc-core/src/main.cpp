@@ -430,7 +430,10 @@ void startPostBootSubsystems() noexcept {
     try {
         Logger.info("XC.Core post-boot initialization starting on Unity main thread");
 
-        std::string fallbackId = "quest-player";
+        // Until the platform user is resolved there is no id at all: the server treats an empty id as
+        // "not unique" and never displaces, reclaims host for or bans another player on it. (A fixed
+        // placeholder id made two such headsets replace each other.)
+        std::string fallbackId;
         std::string fallbackName = "QuestPlayer";
         xc::quest::VoiceBridge::instance().startAfterBoot(fallbackId, fallbackName);
         xc::quest::MultiplayerBridge::instance().startAfterBoot(fallbackId, fallbackName);

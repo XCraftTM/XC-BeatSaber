@@ -157,7 +157,7 @@ First packet after connecting: who the client is and what it can do.
 |---|---|---|
 | `ProtocolVersion` | uint16 | Must equal `ProtocolInfo.ProtocolVersion` of the server. |
 | `ModVersion` | string (≤ `MaxModVersionLength` chars) | Version of the sending mod or tool (e.g. "0.1.0"). |
-| `UserId` | string (≤ `MaxUserIdLength` chars) | Platform user id (not verified in the MVP, see PLAN.md E7). |
+| `UserId` | string (≤ `MaxUserIdLength` chars) | Platform user id (not verified in the MVP, see PLAN.md E7). **Empty while the client does not know it.** The server never replaces a session, gives host rights back or bans by user id on an empty id, nor on the shared placeholders `quest-player` / `quest-user` that Quest clients up to 0.1.0 sent (`UserIds.IsUnique`). |
 | `UserName` | string (≤ `MaxPlayerNameLength` chars) | Display name. |
 | `Platform` | `Platform` (byte) | Platform of `UserId`. |
 | `Capabilities` | uint16 count + string[] (≤ MaxCapabilities, each ≤ MaxCapabilityLength) | Ids of enabled XC modules/features, e.g. "XC.Multiplayer". |

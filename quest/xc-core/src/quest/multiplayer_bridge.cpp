@@ -1639,7 +1639,7 @@ void MultiplayerBridge::setLocalUser(const std::string& userId, const std::strin
     try {
         if (!gMpSession) return;
         xc::multiplayer::PlayerIdentity id;
-        id.userId = userId.empty() ? "quest-user" : userId;
+        id.userId = userId;   // empty while unknown; never a shared placeholder (see main.cpp)
         id.userName = userName.empty() ? "QuestPlayer" : userName;
         id.platform = xc::protocol::Platform::Oculus;
         id.modVersion = VERSION;

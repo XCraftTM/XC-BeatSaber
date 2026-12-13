@@ -17,7 +17,8 @@ public:
     /// Registers the XC.Voice module with xc::core::Runtime (spawns ZERO threads!).
     void registerModule(const std::string& configDir) noexcept;
 
-    /// Called once AFTER Beat Saber finishes booting (inside Unity main loop).
+    /// Called once AFTER Beat Saber finishes booting (inside Unity main loop). Does not connect yet:
+    /// voice connects from setLocalUser(), or with this fallback identity if that takes too long.
     void startAfterBoot(std::string userId, std::string userName) noexcept;
 
     /// Called once per frame on the Unity main thread. Never throws.
@@ -29,7 +30,7 @@ public:
     /// Short live status text for XC Hub.
     std::string statusSummary() const noexcept;
 
-    /// Updates local user identity once Oculus/Beat Saber UserInfo resolves.
+    /// Sets the resolved platform identity and connects (or reconnects, if voice already runs as the fallback).
     void setLocalUser(const std::string& userId, const std::string& userName) noexcept;
 
     /// Synchronizes serverUrl across Voice config and running VoiceSession.

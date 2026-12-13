@@ -13,6 +13,7 @@
 1. **Lobby Code (`LobbyCode`, default for game-wide voice chat):**
    - Configure a **voice code** in the mod settings (e.g., `friends-42`, up to 32 characters).
    - Whenever the game starts with the `XC.Voice` module enabled and a code configured, `XC.Voice` automatically connects to that voice channel.
+   - The connection is made once the platform user (name and id) is known, so nobody sees a placeholder name: PC awaits the lookup; Quest waits for it up to 15 s after boot, then connects as `QuestPlayer` and reconnects when the real identity arrives.
    - Everyone else using the same code is **immediately audible** — in the main menu, while browsing songs, during solo levels, and in multiplayer lobbies.
 2. **Multiplayer Only (`MultiplayerOnly`):**
    - Classic multiplayer voice chat: `XC.Voice` connects **only** while the player is inside an XC multiplayer room, and disconnects again upon leaving.

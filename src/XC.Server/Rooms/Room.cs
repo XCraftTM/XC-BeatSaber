@@ -26,8 +26,6 @@ namespace XC.Server.Rooms
     /// </remarks>
     internal sealed class Room
     {
-        private const string GenericQuestUserId = "quest-player";
-
         private readonly List<RoomMember> _members = new List<RoomMember>();
         private readonly List<string> _forbiddenModIds = new List<string>();
         private readonly HashSet<string> _bannedUserIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -113,7 +111,7 @@ namespace XC.Server.Rooms
         public bool IsBanned(PlayerSession session, bool hasHostKey = false)
         {
             string userId = session.Info.UserId.Trim();
-            bool hasUniqueUserId = HasUniqueUserId(userId);
+            bool hasUniqueUserId = UserIds.IsUnique(userId);
             if (hasUniqueUserId && _bannedUserIds.Contains(userId))
             {
                 return true;
@@ -805,7 +803,7 @@ namespace XC.Server.Rooms
         {
             bool recordedIdentity = false;
             string userId = session.Info.UserId.Trim();
-            if (HasUniqueUserId(userId))
+            if (UserIds.IsUnique(userId))
             {
                 _bannedUserIds.Add(userId);
                 recordedIdentity = true;
@@ -826,9 +824,6 @@ namespace XC.Server.Rooms
                 _bannedFallbackNames.Add(session.Info.Name);
             }
         }
-
-        private static bool HasUniqueUserId(string userId) =>
-            userId.Length > 0 && !string.Equals(userId, GenericQuestUserId, StringComparison.OrdinalIgnoreCase);
 
         private static bool IsLoopbackIp(string normalizedIp)
         {

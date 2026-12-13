@@ -1,6 +1,7 @@
 #include "quest/voice_bridge.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <exception>
 #include <memory>
@@ -51,6 +52,45 @@ bool gBooted = false;
 std::string gLocalUserId;
 std::string gLocalUserName;
 bool gModuleEnabled = false;
+
+/// How long voice waits for the platform user after boot before it connects under the fallback name.
+/// (main.cpp retries the lookup for about 10 s.)
+constexpr int64_t kIdentityWaitMs = 15000;
+/// True once the identity to connect with is final: the platform user, or the fallback after the wait.
+/// The server only learns id and name in Hello / JoinChannel, so connecting earlier would show
+/// everybody the fallback name first.
+bool gIdentityReady = false;
+int64_t gIdentityDeadlineMs = 0;
+
+int64_t steadyNowMs() noexcept {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+/// Starts the voice session once the game booted, the module is on and the identity is final.
+void startSessionIfAllowed(const char* reason) noexcept {
+    try {
+        if (!gSession || !gBooted || !gModuleEnabled || !gIdentityReady || gSession->isRunning()) return;
+        gSession->start();
+        VLog.info("XC.Voice started ({})", reason);
+    } catch (const std::exception& e) {
+        VLog.error("XC.Voice start exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+/// Reconnects a running or stopped session; does nothing while startSessionIfAllowed would not start it.
+void restartSessionIfAllowed(const char* reason) noexcept {
+    try {
+        if (!gSession || !gBooted || !gModuleEnabled || !gIdentityReady) return;
+        gSession->stop();
+        gSession->start();
+        VLog.info("XC.Voice restarted ({})", reason);
+    } catch (const std::exception& e) {
+        VLog.error("XC.Voice restart exception: {}", e.what());
+    } catch (...) {
+    }
+}
 bool gPrevTogglePressed = false;
 bool gPttHeld = false;
 bool gHudPreviewActive = false;
@@ -122,10 +162,7 @@ public:
 
     void onEnable() override {
         gModuleEnabled = true;
-        if (gBooted && gSession && !gSession->isRunning()) {
-            gSession->start();
-            VLog.info("XC.Voice enabled & started");
-        }
+        startSessionIfAllowed("module enabled");
     }
 
     void onDisable() override {
@@ -222,13 +259,13 @@ void VoiceBridge::startAfterBoot(std::string userId, std::string userName) noexc
         if (!gSession) {
             return;
         }
+        // Not connecting yet: the platform user arrives a moment later through setLocalUser. Only if
+        // that never happens does tickMainThread connect with this fallback identity.
         gLocalUserId = userId;
         gLocalUserName = userName;
         gSession->setLocalUser(std::move(userId), std::move(userName), xc::protocol::Platform::Oculus);
-        if (gModuleEnabled && !gSession->isRunning()) {
-            gSession->start();
-            VLog.info("XC.Voice worker started safely post-boot");
-        }
+        gIdentityDeadlineMs = steadyNowMs() + kIdentityWaitMs;
+        VLog.info("XC.Voice ready post-boot; waiting for the platform user before connecting");
     } catch (const std::exception& e) {
         VLog.error("XC.Voice startAfterBoot exception: {}", e.what());
     } catch (...) {
@@ -243,12 +280,12 @@ void VoiceBridge::setLocalUser(const std::string& userId, const std::string& use
         gLocalUserId = userId;
         gLocalUserName = userName;
         gSession->setLocalUser(userId, userName, xc::protocol::Platform::Oculus);
-        // Voice auto-connects at boot under the placeholder identity, before the platform user is known.
-        // The server only learns id and name in Hello / JoinChannel, so reconnect once the real ones arrive.
-        if (changed && gModuleEnabled && gSession->isRunning()) {
-            gSession->stop();
-            gSession->start();
-            VLog.info("XC.Voice reconnected with the resolved platform identity");
+        gIdentityReady = true;
+        if (changed && gSession->isRunning()) {
+            // Only after the wait ran out and voice connected under the fallback identity.
+            restartSessionIfAllowed("platform user resolved late");
+        } else {
+            startSessionIfAllowed("platform user resolved");
         }
     } catch (...) {
     }
@@ -288,10 +325,7 @@ void VoiceBridge::toggleMute() noexcept {
 }
 
 void VoiceBridge::reconnect() noexcept {
-    if (gSession && gModuleEnabled) {
-        gSession->stop();
-        gSession->start();
-    }
+    restartSessionIfAllowed("reconnect requested");
 }
 
 bool VoiceBridge::hasMicPermission() const noexcept {
@@ -312,6 +346,11 @@ void VoiceBridge::setHudPreviewActive(bool active) noexcept {
 
 void VoiceBridge::tickMainThread() noexcept {
     try {
+        if (gBooted && !gIdentityReady && steadyNowMs() >= gIdentityDeadlineMs) {
+            gIdentityReady = true;
+            VLog.warn("Platform user still unknown after {} s; connecting as '{}'", kIdentityWaitMs / 1000, gLocalUserName);
+            startSessionIfAllowed("fallback identity");
+        }
         if (!gSession || !gModuleEnabled) {
             destroyVisorHud();
             return;
@@ -588,10 +627,7 @@ void VoiceBridge::requestMicPermission() noexcept {
             UnityEngine::Android::Permission::RequestUserPermission(kMicPerm, nullptr);
         } else {
             VLog.info("Android RECORD_AUDIO already granted; restarting voice session");
-            if (gSession && gModuleEnabled) {
-                gSession->stop();
-                gSession->start();
-            }
+            restartSessionIfAllowed("microphone permission granted");
         }
     } catch (const std::exception& e) {
         VLog.error("requestMicPermission exception: {}", e.what());

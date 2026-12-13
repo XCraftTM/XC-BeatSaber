@@ -245,6 +245,22 @@ namespace XC.Server.Tests
             Assert.Equal(before + 1, f.Sink.To<XC.Protocol.Packets.Lobby.PlayerPingsPacket>(1).Count());
         }
     
+        [Theory]
+        [InlineData("")]
+        [InlineData("quest-player")]
+        [InlineData("Quest-User")]
+        public void Connect_WithoutUniqueUserId_NeverReplacesAnotherSession(string sharedUserId)
+        {
+            var f = new HubFixture();
+            foreach (int sessionId in new[] { 1, 2 })
+            {
+                f.Hub.OnConnected(sessionId);
+                f.Hub.OnPacket(sessionId, new XC.Protocol.Packets.Connection.HelloPacket { ProtocolVersion = XC.Protocol.ProtocolInfo.ProtocolVersion, UserId = sharedUserId, UserName = "QuestPlayer" });
+            }
+
+            Assert.DoesNotContain(f.Sink.Disconnects, d => d.Reason.Code == ErrorCode.Replaced);
+        }
+
         [Fact]
         public void Reconnect_SameUser_ReplacesOldSession_AndKeepsHost()
         {
