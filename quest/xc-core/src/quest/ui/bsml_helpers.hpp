@@ -34,6 +34,7 @@
 #include "System/Collections/Generic/Dictionary_2.hpp"
 #include "System/Collections/Generic/List_1.hpp"
 #include "System/Collections/Generic/Queue_1.hpp"
+#include "TMPro/TextAlignmentOptions.hpp"
 #include "TMPro/TextMeshProUGUI.hpp"
 #include "UnityEngine/Color.hpp"
 #include "UnityEngine/Component.hpp"
@@ -43,8 +44,10 @@
 #include "UnityEngine/RectTransform.hpp"
 #include "UnityEngine/Resources.hpp"
 #include "UnityEngine/Transform.hpp"
+#include "UnityEngine/TextAnchor.hpp"
 #include "UnityEngine/UI/Button.hpp"
 #include "UnityEngine/UI/ContentSizeFitter.hpp"
+#include "UnityEngine/UI/HorizontalLayoutGroup.hpp"
 #include "UnityEngine/UI/LayoutElement.hpp"
 #include "UnityEngine/UI/RectMask2D.hpp"
 #include "UnityEngine/UI/VerticalLayoutGroup.hpp"
@@ -424,6 +427,57 @@ inline void fixSettingRow(UnityEngine::Component* widget,
             rt->set_sizeDelta(UnityEngine::Vector2(rowWidth, rowHeight));
         }
     } catch (...) {
+    }
+}
+
+/// Creates a "label ........ [input field]" settings row, like the PC `string-setting`.
+/// BSML::Lite's own string setting is a bare input field whose name is only a placeholder, so a
+/// filled field has no visible label. Returns the input field (its row is a direct child of `listContent`).
+inline HMUI::InputFieldView* createLabeledStringSetting(UnityEngine::Transform* listContent,
+                                                        std::string_view label,
+                                                        std::string_view placeholder,
+                                                        StringW value,
+                                                        float rowHeight,
+                                                        float rowWidth,
+                                                        std::function<void(StringW)> onChange) noexcept {
+    // Label and field share the row like the native dropdown rows (value on the right-hand side).
+    constexpr float kLabelWidth = 38.0f;
+    constexpr float kLabelFontSize = 4.0f;
+    constexpr float kColumnSpacing = 2.0f;
+    constexpr float kFieldHeight = 6.0f;
+    try {
+        if (!listContent) return nullptr;
+        auto* row = BSML::Lite::CreateHorizontalLayoutGroup(listContent);
+        if (!row) return nullptr;
+        row->set_childControlWidth(true);
+        row->set_childForceExpandWidth(false);
+        row->set_childControlHeight(true);
+        row->set_childForceExpandHeight(false);
+        row->set_childAlignment(UnityEngine::TextAnchor::MiddleLeft);
+        row->set_spacing(kColumnSpacing);
+
+        auto sized = [](UnityEngine::Component* c, float width, float height) {
+            if (!c) return;
+            auto go = c->get_gameObject();
+            auto* le = go->GetComponent<UnityEngine::UI::LayoutElement*>();
+            if (!le) le = go->AddComponent<UnityEngine::UI::LayoutElement*>();
+            if (!le) return;
+            le->set_minWidth(width);
+            le->set_preferredWidth(width);
+            le->set_flexibleWidth(0.0f);
+            le->set_preferredHeight(height);
+        };
+
+        if (auto* text = BSML::Lite::CreateText(row->get_transform(), StringW(label), kLabelFontSize)) {
+            text->set_alignment(TMPro::TextAlignmentOptions::MidlineLeft);
+            text->set_enableWordWrapping(false);
+            sized(text, kLabelWidth, rowHeight);
+        }
+        auto* input = BSML::Lite::CreateStringSetting(row->get_transform(), StringW(placeholder), value, std::move(onChange));
+        sized(input, rowWidth - kLabelWidth - kColumnSpacing, kFieldHeight);
+        return input;
+    } catch (...) {
+        return nullptr;
     }
 }
 

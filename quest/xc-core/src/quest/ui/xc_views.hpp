@@ -146,6 +146,8 @@ void openXcFlowFromMainMenu() noexcept;
 void openXcFlowToPage(XcPage page, bool fromOnlineButton = false) noexcept;
 void dismissXcFlowToMainMenu() noexcept;
 void navigateTo(XcPage page) noexcept;
+/// Dev harness: selects a tab on the visible XC settings page (Voice or Multiplayer). Returns false if none is shown.
+bool selectSettingsTab(int index) noexcept;
 XcPage currentPage() noexcept;
 void openNativeSongSelector() noexcept;
 void toggleLobbyRightLeaderboard() noexcept;

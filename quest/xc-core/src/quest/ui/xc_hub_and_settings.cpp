@@ -2139,6 +2139,32 @@ void toggleLobbyRightLeaderboard() noexcept {
     setRightScreenTab(!gLobbyShowingLeaderboard);
 }
 
+bool selectSettingsTab(int index) noexcept {
+    try {
+        if (index < 0) return false;
+        if (gCurrentPage == XcPage::VoiceSettings && gVoiceTabBar.isAlive() && index <= 3) {
+            gVoiceActiveTab = index;
+            gVoiceTabSyncing = true;
+            gVoiceTabBar->SelectCellWithNumber(index);
+            gVoiceTabSyncing = false;
+            applyVoiceActiveTab();
+            return true;
+        }
+        if ((gCurrentPage == XcPage::MpSettings || gCurrentPage == XcPage::MpHome) && gMpTabBar.isAlive() && index <= 2) {
+            gMpActiveTab = index;
+            gMpTabSyncing = true;
+            gMpTabBar->SelectCellWithNumber(index);
+            gMpTabSyncing = false;
+            applyMpActiveTab();
+            return true;
+        }
+    } catch (...) {
+        gVoiceTabSyncing = false;
+        gMpTabSyncing = false;
+    }
+    return false;
+}
+
 bool isShowingLobbyLeaderboard() noexcept {
     return gLobbyShowingLeaderboard;
 }
@@ -2946,7 +2972,7 @@ void XCQuestUI::XcVoiceSettingsViewController::DidActivate(bool firstActivation,
                 addWidgetHoverHint(gVoiceModeDd.ptr(),
                                    "Lobby code = always connect on startup; Multiplayer only = connect inside XC rooms; Auto switch = switch to MP room and back");
 
-                gVoiceCodeInput = BSML::Lite::CreateStringSetting(tabGeneral, "Lobby code", cfg.channelCode, [](StringW val) {
+                gVoiceCodeInput = createLabeledStringSetting(tabGeneral, "Lobby code", "4-32 characters", cfg.channelCode, kRowH, kRowW, [](StringW val) {
                     if (gVoiceUpdatingUi) return;
                     auto c = xc::quest::VoiceBridge::instance().configSnapshot();
                     c.channelCode = static_cast<std::string>(val);
@@ -3182,7 +3208,7 @@ void XCQuestUI::XcVoiceSettingsViewController::DidActivate(bool firstActivation,
                 fixSettingRow(gVoiceProtoDd.ptr(), tabServer, kRowH, kRowW);
                 addWidgetHoverHint(gVoiceProtoDd.ptr(), "HTTP or HTTPS for the XC server connection");
 
-                gVoiceHostInput = BSML::Lite::CreateStringSetting(tabServer, "Server host", parts.host, [](StringW val) {
+                gVoiceHostInput = createLabeledStringSetting(tabServer, "Server host", "domain or IP", parts.host, kRowH, kRowW, [](StringW val) {
                     if (gVoiceUpdatingUi) return;
                     auto c = xc::quest::VoiceBridge::instance().configSnapshot();
                     auto p = splitServerUrl(c.serverUrl);
@@ -3192,7 +3218,7 @@ void XCQuestUI::XcVoiceSettingsViewController::DidActivate(bool firstActivation,
                 fixSettingRow(gVoiceHostInput.ptr(), tabServer, kRowH, kRowW);
                 addWidgetHoverHint(gVoiceHostInput.ptr(), "XC server domain or IP (e.g. xcbsmp.xcrafttm.dev)");
 
-                gVoicePortInput = BSML::Lite::CreateStringSetting(tabServer, "Port (blank = default)", parts.port, [](StringW val) {
+                gVoicePortInput = createLabeledStringSetting(tabServer, "Port", "default", parts.port, kRowH, kRowW, [](StringW val) {
                     if (gVoiceUpdatingUi) return;
                     auto c = xc::quest::VoiceBridge::instance().configSnapshot();
                     auto p = splitServerUrl(c.serverUrl);
@@ -3437,7 +3463,7 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
                 fixSettingRow(gMpProtoDd.ptr(), tabServer, kRowH, kRowW);
                 addWidgetHoverHint(gMpProtoDd.ptr(), "HTTP or HTTPS for the XC server connection");
 
-                gMpHostInput = BSML::Lite::CreateStringSetting(tabServer, "Server host", parts.host, [](StringW val) {
+                gMpHostInput = createLabeledStringSetting(tabServer, "Server host", "domain or IP", parts.host, kRowH, kRowW, [](StringW val) {
                     if (gMpSettingsUpdatingUi) return;
                     auto p = splitServerUrl(xc::core::Runtime::instance().configSnapshot().serverUrl);
                     p.host = static_cast<std::string>(val);
@@ -3446,7 +3472,7 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
                 fixSettingRow(gMpHostInput.ptr(), tabServer, kRowH, kRowW);
                 addWidgetHoverHint(gMpHostInput.ptr(), "XC server domain or IP (e.g. xcbsmp.xcrafttm.dev)");
 
-                gMpPortInput = BSML::Lite::CreateStringSetting(tabServer, "Port (blank = default)", parts.port, [](StringW val) {
+                gMpPortInput = createLabeledStringSetting(tabServer, "Port", "default", parts.port, kRowH, kRowW, [](StringW val) {
                     if (gMpSettingsUpdatingUi) return;
                     auto p = splitServerUrl(xc::core::Runtime::instance().configSnapshot().serverUrl);
                     p.port = static_cast<std::string>(val);

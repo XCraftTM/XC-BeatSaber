@@ -90,10 +90,8 @@ for view, template, body, platform_only, expected_tabs in [
 ]:
     shared = {e.get("text") for e in pc[view].iter()
               if e.tag.endswith("-setting") or e.tag == "button"}
-    native = set(re.findall(r'Create\w+\(\s*\w+,\s*"([^"]+)"', body))
+    native = set(re.findall(r'[Cc]reate\w+\(\s*\w+,\s*"([^"]+)"', body))
     native.update(e.get("text") for e in quest[template].iter("button"))
-    aliases = {"Port (blank = default)": "Port"}
-    native = {aliases.get(s, s) for s in native}
     for label in sorted((shared ^ native) - platform_only):
         errors.append(f"{view}: {label} only on {'PC' if label in shared else 'Quest'}")
     for slider in pc[view].iter("slider-setting"):

@@ -92,3 +92,16 @@ Prerequisites: Sealskin "Gaming Desktop" is running and Steam is signed in insid
 | `voice-chat.json` | Voice settings tabs (each must fit its screen), contextual voice controls, local voice bot, Opus playback, mute sync and live reconnect | ✅ 2026-12-13 |
 | `mp-layout.json` | Page layout: hub, Multiplayer settings on the main screen (no heading) and on the left screen (heading), standard and compact menus, lobby tabs; every XC page must fit its screen | ✅ 2026-12-13 |
 | `mp-player-management.json` | Open player details from the kick icon, cancel Ban, reopen via the row and confirm Kick against a bot | ✅ 2026-12-13 |
+
+## Quest (On-Device Checks)
+The Quest build carries a small file-based dev harness (`quest/xc-core/src/quest/dev_harness.cpp`), driven over Wireless ADB by `quest/test_harness.sh` (default headset `192.168.178.51:5555`, override with `XC_QUEST_SERIAL`):
+```bash
+./quest/keep_awake.sh on                       # wake the headset without wearing it
+./quest/xc-core/deploy.sh 192.168.178.51:5555 --restart
+./quest/test_harness.sh open_hub               # or open_voice, open_mp, open_mp_settings, create_room, state, ...
+./quest/test_harness.sh settings_tab 2         # tab index on the visible XC settings page (Voice or Multiplayer)
+./quest/test_harness.sh snap center hub        # render a 1280x720 view (center | left | right | wide | hud | gameplay | pause)
+./quest/test_harness.sh pull /tmp/xc_quest_shots
+./quest/keep_awake.sh off                      # afterwards; also restore `settings put system screen_off_timeout 60000`
+```
+It has no `layout` / `expect_fits` equivalent: Quest layouts are judged from the snapshots. Settings pages verified on a Quest 3 (`1.40.8`) on 2026-12-13.

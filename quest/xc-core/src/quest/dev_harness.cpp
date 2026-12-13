@@ -208,6 +208,15 @@ std::string executeCommand(const std::string& line) noexcept {
         ui::navigateTo(ui::XcPage::VoiceSettings);
         return "OK open_voice";
     }
+    if (cmd == "open_mp_settings") {
+        ui::navigateTo(ui::XcPage::MpSettings);
+        return "OK open_mp_settings";
+    }
+    if (cmd == "settings_tab") {
+        int index = -1;
+        iss >> index;
+        return ui::selectSettingsTab(index) ? "OK settings_tab" : "No XC settings page with that tab is shown";
+    }
     if (cmd == "create_room") {
         MultiplayerBridge::instance().createRoom();
         return "OK create_room";
