@@ -8,6 +8,7 @@ using IPA.Utilities;
 using SiraUtil.Logging;
 using UnityEngine.UI;
 using XC.Core.Api;
+using XC.Core.UI;
 using XC.Multiplayer.Session;
 using XC.Multiplayer.UI;
 using XC.Protocol.Models;
@@ -89,9 +90,14 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _log = log;
         }
 
+        private const float CompactScaleFactor = 0.70f;
+        private const float CompactDownOffset = 0.22f;
+        private const float CompactCloserOffset = 0.95f;
+
         private UnityEngine.Transform? _compactRoot;
         private UnityEngine.Vector3 _originalScale;
         private UnityEngine.Vector3 _originalPosition;
+        private float? _originalPlayerTableScrollSpeed;
 
         private void UpdateMenuLayout()
         {
@@ -112,8 +118,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _originalPosition = root.localPosition;
             _originalScale = root.localScale;
             _compactRoot = root;
-            var target = center.position + UnityEngine.Vector3.down * 0.18f;
-            root.localScale = _originalScale * 0.72f;
+            // Shrink the screen rig and pull it closer and lower toward the player so the smaller UI stays
+            // comfortable, legible, and aligned with the curved arc around the player's head.
+            var target = center.position
+                + UnityEngine.Vector3.down * CompactDownOffset
+                + UnityEngine.Vector3.back * CompactCloserOffset;
+            root.localScale = _originalScale * CompactScaleFactor;
             root.position += target - center.position;
             _log.Info($"Compact menus applied on {root.name}, center {center.position}, scale {root.localScale}.");
         }
@@ -341,6 +351,11 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 {
                     playerTableView.selectionType = _session.Room?.IsHost == true ? TableViewSelectionType.Single : TableViewSelectionType.None;
                     playerTableView.didSelectCellWithIdxEvent += OnPlayerRowSelected;
+                    float? prev = XcUiHelpers.ApplyCalmTableScrolling(playerTableView);
+                    if (_originalPlayerTableScrollSpeed == null && prev.HasValue)
+                    {
+                        _originalPlayerTableScrollSpeed = prev.Value;
+                    }
                 }
             }
             else
@@ -376,6 +391,11 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 if (playerTableView != null)
                 {
                     playerTableView.didSelectCellWithIdxEvent -= OnPlayerRowSelected;
+                    if (_originalPlayerTableScrollSpeed.HasValue)
+                    {
+                        XcUiHelpers.ApplyCalmTableScrolling(playerTableView, _originalPlayerTableScrollSpeed.Value);
+                        _originalPlayerTableScrollSpeed = null;
+                    }
                 }
             }
         }

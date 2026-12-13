@@ -115,6 +115,7 @@ SafePtr<System::Action_1<StringW>> gTableKickDel;
 SafePtr<System::Action_1<GlobalNamespace::BeatmapKey>> gTableUseLevelDel;
 SafePtr<System::Action_1<GlobalNamespace::GameplayModifiers*>> gTableUseModsDel;
 SafePtr<System::Action_2<UnityW<HMUI::TableView>, int32_t>> gTableSelectRowDel;
+std::optional<float> gSavedPlayerTableScrollSpeed;
 std::vector<int32_t> gPlayerRowIds;
 bool gTableEventsSubscribed = false;
 bool gNativePlayerListHooksInstalled = false;
@@ -413,12 +414,7 @@ void ensureScrollRectMask(UnityEngine::Transform* scrollBox) noexcept {
     try {
         if (!scrollBox) return;
         auto* sv = scrollBox->GetComponentInChildren<HMUI::ScrollView*>(true);
-        if (!sv) return;
-        if (auto* vp = safePtr(sv->_viewport)) {
-            if (!vp->GetComponent<UnityEngine::UI::RectMask2D*>()) {
-                vp->get_gameObject()->AddComponent<UnityEngine::UI::RectMask2D*>();
-            }
-        }
+        applyCalmScrollTuning(sv);
     } catch (...) {
     }
 }
@@ -1671,6 +1667,10 @@ void NativeLobbyUi::subscribePlayerTableEvents(bool on) noexcept {
                 tv->set_selectionType(curSnap.isHost() ? HMUI::TableViewSelectionType::Single
                                                        : HMUI::TableViewSelectionType::None);
                 tv->add_didSelectCellWithIdxEvent(selectRowDel);
+                auto prev = applyCalmTableScrollSpeed(tv);
+                if (!gSavedPlayerTableScrollSpeed.has_value() && prev.has_value()) {
+                    gSavedPlayerTableScrollSpeed = prev;
+                }
             }
             gTableEventsSubscribed = true;
         } else {
@@ -1685,6 +1685,10 @@ void NativeLobbyUi::subscribePlayerTableEvents(bool on) noexcept {
                     if (gTableSelectRowDel.isHandleValid() && gTableSelectRowDel.ptr())
                         tv->remove_didSelectCellWithIdxEvent(gTableSelectRowDel.ptr());
                     tv->set_selectionType(HMUI::TableViewSelectionType::None);
+                    if (gSavedPlayerTableScrollSpeed.has_value()) {
+                        applyCalmTableScrollSpeed(tv, *gSavedPlayerTableScrollSpeed);
+                        gSavedPlayerTableScrollSpeed.reset();
+                    }
                 }
             }
             gTableKickDel = nullptr;

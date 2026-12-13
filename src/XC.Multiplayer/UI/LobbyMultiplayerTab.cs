@@ -9,6 +9,7 @@ using BeatSaberMarkupLanguage.Components;
 using IPA.Utilities;
 using UnityEngine;
 using UnityEngine.UI;
+using XC.Core.UI;
 using XC.Multiplayer.Session;
 using XC.Protocol.Models;
 
@@ -289,11 +290,7 @@ namespace XC.Multiplayer.UI
                 return;
             }
 
-            RectTransform? viewport = FieldAccessor<HMUI.ScrollView, RectTransform>.Get(_scrollView, "_viewport");
-            if (viewport != null && viewport.GetComponent<RectMask2D>() == null)
-            {
-                viewport.gameObject.AddComponent<RectMask2D>();
-            }
+            XcUiHelpers.ApplyCalmScrolling(_scrollView);
 
             _scrollContent = FieldAccessor<HMUI.ScrollView, RectTransform>.Get(_scrollView, "_contentRectTransform");
             _rowsContainer = _xcSettingsRow != null ? _xcSettingsRow.transform.parent as RectTransform : null;

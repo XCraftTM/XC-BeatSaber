@@ -1,38 +1,57 @@
 <vertical xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
           xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
           child-control-height='true' child-expand-height='false' child-align='MiddleCenter' child-control-width='true' child-expand-width='false'
-          pad='1' spacing='1.5' pref-width='108'>
-  <vertical bg='round-rect-panel' bg-color='#00000099' pad-left='4' pad-right='4' pad-top='2' pad-bottom='2'
-            spacing='0.8' pref-width='104' child-control-height='true' child-expand-height='false'>
-    <text text='XC settings' font-size='4.4' color='#00E5FF' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
+          pad='1' spacing='1.2' pref-width='88'>
+  <vertical bg='round-rect-panel' bg-color='#00000099' pad-left='3' pad-right='3' pad-top='2' pad-bottom='2'
+            spacing='0.5' pref-width='84' child-control-height='true' child-expand-height='false'>
+    <text text='XC settings' font-size='4.2' color='#00E5FF' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
   </vertical>
-  <horizontal bg='round-rect-panel' bg-color='#00000088' pad='1' pref-width='104' pref-height='44' child-align='MiddleCenter'>
-    <scrollable-settings-container pref-width='102' pref-height='42'>
+
+  <horizontal pref-width='84' pref-height='7' child-expand-width='true'>
+    <text-segments id='tabs' contents='tab-names' select-cell='tab-selected' />
+  </horizontal>
+
+  <vertical id='tab-content' bg='round-rect-panel' bg-color='#00000088'
+            pad-left='3' pad-right='3' pad-top='2' pad-bottom='2'
+            pref-width='84' pref-height='34'
+            child-control-width='true' child-expand-width='true'
+            child-control-height='true' child-expand-height='false' child-align='UpperCenter'>
+    <vertical active='~tab-general' spacing='0.6' child-control-width='true' child-expand-width='true'
+              child-control-height='true' child-expand-height='false'>
       <toggle-setting text='Compact menus' value='compact-menus' apply-on-change='true' bind-value='true'
-                      hover-hint='Make multiplayer menus smaller and move them lower' />
+                      hover-hint='Make multiplayer menus smaller, closer and lower' />
       <toggle-setting text='Online button' value='replace-online' apply-on-change='true' bind-value='true'
                       hover-hint='The main menu &quot;Online&quot; button opens XC Multiplayer' />
+      <slider-setting text='Lobby music' value='music-volume' min='0' max='100' increment='10' integer-only='true' formatter='format-percent' apply-on-change='true' bind-value='true'
+                      hover-hint='Volume of the running song while you wait in the lobby (0 = off)' />
+    </vertical>
+
+    <vertical active='~tab-gameplay' spacing='0.6' child-control-width='true' child-expand-width='true'
+              child-control-height='true' child-expand-height='false'>
       <toggle-setting text='Show players' value='show-avatars' apply-on-change='true' bind-value='true'
                       hover-hint='Show the other players as avatars in lobby and level' />
       <toggle-setting text='Others&apos; notes' value='show-notes' apply-on-change='true' bind-value='true'
                       hover-hint='Lanes of the other players light up in note colours on their hits and red on misses' />
-      <slider-setting text='Lobby music' value='music-volume' min='0' max='100' increment='10' integer-only='true' formatter='format-percent' apply-on-change='true' bind-value='true'
-                      hover-hint='Volume of the running song while you wait in the lobby (0 = off)' />
       <list-setting text='Spectate view' value='spectate-view' options='spectate-view-options' apply-on-change='true' bind-value='true'
                     hover-hint='Spectator position relative to the watched player (Right, Left, Back, POV)' />
       <toggle-setting text='Hide spectate avatars' value='hide-spectate-avatars' apply-on-change='true' bind-value='true'
                       hover-hint='Hide multiplayer avatars while spectating a round' />
+    </vertical>
+
+    <vertical active='~tab-server' spacing='0.6' child-control-width='true' child-expand-width='true'
+              child-control-height='true' child-expand-height='false'>
       <list-setting text='Protocol' value='server-protocol' options='protocol-options' apply-on-change='true' bind-value='true'
                     hover-hint='HTTP or HTTPS for the XC server connection' />
       <string-setting text='Server host' value='server-host' apply-on-change='true' bind-value='true'
                       hover-hint='XC server domain or IP (e.g. xcbsmp.xcrafttm.dev)' />
       <string-setting text='Port' value='server-port' apply-on-change='true' bind-value='true'
                       hover-hint='XC server port (e.g. 5180; leave empty for default 80 / 443)' />
-    </scrollable-settings-container>
-  </horizontal>
-  <vertical bg='round-rect-panel' bg-color='#00000088' pad='1' spacing='1' pref-width='104'
+    </vertical>
+  </vertical>
+
+  <vertical bg='round-rect-panel' bg-color='#00000088' pad='1' spacing='0.8' pref-width='84'
             child-control-height='true' child-expand-height='false' child-align='MiddleCenter'>
-    <text text='~probe-status' align='Center' font-size='2.8' pref-width='96' pref-height='5' />
+    <text text='~probe-status' align='Center' font-size='2.7' pref-width='78' pref-height='4.5' word-wrapping='false' overflow-mode='Ellipsis' />
     <horizontal spacing='2' child-expand-width='false' child-align='MiddleCenter' pref-height='7.5'>
       <button text='Test REST' on-click='test-rest' pref-width='30' pref-height='7' />
       <button text='Test ENet' on-click='test-enet' pref-width='30' pref-height='7' />

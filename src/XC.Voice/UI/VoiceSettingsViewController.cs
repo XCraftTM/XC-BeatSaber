@@ -3,13 +3,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using BeatSaberMarkupLanguage.Attributes;
-using BeatSaberMarkupLanguage.Components;
 using BeatSaberMarkupLanguage.ViewControllers;
 using HMUI;
-using IPA.Utilities;
 using UnityEngine;
 using UnityEngine.UI;
 using XC.Core.Config;
+using XC.Core.UI;
 using XC.Voice.Audio;
 using XC.Voice.Config;
 using XC.Voice.Input;
@@ -27,6 +26,8 @@ namespace XC.Voice.UI
     {
         private const float PercentPerUnit = 100f;
         private const float VadScale = 1000f;
+        private const float RowWidth = 90f;
+        private static readonly string[] TabLabels = { "General", "Audio", "HUD", "Server" };
 
         private static readonly Dictionary<VoiceMode, string> ModeLabels = new Dictionary<VoiceMode, string>
         {
@@ -61,7 +62,14 @@ namespace XC.Voice.UI
         private VoiceSession _session = null!;
         private VoiceStatus _status = null!;
         private List<object> _deviceOptions = new List<object> { MicrophoneCapture.SystemDefaultLabel };
-        private bool _paddingFixed;
+        private int _activeTab;
+        private bool _updatingTab;
+
+        [UIComponent("tabs")]
+        private TextSegmentedControl _tabs = null!;
+
+        [UIObject("tab-content")]
+        private GameObject _tabContent = null!;
 
         [Inject]
         public void Construct(VoiceSession session, VoiceStatus status)
@@ -98,19 +106,32 @@ namespace XC.Voice.UI
             }
         }
 
-        private bool _advanced;
+        [UIValue("tab-names")]
+        public List<object> TabNames => TabLabels.Cast<object>().ToList();
 
-        [UIValue("advanced")]
-        public bool Advanced
+        [UIValue("tab-general")]
+        public bool TabGeneral => _activeTab == 0;
+
+        [UIValue("tab-audio")]
+        public bool TabAudio => _activeTab == 1;
+
+        [UIValue("tab-hud")]
+        public bool TabHud => _activeTab == 2;
+
+        [UIValue("tab-server")]
+        public bool TabServer => _activeTab == 3;
+
+        [UIAction("tab-selected")]
+        private void OnTabSelected(SegmentedControl _, int index)
         {
-            get => _advanced;
-            set
+            if (_updatingTab || index < 0 || index >= TabLabels.Length || _activeTab == index)
             {
-                if (_advanced == value) return;
-                _advanced = value;
-                NotifyPropertyChanged(nameof(Advanced));
-                RebuildScrollContent();
+                return;
             }
+
+            _activeTab = index;
+            NotifyTabProperties();
+            RebuildTabLayout();
         }
 
         [UIValue("show-code")]
@@ -153,7 +174,7 @@ namespace XC.Voice.UI
                 {
                     _session.Config.ActivationMode = match.Key;
                     _session.ApplyConfig();
-                    RebuildScrollContent();
+                    RebuildTabLayout();
                 }
             }
         }
@@ -212,7 +233,7 @@ namespace XC.Voice.UI
                 {
                     _session.Config.Mode = match.Key;
                     _session.ApplyConfig();
-                    RebuildScrollContent();
+                    RebuildTabLayout();
                 }
             }
         }
@@ -401,11 +422,28 @@ namespace XC.Voice.UI
         protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
         {
             base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
-            FixScrollContentPadding();
+            if (firstActivation)
+            {
+                _updatingTab = true;
+                XcUiHelpers.ApplyPillTabStyle(_tabs, TabLabels, _activeTab);
+                _updatingTab = false;
+                if (_tabContent != null)
+                {
+                    XcUiHelpers.FitSettingRowsToWidth(_tabContent.transform, RowWidth);
+                }
+            }
+            else if (_tabs != null)
+            {
+                _updatingTab = true;
+                _tabs.SelectCellWithNumber(_activeTab);
+                _updatingTab = false;
+            }
+
             RefreshDeviceList();
             _session.IsHudPreviewActive = true;
             _session.Changed += OnSessionChanged;
             RefreshBindings();
+            RebuildTabLayout();
         }
 
         protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
@@ -423,60 +461,20 @@ namespace XC.Voice.UI
 
         private void OnSessionChanged() => RefreshBindings();
 
-        private void FixScrollContentPadding()
+        private void NotifyTabProperties()
         {
-            ScrollView? scroll = GetComponentInChildren<BSMLScrollView>(true) as ScrollView ?? GetComponentInChildren<ScrollView>(true);
-            if (scroll == null || scroll.contentTransform == null)
-            {
-                return;
-            }
-
-            if (!_paddingFixed)
-            {
-                RectTransform? viewport = FieldAccessor<ScrollView, RectTransform>.Get(scroll, "_viewport");
-                if (viewport != null && viewport.GetComponent<RectMask2D>() == null)
-                {
-                    viewport.gameObject.AddComponent<RectMask2D>();
-                }
-
-                VerticalLayoutGroup? vlg = scroll.contentTransform.GetComponent<VerticalLayoutGroup>();
-                if (vlg != null)
-                {
-                    vlg.childControlWidth = true;
-                    vlg.childForceExpandWidth = true;
-                    vlg.padding = new RectOffset(5, 3, 1, 2);
-                }
-
-                RectTransform? rows = scroll.contentTransform.Find("BSMLScrollViewContentContainer") as RectTransform;
-                if (rows != null && rows.TryGetComponent(out VerticalLayoutGroup rowsLayout))
-                {
-                    rowsLayout.childControlWidth = true;
-                    rowsLayout.childForceExpandWidth = true;
-                    rowsLayout.padding = new RectOffset(2, 2, 1, 2);
-                }
-
-                _paddingFixed = true;
-            }
-
-            RebuildScrollContent();
+            NotifyPropertyChanged(nameof(TabGeneral));
+            NotifyPropertyChanged(nameof(TabAudio));
+            NotifyPropertyChanged(nameof(TabHud));
+            NotifyPropertyChanged(nameof(TabServer));
         }
 
-        private void RebuildScrollContent()
+        private void RebuildTabLayout()
         {
-            ScrollView? scroll = GetComponentInChildren<BSMLScrollView>(true) as ScrollView ?? GetComponentInChildren<ScrollView>(true);
-            if (scroll == null || scroll.contentTransform == null || !scroll.isActiveAndEnabled)
+            if (_tabContent != null && _tabContent.transform is RectTransform rt)
             {
-                return;
+                LayoutRebuilder.ForceRebuildLayoutImmediate(rt);
             }
-
-            RectTransform? rows = scroll.contentTransform.Find("BSMLScrollViewContentContainer") as RectTransform;
-            if (rows != null)
-            {
-                LayoutRebuilder.ForceRebuildLayoutImmediate(rows);
-            }
-
-            LayoutRebuilder.ForceRebuildLayoutImmediate(scroll.contentTransform);
-            scroll.UpdateContentSize();
         }
 
         private void RefreshDeviceList()
@@ -493,6 +491,7 @@ namespace XC.Voice.UI
 
         private void RefreshBindings()
         {
+            NotifyTabProperties();
             NotifyPropertyChanged(nameof(StatusLine));
             NotifyPropertyChanged(nameof(ActivationHint));
             NotifyPropertyChanged(nameof(HasPeers));

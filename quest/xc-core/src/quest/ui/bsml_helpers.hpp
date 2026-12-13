@@ -2,6 +2,8 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,12 +19,21 @@
 #include "GlobalNamespace/GameplayType.hpp"
 #endif
 #include "GlobalNamespace/GameplayModifiers.hpp"
+#include "GlobalNamespace/GameplaySetupViewController.hpp"
 #include "GlobalNamespace/UIKeyboardManager.hpp"
 #include "HMUI/CurvedTextMeshPro.hpp"
 #include "HMUI/ImageView.hpp"
 #include "HMUI/InputFieldView.hpp"
 #include "HMUI/ScrollView.hpp"
+#include "HMUI/SegmentedControl.hpp"
+#include "HMUI/SegmentedControlCell.hpp"
+#include "HMUI/TableView.hpp"
+#include "HMUI/TextSegmentedControl.hpp"
+#include "HMUI/TextSegmentedControlCell.hpp"
 #include "HMUI/UIKeyboard.hpp"
+#include "System/Collections/Generic/Dictionary_2.hpp"
+#include "System/Collections/Generic/List_1.hpp"
+#include "System/Collections/Generic/Queue_1.hpp"
 #include "TMPro/TextMeshProUGUI.hpp"
 #include "UnityEngine/Color.hpp"
 #include "UnityEngine/Component.hpp"
@@ -35,6 +46,7 @@
 #include "UnityEngine/UI/Button.hpp"
 #include "UnityEngine/UI/ContentSizeFitter.hpp"
 #include "UnityEngine/UI/LayoutElement.hpp"
+#include "UnityEngine/UI/RectMask2D.hpp"
 #include "UnityEngine/UI/VerticalLayoutGroup.hpp"
 #include "UnityEngine/Vector2.hpp"
 #include "bsml/shared/BSML.hpp"
@@ -206,6 +218,123 @@ inline void clearChildren(UnityEngine::Transform* parent) noexcept {
     }
 }
 
+/// Calm scroll constants matching PC `XC.Core.UI.XcUiHelpers` 1:1.
+inline constexpr float kCalmJoystickScrollSpeed = 20.0f;
+inline constexpr float kCalmJoystickQuickSnapMaxTime = 0.18f;
+inline constexpr float kCalmPageStepNormalizedSize = 0.25f;
+inline constexpr float kCalmScrollSmooth = 8.0f;
+
+/// Applies calm, slower scrolling and RectMask2D viewport clipping to an HMUI::ScrollView (1:1 PC).
+inline void applyCalmScrollTuning(HMUI::ScrollView* sv) noexcept {
+    try {
+        if (!sv) return;
+        sv->_scrollType = HMUI::ScrollView_ScrollType::PageSize;
+        sv->_pageStepNormalizedSize = kCalmPageStepNormalizedSize;
+        sv->_joystickScrollSpeed = kCalmJoystickScrollSpeed;
+        sv->_joystickQuickSnapMaxTime = kCalmJoystickQuickSnapMaxTime;
+        sv->_smooth = kCalmScrollSmooth;
+        if (auto* vp = safePtr(sv->_viewport)) {
+            if (auto* vpGo = safePtr(vp->get_gameObject())) {
+                if (!vpGo->GetComponent<UnityEngine::UI::RectMask2D*>()) {
+                    vpGo->AddComponent<UnityEngine::UI::RectMask2D*>();
+                }
+            }
+        }
+    } catch (...) {
+    }
+}
+
+/// Applies calmer thumbstick scroll speed to an HMUI::TableView's internal ScrollView without
+/// changing its FixedCellSize cell-recycling mode. Returns the previous speed for restoration.
+inline std::optional<float> applyCalmTableScrollSpeed(HMUI::TableView* tv,
+                                                      float speed = kCalmJoystickScrollSpeed) noexcept {
+    try {
+        if (!tv) return std::nullopt;
+        auto* sv = safePtr(tv->_scrollView);
+        if (!sv) return std::nullopt;
+        float prev = sv->_joystickScrollSpeed;
+        sv->_joystickScrollSpeed = speed;
+        return prev;
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+/// Creates a native Beat Saber pill-styled HMUI::TextSegmentedControl tab bar inside `parent`
+/// (cloning cell prefabs from GameplaySetupViewController->_selectionSegmentedControl, 1:1 PC XcUiHelpers).
+inline HMUI::TextSegmentedControl* createStyledTabBar(UnityEngine::Transform* parent,
+                                                      std::span<std::string_view> labels,
+                                                      float width,
+                                                      float height,
+                                                      int initialIdx,
+                                                      std::function<void(int)> onSelect) noexcept {
+    try {
+        if (!parent || labels.empty()) return nullptr;
+        auto* segs = BSML::Lite::CreateTextSegmentedControl(
+            parent, UnityEngine::Vector2(0.0f, 0.0f), UnityEngine::Vector2(width, height),
+            labels, std::move(onSelect));
+        if (!segs) return nullptr;
+
+        if (auto* srt = segs->GetComponent<UnityEngine::RectTransform*>()) {
+            srt->set_anchorMin(UnityEngine::Vector2(0.0f, 0.0f));
+            srt->set_anchorMax(UnityEngine::Vector2(1.0f, 1.0f));
+            srt->set_offsetMin(UnityEngine::Vector2(0.0f, 0.0f));
+            srt->set_offsetMax(UnityEngine::Vector2(0.0f, 0.0f));
+        }
+
+        segs->_hideCellBackground = false;
+        HMUI::TextSegmentedControl* tmpl = nullptr;
+        auto gsArr = UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::GameplaySetupViewController*>();
+        if (gsArr && gsArr.size() > 0 && gsArr[0]) {
+            tmpl = safePtr(gsArr[0]->_selectionSegmentedControl);
+        }
+        if (tmpl) {
+            segs->_firstCellPrefab = tmpl->_firstCellPrefab;
+            segs->_middleCellPrefab = tmpl->_middleCellPrefab;
+            segs->_lastCellPrefab = tmpl->_lastCellPrefab;
+            segs->_singleCellPrefab = tmpl->_singleCellPrefab;
+            segs->_separatorPrefab = tmpl->_separatorPrefab;
+            segs->_fontSize = tmpl->_fontSize;
+            segs->_padding = tmpl->_padding;
+        }
+
+        if (auto* cells = segs->_cells) {
+            for (int i = 0; i < cells->get_Count(); ++i) {
+                if (auto* c = safePtr(cells->get_Item(i))) {
+                    if (auto* go = safePtr(c->get_gameObject())) {
+                        UnityEngine::Object::DestroyImmediate(go);
+                    }
+                }
+            }
+            cells->Clear();
+        }
+        if (auto* seps = segs->_separators) {
+            for (int i = 0; i < seps->get_Count(); ++i) {
+                if (auto* go = safePtr(seps->get_Item(i))) {
+                    UnityEngine::Object::DestroyImmediate(go);
+                }
+            }
+            seps->Clear();
+        }
+        if (auto* pools = segs->_reusableCellPools) pools->Clear();
+        if (auto* map = segs->_cellToPrefabMap) map->Clear();
+
+        auto* list = System::Collections::Generic::List_1<StringW>::New_ctor();
+        for (auto lbl : labels) {
+            list->Add(StringW(lbl));
+        }
+        segs->SetTexts(list->i___System__Collections__Generic__IReadOnlyList_1_T_(), nullptr);
+        int clamped = initialIdx < 0 ? 0 : (initialIdx >= static_cast<int>(labels.size()) ? static_cast<int>(labels.size()) - 1 : initialIdx);
+        segs->SelectCellWithNumber(clamped);
+        return segs;
+    } catch (const std::exception& e) {
+        UiLog.warn("createStyledTabBar exception: {}", e.what());
+        return nullptr;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
 /// Creates a properly anchored, edge-to-edge BSML ScrollView inside `panelBox`
 /// (ZERO negative-margin bleed, ZERO crushed height!) and returns the inner
 /// `VerticalLayoutGroup` content Transform to add settings or cards into.
@@ -234,6 +363,7 @@ inline UnityEngine::Transform* createBoundedScrollContent(UnityEngine::Transform
             if (auto* le = scrollRoot->GetComponent<UnityEngine::UI::LayoutElement*>()) {
                 le->set_ignoreLayout(false);
             }
+            applyCalmScrollTuning(scrollRoot->GetComponentInChildren<HMUI::ScrollView*>(true));
         }
 
         // Configure the inner Content VerticalLayoutGroup + ContentSizeFitter cleanly.

@@ -2,10 +2,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using HMUI;
 using IPA.Utilities;
 using SiraUtil.Logging;
 using UnityEngine;
 using UnityEngine.UI;
+using XC.Core.UI;
 using XC.Multiplayer.Session;
 
 namespace XC.Multiplayer.Game.V1_40_8.Ui
@@ -33,6 +35,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private string _shownSignature = string.Empty;
         private bool _loadingNow;
         private bool _disposed;
+        private float? _originalTableScrollSpeed;
 
         private ServerBrowserPresenter(GameServerBrowserViewController view, MultiplayerSession session, SiraLog log)
         {
@@ -96,6 +99,21 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             if (_refresher != null)
             {
                 _refresher.enabled = active;
+            }
+
+            TableView? tableView = FieldAccessor<GameServersListTableView, TableViewWithDetailCell>.Get(_list, "_tableView");
+            if (active)
+            {
+                float? prev = XcUiHelpers.ApplyCalmTableScrolling(tableView);
+                if (_originalTableScrollSpeed == null && prev.HasValue)
+                {
+                    _originalTableScrollSpeed = prev.Value;
+                }
+            }
+            else if (_originalTableScrollSpeed.HasValue)
+            {
+                XcUiHelpers.ApplyCalmTableScrolling(tableView, _originalTableScrollSpeed.Value);
+                _originalTableScrollSpeed = null;
             }
         }
 

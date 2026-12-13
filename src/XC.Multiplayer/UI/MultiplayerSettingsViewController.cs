@@ -2,13 +2,12 @@
 using System.Collections.Generic;
 using System.Linq;
 using BeatSaberMarkupLanguage.Attributes;
-using BeatSaberMarkupLanguage.Components;
 using BeatSaberMarkupLanguage.ViewControllers;
 using HMUI;
-using IPA.Utilities;
 using UnityEngine;
 using UnityEngine.UI;
 using XC.Core.Config;
+using XC.Core.UI;
 using XC.Multiplayer.Config;
 using XC.Multiplayer.Session;
 using Zenject;
@@ -23,14 +22,49 @@ namespace XC.Multiplayer.UI
     internal sealed class MultiplayerSettingsViewController : BSMLAutomaticViewController
     {
         private const float PercentPerUnit = 100f;
+        private const float RowWidth = 78f;
+        private static readonly string[] TabLabels = { "General", "Gameplay", "Server" };
         private static readonly string[] SpectateViewLabels = { "Right", "Left", "Back", "POV" };
 
         private MultiplayerSession _session = null!;
+        private int _activeTab;
+        private bool _updatingTab;
+
+        [UIComponent("tabs")]
+        private TextSegmentedControl _tabs = null!;
+
+        [UIObject("tab-content")]
+        private GameObject _tabContent = null!;
 
         [Inject]
         public void Construct(MultiplayerSession session) => _session = session;
 
         public event System.Action? LayoutChanged;
+
+        [UIValue("tab-names")]
+        public List<object> TabNames => TabLabels.Cast<object>().ToList();
+
+        [UIValue("tab-general")]
+        public bool TabGeneral => _activeTab == 0;
+
+        [UIValue("tab-gameplay")]
+        public bool TabGameplay => _activeTab == 1;
+
+        [UIValue("tab-server")]
+        public bool TabServer => _activeTab == 2;
+
+        [UIAction("tab-selected")]
+        private void OnTabSelected(SegmentedControl _, int index)
+        {
+            if (_updatingTab || index < 0 || index >= TabLabels.Length || _activeTab == index)
+            {
+                return;
+            }
+
+            _activeTab = index;
+            NotifyTabProperties();
+            RebuildTabLayout();
+        }
 
         [UIValue("compact-menus")]
         public bool CompactMenus
@@ -194,43 +228,40 @@ namespace XC.Multiplayer.UI
         protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
         {
             base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
+            if (firstActivation)
+            {
+                _updatingTab = true;
+                XcUiHelpers.ApplyPillTabStyle(_tabs, TabLabels, _activeTab);
+                _updatingTab = false;
+                if (_tabContent != null)
+                {
+                    XcUiHelpers.FitSettingRowsToWidth(_tabContent.transform, RowWidth);
+                }
+            }
+            else if (_tabs != null)
+            {
+                _updatingTab = true;
+                _tabs.SelectCellWithNumber(_activeTab);
+                _updatingTab = false;
+            }
+
             RefreshBindings();
-            FixScrollContentPadding();
+            RebuildTabLayout();
         }
 
-        private void FixScrollContentPadding()
+        private void NotifyTabProperties()
         {
-            ScrollView? scroll = GetComponentInChildren<BSMLScrollView>(true) as ScrollView ?? GetComponentInChildren<ScrollView>(true);
-            if (scroll == null || scroll.contentTransform == null)
-            {
-                return;
-            }
+            NotifyPropertyChanged(nameof(TabGeneral));
+            NotifyPropertyChanged(nameof(TabGameplay));
+            NotifyPropertyChanged(nameof(TabServer));
+        }
 
-            RectTransform? viewport = FieldAccessor<ScrollView, RectTransform>.Get(scroll, "_viewport");
-            if (viewport != null && viewport.GetComponent<RectMask2D>() == null)
+        private void RebuildTabLayout()
+        {
+            if (_tabContent != null && _tabContent.transform is RectTransform rt)
             {
-                viewport.gameObject.AddComponent<RectMask2D>();
+                LayoutRebuilder.ForceRebuildLayoutImmediate(rt);
             }
-
-            RectTransform content = scroll.contentTransform;
-            if (content.TryGetComponent(out VerticalLayoutGroup contentLayout))
-            {
-                contentLayout.childControlWidth = true;
-                contentLayout.childForceExpandWidth = true;
-                contentLayout.padding = new RectOffset(5, 3, 1, 2);
-            }
-
-            RectTransform? rows = content.Find("BSMLScrollViewContentContainer") as RectTransform;
-            if (rows != null && rows.TryGetComponent(out VerticalLayoutGroup rowsLayout))
-            {
-                rowsLayout.childControlWidth = true;
-                rowsLayout.childForceExpandWidth = true;
-                rowsLayout.padding = new RectOffset(2, 2, 1, 2);
-                LayoutRebuilder.ForceRebuildLayoutImmediate(rows);
-            }
-
-            LayoutRebuilder.ForceRebuildLayoutImmediate(content);
-            scroll.UpdateContentSize();
         }
 
         private void UpdateServerUrl(string protocol, string host, string port)
@@ -244,6 +275,7 @@ namespace XC.Multiplayer.UI
 
         private void RefreshBindings()
         {
+            NotifyTabProperties();
             NotifyPropertyChanged(nameof(CompactMenus));
             NotifyPropertyChanged(nameof(ReplaceOnline));
             NotifyPropertyChanged(nameof(ShowAvatars));

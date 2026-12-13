@@ -40,6 +40,46 @@
       "file": "mp-standard-left",
       "yaw": -32
     },
+    {
+      "name": "switch MP settings to Gameplay tab",
+      "do": "select-segment",
+      "text": "Gameplay"
+    },
+    {
+      "expect": {
+        "texts_contain": ["Show players", "Spectate view"],
+        "texts_not_contain": ["Compact menus"]
+      },
+      "timeout": 5
+    },
+    {
+      "do": "screenshot",
+      "file": "mp-standard-left-gameplay",
+      "yaw": -32
+    },
+    {
+      "name": "switch MP settings to Server tab",
+      "do": "select-segment",
+      "text": "Server"
+    },
+    {
+      "expect": {
+        "texts_contain": ["Protocol", "Server host", "Port"],
+        "texts_not_contain": ["Show players"]
+      },
+      "timeout": 5
+    },
+    {
+      "name": "return MP settings to General tab",
+      "do": "select-segment",
+      "text": "General"
+    },
+    {
+      "expect": {
+        "texts_contain": ["Compact menus", "Lobby music"]
+      },
+      "timeout": 5
+    },
     { "do": "click", "text": "Test REST" },
     { "expect": { "texts_contain": "REST OK" }, "timeout": 10 },
     { "do": "click", "text": "Test ENet" },

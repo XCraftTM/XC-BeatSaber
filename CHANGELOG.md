@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Split XC Multiplayer settings (`General` | `Gameplay` | `Server`) and XC Voice Chat settings (`General` | `Audio` | `HUD` | `Server`) into native Beat Saber pill-styled tabs on PC and Quest so every category fits cleanly without long scroll lists; narrowed `MultiplayerSettingsView` (`84` units) and constrained BSML scroll content widths so the Left Screen fits cleanly with zero edge clipping.
+- Tuned all remaining XC scroll views and multiplayer table lists on PC and Quest to calmer, slower scrolling (`_joystickScrollSpeed = 20`, `_pageStepNormalizedSize = 0.25`, `_joystickQuickSnapMaxTime = 0.18`).
+- Moved **Compact menus** mode closer to the player (`70%` scale, `95 cm` closer, `22 cm` lower) on PC and Quest so the smaller curved screen rig stays comfortable and well-aligned around the player.
 - Host room settings and blocked mods from the left `MULTIPLAYER` tab are now persisted in `XC.Multiplayer.json` (`RoomDefaults`, `RoomForbiddenMods`) on PC and Quest and automatically applied whenever the player creates a custom room or becomes host of one (deferred until returning to the lobby if host transfers mid-round; `IsPublic` and `MaxPlayers` are preserved).
 - PC and Quest player management now confirms Kick, Ban and Make Host. Both the row and the native kick icon open player details with fixed-height info rows. The startup log identifies the loaded multiplayer DLL.
 - Voice shows common settings first with an `Advanced settings` toggle and hides irrelevant controls (lobby code / PTT bindings) dynamically on PC and Quest. Adaptive 3-band noise suppression and playback-referenced voice echo reduction default to on, default playback volume is raised by ~+6 dB with soft limiting, and clients wait for channel confirmation and retry rejected switches.

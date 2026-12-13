@@ -12,6 +12,7 @@
 #include "GlobalNamespace/DiscoveryPolicy.hpp"
 #include "GlobalNamespace/GameServersFilterText.hpp"
 #include "GlobalNamespace/GameServersListTableView.hpp"
+#include "GlobalNamespace/TableViewWithDetailCell.hpp"
 #include "GlobalNamespace/GameplayModifierMask.hpp"
 #include "GlobalNamespace/GameplayServerControlSettings.hpp"
 #include "GlobalNamespace/GameplayServerMode.hpp"
@@ -194,6 +195,7 @@ std::string gBrowserShownSignature;
 uint64_t gBrowserReqGen = 0;
 bool gBrowserActive = false;
 bool gBrowserLoading = false;
+std::optional<float> gSavedBrowserTableScrollSpeed;
 std::chrono::steady_clock::time_point gBrowserLastFetchAt{};
 
 bool isConnectionBusy() noexcept {
@@ -433,11 +435,27 @@ void NativeServerBrowser::setXcActive(GlobalNamespace::GameServerBrowserViewCont
                 }
             }
             subscribeBrowserEvents(view, true);
+            if (auto* list = safePtr(view->_gameServersListTableView)) {
+                if (auto* tv = safePtr(list->_tableView)) {
+                    auto prev = applyCalmTableScrollSpeed(tv);
+                    if (!gSavedBrowserTableScrollSpeed.has_value() && prev.has_value()) {
+                        gSavedBrowserTableScrollSpeed = prev;
+                    }
+                }
+            }
             gBrowserActive = true;
         } else {
             gBrowserActive = false;
             ++gBrowserReqGen;
             gBrowserLoading = false;
+            if (gBrowserView.isAlive() && gSavedBrowserTableScrollSpeed.has_value()) {
+                if (auto* list = safePtr(gBrowserView->_gameServersListTableView)) {
+                    if (auto* tv = safePtr(list->_tableView)) {
+                        applyCalmTableScrollSpeed(tv, *gSavedBrowserTableScrollSpeed);
+                    }
+                }
+                gSavedBrowserTableScrollSpeed.reset();
+            }
             subscribeBrowserEvents(view, false);
             for (const auto& go : gHiddenVanillaObjects) {
                 if (go.isAlive()) {

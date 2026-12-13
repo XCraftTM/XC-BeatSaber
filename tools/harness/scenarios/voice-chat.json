@@ -48,15 +48,15 @@
       "text": "hint:Module settings: Voice Chat"
     },
     {
-      "name": "Simple voice settings hide advanced and push-to-talk controls",
+      "name": "General tab shows core controls and hides other tabs and PTT bindings",
       "expect": {
         "texts_contain": [
           "Voice Chat settings",
+          "Mute microphone",
           "Activation mode",
-          "Noise and echo reduction",
           "Lobby code"
         ],
-        "texts_not_contain": ["Server host", "Activation button", "HUD offset X"]
+        "texts_not_contain": ["Server host", "Activation button", "HUD offset X", "Master volume"]
       },
       "timeout": 5
     },
@@ -65,13 +65,55 @@
     },
     {
       "do": "screenshot",
-      "file": "voice-settings-simple"
+      "file": "voice-settings-general"
     },
     {
-      "name": "show advanced voice controls",
-      "do": "toggle",
-      "label": "Advanced settings",
-      "value": true
+      "name": "open Audio tab",
+      "do": "select-segment",
+      "text": "Audio"
+    },
+    {
+      "expect": {
+        "texts_contain": ["Master volume", "Noise and echo reduction", "Noise gate"],
+        "texts_not_contain": ["Activation mode", "HUD offset X", "Server host"]
+      },
+      "timeout": 5
+    },
+    {
+      "do": "screenshot",
+      "file": "voice-settings-audio"
+    },
+    {
+      "name": "open HUD tab",
+      "do": "select-segment",
+      "text": "HUD"
+    },
+    {
+      "expect": {
+        "texts_contain": ["HUD indicator", "HUD offset X", "Reset HUD position"],
+        "texts_not_contain": ["Master volume", "Server host"]
+      },
+      "timeout": 5
+    },
+    {
+      "do": "screenshot",
+      "file": "voice-settings-hud"
+    },
+    {
+      "name": "open Server tab",
+      "do": "select-segment",
+      "text": "Server"
+    },
+    {
+      "expect": {
+        "texts_contain": ["Protocol", "Server host", "Port", "Reconnect"],
+        "texts_not_contain": ["Activation mode", "HUD offset X"]
+      },
+      "timeout": 5
+    },
+    {
+      "do": "screenshot",
+      "file": "voice-settings-server"
     },
     {
       "name": "set dev server host",
@@ -84,6 +126,17 @@
       "do": "set-string",
       "label": "Port",
       "value": "5180"
+    },
+    {
+      "name": "return to General tab to enter lobby code",
+      "do": "select-segment",
+      "text": "General"
+    },
+    {
+      "expect": {
+        "texts_contain": ["Lobby code", "Mute microphone"]
+      },
+      "timeout": 5
     },
     {
       "name": "set shared voice lobby code",
