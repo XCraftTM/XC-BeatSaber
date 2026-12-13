@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Quest Voice Chat no longer shows the player as `QuestPlayer` after a cold start: voice auto-connects before the platform user is resolved, and now reconnects once with the real id and name as soon as they are known.
 - Reworked the XC page layout on PC and Quest around one rule: **a page fills its screen and stacks from the top edge, right below Beat Saber's title bar.** The hub, Voice Chat settings and Multiplayer settings no longer centre themselves vertically, so nothing floats in the middle of the screen, nothing moves when a tab has fewer rows, and nothing can reach the title bar.
   - Voice Chat and Multiplayer settings share one page: width `100`, native pill tab bar, one panel that hugs the rows of the active tab (rows `92 x 7`).
   - The Voice Chat status is a fixed two-line strip at the top of the page (connection, then who is in the channel or how the microphone is activated) instead of a banner floated over the title bar with `ignore-layout`.

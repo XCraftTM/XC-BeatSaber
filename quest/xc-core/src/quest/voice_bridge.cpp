@@ -48,6 +48,8 @@ constexpr auto VLog = Paper::ConstLoggerContext("XC.Voice");
 std::unique_ptr<xc::voice::VoiceSession> gSession;
 std::string gConfigPath;
 bool gBooted = false;
+std::string gLocalUserId;
+std::string gLocalUserName;
 bool gModuleEnabled = false;
 bool gPrevTogglePressed = false;
 bool gPttHeld = false;
@@ -220,6 +222,8 @@ void VoiceBridge::startAfterBoot(std::string userId, std::string userName) noexc
         if (!gSession) {
             return;
         }
+        gLocalUserId = userId;
+        gLocalUserName = userName;
         gSession->setLocalUser(std::move(userId), std::move(userName), xc::protocol::Platform::Oculus);
         if (gModuleEnabled && !gSession->isRunning()) {
             gSession->start();
@@ -234,8 +238,17 @@ void VoiceBridge::startAfterBoot(std::string userId, std::string userName) noexc
 
 void VoiceBridge::setLocalUser(const std::string& userId, const std::string& userName) noexcept {
     try {
-        if (gSession) {
-            gSession->setLocalUser(userId, userName, xc::protocol::Platform::Oculus);
+        if (!gSession) return;
+        const bool changed = userId != gLocalUserId || userName != gLocalUserName;
+        gLocalUserId = userId;
+        gLocalUserName = userName;
+        gSession->setLocalUser(userId, userName, xc::protocol::Platform::Oculus);
+        // Voice auto-connects at boot under the placeholder identity, before the platform user is known.
+        // The server only learns id and name in Hello / JoinChannel, so reconnect once the real ones arrive.
+        if (changed && gModuleEnabled && gSession->isRunning()) {
+            gSession->stop();
+            gSession->start();
+            VLog.info("XC.Voice reconnected with the resolved platform identity");
         }
     } catch (...) {
     }
