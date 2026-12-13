@@ -34,6 +34,7 @@ tools/harness/xcharness.py  ──writes──►  <Game>/UserData/XC.TestHarnes
 | `set-setting` | `label`, `value` | sets a BSML list or numeric setting by its label (`"Round robin"`, `"2"`) |
 | `select-segment` | `text` | selects the segment with this text (e.g., difficulty tabs) just like a click |
 | `back` | – | presses the Back button (invokes the active FlowCoordinator's handler) |
+| `layout` | optional `name` | without arguments: every active view controller with its `screen`, the screen rectangle (`screenLeft/Right/Bottom/Top`) and the bounds of its visible content (`contentLeft/Right/Bottom/Top`, clipped by `RectMask2D` scroll viewports, in the view controller's UI units). With `name=<GameObject>`: the rect chain of that object up to its view controller. Use it to measure a layout instead of judging it from a screenshot |
 | `start-level` | `levelId`, `characteristic` (Standard), `difficulty` (Normal), `startTimeSec`, `noFail` (true) | launches a solo level just like song selection (game-hooks H2); the result is stored in `state.lastLevelResult` |
 
 ## Scenarios
@@ -42,6 +43,7 @@ JSON files under `tools/harness/scenarios/`. Steps:
 |---|---|
 | `{"do": "<action>", …args}` | execute command (`name` = label in the report) |
 | `{"expect": {…}, "timeout": s}` | poll `state` until all conditions match: `context`, `buttons_contain`, `texts_contain`, `texts_match` (regex), `texts_not_contain`, `flow_contains` (active FlowCoordinator), `top_contains` (top view controller of a flow), `toggle {label,on}`, `level_result {…}` |
+| `{"expect_fits": "<ViewControllerType>", "timeout": s}` | polls `layout` until the named view controller is active and all of its visible content lies inside its screen (0.5 UI units tolerance). Every XC page gets one, so content can never grow into the title bar or off a side screen unnoticed |
 | `{"expect_log": "regex", "timeout": s}` | waits for a log line **after** the last marker |
 | `{"mark_log": true}` | sets the log marker to "now" |
 | `{"expect_no_errors": true}` | asserts no `ERROR`/`CRITICAL` entries since the marker involving XC (XC log source or XC in stack trace); errors from other mods do not count |
@@ -64,7 +66,7 @@ python3 tools/harness/xcharness.py cmd click text=XC
 python3 tools/harness/xcharness.py restart
 python3 tools/harness/xcharness.py stop
 ```
-Prerequisites: Sealskin "Gaming Desktop" is running and Steam is signed in inside it (the runner starts Steam itself, though a fresh QR login requires a human). Game plugins are built directly into the container's game folder via `dotnet build` (see AGENTS.md 4.2b).
+Prerequisites: Sealskin "Gaming Desktop" is running and Steam is signed in inside it (the runner starts Steam itself, though a fresh QR login requires a human). If the Steam client is running but cannot log on (for example "Logged In Elsewhere"), the runner continues: the game starts fine against an offline client. Game plugins are built directly into the container's game folder via `dotnet build` (see AGENTS.md 4.2b).
 
 ## Scenario Overview
 | File | Verifies | Last Run |
@@ -77,15 +79,16 @@ Prerequisites: Sealskin "Gaming Desktop" is running and Steam is signed in insid
 | `mp-introskip.json` | #5 soft-disable: game with IntroSkip installed, host forbids it → XC neutralizes IntroSkip, player is not blocked, IntroSkip is skipped in level | ✅ 2026-11-25 |
 | `mp-suggest.json` | Bot suggests song + No Fail, host adopts both via the vanilla player list | ✅ 2026-11-25 |
 | `mp-join-download.json` | Phase 3: bot hosts with a real BeatSaver map, game joins via code, downloads the map automatically, plays the round | ✅ 2026-11-25 |
-| `mp-lobby-ui.json` | Lobby bar: code hidden, reveal, reroll code, public; bot joins, game leaves room and rejoins via the vanilla server browser | ✅ 2026-11-25 |
+| `mp-lobby-ui.json` | Lobby bar: code hidden, reveal, reroll code, public; bot joins, game leaves room and rejoins via the vanilla server browser | ❌ 2026-12-13: the `BETTER SONG SEARCH` lobby tab opens empty (no *Open Better Song Search* button), failing since at least 2026-12-12; everything before that step passes |
 | `mp-sync.json` | Sync with others: bots host Gloom (d7fa, Hard) and actually hit their notes (swings timed to notes, note events); game plays along, drift is measured, lanes with note models, side-view screenshots, vanilla pause menu without Restart while song keeps playing | ✅ 2026-11-25 |
 | `mp-quickplay-pool.json` | Quick Play without suggestion: server picks a song from its pool, game downloads it from BeatSaver, round starts | ✅ 2026-11-25 |
 | `mp-quickplay.json` | Quick Play: vanilla selection (All), bot joins the same Quick Play room and suggests a song, all ready → server picks, waits for maps, countdown with gong, READY/SET/GO, synchronized start | ✅ 2026-11-25 |
-| `mp-online-button.json` | Main menu "Online" button opens XC Multiplayer (XC settings on the left), Back returns to main menu | ✅ 2026-11-25 |
-| `mp-room-options.json` | Room options: round-robin picking, per-player difficulty in lobby (no difficulty switch in pause menu), 2 s countdown, skip results, then Bot1's turn to pick | ✅ 2026-11-25 |
+| `mp-online-button.json` | Main menu "Online" button opens XC Multiplayer (XC settings on the left, fitting the screen; a Gameplay-tab setting is saved), Back returns to main menu | ✅ 2026-12-13 |
+| `mp-room-options.json` | Room options: round-robin picking, per-player difficulty in lobby (no difficulty switch in pause menu), 2 s countdown, skip results, then Bot1's turn to pick | ✅ 2026-12-13 |
 | `mp-map-share.json` | Map sharing: bot host plays a map not on BeatSaver; game requests it, bot uploads it, game downloads it from the server, validates and plays it | ✅ 2026-11-25 |
 | `mp-spectate-replay.json` | Spectating Stage B: bots send real note events for map 43a1f, game spectates and replays the hits | ✅ 2026-11-25 |
 | `mp-pause.json` | In-round pause: vanilla pause menu without Restart while song continues; *Continue* closes it, *Menu* exits the level | ✅ 2026-11-25 |
-| `module-toggle.json` | XC menu, live toggle on/off of XC.Sample, solo level with module active, exit via pause menu, zero errors | ✅ 2026-11-25 |
-| `voice-chat.json` | Contextual voice controls, advanced settings, local voice bot, Opus playback, mute sync and live reconnect | ✅ 2026-12-13 |
+| `module-toggle.json` | XC menu, live toggle on/off of XC.Sample, solo level with module active, exit via pause menu, zero errors | ✅ 2026-12-13 |
+| `voice-chat.json` | Voice settings tabs (each must fit its screen), contextual voice controls, local voice bot, Opus playback, mute sync and live reconnect | ✅ 2026-12-13 |
+| `mp-layout.json` | Page layout: hub, Multiplayer settings on the main screen (no heading) and on the left screen (heading), standard and compact menus, lobby tabs; every XC page must fit its screen | ✅ 2026-12-13 |
 | `mp-player-management.json` | Open player details from the kick icon, cancel Ban, reopen via the row and confirm Kick against a bot | ✅ 2026-12-13 |

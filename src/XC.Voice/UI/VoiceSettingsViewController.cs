@@ -26,7 +26,7 @@ namespace XC.Voice.UI
     {
         private const float PercentPerUnit = 100f;
         private const float VadScale = 1000f;
-        private const float RowWidth = 90f;
+        private const float RowWidth = 92f;
         private const float RowHeight = 7.0f;
         private static readonly string[] TabLabels = { "General", "Audio", "HUD", "Server" };
 
@@ -82,20 +82,18 @@ namespace XC.Voice.UI
         [UIValue("status-line")]
         public string StatusLine => _status.StatusText;
 
-        [UIValue("activation-hint")]
-        public string ActivationHint => VoiceInputController.DescribeKeybind(_session.Config);
-
-        [UIValue("has-peers")]
-        public bool HasPeers => _session.Status == VoiceConnectionStatus.Connected && _session.Peers.Count > 0;
-
-        [UIValue("peers-line")]
-        public string PeersLine
+        /// <summary>
+        /// Second line of the status strip: who is in the channel, or (while nobody is)
+        /// how the microphone is activated. Always one line, so the strip never changes height.
+        /// </summary>
+        [UIValue("detail-line")]
+        public string DetailLine
         {
             get
             {
                 if (_session.Status != VoiceConnectionStatus.Connected || _session.Peers.Count == 0)
                 {
-                    return string.Empty;
+                    return VoiceInputController.DescribeKeybind(_session.Config);
                 }
 
                 IEnumerable<string> names = _session.Peers.Select(p =>
@@ -470,15 +468,15 @@ namespace XC.Voice.UI
             NotifyPropertyChanged(nameof(TabServer));
         }
 
+        /// <summary>
+        /// Re-flows the page from its layout root: the panel hugs the active tab, so switching
+        /// tabs (or revealing rows) changes its height.
+        /// </summary>
         private void RebuildTabLayout()
         {
-            if (_tabContent != null && _tabContent.transform is RectTransform rt)
+            if (_tabContent != null && _tabContent.transform is RectTransform panel)
             {
-                LayoutRebuilder.ForceRebuildLayoutImmediate(rt);
-                if (rt.parent is RectTransform parentRt)
-                {
-                    LayoutRebuilder.ForceRebuildLayoutImmediate(parentRt);
-                }
+                LayoutRebuilder.MarkLayoutForRebuild(panel);
             }
         }
 
@@ -498,9 +496,7 @@ namespace XC.Voice.UI
         {
             NotifyTabProperties();
             NotifyPropertyChanged(nameof(StatusLine));
-            NotifyPropertyChanged(nameof(ActivationHint));
-            NotifyPropertyChanged(nameof(HasPeers));
-            NotifyPropertyChanged(nameof(PeersLine));
+            NotifyPropertyChanged(nameof(DetailLine));
             NotifyPropertyChanged(nameof(IsMuted));
             NotifyPropertyChanged(nameof(ShowBinding));
             NotifyPropertyChanged(nameof(ShowCode));

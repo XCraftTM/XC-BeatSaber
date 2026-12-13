@@ -25,6 +25,13 @@ namespace XC.Multiplayer.UI
     {
         private const float ReadOnlyAlpha = 0.45f;
 
+        /// <summary>Uniform scale that makes 98-unit BSML rows fit the 90-unit native panel.</summary>
+        private const float TabScale = 0.80f;
+
+        /// <summary>Unscaled tab size in UI units; 77 x 0.80 fills the 62-unit-high native panel.</summary>
+        private const float TabWidth = 98f;
+        private const float TabHeight = 77f;
+
         private static readonly Dictionary<PlayerLayout, string> LayoutNames = new Dictionary<PlayerLayout, string>
         {
             [PlayerLayout.Lanes] = "Lanes",
@@ -259,15 +266,15 @@ namespace XC.Multiplayer.UI
             _root = new GameObject("XcLobbyMultiplayerTab", typeof(RectTransform));
             var rect = (RectTransform)_root.transform;
             rect.SetParent(_panel.transform, false);
-            // BSML setting rows are authored at 90 units (+8 scrollbar = 98). Scaling by 0.80 yields
-            // 78.4 x 52.8 visual units, sitting cleanly below the MULTIPLAYER | PLAYER OPTIONS | COLORS
-            // tab bar and well above the floor.
+            // BSML setting rows are authored at 90 units (+8 scrollbar = 98). Scaled by 0.80 that is
+            // 78.4 units wide, inside the 90-wide native panel. The list starts flush under the
+            // MULTIPLAYER | PLAYER OPTIONS | COLORS tab bar and fills the panel's full height.
             rect.anchorMin = new Vector2(0.5f, 1f);
             rect.anchorMax = new Vector2(0.5f, 1f);
             rect.pivot = new Vector2(0.5f, 1f);
-            rect.sizeDelta = new Vector2(98f, 66f);
-            rect.anchoredPosition = new Vector2(0f, -2.5f);
-            rect.localScale = new Vector3(0.80f, 0.80f, 1f);
+            rect.sizeDelta = new Vector2(TabWidth, TabHeight);
+            rect.anchoredPosition = Vector2.zero;
+            rect.localScale = new Vector3(TabScale, TabScale, 1f);
             _root.AddComponent<LayoutElement>().ignoreLayout = true;
             XcEnableRelay enableRelay = _root.AddComponent<XcEnableRelay>();
             enableRelay.Enabled = FlushScrollLayoutIfDirty;

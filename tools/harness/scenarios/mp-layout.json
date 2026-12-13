@@ -10,8 +10,74 @@
       "sleep": 0.6
     },
     {
+      "name": "module list stays inside the screen, below the title bar",
+      "expect_fits": "ModuleListViewController",
+      "timeout": 5
+    },
+    {
       "do": "screenshot",
       "file": "hub"
+    },
+    {
+      "name": "open Multiplayer settings on the main screen",
+      "do": "click",
+      "text": "hint:Module settings: Multiplayer"
+    },
+    {
+      "name": "main screen: title bar names the page, so no extra heading",
+      "expect": {
+        "texts_contain": [
+          "Compact menus",
+          "Lobby music"
+        ],
+        "texts_not_contain": [
+          "XC settings"
+        ]
+      },
+      "timeout": 5
+    },
+    {
+      "name": "settings page stays inside the screen, below the title bar",
+      "expect_fits": "MultiplayerSettingsViewController",
+      "timeout": 5
+    },
+    {
+      "do": "screenshot",
+      "file": "mp-settings-main"
+    },
+    {
+      "do": "select-segment",
+      "text": "Server"
+    },
+    {
+      "expect": {
+        "texts_contain": [
+          "Server host",
+          "Test REST"
+        ]
+      },
+      "timeout": 5
+    },
+    {
+      "expect_fits": "MultiplayerSettingsViewController",
+      "timeout": 5
+    },
+    {
+      "do": "screenshot",
+      "file": "mp-settings-main-server"
+    },
+    {
+      "do": "select-segment",
+      "text": "General"
+    },
+    {
+      "do": "back"
+    },
+    {
+      "expect": {
+        "buttons_contain": "Multiplayer"
+      },
+      "timeout": 5
     },
     {
       "do": "click",
@@ -20,6 +86,13 @@
     {
       "expect": {
         "texts_contain": "Compact menus"
+      },
+      "timeout": 5
+    },
+    {
+      "name": "side screen has no title bar, so the page carries its own heading",
+      "expect": {
+        "texts_contain": "XC settings"
       },
       "timeout": 5
     },
@@ -41,14 +114,24 @@
       "yaw": -32
     },
     {
+      "name": "side-screen settings stay inside the left screen",
+      "expect_fits": "MultiplayerSettingsViewController",
+      "timeout": 5
+    },
+    {
       "name": "switch MP settings to Gameplay tab",
       "do": "select-segment",
       "text": "Gameplay"
     },
     {
       "expect": {
-        "texts_contain": ["Show players", "Spectate view"],
-        "texts_not_contain": ["Compact menus"]
+        "texts_contain": [
+          "Show players",
+          "Spectate view"
+        ],
+        "texts_not_contain": [
+          "Compact menus"
+        ]
       },
       "timeout": 5
     },
@@ -58,25 +141,57 @@
       "yaw": -32
     },
     {
+      "name": "side-screen settings stay inside the left screen",
+      "expect_fits": "MultiplayerSettingsViewController",
+      "timeout": 5
+    },
+    {
       "name": "switch MP settings to Server tab",
       "do": "select-segment",
       "text": "Server"
     },
     {
       "expect": {
-        "texts_contain": ["Protocol", "Server host", "Port"],
-        "texts_not_contain": ["Show players"]
+        "texts_contain": [
+          "Protocol",
+          "Server host",
+          "Port"
+        ],
+        "texts_not_contain": [
+          "Show players"
+        ]
       },
       "timeout": 5
     },
-    { "do": "click", "text": "Test REST" },
-    { "expect": { "texts_contain": "REST OK" }, "timeout": 10 },
-    { "do": "click", "text": "Test ENet" },
-    { "expect": { "texts_contain": "ENet OK" }, "timeout": 10 },
+    {
+      "do": "click",
+      "text": "Test REST"
+    },
+    {
+      "expect": {
+        "texts_contain": "REST OK"
+      },
+      "timeout": 10
+    },
+    {
+      "do": "click",
+      "text": "Test ENet"
+    },
+    {
+      "expect": {
+        "texts_contain": "ENet OK"
+      },
+      "timeout": 10
+    },
     {
       "do": "screenshot",
       "file": "mp-standard-left-server",
       "yaw": -32
+    },
+    {
+      "name": "side-screen settings stay inside the left screen",
+      "expect_fits": "MultiplayerSettingsViewController",
+      "timeout": 5
     },
     {
       "name": "return MP settings to General tab",
@@ -85,7 +200,10 @@
     },
     {
       "expect": {
-        "texts_contain": ["Compact menus", "Lobby music"]
+        "texts_contain": [
+          "Compact menus",
+          "Lobby music"
+        ]
       },
       "timeout": 5
     },
@@ -112,6 +230,11 @@
       "do": "screenshot",
       "file": "mp-compact-left",
       "yaw": -28
+    },
+    {
+      "name": "side-screen settings stay inside the left screen",
+      "expect_fits": "MultiplayerSettingsViewController",
+      "timeout": 5
     },
     {
       "do": "click",

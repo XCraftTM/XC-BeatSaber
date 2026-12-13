@@ -1,6 +1,6 @@
 {
   "name": "voice-chat",
-  "description": "Phase 12: XC.Voice settings UI, live lobby-code auto-connect over ENet, receiving and decoding live Opus audio from FakeClient VoiceBot (HUD speaking indicator), live mute sync, and clean live module toggle off/on.",
+  "description": "Phase 12: XC.Voice settings UI, live lobby-code auto-connect over ENet, receiving and decoding live Opus audio from FakeClient VoiceBot (HUD speaking indicator), live mute sync, and clean live module toggle off/on. Every settings tab is checked to stay inside the screen below the title bar.",
   "steps": [
     {
       "name": "main menu is active",
@@ -55,12 +55,29 @@
           "Activation mode",
           "Lobby code"
         ],
-        "texts_not_contain": ["Server host", "Activation button", "HUD offset X", "Master volume"]
+        "texts_not_contain": [
+          "Server host",
+          "Activation button",
+          "HUD offset X",
+          "Master volume"
+        ]
+      },
+      "timeout": 5
+    },
+    {
+      "name": "status strip shows how the microphone is activated while nobody else is in the channel",
+      "expect": {
+        "texts_contain": "Automatic microphone activation"
       },
       "timeout": 5
     },
     {
       "mark_log": true
+    },
+    {
+      "name": "settings page stays inside the screen, below the title bar",
+      "expect_fits": "VoiceSettingsViewController",
+      "timeout": 5
     },
     {
       "do": "screenshot",
@@ -73,9 +90,22 @@
     },
     {
       "expect": {
-        "texts_contain": ["Master volume", "Noise and echo reduction", "Noise gate"],
-        "texts_not_contain": ["Activation mode", "HUD offset X", "Server host"]
+        "texts_contain": [
+          "Master volume",
+          "Noise and echo reduction",
+          "Noise gate"
+        ],
+        "texts_not_contain": [
+          "Activation mode",
+          "HUD offset X",
+          "Server host"
+        ]
       },
+      "timeout": 5
+    },
+    {
+      "name": "settings page stays inside the screen, below the title bar",
+      "expect_fits": "VoiceSettingsViewController",
       "timeout": 5
     },
     {
@@ -89,9 +119,21 @@
     },
     {
       "expect": {
-        "texts_contain": ["HUD indicator", "HUD offset X", "Reset HUD position"],
-        "texts_not_contain": ["Master volume", "Server host"]
+        "texts_contain": [
+          "HUD indicator",
+          "HUD offset X",
+          "Reset HUD position"
+        ],
+        "texts_not_contain": [
+          "Master volume",
+          "Server host"
+        ]
       },
+      "timeout": 5
+    },
+    {
+      "name": "settings page stays inside the screen, below the title bar",
+      "expect_fits": "VoiceSettingsViewController",
       "timeout": 5
     },
     {
@@ -105,9 +147,22 @@
     },
     {
       "expect": {
-        "texts_contain": ["Protocol", "Server host", "Port", "Reconnect"],
-        "texts_not_contain": ["Activation mode", "HUD offset X"]
+        "texts_contain": [
+          "Protocol",
+          "Server host",
+          "Port",
+          "Reconnect"
+        ],
+        "texts_not_contain": [
+          "Activation mode",
+          "HUD offset X"
+        ]
       },
+      "timeout": 5
+    },
+    {
+      "name": "settings page stays inside the screen, below the title bar",
+      "expect_fits": "VoiceSettingsViewController",
       "timeout": 5
     },
     {
@@ -133,7 +188,10 @@
     },
     {
       "expect": {
-        "texts_contain": ["Lobby code", "Mute microphone"]
+        "texts_contain": [
+          "Lobby code",
+          "Mute microphone"
+        ]
       },
       "timeout": 5
     },
@@ -170,6 +228,11 @@
         "texts_contain": "VoiceTestVoice"
       },
       "timeout": 10
+    },
+    {
+      "name": "settings page stays inside the screen, below the title bar",
+      "expect_fits": "VoiceSettingsViewController",
+      "timeout": 5
     },
     {
       "do": "screenshot",

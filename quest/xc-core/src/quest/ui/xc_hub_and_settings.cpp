@@ -184,9 +184,7 @@ bool gHubSyncing = false;
 
 // --- Voice Settings cached widgets ---
 SafePtrUnity<TMPro::TextMeshProUGUI> gVoiceStatusLine;
-SafePtrUnity<TMPro::TextMeshProUGUI> gVoiceActivationHint;
-SafePtrUnity<TMPro::TextMeshProUGUI> gVoicePeersLine;
-SafePtrUnity<UnityEngine::GameObject> gVoicePeersObj;
+SafePtrUnity<TMPro::TextMeshProUGUI> gVoiceDetailLine;
 SafePtrUnity<HMUI::TextSegmentedControl> gVoiceTabBar;
 SafePtrUnity<UnityEngine::GameObject> gVoiceTabContent;
 SafePtrUnity<UnityEngine::GameObject> gVoiceTabGeneral;
@@ -217,7 +215,14 @@ SafePtrUnity<BSML::SliderSetting> gVoiceHudYSlider;
 SafePtrUnity<BSML::SliderSetting> gVoiceHudZSlider;
 bool gVoiceUpdatingUi = false;
 
+// --- Shared XC settings page metrics (UI units, same values as the PC BSML views) ---
+constexpr float kSettingsPageWidth = 100.0f;
+constexpr float kSettingsTabBarHeight = 8.0f;
+constexpr float kSettingsRowWidth = 92.0f;
+constexpr float kSettingsRowHeight = 7.0f;
+
 // --- MP Settings cached widgets ---
+SafePtrUnity<UnityEngine::GameObject> gMpSettingsHeading;
 SafePtrUnity<TMPro::TextMeshProUGUI> gMpSettingsRestText;
 SafePtrUnity<TMPro::TextMeshProUGUI> gMpSettingsEnetText;
 SafePtrUnity<HMUI::TextSegmentedControl> gMpTabBar;
@@ -434,12 +439,9 @@ void applyVoiceActiveTab() noexcept {
         if (gVoiceTabServer.isAlive()) gVoiceTabServer->SetActive(gVoiceActiveTab == 3);
         if (gVoiceTabContent.isAlive()) {
             if (auto* rt = gVoiceTabContent->GetComponent<UnityEngine::RectTransform*>()) {
+                // The panel hugs the rows of the active tab: rebuild it now, then let Unity re-run the page layout.
                 UnityEngine::UI::LayoutRebuilder::ForceRebuildLayoutImmediate(rt);
-                if (auto* parent = safePtr(rt->get_parent())) {
-                    if (auto* prt = parent->GetComponent<UnityEngine::RectTransform*>()) {
-                        UnityEngine::UI::LayoutRebuilder::ForceRebuildLayoutImmediate(prt);
-                    }
-                }
+                UnityEngine::UI::LayoutRebuilder::MarkLayoutForRebuild(rt);
             }
         }
     } catch (...) {
@@ -453,12 +455,9 @@ void applyMpActiveTab() noexcept {
         if (gMpTabServer.isAlive()) gMpTabServer->SetActive(gMpActiveTab == 2);
         if (gMpTabContent.isAlive()) {
             if (auto* rt = gMpTabContent->GetComponent<UnityEngine::RectTransform*>()) {
+                // The panel hugs the rows of the active tab: rebuild it now, then let Unity re-run the page layout.
                 UnityEngine::UI::LayoutRebuilder::ForceRebuildLayoutImmediate(rt);
-                if (auto* parent = safePtr(rt->get_parent())) {
-                    if (auto* prt = parent->GetComponent<UnityEngine::RectTransform*>()) {
-                        UnityEngine::UI::LayoutRebuilder::ForceRebuildLayoutImmediate(prt);
-                    }
-                }
+                UnityEngine::UI::LayoutRebuilder::MarkLayoutForRebuild(rt);
             }
         }
     } catch (...) {
@@ -597,15 +596,16 @@ void syncMpSettingsWidgets() noexcept {
 // BSML XML Templates (1:1 PC XC visual layout + translucent glass panels)
 // ============================================================================
 
-// Exact 1:1 PC ModuleListView.bsml (NO extra top header box, native toggles, no duplicate Settings btn!)
+// 1:1 PC ModuleListView.bsml: the page fills the screen and stacks from the top edge, right below the title bar,
+// so the list starts in the same place however many modules are shown.
 constexpr std::string_view kModuleListBsml = R"xml(
-<vertical child-control-height='true' child-expand-height='false' child-align='MiddleCenter' child-control-width='true' child-expand-width='false'
-          vertical-fit='PreferredSize' pref-width='124' spacing='2' pad='2'>
+<vertical child-control-height='true' child-expand-height='false' child-align='UpperCenter' child-control-width='true' child-expand-width='false'
+          vertical-fit='Unconstrained' spacing='2' pad-top='2'>
 
   <!-- Multiplayer Module Row -->
   <horizontal bg='round-rect-panel' background-color='#000000' background-alpha='0.56'
               pad-left='4' pad-right='4' pad-top='2' pad-bottom='2'
-              spacing='3' pref-width='120' pref-height='20'
+              spacing='3' pref-width='120' pref-height='20' flexible-height='0'
               child-control-width='true' child-expand-width='false' child-align='MiddleLeft'>
     <vertical pref-width='52' pref-height='17' child-control-width='true' child-expand-width='true'
               child-control-height='true' child-expand-height='false' child-align='MiddleLeft' spacing='0.2'>
@@ -621,7 +621,7 @@ constexpr std::string_view kModuleListBsml = R"xml(
   <!-- Voice Chat Module Row (exact PC layout: empty 22-unit spacer, gear icon, toggle switch) -->
   <horizontal bg='round-rect-panel' background-color='#000000' background-alpha='0.56'
               pad-left='4' pad-right='4' pad-top='2' pad-bottom='2'
-              spacing='3' pref-width='120' pref-height='20'
+              spacing='3' pref-width='120' pref-height='20' flexible-height='0'
               child-control-width='true' child-expand-width='false' child-align='MiddleLeft'>
     <vertical pref-width='52' pref-height='17' child-control-width='true' child-expand-width='true'
               child-control-height='true' child-expand-height='false' child-align='MiddleLeft' spacing='0.2'>
@@ -638,72 +638,85 @@ constexpr std::string_view kModuleListBsml = R"xml(
 </vertical>
 )xml";
 
-// Exact 1:1 PC VoiceSettingsView.bsml (status banner floated above title bar + segmented tabs: General | Audio | HUD | Server)
+// XC settings page layout (1:1 PC VoiceSettingsView.bsml / MultiplayerSettingsView.bsml): the page fills the screen
+// and stacks from the top edge, right below Beat Saber's title bar: status strip (voice only), tab bar, then one
+// panel that hugs the rows of the active tab. Nothing is centred vertically, so tabs with fewer rows never move the
+// header and nothing can reach the title bar.
 constexpr std::string_view kVoiceSettingsBsml = R"xml(
-<vertical child-control-height='true' child-expand-height='false' child-align='MiddleCenter'
+<vertical child-control-height='true' child-expand-height='false' child-align='UpperCenter'
           child-control-width='true' child-expand-width='false'
-          vertical-fit='PreferredSize' spacing='1.5' pad='1' pref-width='104'>
-  <vertical ignore-layout='true' anchor-pos-y='58'
-            bg='round-rect-panel' background-color='#000000' background-alpha='0.64'
+          vertical-fit='Unconstrained' spacing='2' pad-top='2'>
+  <!-- Status strip: always two lines (connection, then peers or the activation hint) so its height never changes -->
+  <vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.64'
             pad-left='4' pad-right='4' pad-top='1' pad-bottom='1'
-            spacing='0.2' pref-width='98' vertical-fit='PreferredSize'
+            spacing='0' pref-width='100' flexible-height='0'
             child-control-width='true' child-expand-width='true' child-control-height='true' child-expand-height='false'>
-    <text tags='voice-status' text='Status...' font-size='3.2' align='Center' pref-width='90' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
-    <text tags='voice-hint' text='Activation...' font-size='2.5' align='Center' pref-width='90' color='#95A5A6' word-wrapping='false' overflow-mode='Ellipsis' />
-    <text tags='voice-peers' text='' font-size='2.6' align='Center' pref-width='90' color='#CCCCCC' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
+    <text tags='voice-status' text='Status...' font-size='3.6' align='Center' pref-width='92' pref-height='5' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
+    <text tags='voice-detail' text='' font-size='2.8' align='Center' pref-width='92' pref-height='4' color='#A7B4BC' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
   </vertical>
 
-  <horizontal tags='voice-tab-bar' pref-width='100' pref-height='7' flexible-height='0' child-align='MiddleCenter' />
+  <vertical spacing='1' flexible-height='0' child-align='UpperCenter'
+            child-control-height='true' child-expand-height='false'
+            child-control-width='true' child-expand-width='false'>
+    <horizontal tags='voice-tab-bar' pref-width='100' pref-height='8' flexible-height='0' child-align='MiddleCenter' />
 
-  <vertical tags='voice-tab-content' bg='round-rect-panel' background-color='#000000' background-alpha='0.52'
-            pad-left='4' pad-right='4' pad-top='2' pad-bottom='2'
-            pref-width='100' pref-height='50' flexible-height='0'
-            child-control-width='true' child-expand-width='true'
-            child-control-height='true' child-expand-height='false' child-align='UpperCenter'>
-    <vertical tags='voice-tab-general' spacing='0.6' child-control-width='true' child-expand-width='true'
-              child-control-height='true' child-expand-height='false' />
-    <vertical tags='voice-tab-audio' spacing='0.6' child-control-width='true' child-expand-width='true'
-              child-control-height='true' child-expand-height='false' />
-    <vertical tags='voice-tab-hud' spacing='0.6' child-control-width='true' child-expand-width='true'
-              child-control-height='true' child-expand-height='false' />
-    <vertical tags='voice-tab-server' spacing='0.6' child-control-width='true' child-expand-width='true'
-              child-control-height='true' child-expand-height='false' />
+    <!-- Settings panel: hugs the rows of the active tab -->
+    <vertical tags='voice-tab-content' bg='round-rect-panel' background-color='#000000' background-alpha='0.52'
+              pad-left='4' pad-right='4' pad-top='2' pad-bottom='2'
+              pref-width='100' flexible-height='0'
+              child-control-width='true' child-expand-width='true'
+              child-control-height='true' child-expand-height='false' child-align='UpperCenter'>
+      <vertical tags='voice-tab-general' spacing='0.5' child-control-width='true' child-expand-width='true'
+                child-control-height='true' child-expand-height='false' />
+      <vertical tags='voice-tab-audio' spacing='0.5' child-control-width='true' child-expand-width='true'
+                child-control-height='true' child-expand-height='false' />
+      <vertical tags='voice-tab-hud' spacing='0.5' child-control-width='true' child-expand-width='true'
+                child-control-height='true' child-expand-height='false' />
+      <vertical tags='voice-tab-server' spacing='0.5' child-control-width='true' child-expand-width='true'
+                child-control-height='true' child-expand-height='false' />
+    </vertical>
   </vertical>
 </vertical>
 )xml";
 
-// Exact 1:1 PC MultiplayerSettingsView.bsml (compact width for Left Screen + segmented tabs: General | Gameplay | Server)
+// Same page layout as kVoiceSettingsBsml. The heading is only shown on side screens, which have no title bar.
 constexpr std::string_view kMpSettingsBsml = R"xml(
-<vertical child-control-height='true' child-expand-height='false' child-align='MiddleCenter'
+<vertical child-control-height='true' child-expand-height='false' child-align='UpperCenter'
           child-control-width='true' child-expand-width='false'
-          vertical-fit='PreferredSize' spacing='1.5' pad='1' pref-width='88'>
-  <vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.58'
-            pad-left='3' pad-right='3' pad-top='1' pad-bottom='1'
-            pref-width='84' flexible-height='0' child-control-height='true' child-expand-height='false'>
+          vertical-fit='Unconstrained' spacing='2' pad-top='2'>
+  <vertical tags='mpset-heading' bg='round-rect-panel' background-color='#000000' background-alpha='0.64'
+            pad-left='4' pad-right='4' pad-top='1' pad-bottom='1'
+            pref-width='100' flexible-height='0' child-control-height='true' child-expand-height='false'>
     <text text='XC settings' font-size='4.0' color='#00E5FF' align='Center' pref-height='5' word-wrapping='false' overflow-mode='Ellipsis' />
   </vertical>
 
-  <horizontal tags='mpset-tab-bar' pref-width='84' pref-height='7' flexible-height='0' child-align='MiddleCenter' />
+  <vertical spacing='1' flexible-height='0' child-align='UpperCenter'
+            child-control-height='true' child-expand-height='false'
+            child-control-width='true' child-expand-width='false'>
+    <horizontal tags='mpset-tab-bar' pref-width='100' pref-height='8' flexible-height='0' child-align='MiddleCenter' />
 
-  <vertical tags='mpset-tab-content' bg='round-rect-panel' background-color='#000000' background-alpha='0.52'
-            pad-left='3' pad-right='3' pad-top='2' pad-bottom='2'
-            pref-width='84' pref-height='40' flexible-height='0'
-            child-control-width='true' child-expand-width='true'
-            child-control-height='true' child-expand-height='false' child-align='UpperCenter'>
-    <vertical tags='mpset-tab-general' spacing='0.6' child-control-width='true' child-expand-width='true'
-              child-control-height='true' child-expand-height='false' />
-    <vertical tags='mpset-tab-gameplay' spacing='0.6' child-control-width='true' child-expand-width='true'
-              child-control-height='true' child-expand-height='false' />
-    <vertical tags='mpset-tab-server' spacing='0.6' child-control-width='true' child-expand-width='true'
-              child-control-height='true' child-expand-height='false'>
-      <vertical tags='mpset-tab-server-fields' spacing='0.6' child-control-width='true' child-expand-width='true'
+    <!-- Settings panel: hugs the rows of the active tab -->
+    <vertical tags='mpset-tab-content' bg='round-rect-panel' background-color='#000000' background-alpha='0.52'
+              pad-left='4' pad-right='4' pad-top='2' pad-bottom='2'
+              pref-width='100' flexible-height='0'
+              child-control-width='true' child-expand-width='true'
+              child-control-height='true' child-expand-height='false' child-align='UpperCenter'>
+      <vertical tags='mpset-tab-general' spacing='0.5' child-control-width='true' child-expand-width='true'
                 child-control-height='true' child-expand-height='false' />
-      <text tags='mpset-rest-status' text='REST /status: idle' font-size='2.5' color='#CCCCCC' align='Center' pref-width='78' pref-height='3.2' word-wrapping='false' overflow-mode='Ellipsis' />
-      <text tags='mpset-enet-status' text='ENet UDP: idle' font-size='2.5' color='#CCCCCC' align='Center' pref-width='78' pref-height='3.2' word-wrapping='false' overflow-mode='Ellipsis' />
-      <horizontal spacing='2' child-expand-width='false' child-align='MiddleCenter' pref-height='7.5'>
-        <button tags='mpset-btn-rest' text='Test REST' pref-width='30' pref-height='7' />
-        <button tags='mpset-btn-enet' text='Test ENet' pref-width='30' pref-height='7' />
-      </horizontal>
+      <vertical tags='mpset-tab-gameplay' spacing='0.5' child-control-width='true' child-expand-width='true'
+                child-control-height='true' child-expand-height='false' />
+      <vertical tags='mpset-tab-server' spacing='0.5' child-control-width='true' child-expand-width='true'
+                child-control-height='true' child-expand-height='false'>
+        <vertical tags='mpset-tab-server-fields' spacing='0.5' child-control-width='true' child-expand-width='true'
+                  child-control-height='true' child-expand-height='false' />
+        <!-- Action first, its result right below -->
+        <horizontal spacing='3' child-expand-width='false' child-align='MiddleCenter' pref-height='9'>
+          <button tags='mpset-btn-rest' text='Test REST' pref-width='34' pref-height='7' />
+          <button tags='mpset-btn-enet' text='Test ENet' pref-width='34' pref-height='7' />
+        </horizontal>
+        <text tags='mpset-rest-status' text='REST /status: idle' font-size='2.8' color='#A7B4BC' align='Center' pref-width='92' pref-height='4' word-wrapping='false' overflow-mode='Ellipsis' />
+        <text tags='mpset-enet-status' text='ENet UDP: idle' font-size='2.8' color='#A7B4BC' align='Center' pref-width='92' pref-height='4' word-wrapping='false' overflow-mode='Ellipsis' />
+      </vertical>
     </vertical>
   </vertical>
 </vertical>
@@ -2343,9 +2356,7 @@ void resetAllUiHandles() noexcept {
     gHubVoiceToggle = nullptr;
 
     gVoiceStatusLine = nullptr;
-    gVoiceActivationHint = nullptr;
-    gVoicePeersLine = nullptr;
-    gVoicePeersObj = nullptr;
+    gVoiceDetailLine = nullptr;
     gVoiceTabBar = nullptr;
     gVoiceTabContent = nullptr;
     gVoiceTabGeneral = nullptr;
@@ -2379,6 +2390,7 @@ void resetAllUiHandles() noexcept {
     gMpSettingsEnetText = nullptr;
     gMpTabBar = nullptr;
     gMpTabContent = nullptr;
+    gMpSettingsHeading = nullptr;
     gMpTabGeneral = nullptr;
     gMpTabGameplay = nullptr;
     gMpTabServer = nullptr;
@@ -2882,9 +2894,7 @@ void XCQuestUI::XcVoiceSettingsViewController::DidActivate(bool firstActivation,
         if (firstActivation) {
             auto parser = parseBsml(kVoiceSettingsBsml, this->get_transform(), nullptr, 0.56f);
             gVoiceStatusLine = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "voice-status");
-            gVoiceActivationHint = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "voice-hint");
-            gVoicePeersLine = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "voice-peers");
-            gVoicePeersObj = findTagged(parser, "voice-peers");
+            gVoiceDetailLine = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "voice-detail");
             gVoiceTabContent = findTagged(parser, "voice-tab-content");
             gVoiceTabGeneral = findTagged(parser, "voice-tab-general");
             gVoiceTabAudio = findTagged(parser, "voice-tab-audio");
@@ -2895,7 +2905,7 @@ void XCQuestUI::XcVoiceSettingsViewController::DidActivate(bool firstActivation,
                 static std::array<std::string_view, 4> kVoiceTabs{"General", "Audio", "HUD", "Server"};
                 gVoiceTabBar = createStyledTabBar(
                     tabBar->get_transform().ptr(), std::span<std::string_view>(kVoiceTabs),
-                    100.0f, 7.0f, gVoiceActiveTab,
+                    kSettingsPageWidth, kSettingsTabBarHeight, gVoiceActiveTab,
                     [](int idx) {
                         if (gVoiceTabSyncing || idx < 0 || idx > 3 || gVoiceActiveTab == idx) return;
                         gVoiceActiveTab = idx;
@@ -2905,8 +2915,8 @@ void XCQuestUI::XcVoiceSettingsViewController::DidActivate(bool firstActivation,
 
             auto cfg = xc::quest::VoiceBridge::instance().configSnapshot();
             auto snap = xc::quest::VoiceBridge::instance().statusSnapshot();
-            constexpr float kRowH = 7.0f;
-            constexpr float kRowW = 90.0f;
+            constexpr float kRowH = kSettingsRowHeight;
+            constexpr float kRowW = kSettingsRowWidth;
 
             // --- Tab 0: General ---
             if (auto* tabGeneral = gVoiceTabGeneral.isAlive() ? gVoiceTabGeneral->get_transform().ptr() : nullptr) {
@@ -3232,15 +3242,12 @@ void XCQuestUI::XcVoiceSettingsViewController::RefreshStatus() {
                 gVoiceStatusLine->set_text("<color=#CCCCCC>" + s + "</color>");
             }
         }
-        if (gVoiceActivationHint.isAlive()) {
-            gVoiceActivationHint->set_text(buildVoiceActivationHint(cfg));
-        }
-        if (gVoicePeersLine.isAlive() && gVoicePeersObj.isAlive()) {
-            if (snap.peers.empty()) {
-                setActive(gVoicePeersObj.ptr(), false);
+        if (gVoiceDetailLine.isAlive()) {
+            // One fixed line: who is in the channel, or (alone / offline) how the microphone is activated.
+            if (!snap.inChannel || snap.peers.empty()) {
+                gVoiceDetailLine->set_text(buildVoiceActivationHint(cfg));
             } else {
-                setActive(gVoicePeersObj.ptr(), true);
-                std::string p = "Peers: ";
+                std::string p = "In channel: ";
                 for (std::size_t i = 0; i < snap.peers.size(); ++i) {
                     if (i > 0) p += ", ";
                     if (snap.peers[i].isSpeaking) p += "<color=#55FF99>";
@@ -3248,7 +3255,7 @@ void XCQuestUI::XcVoiceSettingsViewController::RefreshStatus() {
                     if (snap.peers[i].isMuted) p += " [Muted]";
                     if (snap.peers[i].isSpeaking) p += "</color>";
                 }
-                gVoicePeersLine->set_text(p);
+                gVoiceDetailLine->set_text(p);
             }
         }
         if (gVoiceMuteToggle.isAlive()) {
@@ -3275,6 +3282,7 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
         using namespace xc::quest::ui;
         if (firstActivation) {
             auto parser = parseBsml(kMpSettingsBsml, this->get_transform(), nullptr, 0.56f);
+            gMpSettingsHeading = findTagged(parser, "mpset-heading");
             gMpSettingsRestText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "mpset-rest-status");
             gMpSettingsEnetText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "mpset-enet-status");
             gMpTabContent = findTagged(parser, "mpset-tab-content");
@@ -3286,7 +3294,7 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
                 static std::array<std::string_view, 3> kMpTabs{"General", "Gameplay", "Server"};
                 gMpTabBar = createStyledTabBar(
                     tabBar->get_transform().ptr(), std::span<std::string_view>(kMpTabs),
-                    84.0f, 7.0f, gMpActiveTab,
+                    kSettingsPageWidth, kSettingsTabBarHeight, gMpActiveTab,
                     [](int idx) {
                         if (gMpTabSyncing || idx < 0 || idx > 2 || gMpActiveTab == idx) return;
                         gMpActiveTab = idx;
@@ -3318,8 +3326,8 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
             auto coreCfg = xc::core::Runtime::instance().configSnapshot();
             auto mpCfg = xc::quest::MultiplayerBridge::instance().configSnapshot();
             auto parts = splitServerUrl(coreCfg.serverUrl);
-            constexpr float kRowH = 7.0f;
-            constexpr float kRowW = 78.0f;
+            constexpr float kRowH = kSettingsRowHeight;
+            constexpr float kRowW = kSettingsRowWidth;
 
             // --- Tab 0: General ---
             if (auto* tabGeneral = gMpTabGeneral.isAlive() ? gMpTabGeneral->get_transform().ptr() : nullptr) {
@@ -3451,6 +3459,10 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
             gMpTabSyncing = true;
             gMpTabBar->SelectCellWithNumber(gMpActiveTab);
             gMpTabSyncing = false;
+        }
+        // The main screen already names the page in Beat Saber's title bar; side screens have no title bar.
+        if (gMpSettingsHeading.isAlive()) {
+            gMpSettingsHeading->SetActive(gCurrentPage != XcPage::MpSettings);
         }
         applyMpActiveTab();
         syncMpSettingsWidgets();

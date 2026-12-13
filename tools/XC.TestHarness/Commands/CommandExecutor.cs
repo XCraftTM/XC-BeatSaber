@@ -66,6 +66,7 @@ namespace XC.TestHarness.Commands
             "back" => Back(),
             "click-cell-button" => ClickCellButton(command),
             "avatar-look" => AvatarLook(),
+            "layout" => Layout(command),
             _ => throw new ArgumentException($"Unknown action '{command.Action}'."),
         };
 
@@ -86,6 +87,147 @@ namespace XC.TestHarness.Commands
                 ["lastLevelResult"] = _host.LastLevelResult,
             };
         }
+
+        /// <summary>
+        /// Reports every visible view controller with its screen rect and the bounding box of its
+        /// visible graphics (both in the view controller's own UI units), so scenarios and layout
+        /// work can verify numerically that nothing spills over the screen or into the title bar.
+        /// </summary>
+        private static JObject Layout(HarnessCommand command)
+        {
+            string objectName = command.Text("name", string.Empty);
+            if (objectName.Length > 0)
+            {
+                return ObjectRects(objectName);
+            }
+
+            var views = new JArray();
+            foreach (ViewController view in Resources.FindObjectsOfTypeAll<ViewController>()
+                .Where(v => v.isActivated && v.gameObject.activeInHierarchy))
+            {
+                var rect = (RectTransform)view.transform;
+                Rect screen = rect.rect;
+                bool any = false;
+                Vector2 min = Vector2.zero;
+                Vector2 max = Vector2.zero;
+                var corners = new Vector3[4];
+                foreach (UnityEngine.UI.Graphic graphic in view.GetComponentsInChildren<UnityEngine.UI.Graphic>(false))
+                {
+                    // Raycast-only helpers (fully transparent) are not part of what the player sees.
+                    if (!graphic.isActiveAndEnabled || graphic.color.a <= 0.01f)
+                    {
+                        continue;
+                    }
+
+                    if (!VisibleBounds(graphic.rectTransform, rect, corners, out Vector2 low, out Vector2 high))
+                    {
+                        continue;
+                    }
+
+                    min = any ? Vector2.Min(min, low) : low;
+                    max = any ? Vector2.Max(max, high) : high;
+                    any = true;
+                }
+
+                views.Add(new JObject
+                {
+                    ["view"] = view.GetType().Name,
+                    ["screen"] = view.screen != null ? view.screen.name : string.Empty,
+                    ["width"] = Round(screen.width),
+                    ["height"] = Round(screen.height),
+                    ["contentLeft"] = Round(min.x),
+                    ["contentRight"] = Round(max.x),
+                    ["contentBottom"] = Round(min.y),
+                    ["contentTop"] = Round(max.y),
+                    ["screenLeft"] = Round(screen.xMin),
+                    ["screenRight"] = Round(screen.xMax),
+                    ["screenBottom"] = Round(screen.yMin),
+                    ["screenTop"] = Round(screen.yMax),
+                });
+            }
+
+            return new JObject { ["views"] = views };
+        }
+
+        /// <summary>
+        /// Bounds of <paramref name="target"/> in <paramref name="view"/> space, cut down to what
+        /// its <see cref="UnityEngine.UI.RectMask2D"/> ancestors (scroll viewports) let through.
+        /// Returns false when nothing of it is visible.
+        /// </summary>
+        private static bool VisibleBounds(RectTransform target, RectTransform view, Vector3[] corners, out Vector2 min, out Vector2 max)
+        {
+            Bounds(target, view, corners, out min, out max);
+            for (Transform? current = target.parent; current != null && current != view; current = current.parent)
+            {
+                if (current is RectTransform maskRect && current.TryGetComponent(out UnityEngine.UI.RectMask2D mask) && mask.isActiveAndEnabled)
+                {
+                    Bounds(maskRect, view, corners, out Vector2 maskMin, out Vector2 maskMax);
+                    min = Vector2.Max(min, maskMin);
+                    max = Vector2.Min(max, maskMax);
+                }
+            }
+
+            return min.x < max.x && min.y < max.y;
+        }
+
+        private static void Bounds(RectTransform target, RectTransform view, Vector3[] corners, out Vector2 min, out Vector2 max)
+        {
+            target.GetWorldCorners(corners);
+            min = view.InverseTransformPoint(corners[0]);
+            max = min;
+            foreach (Vector3 corner in corners)
+            {
+                Vector2 local = view.InverseTransformPoint(corner);
+                min = Vector2.Min(min, local);
+                max = Vector2.Max(max, local);
+            }
+        }
+
+        /// <summary>
+        /// Rects of the visible objects called <paramref name="objectName"/>, each together with its
+        /// parent chain up to the owning view controller, in that view controller's UI units.
+        /// </summary>
+        private static JObject ObjectRects(string objectName)
+        {
+            var objects = new JArray();
+            var corners = new Vector3[4];
+            foreach (RectTransform target in Resources.FindObjectsOfTypeAll<RectTransform>()
+                .Where(r => r.name == objectName && r.gameObject.activeInHierarchy))
+            {
+                ViewController? view = target.GetComponentInParent<ViewController>();
+                if (view == null)
+                {
+                    continue;
+                }
+
+                var chain = new JArray();
+                for (Transform? current = target; current != null && current != view.transform; current = current.parent)
+                {
+                    if (!(current is RectTransform rect))
+                    {
+                        continue;
+                    }
+
+                    rect.GetWorldCorners(corners);
+                    Vector2 bottomLeft = view.transform.InverseTransformPoint(corners[0]);
+                    Vector2 topRight = view.transform.InverseTransformPoint(corners[2]);
+                    chain.Add(new JObject
+                    {
+                        ["name"] = current.name,
+                        ["left"] = Round(bottomLeft.x),
+                        ["right"] = Round(topRight.x),
+                        ["bottom"] = Round(bottomLeft.y),
+                        ["top"] = Round(topRight.y),
+                    });
+                }
+
+                objects.Add(new JObject { ["view"] = view.GetType().Name, ["chain"] = chain });
+            }
+
+            return new JObject { ["objects"] = objects };
+        }
+
+        private static float Round(float value) => Mathf.Round(value * 10f) / 10f;
 
         private JObject Click(HarnessCommand command)
         {

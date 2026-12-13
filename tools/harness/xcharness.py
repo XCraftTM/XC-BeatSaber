@@ -95,8 +95,18 @@ def steam_logged_on():
     return bool(states) and states[-1] == "Logged On"
 
 
+def steam_client_running():
+    return dexec(["pgrep", "-f", "steamwebhelper"]).returncode == 0
+
+
 def ensure_steam():
     if steam_logged_on():
+        return
+    if steam_client_running():
+        # The game only needs the local Steam client (user id, ownership cache). When Steam's
+        # servers refuse the logon for a while ("Try another CM", connect-token back-off after
+        # many restarts), the client keeps running offline and the game still starts.
+        print("Steam client is running but not logged on (offline); continuing.")
         return
     print("Starting Steam ...")
     dexec(["sh", "-c", "steam -silent > /config/Games/steam.log 2>&1"], detach=True)
@@ -106,7 +116,10 @@ def ensure_steam():
             print("Steam is logged on.")
             return
         time.sleep(3)
-    raise StepFailed("Steam did not log on within 120 s (QR login needed in the desktop?).")
+    if steam_client_running():
+        print("Steam client started but did not log on within 120 s (offline); continuing.")
+        return
+    raise StepFailed("Steam did not start within 120 s (QR login needed in the desktop?).")
 
 
 def game_running():
@@ -517,6 +530,8 @@ def run_step(step, log, out_dir, variables=None, bots=None):
         if step["do"] == "screenshot":
             copy_screenshot(data["path"], out_dir)
         return data
+    if "expect_fits" in step:
+        return wait_fits(step["expect_fits"], timeout)
     if "expect_log" in step:
         return log.wait_for(step["expect_log"], timeout)
     if "expect" in step:
@@ -537,6 +552,29 @@ def run_step(step, log, out_dir, variables=None, bots=None):
             raise StepFailed("errors in log:\n  " + "\n  ".join(errors[:10]))
         return None
     raise StepFailed(f"unknown step {step}")
+
+
+def wait_fits(view_name, timeout):
+    """Waits until the visible graphics of view controller `view_name` lie inside its screen."""
+    tolerance = 0.5  # UI units; rounded corners and glow sprites bleed a little
+    deadline = time.time() + timeout
+    problem = f"view {view_name} is not visible"
+    while time.time() < deadline:
+        for view in command("layout").get("views", []):
+            if view["view"] != view_name:
+                continue
+            spill = {
+                "left": view["screenLeft"] - view["contentLeft"],
+                "right": view["contentRight"] - view["screenRight"],
+                "bottom": view["screenBottom"] - view["contentBottom"],
+                "top": view["contentTop"] - view["screenTop"],
+            }
+            over = {side: round(amount, 1) for side, amount in spill.items() if amount > tolerance}
+            if not over:
+                return {side: view["content" + side.capitalize()] for side in spill}
+            problem = f"{view_name} spills over its screen: {over} (UI units)"
+        time.sleep(0.3)
+    raise StepFailed(problem)
 
 
 def wait_file_regex(path, pattern, timeout):

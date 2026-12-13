@@ -22,7 +22,10 @@ namespace XC.Multiplayer.UI
     internal sealed class MultiplayerSettingsViewController : BSMLAutomaticViewController
     {
         private const float PercentPerUnit = 100f;
-        private const float RowWidth = 78f;
+        private const float RowWidth = 92f;
+
+        /// <summary>GameObject name of Beat Saber's centre screen, the only one with a title bar.</summary>
+        private const string MainScreenName = "MainScreen";
         private const float RowHeight = 7.0f;
         private static readonly string[] TabLabels = { "General", "Gameplay", "Server" };
         private static readonly string[] SpectateViewLabels = { "Right", "Left", "Back", "POV" };
@@ -41,6 +44,13 @@ namespace XC.Multiplayer.UI
         public void Construct(MultiplayerSession session) => _session = session;
 
         public event System.Action? LayoutChanged;
+
+        /// <summary>
+        /// Whether the "XC settings" heading is shown. The main screen names the page in its title
+        /// bar already; on a side screen (left of the mode selection) nothing else says what this is.
+        /// </summary>
+        [UIValue("show-heading")]
+        public bool ShowHeading { get; private set; }
 
         [UIValue("tab-names")]
         public List<object> TabNames => TabLabels.Cast<object>().ToList();
@@ -229,6 +239,7 @@ namespace XC.Multiplayer.UI
         protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
         {
             base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
+            ShowHeading = screen == null || screen.name != MainScreenName;
             if (firstActivation)
             {
                 _updatingTab = true;
@@ -257,15 +268,15 @@ namespace XC.Multiplayer.UI
             NotifyPropertyChanged(nameof(TabServer));
         }
 
+        /// <summary>
+        /// Re-flows the page from its layout root: the panel hugs the active tab, so switching
+        /// tabs (or revealing rows) changes its height.
+        /// </summary>
         private void RebuildTabLayout()
         {
-            if (_tabContent != null && _tabContent.transform is RectTransform rt)
+            if (_tabContent != null && _tabContent.transform is RectTransform panel)
             {
-                LayoutRebuilder.ForceRebuildLayoutImmediate(rt);
-                if (rt.parent is RectTransform parentRt)
-                {
-                    LayoutRebuilder.ForceRebuildLayoutImmediate(parentRt);
-                }
+                LayoutRebuilder.MarkLayoutForRebuild(panel);
             }
         }
 
@@ -281,6 +292,7 @@ namespace XC.Multiplayer.UI
         private void RefreshBindings()
         {
             NotifyTabProperties();
+            NotifyPropertyChanged(nameof(ShowHeading));
             NotifyPropertyChanged(nameof(CompactMenus));
             NotifyPropertyChanged(nameof(ReplaceOnline));
             NotifyPropertyChanged(nameof(ShowAvatars));

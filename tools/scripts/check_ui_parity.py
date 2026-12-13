@@ -24,10 +24,42 @@ def check_layout(view, template, alignment):
             errors.append(f"{name} expected {alignment}")
 
 
+def check_top_anchored_page(view, template):
+    """XC pages fill the screen and stack from the top edge, right below the title bar."""
+    check_layout(view, template, "UpperCenter")
+    for name, root in ((view, pc[view]), (template, quest[template])):
+        if root.get("vertical-fit") != "Unconstrained":
+            errors.append(f"{name} must fill the screen (vertical-fit='Unconstrained')")
+        if root.get("pref-height") or root.get("ignore-layout"):
+            errors.append(f"{name} must not use a fixed height or leave the layout")
+        for elem in root.iter():
+            if elem.get("ignore-layout") or elem.get("anchor-pos-y"):
+                errors.append(f"{name}: <{elem.tag}> floats outside the page layout")
+
+
+def panel_width(root, attr, value):
+    panel = root.find(f".//vertical[@{attr}='{value}']")
+    return panel.get("pref-width") if panel is not None else None
+
+
 for view, template in [
     ("ModuleListView", "kModuleListBsml"),
     ("VoiceSettingsView", "kVoiceSettingsBsml"),
     ("MultiplayerSettingsView", "kMpSettingsBsml"),
+]:
+    check_top_anchored_page(view, template)
+
+# Both settings pages share one panel width on both platforms.
+SETTINGS_PANEL_WIDTH = "100"
+for view, template, tag in [
+    ("VoiceSettingsView", "kVoiceSettingsBsml", "voice-tab-content"),
+    ("MultiplayerSettingsView", "kMpSettingsBsml", "mpset-tab-content"),
+]:
+    widths = (panel_width(pc[view], "id", "tab-content"), panel_width(quest[template], "tags", tag))
+    if widths != (SETTINGS_PANEL_WIDTH, SETTINGS_PANEL_WIDTH):
+        errors.append(f"{view}: settings panel width {widths}, expected {SETTINGS_PANEL_WIDTH} on PC and Quest")
+
+for view, template in [
     ("RoomSettingsView", "kRoomSettingsBsml"),
     ("StatusView", "kConnectingBsml"),
 ]:

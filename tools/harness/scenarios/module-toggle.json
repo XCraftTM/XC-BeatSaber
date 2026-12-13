@@ -38,13 +38,20 @@
       "text": "hint:Module settings: Multiplayer"
     },
     {
-      "name": "Multiplayer settings inside the XC menu",
+      "name": "Multiplayer settings inside the XC menu (title bar names the page, no extra heading)",
       "expect": {
         "texts_contain": [
-          "XC settings",
           "Lobby music"
+        ],
+        "texts_not_contain": [
+          "XC settings"
         ]
       },
+      "timeout": 5
+    },
+    {
+      "name": "settings page fits the main screen",
+      "expect_fits": "MultiplayerSettingsViewController",
       "timeout": 5
     },
     {
