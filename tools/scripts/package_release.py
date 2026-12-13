@@ -8,7 +8,9 @@ Usage:
 Needs BeatSaberDir (see AGENTS.md 4.1) for compiling against the game.
 """
 import argparse
+import json
 import os
+import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -75,6 +77,29 @@ def output(project, name):
     return os.path.join(REPO, "src", project, "bin", "Release", "net472", name + ".dll")
 
 
+def verify_multiplayer_counters(dll_path):
+    """Fail packaging if manifest.json advertises CountersPlusLiveCounter without compiling it."""
+    data = open(dll_path, "rb").read()
+    m = re.search(rb'\{\s*"\$schema"[\s\S]*?"id"\s*:\s*"XC\.Multiplayer"[\s\S]*?\n\}', data)
+    if not m:
+        sys.exit(f"Could not locate embedded XC.Multiplayer manifest.json in {dll_path}")
+    try:
+        manifest = json.loads(m.group(0).decode("utf-8"))
+    except Exception as exc:
+        sys.exit(f"Embedded XC.Multiplayer manifest.json in {dll_path} is invalid JSON: {exc}")
+    features = manifest.get("features") or {}
+    if "CountersPlus.CustomCounter" in features:
+        if b"BasicCustomCounter" not in data or b"CounterInit" not in data:
+            sys.exit(
+                f"{dll_path} advertises CountersPlus.CustomCounter in manifest.json, "
+                "but CountersPlusLiveCounter was NOT compiled in (missing Counters+.dll at build time)! "
+                "This would crash Zenject on gameplay scene load when Counters+ is installed."
+            )
+        print("  Counters+ custom counter: INCLUDED and verified in XC.Multiplayer.dll")
+    else:
+        print("  Counters+ custom counter: stripped cleanly from manifest.json (Counters+.dll not in BeatSaberDir)")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default="/home/CodeProjects/dist")
@@ -88,6 +113,7 @@ def main():
 
     for project in PLUGINS:
         build(project, args.game_version, bs_dir)
+    verify_multiplayer_counters(output("XC.Multiplayer", "XC.Multiplayer"))
     tree = ET.parse(os.path.join(REPO, "Directory.Build.props"))
     version_elem = tree.find(".//XcVersion")
     if version_elem is None or not version_elem.text:

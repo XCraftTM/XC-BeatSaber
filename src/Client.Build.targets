@@ -19,20 +19,32 @@
   </Target>
 
   <!--
-    When building for a non-default GameVersion (e.g. -p:GameVersion=1.44.1), rewrite the
-    embedded BSIPA manifest.json in IntermediateOutputPath so gameVersion and BeatMods
-    dependency ranges match the target game without duplicating manifest files in Git.
+    Rewrite the embedded BSIPA manifest.json in IntermediateOutputPath when:
+    - building for a non-default GameVersion (1.44.1), so gameVersion and BeatMods ranges match; or
+    - building XC.Multiplayer without Counters+.dll present, so the manifest never advertises
+      a CountersPlusLiveCounter type that was excluded from compilation (which would crash Zenject
+      inside CountersPlus.Installers.CountersInstaller on gameplay scene load!).
   -->
+  <PropertyGroup>
+    <_XcHasCountersPlus>false</_XcHasCountersPlus>
+    <_XcHasCountersPlus Condition="Exists('$(BeatSaberDir)/Plugins/Counters+.dll')">true</_XcHasCountersPlus>
+    <_XcStripCountersFeature>false</_XcStripCountersFeature>
+    <_XcStripCountersFeature Condition="'$(MSBuildProjectName)' == 'XC.Multiplayer' And '$(_XcHasCountersPlus)' != 'true'">true</_XcStripCountersFeature>
+    <_XcNeedsManifestRewrite>false</_XcNeedsManifestRewrite>
+    <_XcNeedsManifestRewrite Condition="('$(GameVersion)' == '1.44.1' Or '$(_XcStripCountersFeature)' == 'true') And Exists('$(MSBuildProjectDirectory)/manifest.json')">true</_XcNeedsManifestRewrite>
+  </PropertyGroup>
+
   <Target Name="XcPrepareVersionedManifest"
           BeforeTargets="AssignTargetPaths"
-          Condition="'$(GameVersion)' == '1.44.1' And Exists('$(MSBuildProjectDirectory)/manifest.json')">
+          Condition="'$(_XcNeedsManifestRewrite)' == 'true'">
     <PropertyGroup>
-      <_XcRawManifest>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/manifest.json'))</_XcRawManifest>
-      <_XcManifest>$(_XcRawManifest.Replace('"gameVersion": "1.40.8"', '"gameVersion": "1.44.1"'))</_XcManifest>
-      <_XcManifest>$(_XcManifest.Replace('"BSIPA": "^4.3.6"', '"BSIPA": "^4.3.7"'))</_XcManifest>
-      <_XcManifest>$(_XcManifest.Replace('"SiraUtil": "^3.2.1"', '"SiraUtil": "^3.3.1"'))</_XcManifest>
-      <_XcManifest>$(_XcManifest.Replace('"BeatSaberMarkupLanguage": "^1.12.5"', '"BeatSaberMarkupLanguage": "^1.14.1"'))</_XcManifest>
-      <_XcManifest>$(_XcManifest.Replace('"SongCore": "^3.15.3"', '"SongCore": "^3.16.0"'))</_XcManifest>
+      <_XcManifest>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/manifest.json'))</_XcManifest>
+      <_XcManifest Condition="'$(GameVersion)' == '1.44.1'">$(_XcManifest.Replace('"gameVersion": "1.40.8"', '"gameVersion": "1.44.1"'))</_XcManifest>
+      <_XcManifest Condition="'$(GameVersion)' == '1.44.1'">$(_XcManifest.Replace('"BSIPA": "^4.3.6"', '"BSIPA": "^4.3.7"'))</_XcManifest>
+      <_XcManifest Condition="'$(GameVersion)' == '1.44.1'">$(_XcManifest.Replace('"SiraUtil": "^3.2.1"', '"SiraUtil": "^3.3.1"'))</_XcManifest>
+      <_XcManifest Condition="'$(GameVersion)' == '1.44.1'">$(_XcManifest.Replace('"BeatSaberMarkupLanguage": "^1.12.5"', '"BeatSaberMarkupLanguage": "^1.14.1"'))</_XcManifest>
+      <_XcManifest Condition="'$(GameVersion)' == '1.44.1'">$(_XcManifest.Replace('"SongCore": "^3.15.3"', '"SongCore": "^3.16.0"'))</_XcManifest>
+      <_XcManifest Condition="'$(_XcStripCountersFeature)' == 'true'">$([System.Text.RegularExpressions.Regex]::Replace($(_XcManifest), ',\s*"features"\s*:\s*\{[\s\S]*\}\s*\}$', '&#x0A;}'))</_XcManifest>
       <_XcVersionedManifestPath>$(IntermediateOutputPath)manifest.$(GameVersion).json</_XcVersionedManifestPath>
     </PropertyGroup>
     <MakeDir Directories="$(IntermediateOutputPath)" />

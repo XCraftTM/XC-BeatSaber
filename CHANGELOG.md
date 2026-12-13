@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed a PC gameplay black-screen hard lock when `Counters+` is installed and `XC.Multiplayer.dll` was compiled against a Beat Saber directory without `Counters+.dll`: `src/Client.Build.props` now resolves `XC_BEATSABER_DIR` early, `src/Client.Build.targets` automatically strips `CountersPlus.CustomCounter` from the embedded `manifest.json` whenever `Counters+.dll` is absent, and `tools/scripts/package_release.py` aborts packaging if the manifest ever references an uncompiled `CountersPlusLiveCounter`.
 - Split XC Multiplayer settings (`General` | `Gameplay` | `Server`) and XC Voice Chat settings (`General` | `Audio` | `HUD` | `Server`) into native Beat Saber pill-styled tabs on PC and Quest so every category fits cleanly without long scroll lists; narrowed `MultiplayerSettingsView` (`84` units) and constrained BSML scroll content widths so the Left Screen fits cleanly with zero edge clipping.
 - Tuned all remaining XC scroll views and multiplayer table lists on PC and Quest to calmer, slower scrolling (`_joystickScrollSpeed = 20`, `_pageStepNormalizedSize = 0.25`, `_joystickQuickSnapMaxTime = 0.18`).
 - Moved **Compact menus** mode closer to the player (`70%` scale, `95 cm` closer, `22 cm` lower) on PC and Quest so the smaller curved screen rig stays comfortable and well-aligned around the player.

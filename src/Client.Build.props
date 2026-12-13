@@ -10,6 +10,7 @@
     <DebugType>portable</DebugType>
     <!-- Target Beat Saber PC version (default: 1.40.8; pass -p:GameVersion=1.44.1 for 1.44.1). -->
     <GameVersion Condition="'$(GameVersion)' == ''">1.40.8</GameVersion>
+    <BeatSaberDir Condition="'$(BeatSaberDir)' == ''">$(XC_BEATSABER_DIR)</BeatSaberDir>
     <DefineConstants Condition="'$(GameVersion)' == '1.44.1'">$(DefineConstants);BS_1_44_1</DefineConstants>
     <DefineConstants Condition="'$(GameVersion)' != '1.44.1'">$(DefineConstants);BS_1_40_8</DefineConstants>
     <!-- Copy the built plugin into <BeatSaberDir>/Plugins after each build. -->
