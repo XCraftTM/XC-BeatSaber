@@ -72,6 +72,9 @@ namespace XC.Multiplayer.Config
         /// <summary>Hide all multiplayer avatars while spectating a round.</summary>
         public bool HideSpectateAvatars { get; set; } = false;
 
+        /// <summary>Where the live ranking panel floats during a round (not used while Counters+ shows it).</summary>
+        public LiveRankingPosition LiveRankingPosition { get; set; } = LiveRankingPosition.FarLeft;
+
         /// <summary>Last Quick Play difficulty filter (bit mask Easy = 1 … Expert+ = 16, 0 = all).</summary>
         public byte QuickPlayDifficulties { get; set; }
 

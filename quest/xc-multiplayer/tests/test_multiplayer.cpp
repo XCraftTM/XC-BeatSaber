@@ -197,6 +197,7 @@ void testMultiplayerConfig() {
     CHECK(def.showOtherPlayersNotes == true, "default showOtherPlayersNotes");
     CHECK(def.replaceOnlineButton == true, "default replaceOnlineButton");
     CHECK(def.spectateView == SpectateViewMode::FromRight, "default spectateView");
+    CHECK(def.liveRankingPosition == LiveRankingPosition::FarLeft, "default liveRankingPosition");
     CHECK(def.hideSpectateAvatars == false, "default hideSpectateAvatars");
     CHECK(def.quickPlayDifficulties == 0, "default quickPlayDifficulties");
 
@@ -213,6 +214,7 @@ void testMultiplayerConfig() {
     custom.replaceOnlineButton = false;
     custom.compactMenus = true;
     custom.spectateView = SpectateViewMode::Pov;
+    custom.liveRankingPosition = LiveRankingPosition::FarRight;
     custom.hideSpectateAvatars = true;
     custom.quickPlayDifficulties = 0x15;
     xc::protocol::RoomSettings savedDefaults;
@@ -244,6 +246,7 @@ void testMultiplayerConfig() {
     CHECK(!def.compactMenus && loaded.compactMenus, "compact menus default off and persist");
     CHECK(loaded.replaceOnlineButton == false, "loaded replaceOnlineButton matches");
     CHECK(loaded.spectateView == SpectateViewMode::Pov, "loaded spectateView matches");
+    CHECK(loaded.liveRankingPosition == LiveRankingPosition::FarRight, "loaded liveRankingPosition matches");
     CHECK(loaded.hideSpectateAvatars == true, "loaded hideSpectateAvatars matches");
     CHECK(loaded.quickPlayDifficulties == 0x15, "loaded quickPlayDifficulties matches");
     CHECK(!def.roomDefaults.has_value() && !def.roomForbiddenMods.has_value(), "room defaults start empty");
@@ -307,6 +310,54 @@ void testMultiplayerConfig() {
     CHECK(std::fabs(preserved.jumpInLoadBufferSec - 2.25f) < 0.001f, "non-legacy jumpInLoadBufferSec preserved");
     CHECK(std::fabs(preserved.replayDelaySec - 0.5f) < 0.001f, "non-legacy replayDelaySec preserved");
 
+    // Live ranking position: names as the PC config writes them, the settings labels, numbers, garbage
+    const std::pair<const char*, LiveRankingPosition> rankingValues[] = {
+        {"\"FarLeft\"", LiveRankingPosition::FarLeft}, {"\"Left\"", LiveRankingPosition::Left},
+        {"\"Right\"", LiveRankingPosition::Right},     {"\"FarRight\"", LiveRankingPosition::FarRight},
+        {"\"Top\"", LiveRankingPosition::Top},         {"\"Far right\"", LiveRankingPosition::FarRight},
+        {"\"top\"", LiveRankingPosition::Top},         {"3", LiveRankingPosition::FarRight},
+        {"42", LiveRankingPosition::FarLeft},          {"\"Nowhere\"", LiveRankingPosition::FarLeft},
+    };
+    for (const auto& [json, expected] : rankingValues) {
+        {
+            std::ofstream file(cfgPath, std::ios::binary | std::ios::trunc);
+            file << "{ \"LiveRankingPosition\": " << json << " }\n";
+        }
+        CHECK(loadMultiplayerConfig(cfgPath).liveRankingPosition == expected,
+              std::string("liveRankingPosition parses ") + json);
+    }
+
+    // The default pose is the panel's pose before the setting existed.
+    const LiveRankingPose farLeft = liveRankingPose(LiveRankingPosition::FarLeft);
+    CHECK(farLeft.xM == -2.4f && farLeft.yM == 1.6f && farLeft.zM == 3.0f && farLeft.yawDeg == -35.0f &&
+              farLeft.pitchDeg == 0.0f,
+          "default live ranking pose unchanged");
+
+    // Direction (degrees off straight ahead, negative = left) of the panel's top-left corner, where the
+    // ranking text starts. 0.58 m is half the panel's width.
+    const auto textStartDeg = [](LiveRankingPosition position) {
+        const float degToRad = 3.14159265f / 180.0f;
+        const float halfWidthM = 0.58f;
+        const LiveRankingPose pose = liveRankingPose(position);
+        const float x = pose.xM - halfWidthM * std::cos(pose.yawDeg * degToRad);
+        const float z = pose.zM + halfWidthM * std::sin(pose.yawDeg * degToRad);
+        return std::atan2(x, z) / degToRad;
+    };
+    const float farLeftDeg = textStartDeg(LiveRankingPosition::FarLeft);
+    const float leftDeg = textStartDeg(LiveRankingPosition::Left);
+    const float rightDeg = textStartDeg(LiveRankingPosition::Right);
+    const float farRightDeg = textStartDeg(LiveRankingPosition::FarRight);
+    CHECK(farLeftDeg < leftDeg && leftDeg < 0.0f && 0.0f < rightDeg && rightDeg < farRightDeg,
+          "live ranking text runs Far left < Left < centre < Right < Far right");
+    CHECK(leftDeg - farLeftDeg > 5.0f && farRightDeg - rightDeg > 5.0f,
+          "near and far live ranking positions differ noticeably");
+    // The game's HUD columns sit about 25 degrees off-centre; side text must start outside them.
+    const float hudColumnOuterEdgeDeg = 28.0f;
+    CHECK(rightDeg > hudColumnOuterEdgeDeg, "Right starts outside the right HUD column");
+    const LiveRankingPose top = liveRankingPose(LiveRankingPosition::Top);
+    CHECK(top.yM > 2.0f && top.pitchDeg < 0.0f && top.yawDeg == 0.0f && std::fabs(top.xM) < 0.5f,
+          "Top is above the lanes and tilted towards the player");
+
     // Corrupt JSON -> safe fallback to defaults
     {
         std::ofstream corrupt(cfgPath, std::ios::binary | std::ios::trunc);
@@ -324,6 +375,7 @@ void testMultiplayerConfig() {
     insane.poseSendRateHz = -5;
     insane.lobbyMusicVolume = 5.0f;
     insane.spectateView = static_cast<SpectateViewMode>(99);
+    insane.liveRankingPosition = static_cast<LiveRankingPosition>(99);
     insane.quickPlayDifficulties = 0xFF;
     insane.sanitize();
     CHECK(insane.serverUrl == xc::core::kDefaultServerUrl, "sanitize bad scheme -> default");
@@ -331,6 +383,7 @@ void testMultiplayerConfig() {
     CHECK(insane.poseSendRateHz == 5, "sanitize clamps poseSendRateHz");
     CHECK(std::fabs(insane.lobbyMusicVolume - 1.0f) < 0.001f, "sanitize clamps lobbyMusicVolume");
     CHECK(insane.spectateView == SpectateViewMode::FromRight, "sanitize resets invalid spectateView");
+    CHECK(insane.liveRankingPosition == LiveRankingPosition::FarLeft, "sanitize resets invalid liveRankingPosition");
     CHECK(insane.quickPlayDifficulties == 0x1F, "sanitize masks quickPlayDifficulties");
 
     std::filesystem::remove_all(root);

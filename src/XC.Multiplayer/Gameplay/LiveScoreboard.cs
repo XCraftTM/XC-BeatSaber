@@ -3,9 +3,11 @@ using System.Linq;
 using System.Text;
 using BeatSaberMarkupLanguage;
 using BeatSaberMarkupLanguage.FloatingScreen;
+using SiraUtil.Logging;
 using TMPro;
 using UnityEngine;
 using XC.Core.Api;
+using XC.Multiplayer.Config;
 using XC.Multiplayer.Session;
 using XC.Protocol.Models;
 using Zenject;
@@ -13,7 +15,8 @@ using Zenject;
 namespace XC.Multiplayer.Gameplay
 {
     /// <summary>
-    /// Floating panel left of the track that shows the live ranking of the round.
+    /// Floating panel beside or above the track that shows the live ranking of the round;
+    /// the player picks its place with the "Live ranking" setting.
     /// </summary>
     internal sealed class LiveScoreboard : XcModuleBehaviour<MultiplayerModule>, ITickable
     {
@@ -22,12 +25,9 @@ namespace XC.Multiplayer.Gameplay
         private static readonly Vector2 ScreenSize = new Vector2(58f, 46f);
         private static readonly Vector2 TextSize = new Vector2(54f, 42f);
 
-        // Left of the notes, slightly turned towards the player, out of the way of the sabers.
-        private static readonly Vector3 ScreenPosition = new Vector3(-2.4f, 1.6f, 3.0f);
-        private static readonly Quaternion ScreenRotation = Quaternion.Euler(0f, -35f, 0f);
-
         private readonly MultiplayerSession _session;
         private readonly LiveRankingDisplays _displays;
+        private readonly SiraLog _log;
         private bool _wanted;
         private float _createAfter;
 
@@ -37,10 +37,11 @@ namespace XC.Multiplayer.Gameplay
         private TextMeshProUGUI? _text;
         private float _nextRefreshTime;
 
-        public LiveScoreboard(IXcModuleState<MultiplayerModule> state, MultiplayerSession session, LiveRankingDisplays displays) : base(state)
+        public LiveScoreboard(IXcModuleState<MultiplayerModule> state, MultiplayerSession session, LiveRankingDisplays displays, SiraLog log) : base(state)
         {
             _session = session;
             _displays = displays;
+            _log = log;
         }
 
         public void Tick()
@@ -69,16 +70,20 @@ namespace XC.Multiplayer.Gameplay
 
         private void CreateScreen()
         {
-            _screen = FloatingScreen.CreateFloatingScreen(ScreenSize, false, ScreenPosition, ScreenRotation);
+            LiveRankingPosition place = _session.Config.LiveRankingPosition;
+            Vector3 position = LiveRankingPlacement.PositionOf(place);
+            Quaternion rotation = LiveRankingPlacement.RotationOf(place);
+            _screen = FloatingScreen.CreateFloatingScreen(ScreenSize, false, position, rotation);
             _screen.name = "XC.Multiplayer.LiveScoreboard";
+            _log.Info($"Live ranking panel placed: {place}.");
             if (_session.Round?.IsSpectating == true)
             {
                 GameObject? rig = GameObject.Find(Game.V1_40_8.SpectatorView.RigObjectName);
                 if (rig != null)
                 {
                     _screen.transform.SetParent(rig.transform, false);
-                    _screen.transform.localPosition = ScreenPosition;
-                    _screen.transform.localRotation = ScreenRotation;
+                    _screen.transform.localPosition = position;
+                    _screen.transform.localRotation = rotation;
                 }
             }
 

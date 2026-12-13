@@ -152,6 +152,8 @@ public:
     std::string harnessCycleSpectate(int delta) noexcept;
     std::string harnessSetSpectateView(const std::string& mode) noexcept;
     std::string harnessSetHideSpectateAvatars(const std::string& arg) noexcept;
+    /// Dev harness: sets the "Live ranking" position by config name and moves a visible panel.
+    std::string harnessSetLiveRanking(const std::string& name) noexcept;
     std::string harnessSetRules(const std::string& csv) noexcept;
     std::string harnessStateSummary() const noexcept;
     /// Dev harness: reports the VR pointer / event system state of the spectator controls and

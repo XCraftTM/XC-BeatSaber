@@ -395,7 +395,53 @@ bool parseStringArrayOpt(JsonCursor& cur, std::optional<std::vector<std::string>
     return true;
 }
 
+// Names match the PC config (Newtonsoft StringEnumConverter), so one file works on both platforms.
+constexpr const char* kLiveRankingFarLeft = "FarLeft";
+constexpr const char* kLiveRankingLeft = "Left";
+constexpr const char* kLiveRankingRight = "Right";
+constexpr const char* kLiveRankingFarRight = "FarRight";
+constexpr const char* kLiveRankingTop = "Top";
+
 }  // namespace
+
+const char* liveRankingPositionName(LiveRankingPosition position) noexcept {
+    switch (position) {
+        case LiveRankingPosition::Left: return kLiveRankingLeft;
+        case LiveRankingPosition::Right: return kLiveRankingRight;
+        case LiveRankingPosition::FarRight: return kLiveRankingFarRight;
+        case LiveRankingPosition::Top: return kLiveRankingTop;
+        case LiveRankingPosition::FarLeft:
+        default: return kLiveRankingFarLeft;
+    }
+}
+
+LiveRankingPosition parseLiveRankingPosition(const std::string& name) noexcept {
+    std::string lower;
+    lower.reserve(name.size());
+    for (char ch : name) {
+        if (ch == ' ') continue;
+        lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+    }
+    if (lower == "left") return LiveRankingPosition::Left;
+    if (lower == "right") return LiveRankingPosition::Right;
+    if (lower == "farright") return LiveRankingPosition::FarRight;
+    if (lower == "top") return LiveRankingPosition::Top;
+    return LiveRankingPosition::FarLeft;
+}
+
+LiveRankingPose liveRankingPose(LiveRankingPosition position) noexcept {
+    // The ranking is written from the panel's top-left corner, so the poses place that text, not the
+    // panel: "Left"/"Right" put it just outside the game's HUD columns (about 25 degrees off-centre),
+    // the far ones another 9 degrees out, "Top" above the lanes. All are turned towards the player.
+    switch (position) {
+        case LiveRankingPosition::Left: return {-1.75f, 1.6f, 3.1f, 0.0f, -29.0f};
+        case LiveRankingPosition::Right: return {2.4f, 1.6f, 3.0f, 0.0f, 35.0f};
+        case LiveRankingPosition::FarRight: return {2.8f, 1.6f, 2.6f, 0.0f, 47.0f};
+        case LiveRankingPosition::Top: return {0.2f, 2.65f, 3.6f, -15.0f, 0.0f};
+        case LiveRankingPosition::FarLeft:
+        default: return {-2.4f, 1.6f, 3.0f, 0.0f, -35.0f};
+    }
+}
 
 bool hasRememberedRoomSettingsChanged(const xc::protocol::RoomSettings& a,
                                       const xc::protocol::RoomSettings& b) noexcept {
@@ -509,6 +555,10 @@ void MultiplayerConfig::sanitize() noexcept {
 
     if (static_cast<uint8_t>(spectateView) > static_cast<uint8_t>(SpectateViewMode::Pov)) {
         spectateView = SpectateViewMode::FromRight;
+    }
+
+    if (static_cast<uint8_t>(liveRankingPosition) > static_cast<uint8_t>(LiveRankingPosition::Top)) {
+        liveRankingPosition = LiveRankingPosition::FarLeft;
     }
 
     quickPlayDifficulties = static_cast<uint8_t>(quickPlayDifficulties & 0x1Fu);
@@ -656,6 +706,20 @@ MultiplayerConfig loadMultiplayerConfig(const std::string& filePath) noexcept {
                     } else if (!cur.skipValue()) {
                         return defaults;
                     }
+                } else if (key == "LiveRankingPosition" || key == "liveRankingPosition") {
+                    std::string name;
+                    double num = 0.0;
+                    if (cur.parseString(name)) {
+                        parsed.liveRankingPosition = parseLiveRankingPosition(name);
+                    } else if (cur.parseNumber(num)) {
+                        // sanitize() maps anything outside the enum back to the default.
+                        const long v = std::lround(num);
+                        parsed.liveRankingPosition = (v >= 0 && v <= static_cast<long>(LiveRankingPosition::Top))
+                                                         ? static_cast<LiveRankingPosition>(v)
+                                                         : LiveRankingPosition::FarLeft;
+                    } else if (!cur.skipValue()) {
+                        return defaults;
+                    }
                 } else if (key == "QuickPlayDifficulties" || key == "quickPlayDifficulties") {
                     double num = 0.0;
                     if (cur.parseNumber(num)) {
@@ -752,6 +816,7 @@ bool saveMultiplayerConfig(const std::string& filePath, const MultiplayerConfig&
         out << "  \"ReplaceOnlineButton\": " << (sanitized.replaceOnlineButton ? "true" : "false") << ",\n";
         out << "  \"SpectateView\": \"" << spectateViewStr << "\",\n";
         out << "  \"HideSpectateAvatars\": " << (sanitized.hideSpectateAvatars ? "true" : "false") << ",\n";
+        out << "  \"LiveRankingPosition\": \"" << liveRankingPositionName(sanitized.liveRankingPosition) << "\",\n";
         out << "  \"QuickPlayDifficulties\": " << static_cast<unsigned>(sanitized.quickPlayDifficulties) << ",\n";
         if (sanitized.roomDefaults.has_value()) {
             const auto& rd = *sanitized.roomDefaults;

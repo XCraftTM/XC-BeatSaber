@@ -30,6 +30,9 @@ namespace XC.Multiplayer.UI
         private static readonly string[] TabLabels = { "General", "Gameplay", "Server" };
         private static readonly string[] SpectateViewLabels = { "Right", "Left", "Back", "POV" };
 
+        // Index = value of LiveRankingPosition; same labels and order as on Quest.
+        private static readonly string[] LiveRankingLabels = { "Far left", "Left", "Right", "Far right", "Top" };
+
         private MultiplayerSession _session = null!;
         private int _activeTab;
         private bool _updatingTab;
@@ -115,6 +118,22 @@ namespace XC.Multiplayer.UI
         {
             get => (int)(_session.Config.LobbyMusicVolume * PercentPerUnit + 0.5f);
             set => Change(() => _session.Config.LobbyMusicVolume = value / PercentPerUnit);
+        }
+
+        [UIValue("live-ranking-options")]
+        public List<object> LiveRankingOptions => LiveRankingLabels.Cast<object>().ToList();
+
+        [UIValue("live-ranking")]
+        public string LiveRanking
+        {
+            get
+            {
+                int index = (int)_session.Config.LiveRankingPosition;
+                return LiveRankingLabels[index >= 0 && index < LiveRankingLabels.Length ? index : 0];
+            }
+
+            set => Change(() => _session.Config.LiveRankingPosition =
+                (LiveRankingPosition)System.Math.Max(0, System.Array.IndexOf(LiveRankingLabels, value)));
         }
 
         [UIValue("spectate-view-options")]
@@ -298,6 +317,7 @@ namespace XC.Multiplayer.UI
             NotifyPropertyChanged(nameof(ShowAvatars));
             NotifyPropertyChanged(nameof(ShowNotes));
             NotifyPropertyChanged(nameof(MusicVolume));
+            NotifyPropertyChanged(nameof(LiveRanking));
             NotifyPropertyChanged(nameof(SpectateView));
             NotifyPropertyChanged(nameof(HideSpectateAvatars));
             NotifyPropertyChanged(nameof(ServerProtocol));

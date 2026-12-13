@@ -127,6 +127,7 @@
       "expect": {
         "texts_contain": [
           "Show players",
+          "Live ranking",
           "Spectate view"
         ],
         "texts_not_contain": [

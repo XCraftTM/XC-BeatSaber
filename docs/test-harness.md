@@ -66,6 +66,7 @@ python3 tools/harness/xcharness.py cmd click text=XC
 python3 tools/harness/xcharness.py restart
 python3 tools/harness/xcharness.py stop
 ```
+A restart (`--restart` or `restart`) resets the settings scenarios change in `UserData/XC/XC.Multiplayer.json` (remembered room settings, blocked mods, `LiveRankingPosition`), so one scenario's choice never reaches the next.
 Prerequisites: Sealskin "Gaming Desktop" is running and Steam is signed in inside it (the runner starts Steam itself, though a fresh QR login requires a human). If the Steam client is running but cannot log on (for example "Logged In Elsewhere"), the runner continues: the game starts fine against an offline client. Game plugins are built directly into the container's game folder via `dotnet build` (see AGENTS.md 4.2b).
 
 ## Scenario Overview
@@ -91,6 +92,7 @@ Prerequisites: Sealskin "Gaming Desktop" is running and Steam is signed in insid
 | `module-toggle.json` | XC menu, live toggle on/off of XC.Sample, solo level with module active, exit via pause menu, zero errors | ✅ 2026-12-13 |
 | `voice-chat.json` | Voice settings tabs (each must fit its screen), contextual voice controls, local voice bot, Opus playback, mute sync and live reconnect | ✅ 2026-12-13 |
 | `mp-layout.json` | Page layout: hub, Multiplayer settings on the main screen (no heading) and on the left screen (heading), standard and compact menus, lobby tabs; every XC page must fit its screen | ✅ 2026-12-13 |
+| `mp-live-ranking.json` | Setting *Live ranking* = `Left`, round with a bot, the floating panel is created at that place (`Live ranking panel placed: Left.`). Needs the Counters+ `XC Live` counter off (`UserData/CountersPlus.json`), otherwise Counters+ shows the ranking and no panel is created | ✅ 2026-12-13 |
 | `mp-player-management.json` | Open player details from the kick icon, cancel Ban, reopen via the row and confirm Kick against a bot | ✅ 2026-12-13 |
 
 ## Quest (On-Device Checks)
@@ -102,6 +104,7 @@ The Quest build carries a small file-based dev harness (`quest/xc-core/src/quest
 ./quest/test_harness.sh settings_tab 2         # tab index on the visible XC settings page (Voice or Multiplayer)
 ./quest/test_harness.sh avatar_probe           # start one game avatar instantiation; `avatar_probe status` reports how long it took
 ./quest/test_harness.sh mute on                # silence the game (AudioListener volume 0) for unattended runs; resets with the next game start
+./quest/test_harness.sh live_ranking Left      # set the "Live ranking" position (FarLeft | Left | Right | FarRight | Top) and move a visible panel
 ./quest/test_harness.sh spectate_probe         # while spectating: event system, input module, pointer and what a ray at each panel button hits
 ./quest/test_harness.sh spectate_probe click 1 # click the panel button with that index (0 Previous, 1 View, 2 Avatars, 3 Next) and report the change
 ./quest/test_harness.sh gc                     # GC.Collect + Resources.UnloadUnusedAssets, to provoke crashes from stale managed pointers

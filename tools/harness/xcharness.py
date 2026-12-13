@@ -139,18 +139,28 @@ def stop_game():
     time.sleep(2)
 
 
-def forget_room_defaults():
-    """Clear remembered host room settings before a fresh game start so scenarios stay isolated."""
+# Settings a scenario may change that must not leak into the next one: config key -> value to restore.
+SCENARIO_LOCAL_SETTINGS = {
+    "RoomDefaults": None,
+    "RoomForbiddenMods": None,
+    "LiveRankingPosition": "FarLeft",
+}
+
+
+def forget_scenario_settings():
+    """Reset settings scenarios change (host room settings, live ranking position) before a fresh game start."""
     path = os.path.join(GAME_DIR, "UserData", "XC", "XC.Multiplayer.json")
     if not os.path.exists(path):
         return
     try:
         with open(path, encoding="utf-8-sig") as f:
             config = json.load(f)
-        if config.get("RoomDefaults") is None and config.get("RoomForbiddenMods") is None:
+        # A key the config does not have yet takes its default on load, so it needs no reset.
+        changed = {key: value for key, value in SCENARIO_LOCAL_SETTINGS.items()
+                   if key in config and config[key] != value}
+        if not changed:
             return
-        config["RoomDefaults"] = None
-        config["RoomForbiddenMods"] = None
+        config.update(changed)
         with open(path, "w", encoding="utf-8") as f:
             json.dump(config, f, indent=2)
     except OSError:
@@ -160,7 +170,7 @@ def forget_room_defaults():
 def restart_game():
     ensure_steam()
     stop_game()
-    forget_room_defaults()
+    forget_scenario_settings()
     check_available_memory()
     clear_dir(os.path.join(HARNESS_DIR, "commands"))
     print("Starting Beat Saber ...")

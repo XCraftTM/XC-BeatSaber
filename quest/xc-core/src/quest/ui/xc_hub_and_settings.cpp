@@ -237,6 +237,7 @@ SafePtrUnity<BSML::ToggleSetting> gMpOnlineBtnToggle;
 SafePtrUnity<BSML::ToggleSetting> gMpShowAvatarsToggle;
 SafePtrUnity<BSML::ToggleSetting> gMpShowNotesToggle;
 SafePtrUnity<BSML::SliderSetting> gMpLobbyMusicSlider;
+SafePtrUnity<BSML::DropdownListSetting> gMpLiveRankingDd;
 SafePtrUnity<BSML::DropdownListSetting> gMpSpectateViewDd;
 SafePtrUnity<BSML::ToggleSetting> gMpHideSpecAvatarsToggle;
 SafePtrUnity<BSML::DropdownListSetting> gMpProtoDd;
@@ -413,6 +414,30 @@ std::string_view spectateViewLabel(xc::multiplayer::SpectateViewMode mode) noexc
     }
 }
 
+// Same labels and order as LiveRankingLabels in MultiplayerSettingsViewController.cs.
+constexpr std::array<std::string_view, 5> kLiveRankingLabels{"Far left", "Left", "Right", "Far right", "Top"};
+constexpr std::array<xc::multiplayer::LiveRankingPosition, 5> kLiveRankingValues{
+    xc::multiplayer::LiveRankingPosition::FarLeft,
+    xc::multiplayer::LiveRankingPosition::Left,
+    xc::multiplayer::LiveRankingPosition::Right,
+    xc::multiplayer::LiveRankingPosition::FarRight,
+    xc::multiplayer::LiveRankingPosition::Top,
+};
+
+std::string_view liveRankingLabel(xc::multiplayer::LiveRankingPosition position) noexcept {
+    for (size_t i = 0; i < kLiveRankingValues.size(); ++i) {
+        if (kLiveRankingValues[i] == position) return kLiveRankingLabels[i];
+    }
+    return kLiveRankingLabels[0];
+}
+
+xc::multiplayer::LiveRankingPosition liveRankingFromLabel(std::string_view label) noexcept {
+    for (size_t i = 0; i < kLiveRankingLabels.size(); ++i) {
+        if (kLiveRankingLabels[i] == label) return kLiveRankingValues[i];
+    }
+    return kLiveRankingValues[0];
+}
+
 bool isConnectingState(const xc::multiplayer::RoomSnapshot& snap) noexcept {
     return !snap.inRoom &&
            (snap.connectionState == xc::multiplayer::ConnectionState::Connecting ||
@@ -581,6 +606,7 @@ void syncMpSettingsWidgets() noexcept {
         if (gMpShowAvatarsToggle.isAlive()) gMpShowAvatarsToggle->set_Value(mpCfg.showAvatars);
         if (gMpShowNotesToggle.isAlive()) gMpShowNotesToggle->set_Value(mpCfg.showOtherPlayersNotes);
         if (gMpLobbyMusicSlider.isAlive()) setSliderValueSafe(gMpLobbyMusicSlider.ptr(), std::round(mpCfg.lobbyMusicVolume * 100.0f));
+        if (gMpLiveRankingDd.isAlive()) setDropdownValueSafe(gMpLiveRankingDd.ptr(), std::string(liveRankingLabel(mpCfg.liveRankingPosition)));
         if (gMpSpectateViewDd.isAlive()) setDropdownValueSafe(gMpSpectateViewDd.ptr(), std::string(spectateViewLabel(mpCfg.spectateView)));
         if (gMpHideSpecAvatarsToggle.isAlive()) gMpHideSpecAvatarsToggle->set_Value(mpCfg.hideSpectateAvatars);
         if (gMpProtoDd.isAlive()) setDropdownValueSafe(gMpProtoDd.ptr(), parts.protocol);
@@ -2427,6 +2453,7 @@ void resetAllUiHandles() noexcept {
     gMpShowAvatarsToggle = nullptr;
     gMpShowNotesToggle = nullptr;
     gMpLobbyMusicSlider = nullptr;
+    gMpLiveRankingDd = nullptr;
     gMpSpectateViewDd = nullptr;
     gMpHideSpecAvatarsToggle = nullptr;
     gMpProtoDd = nullptr;
@@ -3416,6 +3443,18 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
                 fixSettingRow(gMpShowNotesToggle.ptr(), tabGameplay, kRowH, kRowW);
                 addWidgetHoverHint(gMpShowNotesToggle.ptr(),
                                    "Lanes of the other players light up in note colours on their hits and red on misses");
+
+                static std::array<std::string_view, 5> kLiveRankingOpts = kLiveRankingLabels;
+                gMpLiveRankingDd = BSML::Lite::CreateDropdown(
+                    tabGameplay, "Live ranking", liveRankingLabel(mpCfg.liveRankingPosition), kLiveRankingOpts,
+                    [](StringW val) {
+                        if (gMpSettingsUpdatingUi) return;
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        c.liveRankingPosition = liveRankingFromLabel(static_cast<std::string>(val));
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                    });
+                fixSettingRow(gMpLiveRankingDd.ptr(), tabGameplay, kRowH, kRowW);
+                addWidgetHoverHint(gMpLiveRankingDd.ptr(), "Where the live ranking floats during a round");
 
                 static std::array<std::string_view, 4> kSpecViewOpts = kSpectateViewLabels;
                 gMpSpectateViewDd = BSML::Lite::CreateDropdown(

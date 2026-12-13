@@ -42,6 +42,8 @@
                         hover-hint='Show the other players as avatars in lobby and level' />
         <toggle-setting text='Others&apos; notes' value='show-notes' apply-on-change='true' bind-value='true'
                         hover-hint='Lanes of the other players light up in note colours on their hits and red on misses' />
+        <list-setting text='Live ranking' value='live-ranking' options='live-ranking-options' apply-on-change='true' bind-value='true'
+                      hover-hint='Where the live ranking floats during a round (with Counters+, place its &quot;XC Live&quot; counter instead)' />
         <list-setting text='Spectate view' value='spectate-view' options='spectate-view-options' apply-on-change='true' bind-value='true'
                       hover-hint='Spectator position relative to the watched player (Right, Left, Back, POV)' />
         <toggle-setting text='Hide spectate avatars' value='hide-spectate-avatars' apply-on-change='true' bind-value='true'

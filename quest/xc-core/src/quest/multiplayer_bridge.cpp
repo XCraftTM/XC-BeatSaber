@@ -2513,6 +2513,30 @@ std::string MultiplayerBridge::harnessSetSpectateView(const std::string& mode) n
     return std::string("OK spectateView=") + spectateViewName(gMpSession->config().spectateView);
 }
 
+std::string MultiplayerBridge::harnessSetLiveRanking(const std::string& name) noexcept {
+    try {
+        if (!gMpSession) return "No session";
+        auto cfg = gMpSession->config();
+        cfg.liveRankingPosition = xc::multiplayer::parseLiveRankingPosition(name);
+        saveConfig(cfg);
+        const auto pose = xc::multiplayer::liveRankingPose(cfg.liveRankingPosition);
+        const bool visible = gLiveHudRoot.isAlive();
+        if (visible) {
+            // Local pose: the panel is either at the scene root or a child of the spectator rig.
+            auto* panel = gLiveHudRoot->get_transform().ptr();
+            panel->set_localPosition(UnityEngine::Vector3(pose.xM, pose.yM, pose.zM));
+            panel->set_localRotation(UnityEngine::Quaternion::Euler(pose.pitchDeg, pose.yawDeg, 0.0f));
+        }
+        std::ostringstream out;
+        out << "OK liveRanking=" << xc::multiplayer::liveRankingPositionName(cfg.liveRankingPosition) << " pos=("
+            << pose.xM << "," << pose.yM << "," << pose.zM << ") pitch=" << pose.pitchDeg << " yaw=" << pose.yawDeg
+            << " panel=" << (visible ? "moved" : "none");
+        return out.str();
+    } catch (...) {
+        return "ERR live_ranking";
+    }
+}
+
 std::string MultiplayerBridge::harnessSetHideSpectateAvatars(const std::string& arg) noexcept {
     if (!gMpSession) return "No session";
     std::string lower;
@@ -3936,15 +3960,27 @@ void MultiplayerBridge::hideWaitingBanner() noexcept {
     gWaitingBannerText = nullptr;
 }
 
+namespace {
+
+/// Pose of the live ranking panel for the player's "Live ranking" setting.
+xc::multiplayer::LiveRankingPose liveRankingPanelPose() noexcept {
+    const auto position = gMpSession ? gMpSession->config().liveRankingPosition
+                                     : xc::multiplayer::LiveRankingPosition::FarLeft;
+    return xc::multiplayer::liveRankingPose(position);
+}
+
+}  // namespace
+
 void MultiplayerBridge::createLiveScoreboard() noexcept {
     try {
         if (gLiveHudRoot.isAlive()) return;
-        // Exact 1:1 PC LiveScoreboard.cs placement & transparent styling!
+        // Same size, styling and (configurable) pose as LiveScoreboard.cs on PC.
+        const auto pose = liveRankingPanelPose();
         auto* screen = BSML::FloatingScreen::CreateFloatingScreen(
             UnityEngine::Vector2(58.0f, 46.0f),
             false,
-            UnityEngine::Vector3(-2.4f, 1.6f, 3.0f),
-            UnityEngine::Quaternion::Euler(0.0f, -35.0f, 0.0f),
+            UnityEngine::Vector3(pose.xM, pose.yM, pose.zM),
+            UnityEngine::Quaternion::Euler(pose.pitchDeg, pose.yawDeg, 0.0f),
             0.0f,
             false);
         if (!screen) return;
@@ -4005,8 +4041,10 @@ void MultiplayerBridge::ensureSpectatorRigAttached() noexcept {
         }
         if (gLiveHudRoot.isAlive()) {
             gLiveHudRoot->get_transform()->SetParent(rig->get_transform(), false);
-            gLiveHudRoot->get_transform()->set_localPosition(UnityEngine::Vector3(-2.4f, 1.6f, 3.0f));
-            gLiveHudRoot->get_transform()->set_localRotation(UnityEngine::Quaternion::Euler(0.0f, -35.0f, 0.0f));
+            const auto pose = liveRankingPanelPose();
+            gLiveHudRoot->get_transform()->set_localPosition(UnityEngine::Vector3(pose.xM, pose.yM, pose.zM));
+            gLiveHudRoot->get_transform()->set_localRotation(
+                UnityEngine::Quaternion::Euler(pose.pitchDeg, pose.yawDeg, 0.0f));
         }
         applySpectatorRigView();
         MLog.info("Spectator camera rig attached to Origin");

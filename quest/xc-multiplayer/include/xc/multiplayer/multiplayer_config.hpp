@@ -18,6 +18,33 @@ enum class SpectateViewMode : uint8_t {
     Pov = 3,
 };
 
+/// Where the floating live ranking panel sits during a round, relative to the player's platform.
+enum class LiveRankingPosition : uint8_t {
+    FarLeft = 0,
+    Left = 1,
+    Right = 2,
+    FarRight = 3,
+    Top = 4,
+};
+
+/// Pose of the live ranking panel: centre in metres (platform space) and rotation in degrees.
+struct LiveRankingPose {
+    float xM;
+    float yM;
+    float zM;
+    float pitchDeg;
+    float yawDeg;
+};
+
+/// Config name of a position, as the PC config writes it ("FarLeft", "Left", ...).
+const char* liveRankingPositionName(LiveRankingPosition position) noexcept;
+
+/// Case-insensitive and ignoring spaces ("Far right" == "FarRight"); unknown names give FarLeft.
+LiveRankingPosition parseLiveRankingPosition(const std::string& name) noexcept;
+
+/// Panel pose for a position; the same values as LiveRankingPlacement.cs on PC.
+LiveRankingPose liveRankingPose(LiveRankingPosition position) noexcept;
+
 /// Persisted XC Multiplayer settings (mirrors PC XC.Multiplayer.Config.MultiplayerConfig).
 /// Stored at ModData/com.beatgames.beatsaber/Configs/XC.Multiplayer.json.
 struct MultiplayerConfig {
@@ -56,6 +83,9 @@ struct MultiplayerConfig {
 
     /// Hide all multiplayer avatars while spectating a round.
     bool hideSpectateAvatars = false;
+
+    /// Where the live ranking panel floats during a round (Far left, Left, Right, Far right, Top).
+    LiveRankingPosition liveRankingPosition = LiveRankingPosition::FarLeft;
 
     /// Last Quick Play difficulty filter bitmask (Easy=1 .. Expert+=16, 0=all).
     uint8_t quickPlayDifficulties = 0;

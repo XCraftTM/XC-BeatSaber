@@ -323,6 +323,11 @@ std::string executeCommand(const std::string& line) noexcept {
         iss >> mode;
         return MultiplayerBridge::instance().harnessSetSpectateView(mode);
     }
+    if (cmd == "live_ranking") {
+        std::string name;
+        iss >> name;
+        return MultiplayerBridge::instance().harnessSetLiveRanking(name);
+    }
     if (cmd == "spectate_avatars") {
         std::string arg;
         iss >> arg;
