@@ -47,6 +47,10 @@ public:
     /// Registers XC.Multiplayer with xc::core::Runtime (spawns ZERO threads!).
     void registerModule(const std::string& configDir) noexcept;
 
+    /// Text for the Qounters++ "XC Live Ranking" counter (see QountersIntegration). Asking
+    /// for it during a round hides the floating panel: the counter shows the ranking instead.
+    std::string qountersLiveRankingText(bool preview) noexcept;
+
     /// Called once AFTER Beat Saber finishes booting (inside Unity main loop).
     void startAfterBoot(std::string userId, std::string userName) noexcept;
 
@@ -154,6 +158,9 @@ public:
     std::string harnessSetHideSpectateAvatars(const std::string& arg) noexcept;
     /// Dev harness: sets the "Live ranking" position by config name and moves a visible panel.
     std::string harnessSetLiveRanking(const std::string& name) noexcept;
+    /// Test harness: state of the Qounters++ integration; `template` returns the counter
+    /// group its template adds (for the given anchor), `preview` the sample ranking.
+    std::string harnessQounters(const std::string& mode, int anchor) noexcept;
     std::string harnessSetRules(const std::string& csv) noexcept;
     std::string harnessStateSummary() const noexcept;
     /// Dev harness: reports the VR pointer / event system state of the spectator controls and

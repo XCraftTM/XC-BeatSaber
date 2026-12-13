@@ -60,6 +60,7 @@ XC-BeatSaber/
 │  ├─ xc-protocol/               ← C++ serialization + Linux CTest against protocol/vectors/
 │  ├─ xc-core/                   ← Quest framework (module system, menu, config, ENet)
 │  ├─ xc-multiplayer/            ← Quest multiplayer (game/v1_40_8/, game/v1_45_3/)
+│  ├─ xc-qounters/               ← optional Qounters++ bridge (libxc-qounters.so, 1.40.8, embedded in libxc-core.so)
 │  └─ xc-voice/                  ← Quest voice chat (Oboe/AudioRecord + libopus)
 ├─ protocol/
 │  └─ vectors/                   ← golden binary test vectors (C# ↔ C++ parity)
@@ -82,6 +83,7 @@ XC-BeatSaber/
 
 ### Quest (`1.40.8` + `1.45.3`)
 - Controlled via CMake `-DXC_GAME_VERSION=1.40.8|1.45.3` + isolated QPM profile (`quest/xc-core/` for `1.40.8` with NDK r27d; `quest/xc-core/versions/1.45.3/` for `1.45.3` with NDK r29 & C++23), guarded by `XC_BS_1_45_3` and `src/quest/bs_compat.hpp`.
+- **Optional mod integrations never become link dependencies of `libxc-core.so`.** Code that needs another mod's API lives in its own library that links against that mod and is loaded only when the mod is installed. The first one is the Qounters++ bridge: `quest/xc-qounters` builds `libxc-qounters.so` (its own QPM project), `quest/xc-core/build.sh` embeds it into the `1.40.8` `libxc-core.so`, and `src/quest/qounters_integration.cpp` unpacks it to the game's files directory and `dlopen`s it when Scotland2 reports a verified Qounters++. The two sides talk through a small C interface (`quest/xc-qounters/shared/xc/qounters/bridge_api.h`). Details and the reasons: [`features/qounters-live-ranking.md`](./features/qounters-live-ranking.md).
 - **Key `1.40.8` → `1.45.3` Quest deltas handled:**
   - `beatsaber-hook 6.4.2` → `9.4.3` (`i2c` namespace, `flamingo`, `safe_ptr<T*, U>`, `by_ref<T>`, flattened `beatsaber-hook/shared/*` headers) bridged via `src/quest/bs_compat.hpp`.
   - Hooks are installed with `XC_INSTALL_HOOK` (`src/quest/safe_hook.hpp`), never `INSTALL_HOOK` directly. On `1.40.8` the hook library (And64InlineHook) corrupts or crashes on a method another mod already hooked: it relocates the first hook's `LDR X17, #8; BR X17; <64-bit target>` as instructions, and a target whose low word decodes as a PC-relative load makes it read a bogus address (start-up `SIGSEGV` in `memcpy`, depending on where the other mod was mapped). `XC_INSTALL_HOOK` detects that pattern (`shared/xc/core/hook_chain.hpp`, host-tested) and chains by swapping the target: the other mod's hook becomes XC's original. On `1.45.3` it is plain `INSTALL_HOOK`; `flamingo` chains hooks itself.

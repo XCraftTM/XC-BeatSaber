@@ -11,6 +11,7 @@ endif()
 
 add_library(xc_multiplayer STATIC
     src/multiplayer_config.cpp
+    src/live_ranking.cpp
     src/rest_client.cpp
     src/zip_extractor.cpp
     src/multiplayer_session.cpp

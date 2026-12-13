@@ -16,6 +16,7 @@
 #include "enet.h"
 #include "xc/core/room_context.hpp"
 #include "xc/multiplayer/http_transport.hpp"
+#include "xc/multiplayer/live_ranking.hpp"
 #include "xc/multiplayer/multiplayer_config.hpp"
 #include "xc/multiplayer/multiplayer_session.hpp"
 #include "xc/multiplayer/rest_client.hpp"
@@ -387,6 +388,40 @@ void testMultiplayerConfig() {
     CHECK(insane.quickPlayDifficulties == 0x1F, "sanitize masks quickPlayDifficulties");
 
     std::filesystem::remove_all(root);
+}
+
+void testLiveRankingText() {
+    std::cout << "=== Test 1b: live ranking text ===\n";
+    const std::string header = "<color=#00E5FF>XC</color> Live\n";
+
+    CHECK(formatLiveRanking({}) == header, "an empty round shows the header only");
+
+    std::vector<LiveRankingRow> rows = {
+        LiveRankingRow{"Second", 1000, 9050, 12, true, false},
+        LiveRankingRow{"Waiting", -1, 10000, 0, false, false},
+        LiveRankingRow{"First", 2500, 9876, 40, true, true},
+    };
+    CHECK(formatLiveRanking(rows) == header + "1. <color=#00E5FF>First</color>  2500  98.8%  40x\n"
+                                              "2. Second  1000  90.5%  12x\n"
+                                              "3. Waiting  \xE2\x80\x93\n",
+          "rows are ranked by score, the highlighted row is coloured, a missing score shows a dash");
+
+    CHECK(formatLiveRanking({LiveRankingRow{"ABCDEFGHIJKLMNOPQRSTUVWXYZ", 1, 10000, 1, true, false}}) ==
+              header + "1. ABCDEFGHIJKLMNO\xE2\x80\xA6  1  100.0%  1x\n",
+          "long names are cut to 15 characters and an ellipsis");
+    CHECK(formatLiveRanking({LiveRankingRow{"ABCDEFGHIJKLMNOP", 1, 10000, 1, true, false}}) ==
+              header + "1. ABCDEFGHIJKLMNOP  1  100.0%  1x\n",
+          "a 16 character name is kept whole");
+
+    CHECK(escapeRichText("<b>x</b>") == "\xE2\x80\x8B<b>x\xE2\x80\x8B</b>", "tags in names are defused");
+    CHECK(formatLiveRanking({LiveRankingRow{"<size=900>", 5, 10000, 0, true, false}})
+                  .find("1. \xE2\x80\x8B<size=900>  5") != std::string::npos,
+          "a name cannot inject rich text into the ranking");
+
+    const std::string sample = formatLiveRanking(sampleLiveRankingRows());
+    CHECK(sample.rfind(header, 0) == 0 && sample.find("1. <color=#00E5FF>You</color>") != std::string::npos &&
+              sample.find("3. Player 3  \xE2\x80\x93\n") != std::string::npos,
+          "the sample ranking shows a highlighted player and one without a score");
 }
 
 void testRestJsonParsers() {
@@ -1318,6 +1353,7 @@ void testLiveE2EAgainstProductionServer() {
 int main(int argc, char** argv) {
     testSelectionAndRoster();
     testMultiplayerConfig();
+    testLiveRankingText();
     testRestJsonParsers();
     testZipSlipAndArchives();
     testSameBatchBanAndDisconnect();

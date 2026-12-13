@@ -7,6 +7,8 @@
 | **1.40.8** | Meta Quest | 🟢 active (full PC parity, Quest 3 E2E tested, `.qmod` packaged) | Scotland2 `0.1.7` · beatsaber-hook `6.4.2` · custom-types `0.18.4` · bsml `0.4.55` · songcore `1.1.26` · web-utils `0.6.10` · zip `1.7.4` (bundled) · Opus `1.5.2` · AAudio API 29 · NDK r27d | `quest/xc-core` (`--game-version 1.40.8`) |
 | **1.45.3** | Meta Quest (`1.45.3_30054`, Unity 6.3) | 🟢 built & ELF-verified (`.qmod` packaged, on-device VR test pending) | Scotland2 `0.1.7` · beatsaber-hook `9.4.3` · flamingo `1.3.1` (`^1.2.1`) · custom-types `0.21.2` · paper2_scotland2 `4.8.0` · bsml `0.6.8` · lapiz `0.3.7` · songcore `1.3.7` · bs-cordl `4503.0.0` · zip `1.7.4` (bundled) · Android JNI `HttpURLConnection` (no `web-utils`) · Opus `1.5.2` · AAudio API 29 · NDK r29 (C++23) | `quest/xc-core/versions/1.45.3` (`--game-version 1.45.3`, `XC_BS_1_45_3`) |
 
+**Optional Quest integration (`1.40.8` only):** the Qounters++ bridge `quest/xc-qounters` (`libxc-qounters.so`, embedded in `libxc-core.so`, see [`features/qounters-live-ranking.md`](./features/qounters-live-ranking.md)) is built against qounters++ `1.1.5` · metacore `1.6.3` · rapidjson-macros `2.1.0` · config-utils `2.0.3` · bsml `0.4.55` · custom-types `0.18.4` · beatsaber-hook `6.4.2` · bs-cordl `4008.0.0` · paper2_scotland2 `4.8.0` · Scotland2 `0.1.7`. None of them becomes a dependency of the XC `.qmod`: the bridge is only loaded when Qounters++ `1.1.5` is installed (other versions are refused). Added 2026-12-13 (approved by Erik).
+
 Verified on 2026-11-25 via the BeatMods API:
 `https://beatmods.com/api/mods?gameName=BeatSaber&gameVersion=1.40.8&status=verified&platform=steampc`
 Download URL pattern: `https://beatmods.com/cdn/mod/<zipHash>.zip`
@@ -46,6 +48,12 @@ All 18 harness scenarios pass with these additional mods installed (2026-11-25):
 | IntroSkip | 4.0.6 | ✅ + soft-disable adapter |
 | SongDetailsCache (+ protobuf-net 3.0.102) | 1.4.0 | ✅ |
 | ScoreSaber / BeatLeader (+ LeaderboardCore 1.7.0) | 3.3.17 / 0.9.33 | installed, regression passes alongside them (leaderboard tab in lobby); login/upload not tested |
+
+Quest `1.40.8` (Quest 3, 2026-12-13):
+
+| Mod | Version | Result |
+|---|---|---|
+| Qounters++ (+ MetaCore 1.6.3) | 1.1.5 | 🟡 "XC Live Ranking" counter built; every symbol of the bridge resolves against the headset's libraries; on-device test pending |
 
 Not tested: Camera2, Custom Avatars, saber mods (should automatically apply to other players via the saber prefab).
 

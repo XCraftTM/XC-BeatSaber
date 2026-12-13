@@ -62,6 +62,14 @@ fi
 # Cap parallel compile jobs to protect homelab RAM/CPU.
 JOBS="${XC_BUILD_JOBS:-4}"
 
+# Qounters++ integration (1.40.8 only): build its bridge library first; it gets embedded into
+# libxc-core.so. XC_QOUNTERS=0 builds XC without the integration.
+QOUNTERS_BRIDGE_SO=""
+if [[ "$GAME_VERSION" == "1.40.8" && "${XC_QOUNTERS:-1}" != "0" ]]; then
+    XC_BUILD_JOBS="$JOBS" "$SCRIPT_DIR/../xc-qounters/build.sh"
+    QOUNTERS_BRIDGE_SO="$SCRIPT_DIR/../xc-qounters/build/libxc-qounters.so"
+fi
+
 echo "Building XC Quest for Beat Saber $GAME_VERSION (NDK: $NDK_PATH, build dir: $BUILD_DIR)..."
 
 cmake -G Ninja -B "$BUILD_DIR" \
@@ -69,7 +77,8 @@ cmake -G Ninja -B "$BUILD_DIR" \
     -DCMAKE_ANDROID_NDK="$NDK_PATH" \
     -DANDROID_NDK="$NDK_PATH" \
     -DXC_GAME_VERSION="$GAME_VERSION" \
-    -DXC_QPM_DIR="$QPM_DIR"
+    -DXC_QPM_DIR="$QPM_DIR" \
+    -DXC_QOUNTERS_BRIDGE_SO="$QOUNTERS_BRIDGE_SO"
 
 cmake --build "$BUILD_DIR" -j "$JOBS"
 

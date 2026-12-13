@@ -105,6 +105,9 @@ The Quest build carries a small file-based dev harness (`quest/xc-core/src/quest
 ./quest/test_harness.sh avatar_probe           # start one game avatar instantiation; `avatar_probe status` reports how long it took
 ./quest/test_harness.sh mute on                # silence the game (AudioListener volume 0) for unattended runs; resets with the next game start
 ./quest/test_harness.sh live_ranking Left      # set the "Live ranking" position (FarLeft | Left | Right | FarRight | Top) and move a visible panel
+./quest/test_harness.sh qounters               # Qounters++ integration: attached or why not, and whether the counter replaced the panel in this level
+./quest/test_harness.sh qounters template 0    # the counter group the "XC Live Ranking" template adds for that anchor (0 Left, 1 Right, 2 Top, 3 Bottom, 4 Center), as Qounters++ config JSON
+./quest/test_harness.sh qounters preview       # the sample ranking shown in the Qounters++ editor
 ./quest/test_harness.sh spectate_probe         # while spectating: event system, input module, pointer and what a ray at each panel button hits
 ./quest/test_harness.sh spectate_probe click 1 # click the panel button with that index (0 Previous, 1 View, 2 Avatars, 3 Next) and report the change
 ./quest/test_harness.sh gc                     # GC.Collect + Resources.UnloadUnusedAssets, to provoke crashes from stale managed pointers

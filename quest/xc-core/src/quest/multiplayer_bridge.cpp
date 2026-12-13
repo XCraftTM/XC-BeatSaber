@@ -179,6 +179,7 @@
 #include "scotland2/shared/modloader.h"
 #include "songcore/shared/SongCore.hpp"
 
+#include "quest/qounters_integration.hpp"
 #include "quest/ui/bsml_helpers.hpp"
 #include "quest/ui/xc_views.hpp"
 #include "quest/web_utils_http.hpp"
@@ -187,6 +188,7 @@
 #include "quest/xc_saber_models.hpp"
 #include "xc/core/module.hpp"
 #include "xc/core/runtime.hpp"
+#include "xc/multiplayer/live_ranking.hpp"
 #include "xc/multiplayer/zip_extractor.hpp"
 
 namespace xc::quest {
@@ -402,6 +404,11 @@ SafePtrUnity<HMUI::CurvedTextMeshPro> gWaitingBannerText;
 // Live multiplayer scoreboard (BSML FloatingScreen matching PC LiveScoreboard.cs)
 SafePtrUnity<UnityEngine::GameObject> gLiveHudRoot;
 SafePtrUnity<HMUI::CurvedTextMeshPro> gLiveHudText;
+/// True once a Qounters++ counter asked for the ranking in the current level: it then
+/// replaces the floating panel until the level ends.
+bool gQountersShowsRanking = false;
+/// The ranking text Qounters++ was last given, to tell it only about real changes.
+std::string gQountersRankingText;
 
 // Spectator controls FloatingScreen & camera rig (exact 1:1 PC SpectatorView.cs + SpectatorControlsView.bsml)
 SafePtrUnity<UnityEngine::GameObject> gSpectateHudRoot;
@@ -1234,18 +1241,7 @@ UnityEngine::GameObject* createColoredPrimitive(UnityEngine::PrimitiveType type,
     }
 }
 
-std::string escapeRichText(const std::string& raw) {
-    std::string out;
-    out.reserve(raw.size());
-    for (char c : raw) {
-        if (c == '<') {
-            out += "\xE2\x80\x8B<";  // Break TMP tag parsing without mangling name
-        } else {
-            out.push_back(c);
-        }
-    }
-    return out;
-}
+using xc::multiplayer::escapeRichText;
 
 UnityEngine::AudioClip* synthesizeToneClip(const char* name,
                                            const std::vector<float>& freqsHz,
@@ -3974,6 +3970,9 @@ xc::multiplayer::LiveRankingPose liveRankingPanelPose() noexcept {
 void MultiplayerBridge::createLiveScoreboard() noexcept {
     try {
         if (gLiveHudRoot.isAlive()) return;
+        // A Qounters++ counter already shows the ranking in this level (parity with the
+        // Counters+ counter on PC, which also replaces the floating panel).
+        if (gQountersShowsRanking) return;
         // Same size, styling and (configurable) pose as LiveScoreboard.cs on PC.
         const auto pose = liveRankingPanelPose();
         auto* screen = BSML::FloatingScreen::CreateFloatingScreen(
@@ -5544,6 +5543,8 @@ void MultiplayerBridge::cleanupGameplayObjects() noexcept {
     gSpectatorRigAppliedView = -1;
     destroyObjectSafe(gLiveHudRoot);
     gLiveHudText = nullptr;
+    gQountersShowsRanking = false;
+    gQountersRankingText.clear();
     destroyObjectSafe(gSpectateHudRoot);
     gSpectateTargetText = nullptr;
     gSpectateViewBtnText = nullptr;
@@ -5572,22 +5573,18 @@ void MultiplayerBridge::cleanupGameplayObjects() noexcept {
     gPendingForcedExit = false;
 }
 
-void MultiplayerBridge::updateLiveLeaderboardHud() noexcept {
-    if (!gLiveHudText.isAlive() || !gMpSession) return;
+namespace {
+
+/// Text of the live ranking for the current round: the participants (without the local
+/// player while spectating), best score first.
+std::string buildLiveRankingText() {
+    if (!gMpSession) return {};
     auto snap = gMpSession->snapshot();
     std::unordered_set<int32_t> participants(snap.currentParticipants.begin(), snap.currentParticipants.end());
     const bool filterParticipants = !participants.empty();
     const int32_t highlightId = (gIsSpectating && gSpectateTargetId != 0) ? gSpectateTargetId : snap.localPlayerId;
 
-    struct Row {
-        std::string name;
-        int32_t score = -1;
-        uint16_t accBp = 10000;
-        int32_t combo = 0;
-        bool hasScore = false;
-        bool highlighted = false;
-    };
-    std::vector<Row> rows;
+    std::vector<xc::multiplayer::LiveRankingRow> rows;
     rows.reserve(snap.players.size());
     for (const auto& p : snap.players) {
         const int32_t pid = p.info.playerId;
@@ -5597,50 +5594,82 @@ void MultiplayerBridge::updateLiveLeaderboardHud() noexcept {
         if (gIsSpectating && pid == snap.localPlayerId) {
             continue;
         }
-        Row r;
+        xc::multiplayer::LiveRankingRow r;
         r.name = p.info.name.empty() ? ("Player " + std::to_string(pid)) : p.info.name;
-        if (r.name.size() > 16) {
-            r.name = r.name.substr(0, 15) + "…";
-        }
         r.highlighted = (pid == highlightId);
         if (!gIsSpectating && pid == snap.localPlayerId && gScoreController.isAlive()) {
             r.hasScore = true;
             r.score = gScoreController->modifiedScore;
-            r.accBp = computeLocalAccuracyBasisPoints();
+            r.accuracyBasisPoints = computeLocalAccuracyBasisPoints();
             if (gComboController.isAlive()) {
                 r.combo = gComboController->_combo;
             }
         } else if (auto it = snap.liveScores.find(pid); it != snap.liveScores.end()) {
             r.hasScore = true;
             r.score = it->second.score;
-            r.accBp = it->second.accuracyBasisPoints;
+            r.accuracyBasisPoints = it->second.accuracyBasisPoints;
             r.combo = it->second.combo;
         }
         rows.push_back(std::move(r));
     }
-    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.score > b.score; });
+    return xc::multiplayer::formatLiveRanking(std::move(rows));
+}
 
-    // Match PC LiveRanking.Build 1:1!
-    std::ostringstream ss;
-    ss << "<color=#00E5FF>XC</color> Live\n";
-    for (std::size_t i = 0; i < rows.size(); ++i) {
-        std::string safeName = escapeRichText(rows[i].name);
-        ss << (i + 1) << ". ";
-        if (rows[i].highlighted) {
-            ss << "<color=#00E5FF>" << safeName << "</color>";
-        } else {
-            ss << safeName;
+}  // namespace
+
+void MultiplayerBridge::updateLiveLeaderboardHud() noexcept {
+    try {
+        const bool panel = gLiveHudText.isAlive();
+        if (!gMpSession || (!panel && !gQountersShowsRanking)) return;
+        const std::string text = buildLiveRankingText();
+        if (panel) gLiveHudText->set_text(text);
+        // Qounters++ reads the text again (qountersLiveRankingText) once it is told to.
+        if (gQountersShowsRanking && text != gQountersRankingText) {
+            QountersIntegration::instance().notifyLiveRankingChanged();
         }
-        if (!rows[i].hasScore) {
-            ss << "  –\n";
-        } else {
-            double accPct = static_cast<double>(rows[i].accBp) / 100.0;
-            ss << "  " << rows[i].score << "  "
-               << std::fixed << std::setprecision(1) << accPct << "%  "
-               << rows[i].combo << "x\n";
-        }
+    } catch (const std::exception& e) {
+        MLog.warn("updateLiveLeaderboardHud exception: {}", e.what());
+    } catch (...) {
     }
-    gLiveHudText->set_text(ss.str());
+}
+
+std::string MultiplayerBridge::qountersLiveRankingText(bool preview) noexcept {
+    try {
+        if (preview) return xc::multiplayer::formatLiveRanking(xc::multiplayer::sampleLiveRankingRows());
+        // Outside of a round the counter stays empty. While spectating the ranking stays on
+        // the floating panel, which travels with the spectator view; the HUD does not.
+        if (!gInGameplay || gIsSpectating || !gMpSession) return {};
+        if (!gQountersShowsRanking) {
+            gQountersShowsRanking = true;
+            destroyObjectSafe(gLiveHudRoot);
+            gLiveHudText = nullptr;
+            MLog.info("Live ranking shown as Qounters++ counter; the floating panel stays hidden");
+        }
+        gQountersRankingText = buildLiveRankingText();
+        return gQountersRankingText;
+    } catch (const std::exception& e) {
+        MLog.warn("qountersLiveRankingText exception: {}", e.what());
+    } catch (...) {
+    }
+    return {};
+}
+
+std::string MultiplayerBridge::harnessQounters(const std::string& mode, int anchor) noexcept {
+    try {
+        auto& qounters = QountersIntegration::instance();
+        if (mode == "template") {
+            const std::string json = qounters.templateGroupJson(anchor);
+            return json.empty() ? "ERR qounters not attached: " + qounters.status() : "OK " + json;
+        }
+        if (mode == "preview") return "OK " + qountersLiveRankingText(true);
+        std::ostringstream out;
+        out << "OK qounters attached=" << (qounters.attached() ? 1 : 0) << " showsRanking="
+            << (gQountersShowsRanking ? 1 : 0) << " panel=" << (gLiveHudRoot.isAlive() ? 1 : 0) << " status=\""
+            << qounters.status() << "\" text=" << gQountersRankingText.size() << "B";
+        return out.str();
+    } catch (...) {
+        return "ERR qounters";
+    }
 }
 
 namespace {

@@ -38,11 +38,15 @@ ANDROID_SYSTEM_LIBS = {
     "libsl2.so",  # Scotland2 modloader itself
 }
 
+# Optional Qounters++ bridge (docs/features/qounters-live-ranking.md), embedded in libxc-core.so.
+QOUNTERS_BRIDGE = os.path.join(REPO, "quest", "xc-qounters")
+
 VERSION_PROFILES = {
     "1.40.8": {
         "qpm_dir": QUEST_CORE,
         "build_dir": os.path.join(QUEST_CORE, "build"),
         "template": os.path.join(QUEST_CORE, "mod.template.json"),
+        "qounters_bridge": True,
     },
     "1.45.3": {
         "qpm_dir": os.path.join(QUEST_CORE, "versions", "1.45.3"),
@@ -79,6 +83,23 @@ def verify_binary_version(binary_path, version):
     with open(binary_path, "rb") as f:
         if f"XC v{version} (Quest".encode() not in f.read():
             sys.exit(f"{binary_path} was not built as version {version}; rebuild without --skip-build.")
+
+
+def verify_qounters_bridge(binary_path, version):
+    """The 1.40.8 binary carries the Qounters++ bridge. Refuse to package a binary that was
+    built without it (XC_QOUNTERS=0) or with another build of it than the one on disk."""
+    with open(os.path.join(QOUNTERS_BRIDGE, "qpm.json"), "r", encoding="utf-8") as f:
+        bridge_version = json.load(f)["info"]["version"]
+    if bridge_version != version:
+        sys.exit(f"{QOUNTERS_BRIDGE}/qpm.json has version {bridge_version}, Directory.Build.props has {version}.")
+    bridge_path = os.path.join(QOUNTERS_BRIDGE, "build", "libxc-qounters.so")
+    if not os.path.isfile(bridge_path):
+        sys.exit(f"Missing Qounters++ bridge: {bridge_path}; rebuild without --skip-build.")
+    with open(bridge_path, "rb") as f:
+        bridge = f.read()
+    with open(binary_path, "rb") as f:
+        if bridge not in f.read():
+            sys.exit(f"{binary_path} does not embed {bridge_path}; rebuild without --skip-build.")
 
 
 def run_build(game_version):
@@ -167,6 +188,8 @@ def main():
     if not os.path.isfile(binary_path):
         sys.exit(f"Missing built binary: {binary_path}")
     verify_binary_version(binary_path, version)
+    if profile.get("qounters_bridge"):
+        verify_qounters_bridge(binary_path, version)
 
     with open(template_path, "r", encoding="utf-8") as f:
         rendered = (

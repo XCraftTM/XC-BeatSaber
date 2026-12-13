@@ -328,6 +328,12 @@ std::string executeCommand(const std::string& line) noexcept {
         iss >> name;
         return MultiplayerBridge::instance().harnessSetLiveRanking(name);
     }
+    if (cmd == "qounters") {
+        std::string mode;
+        int anchor = 0;
+        iss >> mode >> anchor;
+        return MultiplayerBridge::instance().harnessQounters(mode, anchor);
+    }
     if (cmd == "spectate_avatars") {
         std::string arg;
         iss >> arg;

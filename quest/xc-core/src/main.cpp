@@ -30,6 +30,7 @@
 #include "quest/bs_compat.hpp"
 #include "quest/dev_harness.hpp"
 #include "quest/multiplayer_bridge.hpp"
+#include "quest/qounters_integration.hpp"
 #include "quest/ui/bsml_helpers.hpp"
 #include "quest/ui/xc_native_lobby.hpp"
 #include "quest/ui/xc_views.hpp"
@@ -512,6 +513,11 @@ extern "C" __attribute__((visibility("default"))) void late_load() {
         const std::string& cfgDir = xc::core::Runtime::instance().configDirectory();
         xc::quest::VoiceBridge::instance().registerModule(cfgDir);
         xc::quest::MultiplayerBridge::instance().registerModule(cfgDir);
+
+        // Optional: offer the live ranking to Qounters++ as a counter. Does nothing without it.
+        xc::quest::QountersIntegration::instance().attach([](bool preview) {
+            return xc::quest::MultiplayerBridge::instance().qountersLiveRankingText(preview);
+        });
 
         xc::quest::ui::setRetryIdentityCallback([]() {
             if (!gIdentityResolved) {

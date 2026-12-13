@@ -1,5 +1,6 @@
 set(XC_GAME_VERSION "1.40.8" CACHE STRING "Target Beat Saber Quest game version (1.40.8 or 1.45.3)")
 set(XC_QPM_DIR "${CMAKE_CURRENT_SOURCE_DIR}" CACHE PATH "Directory containing QPM extern/ and generated *.cmake files")
+set(XC_QOUNTERS_BRIDGE_SO "" CACHE FILEPATH "Built libxc-qounters.so to embed (quest/xc-qounters); empty builds XC without the Qounters++ integration")
 
 include(${XC_QPM_DIR}/qpm_defines.cmake)
 # Override EXTERN_DIR / SHARED_DIR to point into the selected version's QPM directory.
@@ -87,6 +88,7 @@ add_library(
     ${SOURCE_DIR}/quest/xc_lane_notes.cpp
     ${SOURCE_DIR}/quest/xc_lobby_audio.cpp
     ${SOURCE_DIR}/quest/multiplayer_bridge.cpp
+    ${SOURCE_DIR}/quest/qounters_integration.cpp
     ${SOURCE_DIR}/quest/ui/xc_hub_and_settings.cpp
     ${SOURCE_DIR}/quest/ui/xc_multiplayer_views.cpp
     ${SOURCE_DIR}/quest/ui/xc_native_browser.cpp
@@ -112,6 +114,22 @@ target_link_libraries(${COMPILE_ID} PRIVATE
     -lz
     -laaudio
 )
+
+# Qounters++ integration: libxc-qounters.so links against Qounters++ and is therefore not a
+# link dependency of libxc-core.so. It is embedded as data and loaded only when Qounters++ is
+# installed (src/quest/qounters_integration.cpp).
+if (XC_QOUNTERS_BRIDGE_SO)
+    if (NOT EXISTS "${XC_QOUNTERS_BRIDGE_SO}")
+        message(FATAL_ERROR "XC_QOUNTERS_BRIDGE_SO does not exist: ${XC_QOUNTERS_BRIDGE_SO}")
+    endif()
+    enable_language(ASM)
+    target_sources(${COMPILE_ID} PRIVATE ${SOURCE_DIR}/quest/qounters_bridge_blob.S)
+    set_source_files_properties(${SOURCE_DIR}/quest/qounters_bridge_blob.S PROPERTIES
+        COMPILE_DEFINITIONS "XC_QOUNTERS_BRIDGE_SO_PATH=\"${XC_QOUNTERS_BRIDGE_SO}\""
+        OBJECT_DEPENDS "${XC_QOUNTERS_BRIDGE_SO}")
+    target_compile_definitions(${COMPILE_ID} PRIVATE XC_HAS_QOUNTERS_BRIDGE)
+    target_include_directories(${COMPILE_ID} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../xc-qounters/shared)
+endif()
 
 include(${XC_QPM_DIR}/extern.cmake)
 
