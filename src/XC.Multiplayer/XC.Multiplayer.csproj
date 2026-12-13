@@ -47,6 +47,7 @@
     <Reference Include="BGLib.Polyglot" HintPath="$(BeatSaberManaged)/BGLib.Polyglot.dll" Private="false" />
     <Reference Include="Interactable" HintPath="$(BeatSaberManaged)/Interactable.dll" Private="false" />
     <Reference Include="HMLib" HintPath="$(BeatSaberManaged)/HMLib.dll" Private="false" />
+    <Reference Include="HMRendering" HintPath="$(BeatSaberManaged)/HMRendering.dll" Private="false" />
     <Reference Include="BeatSaber.ViewSystem" HintPath="$(BeatSaberManaged)/BeatSaber.ViewSystem.dll" Private="false" />
     <Reference Include="Zenject" HintPath="$(BeatSaberManaged)/Zenject.dll" Private="false" />
     <Reference Include="Zenject-usage" HintPath="$(BeatSaberManaged)/Zenject-usage.dll" Private="false" />

@@ -435,6 +435,11 @@ void applyVoiceActiveTab() noexcept {
         if (gVoiceTabContent.isAlive()) {
             if (auto* rt = gVoiceTabContent->GetComponent<UnityEngine::RectTransform*>()) {
                 UnityEngine::UI::LayoutRebuilder::ForceRebuildLayoutImmediate(rt);
+                if (auto* parent = safePtr(rt->get_parent())) {
+                    if (auto* prt = parent->GetComponent<UnityEngine::RectTransform*>()) {
+                        UnityEngine::UI::LayoutRebuilder::ForceRebuildLayoutImmediate(prt);
+                    }
+                }
             }
         }
     } catch (...) {
@@ -449,6 +454,11 @@ void applyMpActiveTab() noexcept {
         if (gMpTabContent.isAlive()) {
             if (auto* rt = gMpTabContent->GetComponent<UnityEngine::RectTransform*>()) {
                 UnityEngine::UI::LayoutRebuilder::ForceRebuildLayoutImmediate(rt);
+                if (auto* parent = safePtr(rt->get_parent())) {
+                    if (auto* prt = parent->GetComponent<UnityEngine::RectTransform*>()) {
+                        UnityEngine::UI::LayoutRebuilder::ForceRebuildLayoutImmediate(prt);
+                    }
+                }
             }
         }
     } catch (...) {
@@ -628,26 +638,26 @@ constexpr std::string_view kModuleListBsml = R"xml(
 </vertical>
 )xml";
 
-// Exact 1:1 PC VoiceSettingsView.bsml (translucent glass cards + properly bounded scroll panel!)
-// Exact 1:1 PC VoiceSettingsView.bsml (segmented tabs: General | Audio | HUD | Server)
+// Exact 1:1 PC VoiceSettingsView.bsml (status banner floated above title bar + segmented tabs: General | Audio | HUD | Server)
 constexpr std::string_view kVoiceSettingsBsml = R"xml(
-<vertical child-control-height='true' child-expand-height='false' child-align='MiddleCenter' child-control-width='true' child-expand-width='false'
-          spacing='1.2' pad='1' pref-width='104'>
-  <vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.58'
+<vertical child-control-height='true' child-expand-height='false' child-align='MiddleCenter'
+          child-control-width='true' child-expand-width='false'
+          vertical-fit='PreferredSize' spacing='1.5' pad='1' pref-width='104'>
+  <vertical ignore-layout='true' anchor-pos-y='58'
+            bg='round-rect-panel' background-color='#000000' background-alpha='0.64'
             pad-left='4' pad-right='4' pad-top='1' pad-bottom='1'
-            spacing='0.3' pref-width='100' vertical-fit='PreferredSize'
+            spacing='0.2' pref-width='98' vertical-fit='PreferredSize'
             child-control-width='true' child-expand-width='true' child-control-height='true' child-expand-height='false'>
-    <text text='Voice Chat settings' font-size='4.2' color='#00E5FF' align='Center' pref-width='92' word-wrapping='false' overflow-mode='Ellipsis' />
-    <text tags='voice-status' text='Status...' font-size='3.1' align='Center' pref-width='92' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
-    <text tags='voice-hint' text='Activation...' font-size='2.6' align='Center' pref-width='92' color='#95A5A6' word-wrapping='false' overflow-mode='Ellipsis' />
-    <text tags='voice-peers' text='' font-size='2.8' align='Center' pref-width='92' color='#CCCCCC' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
+    <text tags='voice-status' text='Status...' font-size='3.2' align='Center' pref-width='90' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
+    <text tags='voice-hint' text='Activation...' font-size='2.5' align='Center' pref-width='90' color='#95A5A6' word-wrapping='false' overflow-mode='Ellipsis' />
+    <text tags='voice-peers' text='' font-size='2.6' align='Center' pref-width='90' color='#CCCCCC' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
   </vertical>
 
-  <horizontal tags='voice-tab-bar' pref-width='100' pref-height='7' child-align='MiddleCenter' />
+  <horizontal tags='voice-tab-bar' pref-width='100' pref-height='7' flexible-height='0' child-align='MiddleCenter' />
 
   <vertical tags='voice-tab-content' bg='round-rect-panel' background-color='#000000' background-alpha='0.52'
             pad-left='4' pad-right='4' pad-top='2' pad-bottom='2'
-            pref-width='100' pref-height='48'
+            pref-width='100' pref-height='50' flexible-height='0'
             child-control-width='true' child-expand-width='true'
             child-control-height='true' child-expand-height='false' child-align='UpperCenter'>
     <vertical tags='voice-tab-general' spacing='0.6' child-control-width='true' child-expand-width='true'
@@ -664,19 +674,20 @@ constexpr std::string_view kVoiceSettingsBsml = R"xml(
 
 // Exact 1:1 PC MultiplayerSettingsView.bsml (compact width for Left Screen + segmented tabs: General | Gameplay | Server)
 constexpr std::string_view kMpSettingsBsml = R"xml(
-<vertical child-control-height='true' child-expand-height='false' child-align='MiddleCenter' child-control-width='true' child-expand-width='false'
-          spacing='1.2' pad='1' pref-width='88'>
+<vertical child-control-height='true' child-expand-height='false' child-align='MiddleCenter'
+          child-control-width='true' child-expand-width='false'
+          vertical-fit='PreferredSize' spacing='1.5' pad='1' pref-width='88'>
   <vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.58'
-            pad-left='3' pad-right='3' pad-top='2' pad-bottom='2'
-            spacing='0.3' pref-width='84' child-control-height='true' child-expand-height='false'>
-    <text text='XC settings' font-size='4.2' color='#00E5FF' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
+            pad-left='3' pad-right='3' pad-top='1' pad-bottom='1'
+            pref-width='84' flexible-height='0' child-control-height='true' child-expand-height='false'>
+    <text text='XC settings' font-size='4.0' color='#00E5FF' align='Center' pref-height='5' word-wrapping='false' overflow-mode='Ellipsis' />
   </vertical>
 
-  <horizontal tags='mpset-tab-bar' pref-width='84' pref-height='7' child-align='MiddleCenter' />
+  <horizontal tags='mpset-tab-bar' pref-width='84' pref-height='7' flexible-height='0' child-align='MiddleCenter' />
 
   <vertical tags='mpset-tab-content' bg='round-rect-panel' background-color='#000000' background-alpha='0.52'
             pad-left='3' pad-right='3' pad-top='2' pad-bottom='2'
-            pref-width='84' pref-height='34'
+            pref-width='84' pref-height='40' flexible-height='0'
             child-control-width='true' child-expand-width='true'
             child-control-height='true' child-expand-height='false' child-align='UpperCenter'>
     <vertical tags='mpset-tab-general' spacing='0.6' child-control-width='true' child-expand-width='true'
@@ -684,18 +695,16 @@ constexpr std::string_view kMpSettingsBsml = R"xml(
     <vertical tags='mpset-tab-gameplay' spacing='0.6' child-control-width='true' child-expand-width='true'
               child-control-height='true' child-expand-height='false' />
     <vertical tags='mpset-tab-server' spacing='0.6' child-control-width='true' child-expand-width='true'
-              child-control-height='true' child-expand-height='false' />
-  </vertical>
-
-  <vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.52'
-            pad-left='3' pad-right='3' pad-top='1' pad-bottom='1'
-            spacing='0.5' pref-width='84' child-control-height='true' child-expand-height='false'>
-    <text tags='mpset-rest-status' text='REST /status: idle' font-size='2.5' color='#CCCCCC' align='Center' pref-width='78' word-wrapping='false' overflow-mode='Ellipsis' />
-    <text tags='mpset-enet-status' text='ENet UDP: idle' font-size='2.5' color='#CCCCCC' align='Center' pref-width='78' word-wrapping='false' overflow-mode='Ellipsis' />
-    <horizontal spacing='2' child-expand-width='false' child-align='MiddleCenter' pref-height='7.5'>
-      <button tags='mpset-btn-rest' text='Test REST' pref-width='30' pref-height='7' />
-      <button tags='mpset-btn-enet' text='Test ENet' pref-width='30' pref-height='7' />
-    </horizontal>
+              child-control-height='true' child-expand-height='false'>
+      <vertical tags='mpset-tab-server-fields' spacing='0.6' child-control-width='true' child-expand-width='true'
+                child-control-height='true' child-expand-height='false' />
+      <text tags='mpset-rest-status' text='REST /status: idle' font-size='2.5' color='#CCCCCC' align='Center' pref-width='78' pref-height='3.2' word-wrapping='false' overflow-mode='Ellipsis' />
+      <text tags='mpset-enet-status' text='ENet UDP: idle' font-size='2.5' color='#CCCCCC' align='Center' pref-width='78' pref-height='3.2' word-wrapping='false' overflow-mode='Ellipsis' />
+      <horizontal spacing='2' child-expand-width='false' child-align='MiddleCenter' pref-height='7.5'>
+        <button tags='mpset-btn-rest' text='Test REST' pref-width='30' pref-height='7' />
+        <button tags='mpset-btn-enet' text='Test ENet' pref-width='30' pref-height='7' />
+      </horizontal>
+    </vertical>
   </vertical>
 </vertical>
 )xml";
@@ -2896,7 +2905,7 @@ void XCQuestUI::XcVoiceSettingsViewController::DidActivate(bool firstActivation,
 
             auto cfg = xc::quest::VoiceBridge::instance().configSnapshot();
             auto snap = xc::quest::VoiceBridge::instance().statusSnapshot();
-            constexpr float kRowH = 7.2f;
+            constexpr float kRowH = 7.0f;
             constexpr float kRowW = 90.0f;
 
             // --- Tab 0: General ---
@@ -2981,11 +2990,11 @@ void XCQuestUI::XcVoiceSettingsViewController::DidActivate(bool firstActivation,
                 fixSettingRow(gVoiceControllerDd.ptr(), tabGeneral, kRowH, kRowW);
                 addWidgetHoverHint(gVoiceControllerDd.ptr(), "Which VR controller triggers Push-to-Talk or Toggle");
 
-                auto* permBtn = BSML::Lite::CreateUIButton(tabGeneral, "Grant Mic", UnityEngine::Vector2(0.0f, 0.0f), UnityEngine::Vector2(46.0f, 7.0f), []() {
+                auto* permBtn = BSML::Lite::CreateUIButton(tabGeneral, "Grant Mic", UnityEngine::Vector2(0.0f, 0.0f), UnityEngine::Vector2(46.0f, 6.8f), []() {
                     xc::quest::VoiceBridge::instance().requestMicPermission();
                     refreshActiveViews();
                 });
-                fixSettingRow(permBtn, tabGeneral, 7.4f, 46.0f);
+                fixSettingRow(permBtn, tabGeneral, 6.8f, 46.0f);
                 addWidgetHoverHint(permBtn, "Request Quest microphone permission");
                 gVoicePermBtnObj = permBtn ? permBtn->get_gameObject() : nullptr;
             }
@@ -3145,7 +3154,7 @@ void XCQuestUI::XcVoiceSettingsViewController::DidActivate(bool firstActivation,
                     syncVoiceSettingsWidgets();
                     refreshActiveViews();
                 });
-                fixSettingRow(resetBtn, tabHud, 7.4f, 46.0f);
+                fixSettingRow(resetBtn, tabHud, 7.0f, 46.0f);
                 addWidgetHoverHint(resetBtn, "Reset HUD opacity and visor offsets back to defaults");
             }
 
@@ -3187,7 +3196,7 @@ void XCQuestUI::XcVoiceSettingsViewController::DidActivate(bool firstActivation,
                     xc::quest::VoiceBridge::instance().reconnect();
                     refreshActiveViews();
                 });
-                fixSettingRow(reconnectBtn, tabServer, 7.4f, 46.0f);
+                fixSettingRow(reconnectBtn, tabServer, 7.0f, 46.0f);
                 addWidgetHoverHint(reconnectBtn, "Reconnect to the voice server");
             }
         } else if (gVoiceTabBar.isAlive()) {
@@ -3309,7 +3318,7 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
             auto coreCfg = xc::core::Runtime::instance().configSnapshot();
             auto mpCfg = xc::quest::MultiplayerBridge::instance().configSnapshot();
             auto parts = splitServerUrl(coreCfg.serverUrl);
-            constexpr float kRowH = 7.2f;
+            constexpr float kRowH = 7.0f;
             constexpr float kRowW = 78.0f;
 
             // --- Tab 0: General ---
@@ -3406,8 +3415,10 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
                 addWidgetHoverHint(gMpHideSpecAvatarsToggle.ptr(), "Hide multiplayer avatars while spectating a round");
             }
 
-            // --- Tab 2: Server ---
-            if (auto* tabServer = gMpTabServer.isAlive() ? gMpTabServer->get_transform().ptr() : nullptr) {
+            // --- Tab 2: Server (Protocol/Host/Port above REST & ENet probes) ---
+            auto* serverFieldsGo = findTagged(parser, "mpset-tab-server-fields");
+            if (auto* tabServer = serverFieldsGo ? serverFieldsGo->get_transform().ptr()
+                                                 : (gMpTabServer.isAlive() ? gMpTabServer->get_transform().ptr() : nullptr)) {
                 static std::array<std::string_view, 2> kProtoOpts{"https", "http"};
                 gMpProtoDd = BSML::Lite::CreateDropdown(tabServer, "Protocol", parts.protocol, kProtoOpts, [](StringW val) {
                     if (gMpSettingsUpdatingUi) return;

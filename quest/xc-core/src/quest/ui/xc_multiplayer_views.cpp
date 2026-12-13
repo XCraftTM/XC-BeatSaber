@@ -417,20 +417,20 @@ constexpr std::string_view kResultsBsml = R"xml(
 )xml";
 
 constexpr std::string_view kRoomSettingsBsml = R"xml(
-<vertical pad='1.5' spacing='1.4' child-control-height='true' child-expand-height='false' child-align='MiddleCenter' child-control-width='true' child-expand-width='false' pref-width='104'>
+<vertical vertical-fit='PreferredSize' pad='1' spacing='1.5' child-control-height='true' child-expand-height='false' child-align='MiddleCenter' child-control-width='true' child-expand-width='false' pref-width='104'>
   <vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.58'
-            pad-left='3.5' pad-right='3.5' pad-top='1.5' pad-bottom='1.5'
-            spacing='0.3' pref-width='100' child-control-height='true' child-expand-height='false'>
-    <text text='Room settings' font-size='4.5' color='#00E5FF' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
-    <text tags='rs-hint' text='Host edits apply right away' font-size='2.8' align='Center' color='#CCCCCC' word-wrapping='false' overflow-mode='Ellipsis' />
+            pad-left='3.5' pad-right='3.5' pad-top='1' pad-bottom='1'
+            spacing='0.2' pref-width='100' flexible-height='0' child-control-height='true' child-expand-height='false'>
+    <text text='Room settings' font-size='4.2' color='#00E5FF' align='Center' pref-height='5' word-wrapping='false' overflow-mode='Ellipsis' />
+    <text tags='rs-hint' text='Host edits apply right away' font-size='2.7' align='Center' color='#CCCCCC' pref-height='3.5' word-wrapping='false' overflow-mode='Ellipsis' />
   </vertical>
 
   <vertical tags='rs-scroll-box' bg='round-rect-panel' background-color='#000000' background-alpha='0.52'
-            pref-width='100' pref-height='50' />
+            pref-width='100' pref-height='44' flexible-height='0' />
 
-  <horizontal tags='rs-host-actions' spacing='2' child-expand-width='false' child-align='MiddleCenter' pref-height='8'>
-    <button tags='rs-btn-reroll' text='New Code' pref-width='30' pref-height='7.5' font-size='3.2' />
-    <button tags='rs-btn-cancel' text='Cancel Start' pref-width='34' pref-height='7.5' font-size='3.2' />
+  <horizontal tags='rs-host-actions' spacing='2' child-expand-width='false' child-align='MiddleCenter' pref-height='7.5' flexible-height='0'>
+    <button tags='rs-btn-reroll' text='New Code' pref-width='30' pref-height='7' font-size='3.2' />
+    <button tags='rs-btn-cancel' text='Cancel Start' pref-width='34' pref-height='7' font-size='3.2' />
   </horizontal>
 </vertical>
 )xml";

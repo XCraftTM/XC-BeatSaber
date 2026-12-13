@@ -23,6 +23,7 @@ namespace XC.Multiplayer.UI
     {
         private const float PercentPerUnit = 100f;
         private const float RowWidth = 78f;
+        private const float RowHeight = 7.0f;
         private static readonly string[] TabLabels = { "General", "Gameplay", "Server" };
         private static readonly string[] SpectateViewLabels = { "Right", "Left", "Back", "POV" };
 
@@ -235,7 +236,7 @@ namespace XC.Multiplayer.UI
                 _updatingTab = false;
                 if (_tabContent != null)
                 {
-                    XcUiHelpers.FitSettingRowsToWidth(_tabContent.transform, RowWidth);
+                    XcUiHelpers.FitSettingRowsToWidth(_tabContent.transform, RowWidth, RowHeight);
                 }
             }
             else if (_tabs != null)
@@ -261,6 +262,10 @@ namespace XC.Multiplayer.UI
             if (_tabContent != null && _tabContent.transform is RectTransform rt)
             {
                 LayoutRebuilder.ForceRebuildLayoutImmediate(rt);
+                if (rt.parent is RectTransform parentRt)
+                {
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(parentRt);
+                }
             }
         }
 

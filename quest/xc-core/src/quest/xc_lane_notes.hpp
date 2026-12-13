@@ -13,6 +13,8 @@
 #include "GlobalNamespace/ColorManager.hpp"
 #include "GlobalNamespace/IReadonlyBeatmapData.hpp"
 #include "GlobalNamespace/NoteController.hpp"
+#include "GlobalNamespace/ObstacleController.hpp"
+#include "GlobalNamespace/StretchableObstacle.hpp"
 #include "System/Action_1.hpp"
 #include "UnityEngine/Color.hpp"
 #include "UnityEngine/GameObject.hpp"
@@ -61,9 +63,24 @@ struct LaneNoteVisual {
     void setColor(UnityEngine::Color color) noexcept;
 };
 
+/// Instantiated copy of Beat Saber's own StretchableObstacle visual (translucent core + neon frame + glow).
+struct LaneWallVisual {
+    SafePtrUnity<UnityEngine::GameObject> root;
+    SafePtrUnity<UnityEngine::Transform> transform;
+    SafePtrUnity<GlobalNamespace::StretchableObstacle> stretchable;
+    bool initialized = false;
+    float lastWidth = 0.0f;
+    float lastHeight = 0.0f;
+    float lastLength = 0.0f;
+    float lastOffset = 0.0f;
+
+    /// Updates dimensions, colour and UV scroll offset (origin at centerX, bottomY, nearZ).
+    void setLayout(float width, float height, float length, UnityEngine::Color color, float manualUvOffset) noexcept;
+};
+
 /// 1:1 Quest port of PC XC.Multiplayer LaneNoteSource.cs.
-/// Reads beatmap notes/walls, provides ColorManager colors, and clones mesh-only templates
-/// from the first Arrow/Dot/Bomb notes spawned by BeatmapObjectManager.
+/// Reads beatmap notes/walls, provides ColorManager colors, and clones Beat Saber's own
+/// Arrow/Dot/Bomb note models and StretchableObstacle wall model.
 class QuestLaneNoteSource {
 public:
     void beginGameplay(GlobalNamespace::IReadonlyBeatmapData* beatmap,
@@ -80,7 +97,9 @@ public:
     UnityEngine::Material* fallbackMaterial() const noexcept;
 
     bool hasTemplate(LaneNoteKind kind) const noexcept;
+    bool hasWallTemplate() const noexcept;
     std::unique_ptr<LaneNoteVisual> createVisual(LaneNoteKind kind, UnityEngine::Transform* parent) const noexcept;
+    std::unique_ptr<LaneWallVisual> createWallVisual(UnityEngine::Transform* parent) const noexcept;
 
 private:
     struct TemplateEntry {
@@ -89,8 +108,12 @@ private:
     };
 
     void onNoteStartedJump(GlobalNamespace::NoteController* note) noexcept;
+    void onObstacleSpawned(GlobalNamespace::ObstacleController* obstacle) noexcept;
     bool copyTemplate(GlobalNamespace::NoteController* note, LaneNoteKind kind) noexcept;
+    void tryCaptureWallTemplateFromPool() noexcept;
+    bool copyWallTemplate(GlobalNamespace::ObstacleController* obstacle) noexcept;
     void unsubscribeJumpEvent() noexcept;
+    void unsubscribeObstacleEvent() noexcept;
     size_t templateCount() const noexcept;
 
     bool ready_ = false;
@@ -101,7 +124,9 @@ private:
     SafePtr<GlobalNamespace::ColorManager> colorManager_;
     SafePtr<GlobalNamespace::BeatmapObjectManager> objManager_;
     SafePtr<System::Action_1<UnityW<GlobalNamespace::NoteController>>> noteJumpDelegate_;
+    SafePtr<System::Action_1<UnityW<GlobalNamespace::ObstacleController>>> obstacleSpawnDelegate_;
     SafePtrUnity<UnityEngine::GameObject> templateRoot_;
+    SafePtrUnity<UnityEngine::GameObject> wallTemplate_;
     SafePtrUnity<UnityEngine::Material> fallbackMaterial_;
 
     std::array<TemplateEntry, 3> templates_{};
@@ -141,8 +166,11 @@ private:
     };
 
     struct WallBox {
+        std::unique_ptr<LaneWallVisual> visual;
         SafePtrUnity<UnityEngine::GameObject> object;
         SafePtrUnity<UnityEngine::Transform> transform;
+
+        void destroyObjects() noexcept;
     };
 
     void pulse(UnityEngine::Color color) noexcept;

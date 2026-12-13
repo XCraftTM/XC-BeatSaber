@@ -183,10 +183,11 @@ namespace XC.Core.UI
         }
 
         /// <summary>
-        /// Caps BSML setting row prefabs (whose tags hardcode <c>LayoutElement.preferredWidth = 90</c>)
-        /// so they fit cleanly inside narrower cards such as the Left Screen without horizontal clipping.
+        /// Caps BSML setting row prefabs (whose tags hardcode <c>LayoutElement.preferredWidth = 90</c>
+        /// and tall default heights) so they fit cleanly inside bounded cards without horizontal clipping
+        /// or vertical overflow into Beat Saber's top title bar.
         /// </summary>
-        public static void FitSettingRowsToWidth(Transform? container, float width)
+        public static void FitSettingRowsToWidth(Transform? container, float width, float? rowHeight = null)
         {
             if (container == null)
             {
@@ -208,11 +209,19 @@ namespace XC.Core.UI
                     {
                         layout.minWidth = width;
                     }
+
+                    if (rowHeight.HasValue)
+                    {
+                        float h = rowHeight.Value;
+                        layout.minHeight = h;
+                        layout.preferredHeight = h;
+                        layout.flexibleHeight = 0f;
+                    }
                 }
 
                 if (setting.transform is RectTransform rect)
                 {
-                    rect.sizeDelta = new Vector2(width, rect.sizeDelta.y);
+                    rect.sizeDelta = new Vector2(width, rowHeight ?? rect.sizeDelta.y);
                 }
             }
         }

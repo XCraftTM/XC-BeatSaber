@@ -46,9 +46,9 @@ namespace XC.Multiplayer.Avatars
         private readonly Material _material;
         private readonly ILaneNoteSource _source;
         private readonly Dictionary<int, Shown> _shown = new Dictionary<int, Shown>();
-        private readonly Dictionary<int, Transform> _walls = new Dictionary<int, Transform>();
+        private readonly Dictionary<int, ShownWall> _walls = new Dictionary<int, ShownWall>();
         private readonly Dictionary<LaneNoteKind, Stack<Shown>> _pool = new Dictionary<LaneNoteKind, Stack<Shown>>();
-        private readonly Stack<Transform> _wallPool = new Stack<Transform>();
+        private readonly Stack<ShownWall> _wallPool = new Stack<ShownWall>();
         private readonly List<NoteEvent> _results = new List<NoteEvent>();
         private readonly List<Material> _ownedMaterials = new List<Material>();
         private Material? _wallMaterial;
@@ -180,21 +180,36 @@ namespace XC.Multiplayer.Avatars
                     continue;
                 }
 
-                if (!_walls.TryGetValue(i, out Transform? box))
+                if (!_walls.TryGetValue(i, out ShownWall? shownWall))
                 {
-                    box = TakeWall();
-                    _walls[i] = box;
+                    shownWall = TakeWall();
+                    _walls[i] = shownWall;
                 }
 
                 // Clipped to the visible part of the lane.
-                float near = Mathf.Max(PastZMetres, HitZMetres + (wall.TimeSec - time) * SpeedMetresPerSec);
+                float rawNear = HitZMetres + (wall.TimeSec - time) * SpeedMetresPerSec;
+                float near = Mathf.Max(PastZMetres, rawNear);
                 float far = Mathf.Min(FarZMetres, HitZMetres + (wall.TimeSec + wall.DurationSec - time) * SpeedMetresPerSec);
                 int line = Mathf.Clamp(wall.LineIndex, 0, 3);
                 int width = Mathf.Clamp(wall.Width, 1, 4 - line);
                 float bottom = wall.LineLayer <= 0 ? 0f : BottomMetres + (Mathf.Clamp(wall.LineLayer, 0, 2) - 0.5f) * LayerSpacingMetres;
                 float height = Mathf.Max(0.2f, Mathf.Min(wall.Height, 5) * LayerSpacingMetres);
-                box.localScale = new Vector3(width * LineSpacingMetres - 0.05f, height, Mathf.Max(0.01f, far - near));
-                box.localPosition = new Vector3((line + width / 2f - 2f) * LineSpacingMetres, bottom + height / 2f, (near + far) / 2f);
+                float centerX = (line + width / 2f - 2f) * LineSpacingMetres;
+                float length = Mathf.Max(0.05f, far - near);
+
+                if (shownWall.Visual != null)
+                {
+                    // StretchableObstacle origin is (centerX, bottomY, nearZ).
+                    shownWall.Transform.localScale = Vector3.one;
+                    shownWall.Transform.localPosition = new Vector3(centerX, bottom, near);
+                    float clippedFront = Mathf.Max(0f, near - rawNear);
+                    shownWall.Visual.SetLayout(width * LineSpacingMetres * 0.98f, height, length, _source.WallColor, clippedFront);
+                }
+                else
+                {
+                    shownWall.Transform.localScale = new Vector3(width * LineSpacingMetres - 0.05f, height, length);
+                    shownWall.Transform.localPosition = new Vector3(centerX, bottom + height / 2f, (near + far) / 2f);
+                }
             }
         }
 
@@ -272,13 +287,26 @@ namespace XC.Multiplayer.Avatars
             }
         }
 
-        private Transform TakeWall()
+        private ShownWall TakeWall()
         {
-            if (_wallPool.Count > 0)
+            while (_wallPool.Count > 0)
             {
-                Transform pooled = _wallPool.Pop();
-                pooled.gameObject.SetActive(true);
+                ShownWall pooled = _wallPool.Pop();
+                // Upgrade fallback cubes once Beat Saber's own StretchableObstacle template is ready.
+                if (pooled.Visual == null && _source.HasWallTemplate)
+                {
+                    Object.Destroy(pooled.Transform.gameObject);
+                    continue;
+                }
+
+                pooled.Transform.gameObject.SetActive(true);
                 return pooled;
+            }
+
+            ILaneWallVisual? visual = _source.CreateWallVisual(_root);
+            if (visual != null)
+            {
+                return new ShownWall(visual, visual.Transform);
             }
 
             if (_wallMaterial == null)
@@ -292,17 +320,37 @@ namespace XC.Multiplayer.Avatars
             Object.Destroy(box.GetComponent<Collider>());
             box.transform.SetParent(_root, false);
             box.GetComponent<Renderer>().sharedMaterial = _wallMaterial;
-            return box.transform;
+            return new ShownWall(null, box.transform);
         }
 
         private void HideWall(int index)
         {
-            if (_walls.TryGetValue(index, out Transform? box))
+            if (_walls.TryGetValue(index, out ShownWall? wall))
             {
                 _walls.Remove(index);
-                box.gameObject.SetActive(false);
-                _wallPool.Push(box);
+                wall.Transform.gameObject.SetActive(false);
+                if (wall.Visual != null || !_source.HasWallTemplate)
+                {
+                    _wallPool.Push(wall);
+                }
+                else
+                {
+                    Object.Destroy(wall.Transform.gameObject);
+                }
             }
+        }
+
+        private sealed class ShownWall
+        {
+            public ShownWall(ILaneWallVisual? visual, Transform transform)
+            {
+                Visual = visual;
+                Transform = transform;
+            }
+
+            public ILaneWallVisual? Visual { get; }
+
+            public Transform Transform { get; }
         }
 
         /// <summary>A shown note: the game's model, or a cube as fallback.</summary>

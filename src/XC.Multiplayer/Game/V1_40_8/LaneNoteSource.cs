@@ -40,6 +40,8 @@ namespace XC.Multiplayer.Game.V1_40_8
         private List<LaneNote>? _notes;
         private List<LaneWall>? _walls;
         private GameObject? _templateRoot;
+        private GameObject? _wallTemplate;
+        private bool _subscribedObstacle;
 
         public LaneNoteSource(IReadonlyBeatmapData beatmap, AudioTimeSyncController audio, ColorManager colors, BeatmapObjectManager objects, SiraLog log)
         {
@@ -69,13 +71,31 @@ namespace XC.Multiplayer.Game.V1_40_8
 
         public Color WallColor => _colors.obstaclesColor;
 
+        public bool HasWallTemplate => _wallTemplate != null;
+
         public Color ColorFor(byte color) => _colors.ColorForType(color == 0 ? ColorType.ColorA : ColorType.ColorB);
 
-        public void Initialize() => _objects.noteDidStartJumpEvent += OnNoteStartedJump;
+        public void Initialize()
+        {
+            _objects.noteDidStartJumpEvent += OnNoteStartedJump;
+            TryCaptureWallTemplateFromPool();
+            if (_wallTemplate == null)
+            {
+                _objects.obstacleWasSpawnedEvent += OnObstacleSpawned;
+                _subscribedObstacle = true;
+            }
+        }
 
         public void Dispose()
         {
             _objects.noteDidStartJumpEvent -= OnNoteStartedJump;
+            if (_subscribedObstacle)
+            {
+                _objects.obstacleWasSpawnedEvent -= OnObstacleSpawned;
+                _subscribedObstacle = false;
+            }
+
+            _wallTemplate = null;
             if (_templateRoot != null)
             {
                 UnityEngine.Object.Destroy(_templateRoot);
@@ -99,6 +119,184 @@ namespace XC.Multiplayer.Game.V1_40_8
 
             copy.SetActive(true);
             return new Visual(copy, renderers);
+        }
+
+        public ILaneWallVisual? CreateWallVisual(Transform parent)
+        {
+            if (_wallTemplate == null)
+            {
+                return null;
+            }
+
+            GameObject copy = UnityEngine.Object.Instantiate(_wallTemplate, parent, false);
+            StretchableObstacle? stretchable = copy.GetComponentInChildren<StretchableObstacle>(true);
+            if (stretchable == null)
+            {
+                UnityEngine.Object.Destroy(copy);
+                return null;
+            }
+
+            foreach (MeshRenderer renderer in copy.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                renderer.SetPropertyBlock(null);
+                renderer.enabled = true;
+            }
+
+            copy.SetActive(true);
+            return new WallVisual(copy, stretchable);
+        }
+
+        private void TryCaptureWallTemplateFromPool()
+        {
+            try
+            {
+                ObstacleController[] all = Resources.FindObjectsOfTypeAll<ObstacleController>();
+                ObstacleController? fallback = null;
+                foreach (ObstacleController obs in all)
+                {
+                    if (obs == null || obs.GetType() != typeof(ObstacleController))
+                    {
+                        continue;
+                    }
+
+                    if (!obs.gameObject.scene.IsValid())
+                    {
+                        continue;
+                    }
+
+                    if (fallback == null)
+                    {
+                        fallback = obs;
+                    }
+
+                    // Prefer a pooled scene instance whose ObstacleMaterialSetter.Init already ran.
+                    if (CaptureWallTemplate(obs))
+                    {
+                        return;
+                    }
+                }
+
+                if (fallback != null)
+                {
+                    CaptureWallTemplate(fallback);
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"Could not scan pooled obstacle model: {ex.Message}");
+            }
+        }
+
+        private void OnObstacleSpawned(ObstacleController obstacle)
+        {
+            if (_wallTemplate != null || obstacle == null)
+            {
+                return;
+            }
+
+            if (CaptureWallTemplate(obstacle) && _subscribedObstacle)
+            {
+                _objects.obstacleWasSpawnedEvent -= OnObstacleSpawned;
+                _subscribedObstacle = false;
+            }
+        }
+
+        private bool CaptureWallTemplate(ObstacleController obstacle)
+        {
+            try
+            {
+                StretchableObstacle? sourceStretchable = FieldAccessor<ObstacleController, StretchableObstacle>.Get(obstacle, "_stretchableObstacle");
+                if (sourceStretchable == null)
+                {
+                    sourceStretchable = obstacle.GetComponentInChildren<StretchableObstacle>(true);
+                }
+
+                if (sourceStretchable == null)
+                {
+                    return false;
+                }
+
+                if (_templateRoot == null)
+                {
+                    _templateRoot = new GameObject("XC.LaneNoteTemplates");
+                    _templateRoot.SetActive(false);
+                }
+
+                // Instantiating under inactive _templateRoot prevents Awake() on stripped scripts.
+                GameObject copy = UnityEngine.Object.Instantiate(sourceStretchable.gameObject, _templateRoot.transform, false);
+                copy.name = "XC.LaneWallTemplate";
+                copy.transform.localPosition = Vector3.zero;
+                copy.transform.localRotation = Quaternion.identity;
+                copy.transform.localScale = Vector3.one;
+
+                foreach (Collider col in copy.GetComponentsInChildren<Collider>(true))
+                {
+                    UnityEngine.Object.DestroyImmediate(col);
+                }
+
+                foreach (MonoBehaviour mb in copy.GetComponentsInChildren<MonoBehaviour>(true))
+                {
+                    if (mb == null
+                        || mb is StretchableObstacle
+                        || mb is ParametricBoxFrameController
+                        || mb is ParametricBoxFakeGlowController
+                        || mb is MaterialPropertyBlockController)
+                    {
+                        continue;
+                    }
+
+                    UnityEngine.Object.DestroyImmediate(mb);
+                }
+
+                StretchableObstacle? clonedStretchable = copy.GetComponentInChildren<StretchableObstacle>(true);
+                if (clonedStretchable == null)
+                {
+                    UnityEngine.Object.DestroyImmediate(copy);
+                    return false;
+                }
+
+                // Activate visual chains and undo any ObstacleScaleUp (0,0,1) zero-scaling on wrappers.
+                Transform? core = FieldAccessor<StretchableObstacle, Transform>.Get(clonedStretchable, "_obstacleCore");
+                ParametricBoxFrameController? frame = FieldAccessor<StretchableObstacle, ParametricBoxFrameController>.Get(clonedStretchable, "_obstacleFrame");
+                ParametricBoxFakeGlowController? fakeGlow = FieldAccessor<StretchableObstacle, ParametricBoxFakeGlowController>.Get(clonedStretchable, "_obstacleFakeGlow");
+                ActivateVisualChain(copy.transform, core);
+                ActivateVisualChain(copy.transform, frame != null ? frame.transform : null);
+                ActivateVisualChain(copy.transform, fakeGlow != null ? fakeGlow.transform : null);
+
+                foreach (MeshRenderer renderer in copy.GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    renderer.SetPropertyBlock(null);
+                    renderer.enabled = true;
+                }
+
+                copy.SetActive(false);
+                _wallTemplate = copy;
+                _log.Debug("Captured Beat Saber StretchableObstacle template for remote player lanes.");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"Could not copy obstacle wall model: {ex.Message}");
+                return false;
+            }
+        }
+
+        private static void ActivateVisualChain(Transform root, Transform? leaf)
+        {
+            if (leaf == null)
+            {
+                return;
+            }
+
+            leaf.gameObject.SetActive(true);
+            for (Transform? cur = leaf.parent; cur != null && cur != root; cur = cur.parent)
+            {
+                cur.gameObject.SetActive(true);
+                cur.localPosition = Vector3.zero;
+                cur.localRotation = Quaternion.identity;
+                cur.localScale = Vector3.one;
+            }
         }
 
         private void OnNoteStartedJump(NoteController note)
@@ -232,6 +430,46 @@ namespace XC.Multiplayer.Game.V1_40_8
                     float alpha = _block.HasColor(ColorId) ? _block.GetColor(ColorId).a : 1f;
                     _block.SetColor(ColorId, new Color(color.r, color.g, color.b, alpha));
                     renderer.SetPropertyBlock(_block);
+                }
+            }
+        }
+
+        private sealed class WallVisual : ILaneWallVisual
+        {
+            private readonly StretchableObstacle _stretchable;
+            private bool _initialized;
+            private float _lastWidth;
+            private float _lastHeight;
+            private float _lastLength;
+            private float _lastOffset;
+
+            public WallVisual(GameObject root, StretchableObstacle stretchable)
+            {
+                Transform = root.transform;
+                _stretchable = stretchable;
+            }
+
+            public Transform Transform { get; }
+
+            public void SetLayout(float width, float height, float length, Color color, float manualUvOffset)
+            {
+                if (!_initialized
+                    || Mathf.Abs(width - _lastWidth) > 0.001f
+                    || Mathf.Abs(height - _lastHeight) > 0.001f)
+                {
+                    _stretchable.SetAllProperties(width, height, length, color, manualUvOffset);
+                    _initialized = true;
+                    _lastWidth = width;
+                    _lastHeight = height;
+                    _lastLength = length;
+                    _lastOffset = manualUvOffset;
+                }
+                else if (Mathf.Abs(length - _lastLength) > 0.002f
+                    || Mathf.Abs(manualUvOffset - _lastOffset) > 0.002f)
+                {
+                    _stretchable.SetSizeAndOffset(width, height, length, manualUvOffset);
+                    _lastLength = length;
+                    _lastOffset = manualUvOffset;
                 }
             }
         }

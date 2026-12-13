@@ -27,6 +27,7 @@ namespace XC.Voice.UI
         private const float PercentPerUnit = 100f;
         private const float VadScale = 1000f;
         private const float RowWidth = 90f;
+        private const float RowHeight = 7.0f;
         private static readonly string[] TabLabels = { "General", "Audio", "HUD", "Server" };
 
         private static readonly Dictionary<VoiceMode, string> ModeLabels = new Dictionary<VoiceMode, string>
@@ -429,7 +430,7 @@ namespace XC.Voice.UI
                 _updatingTab = false;
                 if (_tabContent != null)
                 {
-                    XcUiHelpers.FitSettingRowsToWidth(_tabContent.transform, RowWidth);
+                    XcUiHelpers.FitSettingRowsToWidth(_tabContent.transform, RowWidth, RowHeight);
                 }
             }
             else if (_tabs != null)
@@ -474,6 +475,10 @@ namespace XC.Voice.UI
             if (_tabContent != null && _tabContent.transform is RectTransform rt)
             {
                 LayoutRebuilder.ForceRebuildLayoutImmediate(rt);
+                if (rt.parent is RectTransform parentRt)
+                {
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(parentRt);
+                }
             }
         }
 

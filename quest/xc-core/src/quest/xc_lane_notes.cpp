@@ -11,22 +11,30 @@
 #include "GlobalNamespace/BeatmapDataItem.hpp"
 #include "GlobalNamespace/ColorNoteVisuals.hpp"
 #include "GlobalNamespace/ColorType.hpp"
+#include "GlobalNamespace/MaterialPropertyBlockController.hpp"
 #include "GlobalNamespace/NoteCutDirection.hpp"
 #include "GlobalNamespace/NoteCutDirectionExtensions.hpp"
 #include "GlobalNamespace/NoteData.hpp"
 #include "GlobalNamespace/NoteLineLayer.hpp"
+#include "GlobalNamespace/ObstacleController.hpp"
 #include "GlobalNamespace/ObstacleData.hpp"
+#include "GlobalNamespace/ParametricBoxFakeGlowController.hpp"
+#include "GlobalNamespace/ParametricBoxFrameController.hpp"
+#include "GlobalNamespace/StretchableObstacle.hpp"
 #include "System/Collections/Generic/LinkedListNode_1.hpp"
 #include "System/Collections/Generic/LinkedList_1.hpp"
 #include "UnityEngine/Collider.hpp"
 #include "UnityEngine/Matrix4x4.hpp"
 #include "UnityEngine/Mesh.hpp"
 #include "UnityEngine/MeshFilter.hpp"
+#include "UnityEngine/MonoBehaviour.hpp"
 #include "UnityEngine/Object.hpp"
 #include "UnityEngine/PrimitiveType.hpp"
 #include "UnityEngine/Quaternion.hpp"
 #include "UnityEngine/Renderer.hpp"
 #include "UnityEngine/Rendering/ShadowCastingMode.hpp"
+#include "UnityEngine/Resources.hpp"
+#include "UnityEngine/SceneManagement/Scene.hpp"
 #include "UnityEngine/Shader.hpp"
 #include "UnityEngine/Time.hpp"
 #include "UnityEngine/Vector3.hpp"
@@ -163,6 +171,32 @@ void LaneNoteVisual::setColor(UnityEngine::Color color) noexcept {
     }
 }
 
+void LaneWallVisual::setLayout(float width,
+                               float height,
+                               float length,
+                               UnityEngine::Color color,
+                               float manualUvOffset) noexcept {
+    try {
+        if (!stretchable.isAlive()) return;
+        if (!initialized ||
+            std::abs(width - lastWidth) > 0.001f ||
+            std::abs(height - lastHeight) > 0.001f) {
+            stretchable->SetAllProperties(width, height, length, color, manualUvOffset);
+            initialized = true;
+            lastWidth = width;
+            lastHeight = height;
+            lastLength = length;
+            lastOffset = manualUvOffset;
+        } else if (std::abs(length - lastLength) > 0.002f ||
+                   std::abs(manualUvOffset - lastOffset) > 0.002f) {
+            stretchable->SetSizeAndOffset(width, height, length, manualUvOffset);
+            lastLength = length;
+            lastOffset = manualUvOffset;
+        }
+    } catch (...) {
+    }
+}
+
 // ============================================================================
 // QuestLaneNoteSource
 // ============================================================================
@@ -248,6 +282,8 @@ void QuestLaneNoteSource::beginGameplay(GlobalNamespace::IReadonlyBeatmapData* b
         std::stable_sort(walls_.begin(), walls_.end(),
                          [](const LaneWall& a, const LaneWall& b) { return a.timeSec < b.timeSec; });
 
+        tryCaptureWallTemplateFromPool();
+
         if (objManager_) {
             std::weak_ptr<bool> weakAlive = aliveSentinel_;
             auto* del = custom_types::MakeDelegate<System::Action_1<UnityW<GlobalNamespace::NoteController>>*>(
@@ -260,10 +296,24 @@ void QuestLaneNoteSource::beginGameplay(GlobalNamespace::IReadonlyBeatmapData* b
                     }));
             noteJumpDelegate_ = del;
             objManager_->add_noteDidStartJumpEvent(del);
+
+            if (!hasWallTemplate()) {
+                auto* obsDel = custom_types::MakeDelegate<System::Action_1<UnityW<GlobalNamespace::ObstacleController>>*>(
+                    std::function<void(UnityW<GlobalNamespace::ObstacleController>)>(
+                        [this, weakAlive](UnityW<GlobalNamespace::ObstacleController> obsW) {
+                            if (weakAlive.expired()) return;
+                            if (auto* obs = safeUnityPtr(obsW)) {
+                                onObstacleSpawned(obs);
+                            }
+                        }));
+                obstacleSpawnDelegate_ = obsDel;
+                objManager_->add_obstacleWasSpawnedEvent(obsDel);
+            }
         }
 
         ready_ = true;
-        LLog.info("LaneNoteSource ready: {} notes, {} walls.", notes_.size(), walls_.size());
+        LLog.info("LaneNoteSource ready: {} notes, {} walls (wallTemplate={}).",
+                  notes_.size(), walls_.size(), hasWallTemplate());
     } catch (const std::exception& e) {
         LLog.warn("LaneNoteSource::beginGameplay failed: {}", e.what());
         endGameplay();
@@ -276,6 +326,7 @@ void QuestLaneNoteSource::endGameplay() noexcept {
     ready_ = false;
     aliveSentinel_.reset();
     unsubscribeJumpEvent();
+    unsubscribeObstacleEvent();
     objManager_.clear();
     colorManager_.clear();
 
@@ -283,6 +334,7 @@ void QuestLaneNoteSource::endGameplay() noexcept {
         entry.blocks.clear();
         entry.root.clear();
     }
+    wallTemplate_.clear();
 
     try {
         if (templateRoot_.isAlive()) {
@@ -314,6 +366,16 @@ void QuestLaneNoteSource::unsubscribeJumpEvent() noexcept {
     noteJumpDelegate_.clear();
 }
 
+void QuestLaneNoteSource::unsubscribeObstacleEvent() noexcept {
+    try {
+        if (objManager_ && obstacleSpawnDelegate_) {
+            objManager_->remove_obstacleWasSpawnedEvent(obstacleSpawnDelegate_.ptr());
+        }
+    } catch (...) {
+    }
+    obstacleSpawnDelegate_.clear();
+}
+
 size_t QuestLaneNoteSource::templateCount() const noexcept {
     size_t count = 0;
     for (const auto& entry : templates_) {
@@ -327,6 +389,10 @@ size_t QuestLaneNoteSource::templateCount() const noexcept {
 bool QuestLaneNoteSource::hasTemplate(LaneNoteKind kind) const noexcept {
     const auto idx = static_cast<size_t>(kind);
     return idx < templates_.size() && templates_[idx].root.isAlive();
+}
+
+bool QuestLaneNoteSource::hasWallTemplate() const noexcept {
+    return wallTemplate_.isAlive();
 }
 
 UnityEngine::Color QuestLaneNoteSource::colorFor(uint8_t color) const noexcept {
@@ -413,6 +479,187 @@ std::unique_ptr<LaneNoteVisual> QuestLaneNoteSource::createVisual(LaneNoteKind k
         return nullptr;
     } catch (...) {
         return nullptr;
+    }
+}
+
+std::unique_ptr<LaneWallVisual> QuestLaneNoteSource::createWallVisual(UnityEngine::Transform* parent) const noexcept {
+    try {
+        if (!wallTemplate_.isAlive() || !parent) return nullptr;
+
+        auto instW = UnityEngine::Object::Instantiate(
+            static_cast<UnityEngine::Object*>(wallTemplate_.ptr()), parent, false);
+        auto* instObj = safeUnityPtr(instW);
+        if (!instObj) return nullptr;
+        auto copyOpt = il2cpp_utils::try_cast<UnityEngine::GameObject>(instObj);
+        if (!copyOpt.has_value() || !copyOpt.value()) return nullptr;
+        auto* copy = copyOpt.value();
+
+        auto* copyTf = safeUnityPtr(copy->get_transform());
+        auto* stretchable = copy->GetComponentInChildren<GlobalNamespace::StretchableObstacle*>(true);
+        if (!copyTf || !stretchable) {
+            UnityEngine::Object::Destroy(copy);
+            return nullptr;
+        }
+
+        if (auto renderers = copy->GetComponentsInChildren<UnityEngine::MeshRenderer*>(true)) {
+            for (int i = 0; i < static_cast<int>(renderers.size()); ++i) {
+                if (auto* r = renderers[i]) {
+                    r->SetPropertyBlock(nullptr);
+                    r->set_enabled(true);
+                }
+            }
+        }
+
+        copy->SetActive(true);
+        auto visual = std::make_unique<LaneWallVisual>();
+        visual->root = copy;
+        visual->transform = copyTf;
+        visual->stretchable = stretchable;
+        return visual;
+    } catch (const std::exception& e) {
+        LLog.warn("createWallVisual failed: {}", e.what());
+        return nullptr;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+void QuestLaneNoteSource::tryCaptureWallTemplateFromPool() noexcept {
+    try {
+        auto all = UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::ObstacleController*>();
+        if (!all) return;
+        for (int i = 0; i < static_cast<int>(all.size()); ++i) {
+            auto* obs = safeUnityPtr(UnityW<GlobalNamespace::ObstacleController>(all[i]));
+            if (!obs) continue;
+            auto* go = safeUnityPtr(obs->get_gameObject());
+            if (!go || !go->get_scene().IsValid()) continue;
+            if (copyWallTemplate(obs)) {
+                return;
+            }
+        }
+    } catch (const std::exception& e) {
+        LLog.warn("tryCaptureWallTemplateFromPool failed: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void QuestLaneNoteSource::onObstacleSpawned(GlobalNamespace::ObstacleController* obstacle) noexcept {
+    if (!ready_ || !obstacle || hasWallTemplate()) return;
+    if (copyWallTemplate(obstacle)) {
+        unsubscribeObstacleEvent();
+    }
+}
+
+bool QuestLaneNoteSource::copyWallTemplate(GlobalNamespace::ObstacleController* obstacle) noexcept {
+    try {
+        if (!obstacle) return false;
+        auto* sourceStretchable = safeUnityPtr(obstacle->_stretchableObstacle);
+        if (!sourceStretchable) {
+            sourceStretchable = obstacle->GetComponentInChildren<GlobalNamespace::StretchableObstacle*>(true);
+        }
+        if (!sourceStretchable) return false;
+
+        auto* sourceGo = safeUnityPtr(sourceStretchable->get_gameObject());
+        if (!sourceGo) return false;
+
+        if (!templateRoot_.isAlive()) {
+            auto* tRoot = UnityEngine::GameObject::New_ctor("XC.LaneNoteTemplates");
+            if (!tRoot) return false;
+            tRoot->SetActive(false);
+            templateRoot_ = tRoot;
+        }
+        auto* templateRootTf = safeUnityPtr(templateRoot_->get_transform());
+        if (!templateRootTf) return false;
+
+        // Instantiating under inactive templateRoot_ prevents Awake() on stripped scripts.
+        auto instW = UnityEngine::Object::Instantiate(
+            static_cast<UnityEngine::Object*>(sourceGo), templateRootTf, false);
+        auto* instObj = safeUnityPtr(instW);
+        if (!instObj) return false;
+        auto copyOpt = il2cpp_utils::try_cast<UnityEngine::GameObject>(instObj);
+        if (!copyOpt.has_value() || !copyOpt.value()) return false;
+        auto* copy = copyOpt.value();
+        copy->set_name("XC.LaneWallTemplate");
+
+        auto* copyTf = safeUnityPtr(copy->get_transform());
+        if (!copyTf) {
+            UnityEngine::Object::DestroyImmediate(copy);
+            return false;
+        }
+        copyTf->set_localPosition(UnityEngine::Vector3::get_zero());
+        copyTf->set_localRotation(UnityEngine::Quaternion::get_identity());
+        copyTf->set_localScale(UnityEngine::Vector3::get_one());
+
+        if (auto cols = copy->GetComponentsInChildren<UnityEngine::Collider*>(true)) {
+            for (int i = 0; i < static_cast<int>(cols.size()); ++i) {
+                if (auto* col = cols[i]) {
+                    UnityEngine::Object::DestroyImmediate(col);
+                }
+            }
+        }
+
+        if (auto mbs = copy->GetComponentsInChildren<UnityEngine::MonoBehaviour*>(true)) {
+            for (int i = 0; i < static_cast<int>(mbs.size()); ++i) {
+                auto* mb = mbs[i];
+                if (!mb) continue;
+                if (il2cpp_utils::try_cast<GlobalNamespace::StretchableObstacle>(mb).has_value() ||
+                    il2cpp_utils::try_cast<GlobalNamespace::ParametricBoxFrameController>(mb).has_value() ||
+                    il2cpp_utils::try_cast<GlobalNamespace::ParametricBoxFakeGlowController>(mb).has_value() ||
+                    il2cpp_utils::try_cast<GlobalNamespace::MaterialPropertyBlockController>(mb).has_value()) {
+                    continue;
+                }
+                UnityEngine::Object::DestroyImmediate(mb);
+            }
+        }
+
+        auto* clonedStretchable = copy->GetComponentInChildren<GlobalNamespace::StretchableObstacle*>(true);
+        if (!clonedStretchable) {
+            UnityEngine::Object::DestroyImmediate(copy);
+            return false;
+        }
+
+        auto activateChain = [copyTf](UnityEngine::Transform* leaf) {
+            if (!leaf) return;
+            if (auto* go = safeUnityPtr(leaf->get_gameObject())) {
+                go->SetActive(true);
+            }
+            for (auto* cur = safeUnityPtr(leaf->get_parent()); cur && cur != copyTf; cur = safeUnityPtr(cur->get_parent())) {
+                if (auto* go = safeUnityPtr(cur->get_gameObject())) {
+                    go->SetActive(true);
+                }
+                cur->set_localPosition(UnityEngine::Vector3::get_zero());
+                cur->set_localRotation(UnityEngine::Quaternion::get_identity());
+                cur->set_localScale(UnityEngine::Vector3::get_one());
+            }
+        };
+
+        activateChain(safeUnityPtr(clonedStretchable->_obstacleCore));
+        if (auto* frame = safeUnityPtr(clonedStretchable->_obstacleFrame)) {
+            activateChain(safeUnityPtr(frame->get_transform()));
+        }
+        if (auto* glow = safeUnityPtr(clonedStretchable->_obstacleFakeGlow)) {
+            activateChain(safeUnityPtr(glow->get_transform()));
+        }
+
+        if (auto renderers = copy->GetComponentsInChildren<UnityEngine::MeshRenderer*>(true)) {
+            for (int i = 0; i < static_cast<int>(renderers.size()); ++i) {
+                if (auto* r = renderers[i]) {
+                    r->set_shadowCastingMode(UnityEngine::Rendering::ShadowCastingMode::Off);
+                    r->SetPropertyBlock(nullptr);
+                    r->set_enabled(true);
+                }
+            }
+        }
+
+        copy->SetActive(false);
+        wallTemplate_ = copy;
+        LLog.info("Captured Beat Saber StretchableObstacle template for remote player lanes.");
+        return true;
+    } catch (const std::exception& e) {
+        LLog.warn("copyWallTemplate failed: {}", e.what());
+        return false;
+    } catch (...) {
+        return false;
     }
 }
 
@@ -901,7 +1148,8 @@ void QuestPlayerLane::updateWalls(float songTime) noexcept {
         }
 
         // Clipped to the visible part of the lane (1:1 with PC LaneNotes.cs).
-        const float nearZ = std::max(kPastZMetres, kHitZMetres + (wall.timeSec - songTime) * kSpeedMetresPerSec);
+        const float rawNearZ = kHitZMetres + (wall.timeSec - songTime) * kSpeedMetresPerSec;
+        const float nearZ = std::max(kPastZMetres, rawNearZ);
         const float farZ =
             std::min(kFarZMetres, kHitZMetres + (wall.timeSec + wall.durationSec - songTime) * kSpeedMetresPerSec);
         const int line = std::clamp(wall.lineIndex, 0, 3);
@@ -912,15 +1160,31 @@ void QuestPlayerLane::updateWalls(float songTime) noexcept {
                                        (static_cast<float>(std::clamp(wall.lineLayer, 0, 2)) - 0.5f) *
                                            kLayerSpacingMetres;
         const float height = std::max(0.2f, static_cast<float>(std::min(wall.height, 5)) * kLayerSpacingMetres);
+        const float centerX = (static_cast<float>(line) + static_cast<float>(width) * 0.5f - 2.0f) * kLineSpacingMetres;
+        const float length = std::max(0.05f, farZ - nearZ);
 
-        box->transform->set_localScale(UnityEngine::Vector3(
-            static_cast<float>(width) * kLineSpacingMetres - 0.05f,
-            height,
-            std::max(0.01f, farZ - nearZ)));
-        box->transform->set_localPosition(UnityEngine::Vector3(
-            (static_cast<float>(line) + static_cast<float>(width) * 0.5f - 2.0f) * kLineSpacingMetres,
-            bottom + height * 0.5f,
-            (nearZ + farZ) * 0.5f));
+        if (box->visual) {
+            // StretchableObstacle origin is (centerX, bottomY, nearZ).
+            box->transform->set_localScale(UnityEngine::Vector3::get_one());
+            box->transform->set_localPosition(UnityEngine::Vector3(centerX, bottom, nearZ));
+            const float clippedFront = std::max(0.0f, nearZ - rawNearZ);
+            const auto wallCol = source_ ? source_->wallColor() : UnityEngine::Color(1.0f, 0.188f, 0.188f, 1.0f);
+            box->visual->setLayout(
+                static_cast<float>(width) * kLineSpacingMetres * 0.98f,
+                height,
+                length,
+                wallCol,
+                clippedFront);
+        } else {
+            box->transform->set_localScale(UnityEngine::Vector3(
+                static_cast<float>(width) * kLineSpacingMetres - 0.05f,
+                height,
+                length));
+            box->transform->set_localPosition(UnityEngine::Vector3(
+                centerX,
+                bottom + height * 0.5f,
+                (nearZ + farZ) * 0.5f));
+        }
     }
 }
 
@@ -1049,6 +1313,18 @@ void QuestPlayerLane::hideAllShown() noexcept {
     }
 }
 
+void QuestPlayerLane::WallBox::destroyObjects() noexcept {
+    try {
+        if (object.isAlive()) {
+            UnityEngine::Object::Destroy(object.ptr());
+        }
+    } catch (...) {
+    }
+    visual.reset();
+    object.clear();
+    transform.clear();
+}
+
 std::unique_ptr<QuestPlayerLane::WallBox> QuestPlayerLane::takeWall() noexcept {
     try {
         while (!wallPool_.empty()) {
@@ -1057,12 +1333,26 @@ std::unique_ptr<QuestPlayerLane::WallBox> QuestPlayerLane::takeWall() noexcept {
             if (!pooled || !pooled->object.isAlive() || !pooled->transform.isAlive()) {
                 continue;
             }
+            if (pooled->visual == nullptr && source_ && source_->hasWallTemplate()) {
+                pooled->destroyObjects();
+                continue;
+            }
             pooled->object->SetActive(true);
             return pooled;
         }
 
         auto* notesTf = notesRoot_.isAlive() ? safeUnityPtr(notesRoot_->get_transform()) : nullptr;
         if (!notesTf) return nullptr;
+
+        if (source_) {
+            if (auto visual = source_->createWallVisual(notesTf)) {
+                auto wb = std::make_unique<WallBox>();
+                if (visual->root.isAlive()) wb->object = visual->root.ptr();
+                if (visual->transform.isAlive()) wb->transform = visual->transform.ptr();
+                wb->visual = std::move(visual);
+                return wb;
+            }
+        }
 
         if (!wallMaterial_.isAlive()) {
             if (auto* baseMat = resolveBaseMaterial()) {
@@ -1116,9 +1406,14 @@ void QuestPlayerLane::hideWall(size_t index) noexcept {
     } catch (...) {
     }
 
-    if (box->object.isAlive() && box->transform.isAlive()) {
-        wallPool_.push_back(std::move(box));
+    if (box->visual != nullptr || !source_ || !source_->hasWallTemplate()) {
+        if (box->object.isAlive() && box->transform.isAlive()) {
+            wallPool_.push_back(std::move(box));
+            return;
+        }
     }
+
+    box->destroyObjects();
 }
 
 void QuestPlayerLane::destroy() noexcept {

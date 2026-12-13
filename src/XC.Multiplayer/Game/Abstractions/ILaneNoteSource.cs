@@ -67,6 +67,15 @@ namespace XC.Multiplayer.Game.Abstractions
         void SetColor(Color color);
     }
 
+    /// <summary>One wall shown on a lane (the game's own StretchableObstacle model).</summary>
+    internal interface ILaneWallVisual
+    {
+        Transform Transform { get; }
+
+        /// <summary>Updates wall dimensions, colour and UV scroll offset (origin at centerX, bottomY, nearZ).</summary>
+        void SetLayout(float width, float height, float length, Color color, float manualUvOffset);
+    }
+
     /// <summary>The level as it runs locally, for the other players' lanes.</summary>
     internal interface ILaneNoteSource
     {
@@ -85,10 +94,19 @@ namespace XC.Multiplayer.Game.Abstractions
         /// <summary>Wall colour of the local colour scheme.</summary>
         Color WallColor { get; }
 
+        /// <summary>True once Beat Saber's own StretchableObstacle template has been captured.</summary>
+        bool HasWallTemplate { get; }
+
         /// <summary>
         /// A copy of the game's note model of this kind under <paramref name="parent"/>; null until the
         /// level has shown such a note itself (the models are copied from the first local one).
         /// </summary>
         ILaneNoteVisual? CreateVisual(LaneNoteKind kind, Transform parent);
+
+        /// <summary>
+        /// A copy of the game's own StretchableObstacle wall visual under <paramref name="parent"/>;
+        /// null if no local ObstacleController could be captured yet.
+        /// </summary>
+        ILaneWallVisual? CreateWallVisual(Transform parent);
     }
 }

@@ -69,6 +69,15 @@
       },
       "timeout": 5
     },
+    { "do": "click", "text": "Test REST" },
+    { "expect": { "texts_contain": "REST OK" }, "timeout": 10 },
+    { "do": "click", "text": "Test ENet" },
+    { "expect": { "texts_contain": "ENet OK" }, "timeout": 10 },
+    {
+      "do": "screenshot",
+      "file": "mp-standard-left-server",
+      "yaw": -32
+    },
     {
       "name": "return MP settings to General tab",
       "do": "select-segment",
@@ -80,10 +89,6 @@
       },
       "timeout": 5
     },
-    { "do": "click", "text": "Test REST" },
-    { "expect": { "texts_contain": "REST OK" }, "timeout": 10 },
-    { "do": "click", "text": "Test ENet" },
-    { "expect": { "texts_contain": "ENet OK" }, "timeout": 10 },
     {
       "mark_log": true
     },

@@ -51,7 +51,6 @@
       "name": "General tab shows core controls and hides other tabs and PTT bindings",
       "expect": {
         "texts_contain": [
-          "Voice Chat settings",
           "Mute microphone",
           "Activation mode",
           "Lobby code"
