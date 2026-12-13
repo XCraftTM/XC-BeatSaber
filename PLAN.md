@@ -2,7 +2,7 @@
 
 > **Project:** Modular mod framework **XC Core** + first module **XC Multiplayer** with **dedicated server infrastructure**
 > **Target versions:** PC **1.40.8** & **1.44.1** (BSIPA) · Meta Quest **1.40.8** & **1.45.3** (Scotland2, C++)
-> **Status:** 2026-12-12 – v0.1.0: All 4 target platforms built and packaged (**PC 1.40.8**, **PC 1.44.1**, **Meta Quest 1.40.8**, **Meta Quest 1.45.3**) plus **XC.Server** (.NET 10, ENet UDP + REST, GHCR). Verified with 416 .NET unit tests, 4,845 C++20 golden-vector assertions + 20,000 fuzz frames, live PC `fpfc` harness runs on 1.40.8 & 1.44.1, and on-device Meta Quest 3 verification on 1.40.8 (Quest 1.45.3 VR playtest pending).
+> **Status:** 2026-12-13 – v0.2.0: All 4 target platforms built and packaged (**PC 1.40.8**, **PC 1.44.1**, **Meta Quest 1.40.8**, **Meta Quest 1.45.3**) plus **XC.Server** (.NET 10, ENet UDP + REST, GHCR). Verified with 435 .NET unit tests, 4,845 C++20 golden-vector assertions + 20,000 fuzz frames, live PC `fpfc` harness runs on 1.40.8 & 1.44.1, and on-device Meta Quest 3 verification on 1.40.8 (Quest 1.45.3 VR playtest pending).
 > **Companion file:** [`AGENTS.md`](./AGENTS.md) – binding rules for code, comments, and updates (humans *and* AI assistants)
 
 ---
@@ -200,19 +200,19 @@ XC-BeatSaber/
 
 ## 6. Roadmap
 
-### 6.1 Current Status (2026-12-12)
+### 6.1 Current Status (2026-12-13)
 | Area | Status |
 |---|---|
 | `XC.Protocol` | ✅ 58 packets (incl. Voice 90–96 & Ban), 28 models, serialization, time-sync estimator, 270 tests + 124 golden binary vectors |
-| `XC.Server` | ✅ REST + ENet UDP, lobby (host, kick/ban, transfer, map, ready, song modes), Quick Play + song pool, round (loading, synced start, live scores, note events, results), Force Start, instant return, map sharing, 20 s heartbeat health check, voice chat SFU (`VoiceChannelRegistry`), rate limits, 146 tests, Docker image (GHCR) |
+| `XC.Server` | ✅ REST + ENet UDP, lobby (host, kick/ban, transfer, map, ready, song modes), Quick Play + song pool, round (loading, synced start, live scores, note events, results), Force Start, instant return, map sharing, 20 s heartbeat health check, voice chat SFU (`VoiceChannelRegistry`), rate limits, 165 tests, Docker image (GHCR) |
 | `XC.FakeClient` | ✅ `idle` + `smoke` + `--note-map` + `--voice-code`/`--voice-tone` (Opus test bot) |
 | `XC.Core` (PC 1.40.8 & 1.44.1) | 🟢 Running in-game (1.40.8 & 1.44.1, fpfc): module system (auto-discovery, live on/off, fault isolation), `IXcRoomContext`, shared `IXcPlatformUserProvider` (`IPlatformUserModel` / `OculusStudios.Platform.Core.IPlatform`), XC menu with module list, status line, per-module settings views, JSON config, ENet network client |
 | `XC.Sample` | 🟡 Builds, sample module |
 | `XC.Multiplayer` (PC 1.40.8 & 1.44.1) | 🟢 Running in-game (1.40.8 & 1.44.1 fpfc + live crossplay) with **UI built from the original multiplayer screens**: MP+-style lobby, server browser, Quick Play, join by code, song browser/BetterSongSearch, BeatSaver cover preview + deferred download on start (incl. mid-round Watch/Jump-In), map sharing, synced start with 3D `READY · SET · GO`, original pause menu (song keeps running), live leaderboard (also as a Counters+ counter), native results, jump-in, real game avatars + real sabers with straight lanes/notes, spectating with configurable VR rig (`Right`/`Left`/`Back`/`POV`) & live replay, host Kick/Ban modal, song modes, per-player difficulty/modifiers. Automated harness scenarios green on 1.40.8 & 1.44.1; packaged via `tools/scripts/package_release.py` |
 | `XC.Voice` (PC 1.40.8 & 1.44.1) | 🟢 **Running in-game (1.40.8 & 1.44.1, fpfc, `voice-chat` 33/33 green)** – `LobbyCode` (auto-connect), `MultiplayerOnly`, `AutoSwitch`, `Concentus 2.2.3` Opus, Unity 6-safe microphone capture + VAD, jitter buffer + PLC, BSML settings, visor HUD indicator |
-| Meta Quest `1.40.8` | 🟢 **Full PC parity verified on Quest 3** (`XC-0.1.0-Quest-1.40.8.qmod`, Scotland2 C++20, NDK r27d): native `GameServerBrowserViewController` / `LobbySetupViewController` / `MultiplayerResultsViewController`, real `SaberModelController` sabers + trails, cloned lane notes/walls, vanilla multiplayer avatars, native lobby gong + 4-clip countdown audio, BeatSaver cover preview + deferred download, MapShare download & streaming HTTP PUT upload, synchronized Lobby Music, Room Rules (`ClientMods` + `Blocked mods`), Kick/Ban modal, Main Menu `Online` redirect, Jump-In, Live-Replay Spectating (`Right`/`Left`/`Back`/`POV`), 3D `READY · SET · GO`, Live Scoreboard, and Opus+AAudio Voice Chat with Visor HUD |
-| Meta Quest `1.45.3` | 🟢 **Built, ELF-verified & packaged** (`XC-0.1.0-Quest-1.45.3.qmod`, Scotland2 Unity 6.3 / NDK r29 / C++23, pure-JNI `HttpURLConnection` without `WebUtils`, 556/556 ELF symbols resolved; on-device VR playtest pending) |
-| Root server deployment | ✅ Deployed at `https://xcbsmp.xcrafttm.dev` (UDP `7650`, GHCR + Portainer `deploy/stack.yml`) |
+| Meta Quest `1.40.8` | 🟢 **Full PC parity verified on Quest 3** (`XC-0.2.0-Quest-1.40.8.qmod`, Scotland2 C++20, NDK r27d): native `GameServerBrowserViewController` / `LobbySetupViewController` / `MultiplayerResultsViewController`, real `SaberModelController` sabers + trails, cloned lane notes/walls, vanilla multiplayer avatars, native lobby gong + 4-clip countdown audio, BeatSaver cover preview + deferred download, MapShare download & streaming HTTP PUT upload, synchronized Lobby Music, Room Rules (`ClientMods` + `Blocked mods`), Kick/Ban modal, Main Menu `Online` redirect, Jump-In, Live-Replay Spectating (`Right`/`Left`/`Back`/`POV`), 3D `READY · SET · GO`, Live Scoreboard, and Opus+AAudio Voice Chat with Visor HUD |
+| Meta Quest `1.45.3` | 🟢 **Built, ELF-verified & packaged** (`XC-0.2.0-Quest-1.45.3.qmod`, Scotland2 Unity 6.3 / NDK r29 / C++23, pure-JNI `HttpURLConnection` without `WebUtils`, 556/556 ELF symbols resolved; on-device VR playtest pending) |
+| Root server deployment | ✅ Deployed at `https://xcbsmp.xcrafttm.dev` (UDP `7650`, GHCR + Portainer `deploy/stack.yml`; still running server `0.1.0` on 2026-12-13, `0.2.0` rollout pending) |
 
 **Workflow:** Development and testing on the homelab. Beat Saber 1.40.8 is installed there (DepotDownloader, QR login), and `game-hooks.md` is verified. Erik runs game tests on Windows (VR or fpfc). The server moves to the root server last.
 

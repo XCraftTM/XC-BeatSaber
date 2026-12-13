@@ -24,12 +24,15 @@
 
 namespace xc::multiplayer {
 
+/// Mod version sent in HelloPacket when the host mod did not provide its build version.
+inline constexpr const char* kUnknownModVersion = "0.0.0";
+
 /// Local player identity sent during Hello / ClientMods handshake.
 struct PlayerIdentity {
     std::string userId;
     std::string userName = "Player";
     xc::protocol::Platform platform = xc::protocol::Platform::Oculus;
-    std::string modVersion = "0.1.0";
+    std::string modVersion = kUnknownModVersion;
     std::vector<std::string> installedModIds;
 };
 

@@ -437,13 +437,23 @@ void VoiceSession::disconnectAndClear(bool sendLeave) noexcept {
     }
 }
 
+void VoiceSession::setModVersion(std::string modVersion) noexcept {
+    try {
+        std::lock_guard<std::mutex> lock(controlMutex_);
+        modVersion_ = modVersion.empty()
+            ? std::string(kUnknownModVersion)
+            : truncateUtf8Safe(modVersion, xc::protocol::HelloPacket::kMaxModVersionLength);
+    } catch (...) {
+    }
+}
+
 void VoiceSession::sendHello() noexcept {
     try {
         xc::protocol::HelloPacket hello;
         hello.protocolVersion = xc::protocol::ProtocolInfo::kProtocolVersion;
-        hello.modVersion = "0.1.0";
         {
             std::lock_guard<std::mutex> lock(controlMutex_);
+            hello.modVersion = modVersion_;
             hello.userId = userId_;
             hello.userName = displayName_;
             hello.platform = platform_;

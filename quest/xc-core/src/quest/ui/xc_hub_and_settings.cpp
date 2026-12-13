@@ -634,7 +634,7 @@ constexpr std::string_view kModuleListBsml = R"xml(
     <horizontal tags='hub-voice-toggle-slot' pref-width='20' pref-height='8.5' child-align='MiddleCenter' />
   </horizontal>
 
-  <text tags='hub-footer' text='XC v0.1.0' font-size='2.8' color='#9AA5AD' align='Center' pref-width='116' word-wrapping='false' overflow-mode='Ellipsis' />
+  <text tags='hub-footer' text='XC' font-size='2.8' color='#9AA5AD' align='Center' pref-width='116' word-wrapping='false' overflow-mode='Ellipsis' />
 </vertical>
 )xml";
 

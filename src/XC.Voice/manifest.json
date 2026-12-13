@@ -3,13 +3,13 @@
   "id": "XC.Voice",
   "name": "XC Voice",
   "author": "XC",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Standalone lobby-code and multiplayer voice chat for XC (Opus over ENet).",
   "gameVersion": "1.40.8",
   "dependsOn": {
     "BSIPA": "^4.3.6",
     "SiraUtil": "^3.2.1",
     "BeatSaberMarkupLanguage": "^1.12.5",
-    "XC.Core": "^0.1.0"
+    "XC.Core": "^0.2.0"
   }
 }

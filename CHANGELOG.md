@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## [0.2.0] – 2026-12-13
+
+- **Update all XC files together.** The PC modules now require `XC.Core` `^0.2.0`; BSIPA does not load a `0.2.0` module next to a `0.1.0` `XC.Core` (or the other way round). The protocol is unchanged (`ProtocolVersion = 1`): `0.1.0` and `0.2.0` clients and servers work with each other.
+- Version handling: the Quest build no longer carries its own version literals. HTTP `User-Agent`, the voice `Hello` and the hub footer take the build version (`qpm.json`), where the voice `Hello` and the `User-Agent` reported a fixed `0.1.0` before. `package_qmod.py` and `package_release.py` refuse to package when `qpm.json`, the generated `qpm_defines.cmake`, the built Quest binary, a plugin `manifest.json` or its `XC.Core` range disagree with `<XcVersion>` in `Directory.Build.props`.
 - Remote players are always shown as real Beat Saber avatars on PC and Quest; the cube placeholder is gone.
   - Fixed the cause of players staying a cube forever: the temporary `MultiplayerGameplay` scene (loaded once per session for the original countdown clips) was loaded with `activateOnLoad: false` and, whenever its bundle alone already surfaced the clips, released without ever being activated. That blocks Unity's async operation queue for the rest of the session, so the avatar prefab load that followed never finished. Proven on a Quest 3 (`1.40.8`): a build forcing that path hung the avatar in 3 of 3 cold starts, the fixed build attached it in every one.
   - The scene is now loaded *with* activation (Zenject context guard armed first), so it is never held or released un-activated, error paths included (`xc_lobby_audio.cpp`, `IntroCountdown.cs`). The clips cannot be had without the scene: they are not addressable themselves and the countdown prefab does not carry a `MultiplayerIntroCountdown` component (both checked on 1.40.8).

@@ -177,7 +177,7 @@ void MultiplayerSession::setIdentity(PlayerIdentity identity) noexcept {
             identity_.userName = "Player";
         }
         if (identity_.modVersion.empty()) {
-            identity_.modVersion = "0.1.0";
+            identity_.modVersion = kUnknownModVersion;
         }
     } catch (...) {
     }

@@ -100,6 +100,43 @@ def verify_multiplayer_counters(dll_path):
         print("  Counters+ custom counter: stripped cleanly from manifest.json (Counters+.dll not in BeatSaberDir)")
 
 
+def caret_range_admits(range_text, version):
+    """BSIPA (Hive.Versioning) caret ranges: ^0.2.0 admits 0.2.x only, ^1.2.0 admits 1.x >= 1.2.0."""
+    if not range_text.startswith("^"):
+        return False
+    low = tuple(int(part) for part in range_text[1:].split("."))
+    have = tuple(int(part) for part in version.split("."))
+    if have < low:
+        return False
+    if low[0] > 0:
+        return have[0] == low[0]
+    if low[1] > 0:
+        return have[:2] == low[:2]
+    return have == low
+
+
+def verify_manifest_versions(version):
+    """Each plugin carries its version in its own manifest.json; a stale one, or a stale
+    XC.Core range, makes BSIPA refuse to load the module."""
+    for project in PLUGINS:
+        path = os.path.join(REPO, "src", project, "manifest.json")
+        with open(path, "r", encoding="utf-8") as f:
+            manifest = json.load(f)
+        if manifest["version"] != version:
+            sys.exit(f"{path} has version {manifest['version']}, Directory.Build.props has {version}.")
+        core_range = manifest.get("dependsOn", {}).get("XC.Core")
+        if core_range is not None and not caret_range_admits(core_range, version):
+            sys.exit(f"{path} depends on XC.Core {core_range}, which does not admit {version}.")
+
+
+def read_xc_version():
+    tree = ET.parse(os.path.join(REPO, "Directory.Build.props"))
+    version_elem = tree.find(".//XcVersion")
+    if version_elem is None or not version_elem.text:
+        sys.exit("Could not read <XcVersion> from Directory.Build.props")
+    return version_elem.text.strip()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default="/home/CodeProjects/dist")
@@ -111,14 +148,11 @@ def main():
     if bs_dir and not os.path.isdir(bs_dir):
         bs_dir = None
 
+    version = read_xc_version()
+    verify_manifest_versions(version)
     for project in PLUGINS:
         build(project, args.game_version, bs_dir)
     verify_multiplayer_counters(output("XC.Multiplayer", "XC.Multiplayer"))
-    tree = ET.parse(os.path.join(REPO, "Directory.Build.props"))
-    version_elem = tree.find(".//XcVersion")
-    if version_elem is None or not version_elem.text:
-        sys.exit("Could not read <XcVersion> from Directory.Build.props")
-    version = version_elem.text.strip()
     os.makedirs(args.out, exist_ok=True)
     zip_path = os.path.join(args.out, f"XC-{version}-BeatSaber-{args.game_version}.zip")
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:

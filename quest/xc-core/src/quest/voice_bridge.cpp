@@ -241,6 +241,7 @@ void VoiceBridge::registerModule(const std::string& configDir) noexcept {
         (void)xc::voice::saveVoiceConfig(gConfigPath, cfg);
 
         gSession = std::make_unique<xc::voice::VoiceSession>(&xc::core::Runtime::instance().roomContext());
+        gSession->setModVersion(VERSION);
         gSession->updateConfig(cfg);
 
         auto mod = std::make_shared<QuestVoiceModule>();

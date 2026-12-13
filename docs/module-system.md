@@ -69,7 +69,7 @@ Binding: `Container.BindInterfacesAndSelfTo<MyBehaviour>().AsSingle();`
 
 ## Creating a New Module
 1. `src/XC.<Name>/XC.<Name>.csproj` with `<Import Project="../Client.Build.props" />`, referencing `XC.Core`.
-2. `manifest.json` (Embedded Resource) with `"id": "XC.<Name>"`, `"dependsOn": { "XC.Core": "^0.1.0", … }`.
+2. `manifest.json` (Embedded Resource) with `"id": "XC.<Name>"`, `"dependsOn": { "XC.Core": "^0.2.0", … }`.
 3. One BSIPA plugin class (`[Plugin]`, `[Init]` with `zenjector.UseLogger(logger)`, otherwise log lines from the module show up as `???`) and **one** `IXcModule` class.
 4. Add an entry to the list below and a dedicated `docs/features/*.md`.
 

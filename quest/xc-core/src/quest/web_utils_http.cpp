@@ -192,7 +192,7 @@ JniHttpResult performJniHttpRequest(const std::string& initialUrl,
 
             jstring jMethod = env->NewStringUTF(currentMethod.c_str());
             jstring jUaKey = env->NewStringUTF("User-Agent");
-            jstring jUaVal = env->NewStringUTF("XC-BeatSaber-Quest/0.1.0");
+            jstring jUaVal = env->NewStringUTF("XC-BeatSaber-Quest/" VERSION);
             env->CallVoidMethod(conn, setMethod, jMethod);
             env->CallVoidMethod(conn, setDoInput, JNI_TRUE);
             env->CallVoidMethod(conn, setFollowRedirects, JNI_FALSE);
@@ -479,7 +479,7 @@ public:
         try {
             WebUtils::URLOptions opts(url);
             opts.timeOut = std::max(2, timeoutSec);
-            opts.userAgent = "XC-BeatSaber-Quest/0.1.0";
+            opts.userAgent = "XC-BeatSaber-Quest/" VERSION;
 
             auto res = WebUtils::Get<WebUtils::StringResponse>(opts);
             out.statusCode = res.httpCode;
@@ -515,7 +515,7 @@ public:
         try {
             WebUtils::URLOptions opts(url);
             opts.timeOut = std::max(2, timeoutSec);
-            opts.userAgent = "XC-BeatSaber-Quest/0.1.0";
+            opts.userAgent = "XC-BeatSaber-Quest/" VERSION;
             opts.headers["Content-Type"] = "application/json";
 
             std::span<uint8_t const> payload(
@@ -568,7 +568,7 @@ public:
 
             WebUtils::URLOptions opts(url);
             opts.timeOut = std::max(10, timeoutSec);
-            opts.userAgent = "XC-BeatSaber-Quest/0.1.0";
+            opts.userAgent = "XC-BeatSaber-Quest/" VERSION;
 
             FileWriteResponse resp(tmpPath, maxBytes);
             auto progressWrapper = [onProgress](float frac) {
@@ -730,7 +730,7 @@ public:
             jstring jCtKey = env->NewStringUTF("Content-Type");
             jstring jCtVal = env->NewStringUTF(contentType.c_str());
             jstring jUaKey = env->NewStringUTF("User-Agent");
-            jstring jUaVal = env->NewStringUTF("XC-BeatSaber-Quest/0.1.0");
+            jstring jUaVal = env->NewStringUTF("XC-BeatSaber-Quest/" VERSION);
 
             env->CallVoidMethod(conn, setMethod, jPut);
             env->CallVoidMethod(conn, setDoOutput, JNI_TRUE);
@@ -826,7 +826,7 @@ std::vector<uint8_t> fetchUrlBytes(const std::string& url,
         if (url.empty() || maxBytes == 0) return {};
         WebUtils::URLOptions opts(url);
         opts.timeOut = std::max(2, timeoutSec);
-        opts.userAgent = "XC-BeatSaber-Quest/0.1.0";
+        opts.userAgent = "XC-BeatSaber-Quest/" VERSION;
         auto res = WebUtils::Get<WebUtils::DataResponse>(opts);
         if (res.curlStatus != 0 || res.httpCode < 200 || res.httpCode >= 300 || !res.responseData.has_value()) {
             return {};

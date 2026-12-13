@@ -60,6 +60,27 @@ def read_xc_version():
     return elem.text.strip()
 
 
+def verify_quest_version_sources(qpm_dir, version):
+    """The Quest binary takes its version from qpm.json (via the generated qpm_defines.cmake),
+    not from Directory.Build.props. Refuse to package when they disagree."""
+    with open(os.path.join(qpm_dir, "qpm.json"), "r", encoding="utf-8") as f:
+        qpm_version = json.load(f)["info"]["version"]
+    if qpm_version != version:
+        sys.exit(f"{qpm_dir}/qpm.json has version {qpm_version}, Directory.Build.props has {version}.")
+    defines_path = os.path.join(qpm_dir, "qpm_defines.cmake")
+    with open(defines_path, "r", encoding="utf-8") as f:
+        defines = f.read()
+    if f'set(MOD_VERSION "{version}")' not in defines:
+        sys.exit(f"{defines_path} does not set MOD_VERSION to {version}; run `qpm restore` in {qpm_dir}.")
+
+
+def verify_binary_version(binary_path, version):
+    """The hub footer text ("XC v<version> (Quest ...") is compiled into the binary."""
+    with open(binary_path, "rb") as f:
+        if f"XC v{version} (Quest".encode() not in f.read():
+            sys.exit(f"{binary_path} was not built as version {version}; rebuild without --skip-build.")
+
+
 def run_build(game_version):
     env = os.environ.copy()
     env.setdefault("XC_BUILD_JOBS", "4")
@@ -136,13 +157,16 @@ def main():
     build_dir = profile["build_dir"]
     template_path = profile["template"]
 
+    version = read_xc_version()
+    verify_quest_version_sources(qpm_dir, version)
+
     if not args.skip_build:
         run_build(args.game_version)
 
-    version = read_xc_version()
     binary_path = os.path.join(build_dir, "libxc-core.so")
     if not os.path.isfile(binary_path):
         sys.exit(f"Missing built binary: {binary_path}")
+    verify_binary_version(binary_path, version)
 
     with open(template_path, "r", encoding="utf-8") as f:
         rendered = (

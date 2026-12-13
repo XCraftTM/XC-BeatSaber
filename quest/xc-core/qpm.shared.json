@@ -7,7 +7,7 @@
     "info": {
       "name": "XC Core",
       "id": "xc-core",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "url": "https://github.com/XCraftTM/XC-BeatSaber",
       "additionalData": {
         "overrideSoName": "libxc-core.so",

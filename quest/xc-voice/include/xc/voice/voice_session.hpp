@@ -57,6 +57,8 @@ struct VoiceStatusSnapshot {
 /// Only call `start()` from the Unity main loop after the game has finished booting.
 class VoiceSession {
 public:
+    /// Reported in HelloPacket until the host mod calls setModVersion().
+    static constexpr const char* kUnknownModVersion = "0.0.0";
     static constexpr int kTickIntervalMs = 20;
     static constexpr int kVadHoldFrames = 13;            // 260 ms (>= 250 ms hold)
     static constexpr int kSpeakingHoldMs = 250;          // 250 ms remote speaking indicator hold
@@ -84,6 +86,10 @@ public:
     void setLocalUser(std::string userId,
                       std::string displayName,
                       xc::protocol::Platform platform = xc::protocol::Platform::Oculus) noexcept;
+
+    /// Sets the mod version reported in HelloPacket. The host mod passes its build version;
+    /// the library itself carries no release number.
+    void setModVersion(std::string modVersion) noexcept;
 
     /// Starts the dedicated 20 ms voice worker thread and subscribes to RoomContext.
     /// Safe to call repeatedly (no-op if already running).
@@ -191,6 +197,7 @@ private:
     VoiceConfig config_;
     std::string userId_;
     std::string displayName_ = "QuestPlayer";
+    std::string modVersion_ = kUnknownModVersion;
     xc::protocol::Platform platform_ = xc::protocol::Platform::Oculus;
     bool targetDirty_ = true;
     bool muteDirty_ = false;
