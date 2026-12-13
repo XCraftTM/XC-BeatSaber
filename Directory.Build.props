@@ -12,7 +12,7 @@
     <Authors>XC</Authors>
     <Product>XC</Product>
     <!-- Single source of truth for the XC version (client mods, server, protocol). -->
-    <XcVersion>0.2.0</XcVersion>
+    <XcVersion>0.2.1</XcVersion>
     <Version>$(XcVersion)</Version>
     <Deterministic>true</Deterministic>
   </PropertyGroup>

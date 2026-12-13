@@ -3,7 +3,7 @@
   "id": "XC.Multiplayer",
   "name": "XC Multiplayer",
   "author": "XC",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "gameVersion": "1.40.8",
   "description": "Play together on XC servers: own lobby, synchronized solo levels, live scores.",
   "dependsOn": {

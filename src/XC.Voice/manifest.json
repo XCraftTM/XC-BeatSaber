@@ -3,7 +3,7 @@
   "id": "XC.Voice",
   "name": "XC Voice",
   "author": "XC",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Standalone lobby-code and multiplayer voice chat for XC (Opus over ENet).",
   "gameVersion": "1.40.8",
   "dependsOn": {

@@ -3,7 +3,7 @@
   "id": "XC.Sample",
   "name": "XC Sample",
   "author": "XC",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "gameVersion": "1.40.8",
   "description": "Example XC module: logs when the menu and a solo level are installed.",
   "dependsOn": {

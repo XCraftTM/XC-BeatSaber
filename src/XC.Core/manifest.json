@@ -3,7 +3,7 @@
   "id": "XC.Core",
   "name": "XC Core",
   "author": "XC",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "gameVersion": "1.40.8",
   "description": "XC framework: module system, XC menu and shared services for XC modules.",
   "dependsOn": {
