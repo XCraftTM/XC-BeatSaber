@@ -1,6 +1,6 @@
 # Feature: Live Ranking as a Qounters++ Counter (Quest)
 
-> **Status: built, not yet run on a headset** (see §7). Quest `1.40.8` with Qounters++ `1.1.5`. Not on Quest `1.45.3`: Qounters++ has no release for that game version (qpackages lists `1.1.0`–`1.1.5`, all for `1.40.8`). The PC counterpart is the Counters+ `XC Live` counter (`docs/features/multiplayer-client.md`, item 7).
+> **Status: verified on a Quest 3 with the dev harness** (results in §7); adding the template in the Qounters++ editor by hand is not yet confirmed. Quest `1.40.8` with Qounters++ `1.1.5`. Not on Quest `1.45.3`: Qounters++ has no release for that game version (qpackages lists `1.1.0`–`1.1.5`, all for `1.40.8`). The PC counterpart is the Counters+ `XC Live` counter (`docs/features/multiplayer-client.md`, item 7).
 
 ---
 
@@ -65,4 +65,8 @@ On a headset (dev harness, `docs/test-harness.md`):
 3. With that group in the active Qounters++ preset: start a round against a bot → the HUD shows the ranking, `qounters` reports `showsRanking=1 panel=0`, the log has `Live ranking shown as Qounters++ counter`.
 4. Without the group: same round → floating panel as before, `showsRanking=0 panel=1`.
 
+5. With the group present, spectate a running round (`spectate`) → the floating panel is used: `showsRanking=0 panel=1`.
+
 By hand (Erik): Mod Settings → Qounters++ → add counter → **XC Live Ranking** → *Create*; the sample ranking appears and can be dragged; save, play a round.
+
+**Results (2026-12-13, Quest 3, `1.40.8_7379`, Qounters++ `1.1.5`, production server, one FakeClient bot):** steps 1–5 passed. The counter's rows followed the bot's score, the floating panel was absent while the counter was shown and came back for the round without the group and while spectating; the state was reset after every level (`showsRanking=0 panel=0`). `XC.Multiplayer.log` had no error or warning. The group was placed in the active preset by editing `Qounters++.json` with the JSON from step 2; the click path through the Qounters++ editor (template list, anchor dropdown, *Create*, the source's options text) cannot be driven by the harness and is **not tested**. *No HUD* was not tested either. The template's font size was raised from 7 to 10 after the first run: at 7 the rows were hard to read next to the other counters.

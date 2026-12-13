@@ -30,8 +30,10 @@ const std::string kTemplateTitle = "XC Live Ranking";
 /// Owner and per-mod id of the MetaCore event that refreshes the source.
 const std::string kEventOwner = "xc-core";
 constexpr int kRankingChangedModEvent = 0;
-/// Font size of the template's text, in Qounters++ HUD units (the built-in score is 15).
-constexpr float kTemplateFontSize = 7.0f;
+/// Font size of the template's text, in Qounters++ HUD units. Just below the
+/// labels of the built-in counters (11 to 15): at 7 the rows were too small to
+/// read next to them on a Quest 3.
+constexpr float kTemplateFontSize = 10.0f;
 /// Gap between the template's Cancel and Create buttons, as in the built-in templates.
 constexpr float kTemplateButtonSpacing = 3.0f;
 /// First guess for the size of the ranking text; longer texts are read a second time.

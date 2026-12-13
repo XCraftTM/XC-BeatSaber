@@ -53,7 +53,7 @@ Quest `1.40.8` (Quest 3, 2026-12-13):
 
 | Mod | Version | Result |
 |---|---|---|
-| Qounters++ (+ MetaCore 1.6.3) | 1.1.5 | 🟡 "XC Live Ranking" counter built; every symbol of the bridge resolves against the headset's libraries; on-device test pending |
+| Qounters++ (+ MetaCore 1.6.3) | 1.1.5 | 🟢 "XC Live Ranking" counter verified on Quest 3 with the dev harness (round with the counter, round without it, spectating); the template's click path in the Qounters++ editor is not yet confirmed by hand |
 
 Not tested: Camera2, Custom Avatars, saber mods (should automatically apply to other players via the saber prefab).
 
