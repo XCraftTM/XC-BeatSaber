@@ -28,6 +28,7 @@
 #include "Zenject/RunnableContext.hpp"
 #include "Zenject/SceneContext.hpp"
 #include "quest/bs_compat.hpp"
+#include "quest/safe_hook.hpp"
 #include "paper2_scotland2/shared/logger.hpp"
 
 namespace xc::quest {
@@ -117,7 +118,7 @@ void QuestLobbyAudio::installHooks() noexcept {
     if (hooksInstalled_) return;
     hooksInstalled_ = true;
     try {
-        INSTALL_HOOK(ALog, RunnableContext_Initialize);
+        XC_INSTALL_HOOK(ALog, RunnableContext_Initialize);
     } catch (const std::exception& e) {
         ALog.error("Failed to install RunnableContext::Initialize guard hook: {}", e.what());
         hooksInstalled_ = false;

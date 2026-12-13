@@ -94,6 +94,7 @@
 #include "songcore/shared/SongCore.hpp"
 
 #include "quest/multiplayer_bridge.hpp"
+#include "quest/safe_hook.hpp"
 #include "quest/ui/bsml_helpers.hpp"
 #include "quest/ui/xc_views.hpp"
 
@@ -916,8 +917,8 @@ NativeLobbyUi& NativeLobbyUi::instance() noexcept {
 void NativeLobbyUi::installHooks() noexcept {
     if (gNativePlayerListHooksInstalled) return;
     try {
-        INSTALL_HOOK(UiLog, ServerPlayerListViewController_DidActivate);
-        INSTALL_HOOK(UiLog, ServerPlayerListViewController_DidDeactivate);
+        XC_INSTALL_HOOK(UiLog, ServerPlayerListViewController_DidActivate);
+        XC_INSTALL_HOOK(UiLog, ServerPlayerListViewController_DidDeactivate);
         gNativePlayerListHooksInstalled = true;
         UiLog.info("Installed 2 native ServerPlayerListViewController guard hooks (100% pass-through outside XC lobby)");
     } catch (const std::exception& e) {

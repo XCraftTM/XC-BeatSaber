@@ -160,6 +160,7 @@
 #include "VRUIControls/VRPointer.hpp"
 #include "Zenject/DiContainer.hpp"
 #include "quest/bs_compat.hpp"
+#include "quest/safe_hook.hpp"
 #include "bsml/shared/BSML-Lite/Creation/Text.hpp"
 #include "bsml/shared/BSML/FloatingScreen/FloatingScreen.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
@@ -1439,11 +1440,11 @@ void MultiplayerBridge::installGameplayHooks() noexcept {
     if (gHooksInstalled) return;
     try {
         Paper::Logger::RegisterFileContextId(MLog.tag);
-        INSTALL_HOOK(MLog, GameSongController_StartSong);
-        INSTALL_HOOK(MLog, PauseController_Pause);
-        INSTALL_HOOK(MLog, PauseMenuManager_Start);
-        INSTALL_HOOK(MLog, PauseMenuManager_RestartButtonPressed);
-        INSTALL_HOOK(MLog, MainFlowCoordinator_HandleMainMenuViewControllerDidFinish);
+        XC_INSTALL_HOOK(MLog, GameSongController_StartSong);
+        XC_INSTALL_HOOK(MLog, PauseController_Pause);
+        XC_INSTALL_HOOK(MLog, PauseMenuManager_Start);
+        XC_INSTALL_HOOK(MLog, PauseMenuManager_RestartButtonPressed);
+        XC_INSTALL_HOOK(MLog, MainFlowCoordinator_HandleMainMenuViewControllerDidFinish);
         QuestLobbyAudio::instance().installHooks();
         gHooksInstalled = true;
         MLog.info("Installed multiplayer gameplay & lobby-audio hooks");

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Quest `1.40.8`: XC no longer crashes the game at start-up when it hooks a method another mod already hooked. The hook library of that game version (`beatsaber-hook` 6, And64InlineHook) relocates the first hook's bytes as if they were instructions; the 64-bit jump target in them is data, and whenever its low word happened to decode as a PC-relative load (depends on where Android mapped the other mod, so it differs from start to start) the relocation read through a bogus address (`SIGSEGV` in `memcpy` under `late_load`). XC's hooks (`XC_INSTALL_HOOK`, `quest/xc-core/src/quest/safe_hook.hpp`) now detect an existing inline hook and chain onto it by swapping its target instead. On the test headset this applies to `PauseController.Pause` and `PauseMenuManager.RestartButtonPressed`. Other mods can still hit the same crash in their own hooks; that is outside XC. `1.45.3` uses the newer hook library, which chains hooks itself.
+
 ## [0.2.0] – 2026-12-13
 
 - **Update all XC files together.** The PC modules now require `XC.Core` `^0.2.0`; BSIPA does not load a `0.2.0` module next to a `0.1.0` `XC.Core` (or the other way round). The protocol is unchanged (`ProtocolVersion = 1`): `0.1.0` and `0.2.0` clients and servers work with each other.

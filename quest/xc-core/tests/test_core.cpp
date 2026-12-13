@@ -11,6 +11,7 @@
 
 #include "xc/core/config.hpp"
 #include "xc/core/enet_client.hpp"
+#include "xc/core/hook_chain.hpp"
 #include "xc/core/main_thread_queue.hpp"
 #include "xc/core/module.hpp"
 #include "xc/protocol/serializer.hpp"
@@ -143,6 +144,33 @@ void testModuleIsolation() {
     assert(good->disableCount == 1);
 }
 
+void testInlineHookDetection() {
+    using namespace xc::core;
+    // An untouched function prologue (stp x29, x30, [sp, #-16]! ...) is not a hook.
+    alignas(8) uint32_t plain[6] = {0xa9bf7bfdu, 0x910003fdu, 0x52800000u, 0xa8c17bfdu, 0xd65f03c0u, 0u};
+    assert(existingInlineHookTargetSlot(plain) == nullptr);
+    assert(existingInlineHookTargetSlot(nullptr) == nullptr);
+
+    // Hook written at an 8-byte aligned address: jump, then the target.
+    alignas(8) uint32_t hooked[6] = {kA64LoadX17FromNextLiteral, kA64BranchX17, 0x18b09ad8u, 0x0000007au, 0u, 0u};
+    void** slot = existingInlineHookTargetSlot(hooked);
+    assert(slot == reinterpret_cast<void**>(hooked + 2));
+    assert(reinterpret_cast<uintptr_t>(*slot) == 0x0000007a18b09ad8ull);
+
+    // Hook written at an address that needed the alignment NOP first.
+    alignas(8) uint32_t padded[8] = {0u, kA64Nop, kA64LoadX17FromNextLiteral, kA64BranchX17, 0x1cace834u, 0x0000007au, 0u, 0u};
+    slot = existingInlineHookTargetSlot(padded + 1);
+    assert(slot == reinterpret_cast<void**>(padded + 4));
+    assert(reinterpret_cast<uintptr_t>(*slot) == 0x0000007a1cace834ull);
+
+    // The same words at a misaligned place are not the installer's work, and half a pattern is none.
+    alignas(8) uint32_t misaligned[6] = {0u, kA64LoadX17FromNextLiteral, kA64BranchX17, 0x18b09ad8u, 0x0000007au, 0u};
+    assert(existingInlineHookTargetSlot(misaligned + 1) == nullptr);
+    alignas(8) uint32_t half[6] = {kA64LoadX17FromNextLiteral, 0xa9bf7bfdu, 0u, 0u, 0u, 0u};
+    assert(existingInlineHookTargetSlot(half) == nullptr);
+    std::cout << "inline hook detection ok\n";
+}
+
 void testLiveEnetHandshake() {
     xc::core::EnetClient client;
     assert(client.connect("xcbsmp.xcrafttm.dev", 7650));
@@ -198,6 +226,7 @@ int main(int argc, char** argv) {
     testConfig();
     testMainThreadQueue();
     testModuleIsolation();
+    testInlineHookDetection();
     if (argc == 2 && std::string(argv[1]) == "--live") testLiveEnetHandshake();
     std::cout << "ALL XC.CORE NATIVE TESTS PASSED (ASan + UBSan)\n";
     return 0;
