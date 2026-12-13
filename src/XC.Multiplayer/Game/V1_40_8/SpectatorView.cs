@@ -75,6 +75,8 @@ namespace XC.Multiplayer.Game.V1_40_8
         private Vector3 _menuControllersOriginalLocalPos;
         private Quaternion _menuControllersOriginalLocalRot;
         private bool _menuControllersReparented;
+        private Transform? _eventSystemOriginalParent;
+        private bool _eventSystemLifted;
         private bool _vrInputModuleGoWasActive;
         private bool _vrInputModuleWasEnabled;
         private bool _eventSystemWasEnabled;
@@ -321,6 +323,8 @@ namespace XC.Multiplayer.Game.V1_40_8
                     _eventSystem.enabled = true;
                 }
 
+                LiftEventSystemOutOfPauseMenu();
+
                 if (_vrPointer != null)
                 {
                     if (!_vrPointer.enabled)
@@ -335,6 +339,28 @@ namespace XC.Multiplayer.Game.V1_40_8
             {
                 _log.Warn($"Spectator VR pointer activation warning: {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// Makes the gameplay event system active in the hierarchy while spectating.
+        /// </summary>
+        /// <remarks>
+        /// EventSystem, VRInputModule and VRPointer share one object inside the pause menu, whose root is
+        /// inactive unless the game is paused. Inactive in hierarchy, the EventSystem never updates: the
+        /// lasers show, but nothing is hovered or clicked. Its position does not matter, so it is moved to
+        /// the scene root for the time we spectate.
+        /// </remarks>
+        private void LiftEventSystemOutOfPauseMenu()
+        {
+            if (_eventSystem == null || _eventSystemLifted || _eventSystem.gameObject.activeInHierarchy)
+            {
+                return;
+            }
+
+            _eventSystemOriginalParent = _eventSystem.transform.parent;
+            _eventSystem.transform.SetParent(null, false);
+            _eventSystemLifted = true;
+            _log.Info($"Spectator EventSystem lifted out of the inactive pause menu (activeInHierarchy={_eventSystem.gameObject.activeInHierarchy}).");
         }
 
         private void EnsureLaserPointersCreatedAndVisible(VRPointer vrPointer)
@@ -423,6 +449,10 @@ namespace XC.Multiplayer.Game.V1_40_8
                 if (_eventSystem != null)
                 {
                     _eventSystem.enabled = _eventSystemWasEnabled;
+                    if (_eventSystemLifted && _eventSystemOriginalParent != null)
+                    {
+                        _eventSystem.transform.SetParent(_eventSystemOriginalParent, false);
+                    }
                 }
 
                 if (_vrInputModule != null)
@@ -439,6 +469,8 @@ namespace XC.Multiplayer.Game.V1_40_8
             {
                 _pointersCaptured = false;
                 _menuControllersReparented = false;
+                _eventSystemLifted = false;
+                _eventSystemOriginalParent = null;
                 _vrInputModule = null;
                 _vrPointer = null;
                 _eventSystem = null;

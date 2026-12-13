@@ -101,6 +101,10 @@ The Quest build carries a small file-based dev harness (`quest/xc-core/src/quest
 ./quest/test_harness.sh open_hub               # or open_voice, open_mp, open_mp_settings, create_room, state, ...
 ./quest/test_harness.sh settings_tab 2         # tab index on the visible XC settings page (Voice or Multiplayer)
 ./quest/test_harness.sh avatar_probe           # start one game avatar instantiation; `avatar_probe status` reports how long it took
+./quest/test_harness.sh mute on                # silence the game (AudioListener volume 0) for unattended runs; resets with the next game start
+./quest/test_harness.sh spectate_probe         # while spectating: event system, input module, pointer and what a ray at each panel button hits
+./quest/test_harness.sh spectate_probe click 1 # click the panel button with that index (0 Previous, 1 View, 2 Avatars, 3 Next) and report the change
+./quest/test_harness.sh gc                     # GC.Collect + Resources.UnloadUnusedAssets, to provoke crashes from stale managed pointers
 ./quest/test_harness.sh snap center hub        # render a 1280x720 view (center | left | right | wide | hud | gameplay | pause)
 ./quest/test_harness.sh pull /tmp/xc_quest_shots
 ./quest/keep_awake.sh off                      # afterwards; also restore `settings put system screen_off_timeout 60000`

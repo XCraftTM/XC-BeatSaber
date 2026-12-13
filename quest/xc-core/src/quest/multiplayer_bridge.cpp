@@ -124,9 +124,18 @@
 #include "UnityEngine/AudioClip.hpp"
 #include "UnityEngine/AudioSource.hpp"
 #include "UnityEngine/Camera.hpp"
+#include "UnityEngine/LayerMask.hpp"
+#include "UnityEngine/Canvas.hpp"
+#include "UnityEngine/RaycastHit.hpp"
+#include "UnityEngine/Physics.hpp"
 #include "UnityEngine/Collider.hpp"
 #include "UnityEngine/Color.hpp"
 #include "UnityEngine/EventSystems/EventSystem.hpp"
+#include "UnityEngine/EventSystems/BaseInputModule.hpp"
+#include "UnityEngine/EventSystems/BaseRaycaster.hpp"
+#include "UnityEngine/EventSystems/PointerEventData.hpp"
+#include "UnityEngine/EventSystems/RaycastResult.hpp"
+#include "UnityEngine/EventSystems/RaycasterManager.hpp"
 #include "UnityEngine/GameObject.hpp"
 #include "UnityEngine/ImageConversion.hpp"
 #include "UnityEngine/Material.hpp"
@@ -372,6 +381,9 @@ bool gSpectatePointerVerifiedGameplay = false;
 bool gSpectatePointersSearched = false;
 bool gSpectatePointersActive = false;
 bool gSpectateInitialSaved = false;
+// The gameplay EventSystem is lifted to the scene root while spectating (see ensureSpectatorPointersEnabled).
+SafePtrUnity<UnityEngine::Transform> gSpectateEsOrigParent;
+bool gSpectateEsDetached = false;
 bool gSpectateEsOrigActive = false;
 bool gSpectateEsOrigEnabled = false;
 bool gSpectateModOrigActive = false;
@@ -4177,6 +4189,19 @@ void MultiplayerBridge::ensureSpectatorPointersEnabled() noexcept {
                 gSpectateEventSystem->set_enabled(true);
             }
         }
+        // EventSystem, VRInputModule and VRPointer share one object inside the pause menu, whose root is
+        // inactive unless the game is paused. Inactive in hierarchy, the EventSystem never updates: the
+        // lasers show, but nothing is hovered or clicked. Lift it to the scene root while spectating; its
+        // position does not matter. Activating it also runs VRPointer.Awake, which creates the lasers.
+        if (gSpectateEventSystem.isAlive() && !gSpectateEsDetached &&
+            !gSpectateEventSystem->get_gameObject()->get_activeInHierarchy()) {
+            auto* esTransform = gSpectateEventSystem->get_transform().ptr();
+            gSpectateEsOrigParent = xc::quest::ui::safePtr(esTransform->get_parent());
+            esTransform->SetParent(nullptr, false);
+            gSpectateEsDetached = true;
+            MLog.info("Spectator EventSystem lifted out of the inactive pause menu (activeInHierarchy={})",
+                      gSpectateEventSystem->get_gameObject()->get_activeInHierarchy());
+        }
         if (gSpectateVrInputModule.isAlive()) {
             if (!gSpectateVrInputModule->get_gameObject()->get_activeSelf()) {
                 gSpectateVrInputModule->get_gameObject()->SetActive(true);
@@ -5432,6 +5457,14 @@ void MultiplayerBridge::cleanupGameplayObjects() noexcept {
         }
     } catch (...) {
     }
+    try {
+        if (gSpectateEsDetached && gSpectateEventSystem.isAlive() && gSpectateEsOrigParent.isAlive()) {
+            gSpectateEventSystem->get_transform()->SetParent(gSpectateEsOrigParent.ptr(), false);
+        }
+    } catch (...) {
+    }
+    gSpectateEsOrigParent = nullptr;
+    gSpectateEsDetached = false;
     // Restore MenuControllers parent/pose/active state BEFORE restoring Spectator Origin & destroying Rig!
     try {
         if (gSpectateMenuControllersReparented && gSpectateMenuControllers.isAlive()) {
@@ -5773,6 +5806,181 @@ void updateRemoteGameAvatar(RemoteAvatarObjects& av, BeatSaber::AvatarCore::Avat
 }
 
 }  // namespace
+
+namespace {
+
+/// True when the wrapper still holds a pointer, even to a destroyed Unity object.
+template <typename T>
+bool holdsPointer(const UnityW<T>& wrapper) noexcept {
+#ifdef XC_BS_1_45_3
+    return wrapper.unsafe_ptr() != nullptr;
+#else
+    return wrapper.unsafePtr() != nullptr;
+#endif
+}
+
+}  // namespace
+
+std::string MultiplayerBridge::harnessSpectateProbe(const std::string& mode, int clickIndex) noexcept {
+    const bool click = mode == "click";
+    const bool manualProcess = mode == "process";
+    const bool resetPointerData = mode == "reset";
+    using UnityEngine::EventSystems::EventSystem;
+    std::ostringstream out;
+    try {
+        auto describe = [](UnityEngine::Component* comp) -> std::string {
+            if (!comp) return "null";
+            auto* go = xc::quest::ui::safePtr(comp->get_gameObject());
+            if (!go) return "destroyed";
+            std::string text = static_cast<std::string>(go->get_name());
+            text += go->get_activeInHierarchy() ? "(active," : "(inactive,";
+            text += static_cast<std::string>(go->get_scene().get_name()) + ")";
+            return text;
+        };
+        auto className = [](void* obj) -> std::string {
+            return obj ? std::string(reinterpret_cast<Il2CppObject*>(obj)->klass->name) : "null";
+        };
+        auto currentRaw = EventSystem::get_current();
+        auto* current = xc::quest::ui::safePtr(currentRaw);
+        auto* ours = gSpectateEventSystem.isAlive() ? gSpectateEventSystem.ptr() : nullptr;
+        out << "spectating=" << gIsSpectating << " pointersActive=" << gSpectatePointersActive
+            << "\ncurrentEventSystem=" << (current ? describe(current) : std::string(holdsPointer(currentRaw) ? "DESTROYED OBJECT" : "null")) << " oursIsCurrent=" << (current && current == ours)
+            << " ours=" << describe(ours) << " oursEnabled=" << (ours && ours->get_enabled());
+        if (ours) {
+            out << "\noursPath=";
+            for (auto* t = ours->get_transform().ptr(); t; t = xc::quest::ui::safePtr(t->get_parent())) {
+                out << "/" << static_cast<std::string>(t->get_name()) << (t->get_gameObject()->get_activeSelf() ? "" : "(off)");
+            }
+            out << " detached=" << gSpectateEsDetached;
+        }
+        if (auto* systems = EventSystem::getStaticF_m_EventSystems()) {
+            out << "\neventSystems=" << systems->get_Count() << ":";
+            for (int i = 0; i < systems->get_Count(); ++i) {
+                auto item = systems->get_Item(i);
+                auto* alive = xc::quest::ui::safePtr(item);
+                out << " [" << i << "]" << (alive ? describe(alive) : std::string(holdsPointer(item) ? "DESTROYED OBJECT" : "null"));
+            }
+        }
+        if (current) {
+            auto* module = xc::quest::ui::safePtr(current->get_currentInputModule());
+            out << "\ncurrentInputModule=" << className(module) << " " << describe(module);
+        }
+        if (gSpectateVrInputModule.isAlive()) {
+            auto* module = gSpectateVrInputModule.ptr();
+            out << "\nvrInputModule=" << describe(module) << " enabled=" << module->get_enabled()
+                << " activeAndEnabled=" << module->get_isActiveAndEnabled()
+                << " pointerIsOurs=" << (gSpectateVrPointer.isAlive() && xc::quest::ui::safePtr(module->_vrPointer) == gSpectateVrPointer.ptr());
+        } else {
+            out << "\nvrInputModule=none";
+        }
+        GlobalNamespace::VRController* controller = nullptr;
+        if (gSpectateVrPointer.isAlive()) {
+            auto* pointer = gSpectateVrPointer.ptr();
+            controller = xc::quest::ui::safePtr(pointer->_lastSelectedVrController);
+            auto* laser = xc::quest::ui::safePtr(pointer->_laserPointer);
+            out << "\nvrPointer=" << describe(pointer) << " enabled=" << pointer->get_enabled()
+                << " lastController=" << describe(controller)
+                << " trigger=" << (controller ? controller->get_triggerValue() : -1.0f)
+                << " laser=" << describe(laser);
+            if (auto* data = pointer->_currentPointerData) {
+                auto over = data->get_pointerCurrentRaycast().m_GameObject;
+                out << " pointingOver=" << (xc::quest::ui::safePtr(over) ? static_cast<std::string>(over->get_name()) : std::string("nothing"));
+            } else {
+                out << " pointerData=null";
+            }
+        } else {
+            out << "\nvrPointer=none";
+        }
+        if (resetPointerData && gSpectateVrPointer.isAlive()) {
+            // Cleared here, set again by the game's next input frame: shows whether input frames run at all.
+            gSpectateVrPointer->_currentPointerData = nullptr;
+            out << "\npointerData cleared";
+        }
+        if (manualProcess && gSpectateVrInputModule.isAlive() && gSpectateVrPointer.isAlive()) {
+            // One input frame by hand: an exception here is what would silently kill every frame's processing.
+            try {
+                gSpectateVrInputModule->Process();
+                out << "\nmanualProcess=ok pointerDataAfter=" << (gSpectateVrPointer->_currentPointerData != nullptr);
+            } catch (const std::exception& e) {
+                out << "\nmanualProcess EXCEPTION: " << e.what();
+            }
+        }
+        if (auto* raycasters = UnityEngine::EventSystems::RaycasterManager::GetRaycasters()) {
+            out << "\nactiveRaycasters=" << raycasters->get_Count() << ":";
+            for (int i = 0; i < raycasters->get_Count(); ++i) {
+                auto* rc = xc::quest::ui::safePtr(raycasters->get_Item(i));
+                out << " " << (rc ? className(rc) + "@" + describe(rc) : std::string("DEAD"));
+            }
+        }
+        if (!gSpectateHudRoot.isAlive()) {
+            out << "\nspectatorControls=none";
+            return out.str();
+        }
+        auto hudRaycasters = gSpectateHudRoot->GetComponentsInChildren<VRUIControls::VRGraphicRaycaster*>(true);
+        out << "\nhudRaycasters=" << (hudRaycasters ? static_cast<int>(hudRaycasters.size()) : 0);
+        for (int i = 0; hudRaycasters && i < static_cast<int>(hudRaycasters.size()); ++i) {
+            auto* rc = hudRaycasters[i];
+            auto* canvas = rc->GetComponent<UnityEngine::Canvas*>();
+            out << " {" << describe(rc) << " enabled=" << rc->get_enabled() << " activeAndEnabled=" << rc->get_isActiveAndEnabled()
+                << " physics=" << (rc->_physicsRaycaster != nullptr) << " mask=" << rc->_blockingMask.get_value()
+                << " canvasField=" << (xc::quest::ui::safePtr(rc->_canvas) != nullptr)
+                << " canvasEnabled=" << (canvas && canvas->get_enabled())
+                << " layer=" << rc->get_gameObject()->get_layer() << "}";
+        }
+
+        auto buttons = gSpectateHudRoot->GetComponentsInChildren<UnityEngine::UI::Button*>(true);
+        auto* cam = xc::quest::ui::safePtr(UnityEngine::Camera::get_main());
+        if (!ours || !buttons || !cam) {
+            out << "\nrayTest skipped (eventSystem=" << (ours != nullptr) << " camera=" << (cam != nullptr) << ")";
+            return out.str();
+        }
+        const UnityEngine::Vector3 eye = cam->get_transform()->get_position();
+        out << "\neye=(" << eye.x << "," << eye.y << "," << eye.z << ")";
+        for (int i = 0; i < static_cast<int>(buttons.size()); ++i) {
+            auto* button = buttons[i];
+            const UnityEngine::Vector3 target = button->get_transform()->get_position();
+            UnityEngine::Vector3 dir{target.x - eye.x, target.y - eye.y, target.z - eye.z};
+            const float len = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+            if (len < 0.001f) continue;
+            dir = UnityEngine::Vector3{dir.x / len, dir.y / len, dir.z / len};
+            out << "\nbutton '" << static_cast<std::string>(button->get_gameObject()->get_name()) << "' interactable="
+                << button->IsInteractable() << " dist=" << len;
+            UnityEngine::RaycastHit hit{};
+            constexpr float kUiRayLengthM = 6.0f;
+            constexpr int32_t kAllLayers = -1;
+            if (UnityEngine::Physics::Raycast(eye, dir, byref(hit), kUiRayLengthM, kAllLayers)) {
+                auto* collider = xc::quest::ui::safePtr(hit.get_collider());
+                out << " collider=" << (collider ? static_cast<std::string>(collider->get_gameObject()->get_name()) : std::string("?"))
+                    << "@" << hit.get_distance() << "m layer=" << (collider ? collider->get_gameObject()->get_layer() : -1);
+            } else {
+                out << " collider=none";
+            }
+            if (click && i == clickIndex) {
+                const std::string before = spectateViewName(gMpSession->config().spectateView) + std::string("/") + spectateTargetName();
+                button->OnPointerClick(UnityEngine::EventSystems::PointerEventData::New_ctor(ours));
+                out << " CLICKED: " << before << " -> " << spectateViewName(gMpSession->config().spectateView) << "/" << spectateTargetName();
+            }
+            auto* data = UnityEngine::EventSystems::PointerEventData::New_ctor(ours);
+            UnityEngine::EventSystems::RaycastResult ray{};
+            ray.worldPosition = eye;
+            ray.worldNormal = dir;
+            data->set_pointerCurrentRaycast(ray);
+            auto* results = System::Collections::Generic::List_1<UnityEngine::EventSystems::RaycastResult>::New_ctor();
+            ours->RaycastAll(data, results);
+            out << " uiHits=" << results->get_Count();
+            for (int h = 0; h < results->get_Count() && h < 3; ++h) {
+                auto res = results->get_Item(h);
+                out << " [" << (xc::quest::ui::safePtr(res.m_GameObject) ? static_cast<std::string>(res.m_GameObject->get_name()) : std::string("null"))
+                    << "@" << res.distance << "m]";
+            }
+        }
+    } catch (const std::exception& e) {
+        out << "\nspectate_probe exception: " << e.what();
+    } catch (...) {
+        out << "\nspectate_probe unknown exception";
+    }
+    return out.str();
+}
 
 std::string MultiplayerBridge::harnessAvatarProbe(bool start) noexcept {
     struct Probe {

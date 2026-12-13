@@ -133,6 +133,7 @@ How the game itself calls it (`SinglePlayerLevelSelectionFlowCoordinator`): `gam
 
 ## H8b Spectating (#3)
 - Hide own sabers: `SaberModelController` (Main) → `gameObject.SetActive(false)` (model + trail), while `Saber` logic remains active. Notes hidden via Zen Mode (`GameplayModifiers.zenMode`). **Used in:** `Game/V1_40_8/SpectatorView`. Verified 1.40.8.
+- Spectator panel input: in `StandardGameplay` the `EventSystem`, `VRInputModule` and `VRPointer` are components of one GameObject (`EventSystem`) inside the pause menu hierarchy, which is inactive in hierarchy unless the game is paused. Enabling the components there is not enough: an `EventSystem` that is inactive in hierarchy is not in `EventSystem.m_EventSystems`, `EventSystem.current` stays null and `VRInputModule.Process` never runs (lasers show, nothing is hovered or clicked). While spectating the object is re-parented to the scene root (`Transform.SetParent(null, false)`) and returned to its parent afterwards. `DeactivateVRControllersOnFocusCapture.LateUpdate` switches the menu controllers off every frame while the app has no input focus or the controller pose is invalid, and `VRPointer.Process` then disables itself; that is the game's own behaviour (headset off, system menu open) and only matters for unattended tests. **Used in:** PC `SpectatorView.LiftEventSystemOutOfPauseMenu`, Quest `MultiplayerBridge::ensureSpectatorPointersEnabled`. Verified 1.40.8 (PC and Quest); not re-checked on PC 1.44.1 / Quest 1.45.3.
 
 ## Third-Party Mods (Soft-Disable, #5)
 | Mod | Target | Method | Verified |

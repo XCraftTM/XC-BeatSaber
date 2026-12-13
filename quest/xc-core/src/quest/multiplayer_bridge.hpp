@@ -154,6 +154,12 @@ public:
     std::string harnessSetHideSpectateAvatars(const std::string& arg) noexcept;
     std::string harnessSetRules(const std::string& csv) noexcept;
     std::string harnessStateSummary() const noexcept;
+    /// Dev harness: reports the VR pointer / event system state of the spectator controls and
+    /// ray-tests every spectator button from the main camera. Modes: `click` sends a pointer click to
+    /// the button at `clickIndex` (order of the row) and reports view/target before and after;
+    /// `process` runs one input frame by hand; `reset` clears the pointer data so that a later
+    /// probe shows whether the game's own input frames run.
+    std::string harnessSpectateProbe(const std::string& mode, int clickIndex) noexcept;
     /// Dev harness: starts one avatar instantiation (`start`) or reports all probes (`status`).
     std::string harnessAvatarProbe(bool start) noexcept;
 

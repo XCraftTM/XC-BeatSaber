@@ -8,7 +8,10 @@
 #include <string>
 #include <vector>
 
+#include "System/GC.hpp"
+#include "UnityEngine/AudioListener.hpp"
 #include "UnityEngine/Camera.hpp"
+#include "UnityEngine/Resources.hpp"
 #include "UnityEngine/CameraClearFlags.hpp"
 #include "UnityEngine/Color.hpp"
 #include "UnityEngine/GameObject.hpp"
@@ -216,6 +219,26 @@ std::string executeCommand(const std::string& line) noexcept {
         int index = -1;
         iss >> index;
         return ui::selectSettingsTab(index) ? "OK settings_tab" : "No XC settings page with that tab is shown";
+    }
+    if (cmd == "mute") {
+        // Silences the whole game for unattended test runs; resets with the next game start.
+        std::string mode;
+        iss >> mode;
+        const bool mute = mode != "off";
+        UnityEngine::AudioListener::set_volume(mute ? 0.0f : 1.0f);
+        return mute ? "OK mute on" : "OK mute off";
+    }
+    if (cmd == "spectate_probe") {
+        std::string mode;
+        int index = 0;
+        iss >> mode >> index;
+        return MultiplayerBridge::instance().harnessSpectateProbe(mode, index);
+    }
+    if (cmd == "gc") {
+        // The asset garbage collector walks every managed object; a dangling reference crashes here.
+        System::GC::Collect();
+        UnityEngine::Resources::UnloadUnusedAssets();
+        return "OK gc (GC.Collect + Resources.UnloadUnusedAssets)";
     }
     if (cmd == "avatar_probe") {
         std::string mode;
