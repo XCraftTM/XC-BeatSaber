@@ -2,7 +2,6 @@
 
 #include <cstdint>
 
-#include "UnityEngine/AsyncOperation.hpp"
 #include "UnityEngine/AudioClip.hpp"
 #include "UnityEngine/AudioSource.hpp"
 #include "UnityEngine/GameObject.hpp"
@@ -19,7 +18,9 @@ namespace xc::quest {
 /// - Extracts Beat Saber's 4 original countdown AudioClips ("MultiplayerCountdownBuildUp",
 ///   "MultiplayerCountdownReady", "MultiplayerCountdownSet", "MultiplayerCountdownGo") once via
 ///   additive Addressables load of "MultiplayerGameplay" while suppressing its Zenject context,
-///   then preserves the clips and unloads the scene immediately.
+///   then preserves the clips and unloads the scene immediately. The scene is loaded with
+///   activation: held or released un-activated it would block Unity's async operation queue.
+///   (The clips are not addressable themselves and the countdown prefab does not carry them.)
 class QuestLobbyAudio {
 public:
     static QuestLobbyAudio& instance() noexcept;
@@ -51,9 +52,8 @@ private:
     enum class CountdownExtractState : uint8_t {
         Idle = 0,
         LoadingScene = 1,
-        ActivatingScene = 2,
-        UnloadingScene = 3,
-        Done = 4,
+        UnloadingScene = 2,
+        Done = 3,
     };
 
     QuestLobbyAudio() = default;
@@ -98,7 +98,6 @@ private:
     SafePtr<System::Object> sceneHandleOpRoot_;
     SafePtr<Il2CppString> sceneHandleLocRoot_;
     UnityEngine::ResourceManagement::ResourceProviders::SceneInstance sceneInstance_{};
-    SafePtr<UnityEngine::AsyncOperation> activateOp_;
     bool unloadHandleValid_ = false;
     UnityEngine::ResourceManagement::AsyncOperations::AsyncOperationHandle_1<
         UnityEngine::ResourceManagement::ResourceProviders::SceneInstance>

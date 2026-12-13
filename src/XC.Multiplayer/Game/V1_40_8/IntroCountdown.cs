@@ -121,32 +121,31 @@ namespace XC.Multiplayer.Game.V1_40_8
                 return;
             }
 
-            AsyncOperationHandle<SceneInstance>? sceneHandle = null;
-            Harmony? guardHarmony = null;
-            bool sceneActivated = false;
+            // Unity only materializes the scene's shared assets on activation. Its Zenject SceneContext must not
+            // run (solo gameplay DI stays untouched), so without the guard the scene is not loaded at all.
+            Harmony? guardHarmony = PatchMultiplayerSceneContext();
+            if (guardHarmony == null)
+            {
+                log.Warn("Skipping the original countdown audio: the scene context guard could not be installed.");
+                return;
+            }
 
+            AsyncOperationHandle<SceneInstance>? sceneHandle = null;
             try
             {
-                // Load MultiplayerGameplay.unity additively without activating first, so the context guard below
-                // is in place before the scene's Zenject context could run.
-                sceneHandle = Addressables.LoadSceneAsync(MultiplayerGameplaySceneKey, LoadSceneMode.Additive, activateOnLoad: false);
-                SceneInstance sceneInstance = await sceneHandle.Value.Task;
-
-                // Unity only materializes scene .sharedAssets objects on activation; suppress Zenject SceneContext.Awake
-                // strictly for MultiplayerGameplay so solo gameplay DI is untouched, then immediately deactivate all roots.
-                // Activate even when the bundle load alone already surfaced the clips: a scene loaded with
-                // activateOnLoad=false that is released without ever being activated blocks Unity's async operation
-                // queue, and every later asset load (remote avatars, for one) would never finish.
-                guardHarmony = PatchMultiplayerSceneContext();
+                // Load the scene *with* activation, the guard already armed. It must never be held un-activated
+                // (activateOnLoad: false): such a scene blocks Unity's async operation queue until it is activated,
+                // and releasing it in that state blocks the queue for the rest of the session. Every later asset
+                // load, the remote players' avatars for one, then never finishes.
                 _suppressMultiplayerSceneContext = true;
-
-                AsyncOperation activateOp = sceneInstance.ActivateAsync();
-                while (!activateOp.isDone)
+                sceneHandle = Addressables.LoadSceneAsync(MultiplayerGameplaySceneKey, LoadSceneMode.Additive, activateOnLoad: true);
+                SceneInstance sceneInstance = await sceneHandle.Value.Task;
+                if (sceneHandle.Value.Status != AsyncOperationStatus.Succeeded)
                 {
-                    await Task.Yield();
+                    log.Warn("MultiplayerGameplay did not load; keeping the countdown without the original audio.");
+                    return;
                 }
 
-                sceneActivated = true;
                 Scene mpScene = sceneInstance.Scene;
                 if (mpScene.IsValid())
                 {
@@ -158,13 +157,12 @@ namespace XC.Multiplayer.Game.V1_40_8
                 }
 
                 TryFindInLoadedResources();
-
                 PreserveClip(_cachedBuildUp);
                 PreserveClip(_cachedReady);
                 PreserveClip(_cachedSet);
                 PreserveClip(_cachedGo);
 
-                log.Info($"Loaded original Beat Saber countdown audio: buildUp={_cachedBuildUp?.name ?? "null"}, ready={_cachedReady?.name ?? "null"}, set={_cachedSet?.name ?? "null"}, go={_cachedGo?.name ?? "null"} (activated={sceneActivated}).");
+                log.Info($"Loaded original Beat Saber countdown audio: buildUp={_cachedBuildUp?.name ?? "null"}, ready={_cachedReady?.name ?? "null"}, set={_cachedSet?.name ?? "null"}, go={_cachedGo?.name ?? "null"}.");
             }
             catch (Exception ex)
             {
@@ -173,18 +171,19 @@ namespace XC.Multiplayer.Game.V1_40_8
             finally
             {
                 _suppressMultiplayerSceneContext = false;
-                guardHarmony?.UnpatchSelf();
+                guardHarmony.UnpatchSelf();
 
                 if (sceneHandle.HasValue)
                 {
                     try
                     {
-                        if (sceneActivated)
+                        if (sceneHandle.Value.Status == AsyncOperationStatus.Succeeded)
                         {
                             await Addressables.UnloadSceneAsync(sceneHandle.Value, UnloadSceneOptions.None, autoReleaseHandle: true).Task;
                         }
                         else
                         {
+                            // A failed load holds no scene: only the handle is left to release.
                             Addressables.Release(sceneHandle.Value);
                         }
                     }

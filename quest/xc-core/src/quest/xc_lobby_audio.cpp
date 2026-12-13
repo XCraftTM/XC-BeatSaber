@@ -7,7 +7,6 @@
 #include "GlobalNamespace/MultiplayerIntroCountdown.hpp"
 #include "System/Object.hpp"
 #include "UnityEngine/AddressableAssets/Addressables.hpp"
-#include "UnityEngine/AsyncOperation.hpp"
 #include "UnityEngine/AudioClip.hpp"
 #include "UnityEngine/AudioDataLoadState.hpp"
 #include "UnityEngine/AudioSource.hpp"
@@ -371,6 +370,11 @@ void QuestLobbyAudio::ensureCountdownAudioLoading() noexcept {
             return;
         }
 
+        // Load the scene *with* activation, the context guard already armed. It must never be held
+        // un-activated (activateOnLoad=false): such a scene blocks Unity's async operation queue until it is
+        // activated, and releasing it in that state blocks the queue for the rest of the session. Every
+        // later asset load, the remote players' avatars for one, then never finishes.
+        gSuppressMultiplayerSceneContext.store(true, std::memory_order_release);
         Il2CppString* keyStr = toIl2CppString(StringW(kMultiplayerGameplaySceneKey));
         auto* keyObj = reinterpret_cast<System::Object*>(keyStr);
 #ifdef XC_BS_1_45_3
@@ -380,13 +384,13 @@ void QuestLobbyAudio::ensureCountdownAudioLoading() noexcept {
         sceneHandle_ = UnityEngine::AddressableAssets::Addressables::LoadSceneAsync(
             keyObj,
             loadParams,
-            false,
+            true,
             100);
 #else
         sceneHandle_ = UnityEngine::AddressableAssets::Addressables::LoadSceneAsync(
             keyObj,
             UnityEngine::SceneManagement::LoadSceneMode::Additive,
-            false,
+            true,
             100);
 #endif
         rootAsyncHandle(sceneHandle_, sceneHandleOpRoot_, sceneHandleLocRoot_);
@@ -395,11 +399,13 @@ void QuestLobbyAudio::ensureCountdownAudioLoading() noexcept {
         ALog.info("Requested additive Addressables load of MultiplayerGameplay for original countdown audio.");
     } catch (const std::exception& e) {
         ALog.warn("Could not start MultiplayerGameplay countdown audio extraction: {}", e.what());
+        gSuppressMultiplayerSceneContext.store(false, std::memory_order_release);
         sceneHandleValid_ = false;
         sceneHandle_ = {};
         clearAsyncHandleRoots(sceneHandleOpRoot_, sceneHandleLocRoot_);
         extractState_ = CountdownExtractState::Done;
     } catch (...) {
+        gSuppressMultiplayerSceneContext.store(false, std::memory_order_release);
         sceneHandleValid_ = false;
         sceneHandle_ = {};
         clearAsyncHandleRoots(sceneHandleOpRoot_, sceneHandleLocRoot_);
@@ -414,115 +420,44 @@ void QuestLobbyAudio::tickCountdownExtract() noexcept {
             return;
 
         case CountdownExtractState::LoadingScene: {
+            bool loaded = false;
             try {
-                if (!sceneHandleValid_ || !sceneHandle_.IsValid()) {
-                    sceneHandleValid_ = false;
-                    extractState_ = CountdownExtractState::Done;
-                    return;
-                }
-                if (!sceneHandle_.get_IsDone()) {
-                    return;
-                }
-
-                if (sceneHandle_.get_Status() !=
-                    UnityEngine::ResourceManagement::AsyncOperations::AsyncOperationStatus::Succeeded) {
-                    ALog.warn("MultiplayerGameplay Addressables load did not succeed; keeping fallback countdown audio.");
-                    try {
-                        UnityEngine::AddressableAssets::Addressables::Release(toUntypedHandle(sceneHandle_));
-                    } catch (...) {
+                if (sceneHandleValid_ && sceneHandle_.IsValid()) {
+                    if (!sceneHandle_.get_IsDone()) {
+                        return;
                     }
-                    sceneHandleValid_ = false;
-                    sceneHandle_ = {};
-                    clearAsyncHandleRoots(sceneHandleOpRoot_, sceneHandleLocRoot_);
-                    extractState_ = CountdownExtractState::Done;
-                    return;
+                    loaded = sceneHandle_.get_Status() ==
+                             UnityEngine::ResourceManagement::AsyncOperations::AsyncOperationStatus::Succeeded;
                 }
 
-                sceneInstance_ = sceneHandle_.get_Result();
-
-                // Always activate and then unload the scene, even if its bundle already brought the clips into
-                // memory: a scene loaded with activateOnLoad=false that is never activated blocks Unity's async
-                // operation queue, so every later asset load (remote avatars, for one) would never finish.
-                // Activate MultiplayerGameplay while suppressing Zenject context init so scene assets materialize.
-                gSuppressMultiplayerSceneContext.store(true, std::memory_order_release);
-                auto* op = sceneInstance_.ActivateAsync();
-                if (!op) {
-                    gSuppressMultiplayerSceneContext.store(false, std::memory_order_release);
-                    try {
-                        UnityEngine::AddressableAssets::Addressables::Release(toUntypedHandle(sceneHandle_));
-                    } catch (...) {
-                    }
-                    sceneHandleValid_ = false;
-                    sceneHandle_ = {};
-                    clearAsyncHandleRoots(sceneHandleOpRoot_, sceneHandleLocRoot_);
-                    sceneInstance_ = {};
-                    extractState_ = CountdownExtractState::Done;
-                    return;
-                }
-
-                activateOp_ = op;
-                extractState_ = CountdownExtractState::ActivatingScene;
-            } catch (const std::exception& e) {
-                gSuppressMultiplayerSceneContext.store(false, std::memory_order_release);
-                ALog.warn("MultiplayerGameplay scene activation setup failed: {}", e.what());
-                try {
-                    if (sceneHandleValid_ && sceneHandle_.IsValid()) {
-                        UnityEngine::AddressableAssets::Addressables::Release(toUntypedHandle(sceneHandle_));
-                    }
-                } catch (...) {
-                }
-                sceneHandleValid_ = false;
-                sceneHandle_ = {};
-                clearAsyncHandleRoots(sceneHandleOpRoot_, sceneHandleLocRoot_);
-                sceneInstance_ = {};
-                activateOp_.clear();
-                extractState_ = CountdownExtractState::Done;
-            } catch (...) {
-                gSuppressMultiplayerSceneContext.store(false, std::memory_order_release);
-                sceneHandleValid_ = false;
-                sceneHandle_ = {};
-                clearAsyncHandleRoots(sceneHandleOpRoot_, sceneHandleLocRoot_);
-                sceneInstance_ = {};
-                activateOp_.clear();
-                extractState_ = CountdownExtractState::Done;
-            }
-            return;
-        }
-
-        case CountdownExtractState::ActivatingScene: {
-            bool done = true;
-            try {
-                done = !activateOp_ || activateOp_->get_isDone();
-            } catch (...) {
-                done = true;
-            }
-            if (!done) {
-                return;
-            }
-
-            try {
-                auto mpScene = sceneInstance_.get_Scene();
-                if (mpScene.IsValid()) {
-                    auto roots = mpScene.GetRootGameObjects();
-                    if (roots) {
-                        for (int i = 0; i < static_cast<int>(roots.size()); ++i) {
-                            if (auto* root = safeUnityPtr(roots[i])) {
-                                root->SetActive(false);
-                                extractFromCountdownComponent(root);
+                if (loaded) {
+                    // The scene is active now, its Zenject contexts suppressed: silence it and take the clips.
+                    sceneInstance_ = sceneHandle_.get_Result();
+                    auto mpScene = sceneInstance_.get_Scene();
+                    if (mpScene.IsValid()) {
+                        auto roots = mpScene.GetRootGameObjects();
+                        if (roots) {
+                            for (int i = 0; i < static_cast<int>(roots.size()); ++i) {
+                                if (auto* root = safeUnityPtr(roots[i])) {
+                                    root->SetActive(false);
+                                    extractFromCountdownComponent(root);
+                                }
                             }
                         }
                     }
+
+                    tryFindInLoadedResources();
+                    preserveClip(buildUpClip_);
+                    preserveClip(readyClip_);
+                    preserveClip(setClip_);
+                    preserveClip(goClip_);
+
+                    ALog.info("Loaded original Beat Saber countdown audio: buildUp={}, ready={}, set={}, go={}.",
+                              clipNameOrNull(buildUpClip_), clipNameOrNull(readyClip_),
+                              clipNameOrNull(setClip_), clipNameOrNull(goClip_));
+                } else {
+                    ALog.warn("MultiplayerGameplay Addressables load did not succeed; keeping fallback countdown audio.");
                 }
-
-                tryFindInLoadedResources();
-                preserveClip(buildUpClip_);
-                preserveClip(readyClip_);
-                preserveClip(setClip_);
-                preserveClip(goClip_);
-
-                ALog.info("Loaded original Beat Saber countdown audio: buildUp={}, ready={}, set={}, go={} (activated=true).",
-                          clipNameOrNull(buildUpClip_), clipNameOrNull(readyClip_),
-                          clipNameOrNull(setClip_), clipNameOrNull(goClip_));
             } catch (const std::exception& e) {
                 ALog.warn("Failed extracting countdown clips from MultiplayerGameplay: {}", e.what());
             } catch (...) {
@@ -530,22 +465,25 @@ void QuestLobbyAudio::tickCountdownExtract() noexcept {
 
             // Always restore Zenject context execution before unloading!
             gSuppressMultiplayerSceneContext.store(false, std::memory_order_release);
-            activateOp_.clear();
 
             try {
                 if (sceneHandleValid_ && sceneHandle_.IsValid()) {
-                    unloadHandle_ = UnityEngine::AddressableAssets::Addressables::UnloadSceneAsync(
-                        toUntypedHandle(sceneHandle_),
-                        UnityEngine::SceneManagement::UnloadSceneOptions::None,
-                        true);
-                    rootAsyncHandle(unloadHandle_, unloadHandleOpRoot_, unloadHandleLocRoot_);
-                    unloadHandleValid_ = true;
-                    sceneHandleValid_ = false;
-                    sceneHandle_ = {};
-                    clearAsyncHandleRoots(sceneHandleOpRoot_, sceneHandleLocRoot_);
-                    sceneInstance_ = {};
-                    extractState_ = CountdownExtractState::UnloadingScene;
-                    return;
+                    if (loaded) {
+                        unloadHandle_ = UnityEngine::AddressableAssets::Addressables::UnloadSceneAsync(
+                            toUntypedHandle(sceneHandle_),
+                            UnityEngine::SceneManagement::UnloadSceneOptions::None,
+                            true);
+                        rootAsyncHandle(unloadHandle_, unloadHandleOpRoot_, unloadHandleLocRoot_);
+                        unloadHandleValid_ = true;
+                        sceneHandleValid_ = false;
+                        sceneHandle_ = {};
+                        clearAsyncHandleRoots(sceneHandleOpRoot_, sceneHandleLocRoot_);
+                        sceneInstance_ = {};
+                        extractState_ = CountdownExtractState::UnloadingScene;
+                        return;
+                    }
+                    // A failed load holds no scene: only the handle is left to release.
+                    UnityEngine::AddressableAssets::Addressables::Release(toUntypedHandle(sceneHandle_));
                 }
             } catch (const std::exception& e) {
                 ALog.warn("Could not unload temporary MultiplayerGameplay scene: {}", e.what());
@@ -611,14 +549,8 @@ void QuestLobbyAudio::onGameDidRestart() noexcept {
 
     try {
         if (sceneHandleValid_ && sceneHandle_.IsValid()) {
-            if (extractState_ == CountdownExtractState::ActivatingScene) {
-                UnityEngine::AddressableAssets::Addressables::UnloadSceneAsync(
-                    toUntypedHandle(sceneHandle_),
-                    UnityEngine::SceneManagement::UnloadSceneOptions::None,
-                    true);
-            } else {
-                UnityEngine::AddressableAssets::Addressables::Release(toUntypedHandle(sceneHandle_));
-            }
+            // Still loading (the game's restart tears down every scene anyway): drop our handle.
+            UnityEngine::AddressableAssets::Addressables::Release(toUntypedHandle(sceneHandle_));
         }
     } catch (...) {
     }
@@ -627,7 +559,6 @@ void QuestLobbyAudio::onGameDidRestart() noexcept {
     sceneHandle_ = {};
     clearAsyncHandleRoots(sceneHandleOpRoot_, sceneHandleLocRoot_);
     sceneInstance_ = {};
-    activateOp_.clear();
     unloadHandleValid_ = false;
     unloadHandle_ = {};
     clearAsyncHandleRoots(unloadHandleOpRoot_, unloadHandleLocRoot_);

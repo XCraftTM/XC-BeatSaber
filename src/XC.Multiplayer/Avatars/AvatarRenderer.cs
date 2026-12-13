@@ -25,6 +25,11 @@ namespace XC.Multiplayer.Avatars
     {
         private const float StalePoseSec = 3f;
 
+        // One attempt to create a game avatar normally takes well under 100 ms. An attempt that
+        // fails or takes longer than this is given up and tried again.
+        private const int GameAvatarTimeoutMs = 8000;
+        private const int MaxGameAvatarAttempts = 3;
+
         private static readonly string[] ShaderCandidates = { "Custom/SimpleLit", "Custom/Glowing", "Unlit/Color", "Sprites/Default", "UI/Default" };
 
         private readonly MultiplayerSession _session;
@@ -183,17 +188,17 @@ namespace XC.Multiplayer.Avatars
         {
             AvatarLook? ownLook = room.AvatarLooks.TryGetValue(playerId, out AvatarLook? sent) && _gameAvatars.CanShow(sent) ? sent : null;
             string name = room.NameOf(playerId);
-            if (!avatar.GameAvatarRequested)
+            if (!avatar.HasGameAvatar && !avatar.GameAvatarLoading && avatar.GameAvatarAttempts < MaxGameAvatarAttempts)
             {
-                avatar.MarkGameAvatarRequested();
+                avatar.BeginGameAvatarAttempt();
                 if (ownLook != null)
                 {
                     avatar.SetOwnLook(ownLook);
-                    _ = AttachGameAvatarAsync(avatar, Task.FromResult<AvatarLook?>(ownLook), name);
+                    _ = AttachGameAvatarAsync(avatar, Task.FromResult<AvatarLook?>(ownLook), name, isDefaultLook: false);
                 }
                 else
                 {
-                    _ = AttachGameAvatarAsync(avatar, _gameAvatars.CreateRandomLookAsync(StableSeed(name)), name + " (random look)");
+                    _ = AttachGameAvatarAsync(avatar, _gameAvatars.CreateRandomLookAsync(StableSeed(name)), name, isDefaultLook: true);
                 }
             }
             else if (ownLook != null && !ReferenceEquals(avatar.OwnLook, ownLook))
@@ -203,23 +208,47 @@ namespace XC.Multiplayer.Avatars
             }
         }
 
-        /// <summary>FNV-1a of the name: the same seed (and random look) on every client.</summary>
+        /// <summary>
+        /// FNV-1a over the UTF-8 bytes of the name: the same seed for the default look on every client.
+        /// The Quest client (stableAvatarSeed) hashes the same bytes.
+        /// </summary>
         private static int StableSeed(string name)
         {
             unchecked
             {
                 uint hash = 2166136261;
-                foreach (char c in name)
+                foreach (byte b in System.Text.Encoding.UTF8.GetBytes(name))
                 {
-                    hash = (hash ^ c) * 16777619;
+                    hash = (hash ^ b) * 16777619;
                 }
 
                 return (int)hash;
             }
         }
 
-        private async Task AttachGameAvatarAsync(RemoteAvatar avatar, Task<AvatarLook?> lookTask, string name)
+        /// <summary>FNV-1a (64 bit) of a look, as the Quest client logs it (hashAvatarLook): for comparing logs.</summary>
+        private static ulong LookHash(AvatarLook look)
         {
+            unchecked
+            {
+                ulong hash = 14695981039346656037UL;
+                foreach ((uint TypeHash, byte[] Data) entry in look.Entries)
+                {
+                    hash = (hash ^ entry.TypeHash) * 1099511628211UL;
+                    foreach (byte b in entry.Data)
+                    {
+                        hash = (hash ^ b) * 1099511628211UL;
+                    }
+                }
+
+                return hash;
+            }
+        }
+
+        private async Task AttachGameAvatarAsync(RemoteAvatar avatar, Task<AvatarLook?> lookTask, string name, bool isDefaultLook)
+        {
+            string where = _inLevel ? "level" : "menu";
+            string shownName = isDefaultLook ? name + " (random look)" : name;
             try
             {
                 AvatarLook? look = await lookTask;
@@ -230,14 +259,28 @@ namespace XC.Multiplayer.Avatars
 
                 if (look == null)
                 {
-                    _log.Warn($"Game avatar for {name} failed: no look available.");
+                    _log.Warn($"Game avatar for {shownName} failed (attempt {avatar.GameAvatarAttempts}): no look available.");
                     return;
                 }
 
-                Game.Abstractions.IAvatarView? view = await _gameAvatars.CreateAsync(look, avatar.Root);
+                Task<Game.Abstractions.IAvatarView?> createTask = _gameAvatars.CreateAsync(look, avatar.Root);
+                if (await Task.WhenAny(createTask, Task.Delay(GameAvatarTimeoutMs)) != createTask)
+                {
+                    if (avatar.GameAvatarAttempts < MaxGameAvatarAttempts)
+                    {
+                        _log.Warn($"Game avatar for {shownName} did not load within {GameAvatarTimeoutMs} ms (attempt {avatar.GameAvatarAttempts}); retrying.");
+                        _ = DestroyWhenLoadedAsync(createTask);
+                        return;
+                    }
+
+                    // Last attempt: keep waiting, it is attached if it ever arrives.
+                    _log.Warn($"Game avatar for {shownName} is still loading after {GameAvatarTimeoutMs} ms (attempt {avatar.GameAvatarAttempts}, no retries left).");
+                }
+
+                Game.Abstractions.IAvatarView? view = await createTask;
                 if (view == null)
                 {
-                    _log.Warn($"Game avatar for {name} failed: the game created none.");
+                    _log.Warn($"Game avatar for {shownName} failed (attempt {avatar.GameAvatarAttempts}): the game created none.");
                     return;
                 }
 
@@ -248,11 +291,32 @@ namespace XC.Multiplayer.Avatars
                 }
 
                 avatar.AttachGameAvatar(view, look);
-                _log.Info($"Game avatar shown for {name} ({(_inLevel ? "level" : "menu")}).");
+                _log.Info($"Game avatar shown for {shownName} ({where}).");
+                if (isDefaultLook)
+                {
+                    _log.Info($"Default avatar look for {name}: hash {LookHash(look):x16}.");
+                }
             }
             catch (System.Exception ex)
             {
-                _log.Warn($"Game avatar for {name} failed: {ex.Message}");
+                _log.Warn($"Game avatar for {shownName} failed (attempt {avatar.GameAvatarAttempts}): {ex.Message}");
+            }
+            finally
+            {
+                avatar.EndGameAvatarAttempt();
+            }
+        }
+
+        /// <summary>The game cannot cancel an avatar it is creating: destroy an abandoned one when it arrives.</summary>
+        private async Task DestroyWhenLoadedAsync(Task<Game.Abstractions.IAvatarView?> createTask)
+        {
+            try
+            {
+                (await createTask)?.Destroy();
+            }
+            catch (System.Exception ex)
+            {
+                _log.Debug($"Abandoned game avatar failed to load: {ex.Message}");
             }
         }
 

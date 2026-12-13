@@ -885,7 +885,43 @@ uint16_t computeLocalAccuracyBasisPoints() noexcept {
     return gLastLocalAccuracyBp;
 }
 
+/// Avatar instantiations nobody waits for any more (the player left, or the load was retried). The game
+/// cannot cancel them, so their avatar is destroyed as soon as it arrives instead of standing around.
+// (std::list: SafePtr cannot be move-assigned, which erasing from a vector would need.)
+std::list<SafePtr<System::Threading::Tasks::Task_1<UnityW<BeatSaber::AvatarCore::Avatar>>>> gAbandonedAvatarTasks;
+
+void abandonAvatarInstantiation(RemoteAvatarObjects& av) noexcept {
+    try {
+        if (av.instantiateTask.isHandleValid() && av.instantiateTask.ptr()) {
+            gAbandonedAvatarTasks.emplace_back(av.instantiateTask.ptr());
+        }
+    } catch (...) {
+    }
+    av.instantiateTask = nullptr;
+}
+
+void reapAbandonedAvatarInstantiations() noexcept {
+    for (auto it = gAbandonedAvatarTasks.begin(); it != gAbandonedAvatarTasks.end();) {
+        bool done = true;
+        try {
+            if (it->isHandleValid() && it->ptr()) {
+                auto* task = it->ptr();
+                done = task->get_IsCompleted();
+                if (done && task->get_IsCompletedSuccessfully()) {
+                    if (auto* late = xc::quest::ui::safePtr(task->get_Result())) {
+                        UnityEngine::Object::Destroy(late->get_gameObject());
+                    }
+                }
+            }
+        } catch (...) {
+            done = true;
+        }
+        it = done ? gAbandonedAvatarTasks.erase(it) : std::next(it);
+    }
+}
+
 void clearSingleAvatarObjects(RemoteAvatarObjects& av) noexcept {
+    abandonAvatarInstantiation(av);
     av.leftSaberModel.destroy();
     av.rightSaberModel.destroy();
     av.playerLane.destroy();
@@ -909,7 +945,6 @@ void clearSingleAvatarObjects(RemoteAvatarObjects& av) noexcept {
     av.gameAvatar = nullptr;
     av.gameAvatarPose = nullptr;
     av.randomLookTask = nullptr;
-    av.instantiateTask = nullptr;
     av.defaultLook.entries.clear();
     av.defaultLookRequested = false;
     av.gameAvatarAttached = false;
@@ -2698,6 +2733,7 @@ void MultiplayerBridge::onGameDidRestart() noexcept {
         gMainMenuReached = false;
         gNextAvatarSystemLookupMs = 0;
         gRandomAvatarInFlight = false;
+        gAbandonedAvatarTasks.clear();
         gMenuLeftCtrl = nullptr;
         gMenuRightCtrl = nullptr;
         gLatestPoses.clear();
@@ -5537,9 +5573,9 @@ void MultiplayerBridge::updateLiveLeaderboardHud() noexcept {
 
 namespace {
 
-/// How long an avatar instantiation may run before it is reported as slow (it is not cancelled).
-constexpr int64_t kAvatarInstantiateSlowMs = 8000;
-/// How often a failed avatar instantiation is retried for one remote player.
+/// How long one avatar instantiation may run before it is given up and tried again (normally < 100 ms).
+constexpr int64_t kAvatarInstantiateTimeoutMs = 8000;
+/// How many instantiations are tried for one remote player (failed or timed out ones count).
 constexpr int kAvatarInstantiateMaxAttempts = 3;
 
 /// Reduces `look` to the entries `sys` can display (crossplay looks may carry other avatar systems).
@@ -5577,13 +5613,23 @@ void tickAvatarInstantiation(RemoteAvatarObjects& av, BeatSaber::AvatarCore::IAv
     if (av.instantiateTask.isHandleValid() && av.instantiateTask.ptr()) {
         auto* task = av.instantiateTask.ptr();
         if (!task->get_IsCompleted()) {
-            if (!av.instantiateSlowLogged && nowMs - av.instantiateStartedMs > kAvatarInstantiateSlowMs) {
-                av.instantiateSlowLogged = true;
-                MLog.warn("Game avatar for '{}' ({}) is still loading after {} ms", av.playerName, where,
-                          nowMs - av.instantiateStartedMs);
+            if (nowMs - av.instantiateStartedMs <= kAvatarInstantiateTimeoutMs) return;
+            if (av.instantiateAttempts >= kAvatarInstantiateMaxAttempts) {
+                // Last attempt: keep waiting, it is attached if it ever arrives.
+                if (!av.instantiateSlowLogged) {
+                    av.instantiateSlowLogged = true;
+                    MLog.warn("Game avatar for '{}' ({}) is still loading after {} ms (attempt {}, no retries left)",
+                              av.playerName, where, nowMs - av.instantiateStartedMs, av.instantiateAttempts);
+                }
+                return;
             }
-            return;
+            MLog.warn("Game avatar for '{}' ({}) did not load within {} ms (attempt {}); retrying", av.playerName,
+                      where, nowMs - av.instantiateStartedMs, av.instantiateAttempts);
+            abandonAvatarInstantiation(av);
         }
+    }
+    if (av.instantiateTask.isHandleValid() && av.instantiateTask.ptr()) {
+        auto* task = av.instantiateTask.ptr();
         av.instantiateTask = nullptr;
         try {
             if (!task->get_IsCompletedSuccessfully()) {
@@ -5715,7 +5761,8 @@ void updateRemoteGameAvatar(RemoteAvatarObjects& av, BeatSaber::AvatarCore::Avat
         auto data = buildMultiplayerAvatarsData(wanted);
         if (auto* provider = BeatSaber::AvatarCore::StaticAvatarVisualDataProvider::New_ctor(data)) {
             av.gameAvatar->SetVisualDataProvider(provider->i___BeatSaber__AvatarCore__IAvatarVisualDataProvider());
-            MLog.info("Avatar look applied for '{}' ({})", av.playerName, hasOwnLook ? "own look" : "default look");
+            MLog.info("Avatar look applied for '{}' ({}, hash {:016x})", av.playerName,
+                      hasOwnLook ? "own look" : "default look", wantedHash);
         }
     } catch (const std::exception& e) {
         MLog.warn("Apply avatar look exception for '{}': {}", av.playerName, e.what());
@@ -5776,6 +5823,7 @@ std::string MultiplayerBridge::harnessAvatarProbe(bool start) noexcept {
 }
 
 void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
+    reapAbandonedAvatarInstantiations();
     auto& avatarMap = inLevel ? gRemoteAvatars : gLobbyAvatars;
     if (!gMpSession || !gMpSession->config().showAvatars ||
         (inLevel && gIsSpectating && gMpSession->config().hideSpectateAvatars)) {

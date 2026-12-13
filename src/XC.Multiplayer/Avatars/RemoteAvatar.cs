@@ -39,7 +39,8 @@ namespace XC.Multiplayer.Avatars
         private Game.Abstractions.IRemoteSaber? _rightSaber;
         private bool _sabersRequested;
         private AvatarLook? _ownLook;
-        private bool _gameAvatarRequested;
+        private bool _gameAvatarLoading;
+        private int _gameAvatarAttempts;
         private bool _headAndBodyVisible = true;
 
         public RemoteAvatar(string name, Material material, Color leftColor, Color rightColor, bool inLevel)
@@ -71,10 +72,22 @@ namespace XC.Multiplayer.Avatars
         /// <summary>The root all parts (and the game avatar) hang under.</summary>
         public Transform Root => _root.transform;
 
-        /// <summary>True once creating the game avatar was started (only tried once).</summary>
-        public bool GameAvatarRequested => _gameAvatarRequested;
+        /// <summary>True once the game avatar is attached.</summary>
+        public bool HasGameAvatar => _gameAvatar != null;
 
-        public void MarkGameAvatarRequested() => _gameAvatarRequested = true;
+        /// <summary>True while one attempt to create the game avatar is running.</summary>
+        public bool GameAvatarLoading => _gameAvatarLoading;
+
+        /// <summary>How many attempts to create the game avatar were started so far.</summary>
+        public int GameAvatarAttempts => _gameAvatarAttempts;
+
+        public void BeginGameAvatarAttempt()
+        {
+            _gameAvatarLoading = true;
+            _gameAvatarAttempts++;
+        }
+
+        public void EndGameAvatarAttempt() => _gameAvatarLoading = false;
 
         /// <summary>
         /// The look this player sent, to show instead of the default look. Applied right away
