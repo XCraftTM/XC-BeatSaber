@@ -24,6 +24,9 @@ namespace XC.Multiplayer.Game.Abstractions
         /// </summary>
         Task<AvatarLook?> CreateRandomLookAsync(int seed);
 
+        /// <summary>True if this client has an avatar system for at least one entry of <paramref name="look"/>.</summary>
+        bool CanShow(AvatarLook look);
+
         /// <summary>Creates an avatar under <paramref name="parent"/>; null if the look cannot be shown.</summary>
         Task<IAvatarView?> CreateAsync(AvatarLook look, Transform parent);
     }
@@ -33,6 +36,12 @@ namespace XC.Multiplayer.Game.Abstractions
     {
         /// <summary>Sets head and hands, local to the parent given at creation.</summary>
         void SetPose(Vector3 headPosition, Quaternion headRotation, Vector3 leftPosition, Quaternion leftRotation, Vector3 rightPosition, Quaternion rightRotation);
+
+        /// <summary>
+        /// Replaces the shown look in place. Ignored when <paramref name="look"/> has no entry for
+        /// the avatar system this avatar was created with.
+        /// </summary>
+        void SetLook(AvatarLook look);
 
         /// <summary>Shows or hides the game avatar visual (used to hide head/body in POV spectating).</summary>
         void SetVisible(bool visible);

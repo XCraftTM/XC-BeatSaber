@@ -74,7 +74,7 @@ Prerequisites: Sealskin "Gaming Desktop" is running and Steam is signed in insid
 | `mp-rules.json` | #5: bots report IntroSkip, host forbids it → bots flagged + unready, server rejects Ready; lift rule → bots ready again | ✅ 2026-11-25 |
 | `mp-round.json` | Multiplayer MVP: create room, 2 bots join, pick song, all ready, lobby countdown (Back locked), READY/SET/GO in level, synchronized start (song held → released), exit level, results, zero errors | ✅ 2026-11-25 |
 | `mp-jump-in.json` | #4 + #6: two bots are already playing, game joins via code, hears lobby music at the round position, and jumps in mid-song (Practice start, released at the shared position) | ✅ 2026-11-25 |
-| `mp-avatars.json` | Phase 5: bots send poses and the game's real avatar look; vanilla avatars appear in lobby and level | ✅ 2026-11-25 |
+| `mp-avatars.json` | Phase 5: bots send poses and the game's real avatar look; vanilla avatars appear in lobby and level | ✅ 2026-12-13 |
 | `mp-spectate.json` | #3 Stage A: bots are playing, game joins, spectates (avatar front-left, no notes), switches to the second player via *Next* | ✅ 2026-11-25 |
 | `mp-introskip.json` | #5 soft-disable: game with IntroSkip installed, host forbids it → XC neutralizes IntroSkip, player is not blocked, IntroSkip is skipped in level | ✅ 2026-11-25 |
 | `mp-suggest.json` | Bot suggests song + No Fail, host adopts both via the vanilla player list | ✅ 2026-11-25 |
@@ -100,8 +100,11 @@ The Quest build carries a small file-based dev harness (`quest/xc-core/src/quest
 ./quest/xc-core/deploy.sh 192.168.178.51:5555 --restart
 ./quest/test_harness.sh open_hub               # or open_voice, open_mp, open_mp_settings, create_room, state, ...
 ./quest/test_harness.sh settings_tab 2         # tab index on the visible XC settings page (Voice or Multiplayer)
+./quest/test_harness.sh avatar_probe           # start one game avatar instantiation; `avatar_probe status` reports how long it took
 ./quest/test_harness.sh snap center hub        # render a 1280x720 view (center | left | right | wide | hud | gameplay | pause)
 ./quest/test_harness.sh pull /tmp/xc_quest_shots
 ./quest/keep_awake.sh off                      # afterwards; also restore `settings put system screen_off_timeout 60000`
 ```
+`state` reports `gameAvatars=<attached>/<remote players>`; with a bot in the room (`XC.FakeClient --scenario idle` against the same server) it must reach `1/1` within a few seconds of a cold start, and `XC.Multiplayer.log` shows `Loading game avatar …` followed by `Game avatar attached …`.
+
 It has no `layout` / `expect_fits` equivalent: Quest layouts are judged from the snapshots. Settings pages verified on a Quest 3 (`1.40.8`) on 2026-12-13.

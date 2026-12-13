@@ -154,6 +154,8 @@ public:
     std::string harnessSetHideSpectateAvatars(const std::string& arg) noexcept;
     std::string harnessSetRules(const std::string& csv) noexcept;
     std::string harnessStateSummary() const noexcept;
+    /// Dev harness: starts one avatar instantiation (`start`) or reports all probes (`status`).
+    std::string harnessAvatarProbe(bool start) noexcept;
 
     void setUiChangedCallback(std::function<void()> cb) noexcept;
 

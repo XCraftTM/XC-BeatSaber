@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Remote players are always shown as real Beat Saber avatars on PC and Quest; the cube placeholder is gone.
+  - Fixed the cause of players staying a cube forever: the temporary `MultiplayerGameplay` scene (loaded once per session for the original countdown clips) was released without ever being activated whenever its bundle alone already surfaced the clips. A scene loaded with `activateOnLoad: false` that is never activated blocks Unity's async operation queue, so the avatar prefab load that followed never finished. The scene is now always activated and unloaded (`xc_lobby_audio.cpp`, `IntroCountdown.cs`).
+  - The avatar is created as soon as a player appears instead of waiting for their look: with their own look when one arrived, otherwise with the game's default look (seeded by the name, so identical on every client). A look that arrives or changes later replaces the shown one in place.
+  - No head cube and no lobby saber bars any more; until the avatar is attached only the name tag shows. Levels keep the thin saber bars until the game's saber models are attached.
+  - Every way the avatar can fail is logged (`Loading game avatar …`, `Game avatar attached …`, `still loading after … ms`, failures with the exception text). Quest dev harness: new `avatar_probe [status]` (times one avatar instantiation outside a room).
 - Quest Voice Chat no longer shows the player as `QuestPlayer` after a cold start: voice auto-connects before the platform user is resolved, and now reconnects once with the real id and name as soon as they are known.
 - Reworked the XC page layout on PC and Quest around one rule: **a page fills its screen and stacks from the top edge, right below Beat Saber's title bar.** The hub, Voice Chat settings and Multiplayer settings no longer centre themselves vertically, so nothing floats in the middle of the screen, nothing moves when a tab has fewer rows, and nothing can reach the title bar.
   - Voice Chat and Multiplayer settings share one page: width `100`, native pill tab bar, one panel that hugs the rows of the active tab (rows `92 x 7`).

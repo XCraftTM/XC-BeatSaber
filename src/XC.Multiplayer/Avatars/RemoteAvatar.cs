@@ -10,13 +10,15 @@ using XC.Protocol.Models;
 namespace XC.Multiplayer.Avatars
 {
     /// <summary>
-    /// One remote player: the game's avatar (or a head cube until it is loaded), the game's
-    /// saber models in levels (thin bars as fallback) and a name tag. Poses are smoothed
-    /// towards the latest sample.
+    /// One remote player: the game's avatar, the game's saber models in levels (thin bars until
+    /// they are attached) and a name tag. Poses are smoothed towards the latest sample.
     /// </summary>
+    /// <remarks>
+    /// There is no placeholder body: until the game avatar is attached only the name tag shows.
+    /// A player without usable avatar data gets the game's default look instead.
+    /// </remarks>
     internal sealed class RemoteAvatar
     {
-        private const float HeadSizeMetres = 0.22f;
         private const float SaberLengthMetres = 1.0f;
         private const float SaberThicknessMetres = 0.035f;
         private const float SmoothingPerSecond = 28f;
@@ -28,26 +30,31 @@ namespace XC.Multiplayer.Avatars
         private readonly Transform _head;
         private readonly Transform _left;
         private readonly Transform _right;
+        private readonly GameObject? _leftBar;
+        private readonly GameObject? _rightBar;
         private readonly FloatingScreen _nameScreen;
         private readonly List<Material> _ownedMaterials = new List<Material>();
         private Game.Abstractions.IAvatarView? _gameAvatar;
         private Game.Abstractions.IRemoteSaber? _leftSaber;
         private Game.Abstractions.IRemoteSaber? _rightSaber;
         private bool _sabersRequested;
-        private bool _inLevel;
+        private AvatarLook? _ownLook;
         private bool _gameAvatarRequested;
         private bool _headAndBodyVisible = true;
 
-        public RemoteAvatar(string name, Material material, Color headColor, Color leftColor, Color rightColor, bool inLevel)
+        public RemoteAvatar(string name, Material material, Color leftColor, Color rightColor, bool inLevel)
         {
-            _inLevel = inLevel;
             CreatedTime = Time.unscaledTime;
             _root = new GameObject("XC.Avatar." + name);
-            _head = CreatePart("Head", PrimitiveType.Cube, new Vector3(HeadSizeMetres, HeadSizeMetres, HeadSizeMetres), Vector3.zero, material, headColor);
-            _left = CreatePart("LeftSaber", PrimitiveType.Cube, new Vector3(SaberThicknessMetres, SaberThicknessMetres, SaberLengthMetres),
-                new Vector3(0f, 0f, SaberLengthMetres / 2f), material, leftColor);
-            _right = CreatePart("RightSaber", PrimitiveType.Cube, new Vector3(SaberThicknessMetres, SaberThicknessMetres, SaberLengthMetres),
-                new Vector3(0f, 0f, SaberLengthMetres / 2f), material, rightColor);
+            _head = CreatePivot("Head");
+            _left = CreatePivot("LeftSaber");
+            _right = CreatePivot("RightSaber");
+            if (inLevel)
+            {
+                // Levels only: thin bars until the game's saber models are attached.
+                _leftBar = CreateSaberBar(_left, material, leftColor);
+                _rightBar = CreateSaberBar(_right, material, rightColor);
+            }
 
             _nameScreen = FloatingScreen.CreateFloatingScreen(NameScreenSize, false, Vector3.zero, Quaternion.identity);
             _nameScreen.transform.SetParent(_root.transform, false);
@@ -69,16 +76,28 @@ namespace XC.Multiplayer.Avatars
 
         public void MarkGameAvatarRequested() => _gameAvatarRequested = true;
 
-        /// <summary>Uses the game's own avatar for head/body/hands; the head cube is hidden.</summary>
-        public void AttachGameAvatar(Game.Abstractions.IAvatarView view)
+        /// <summary>
+        /// The look this player sent, to show instead of the default look. Applied right away
+        /// when the game avatar is already there, otherwise as soon as it is attached.
+        /// </summary>
+        public void SetOwnLook(AvatarLook look)
+        {
+            _ownLook = look;
+            _gameAvatar?.SetLook(look);
+        }
+
+        /// <summary>The look given to <see cref="SetOwnLook"/>; null while the default look is used.</summary>
+        public AvatarLook? OwnLook => _ownLook;
+
+        /// <summary>Uses the game's own avatar for head/body/hands, created with <paramref name="createdWith"/>.</summary>
+        public void AttachGameAvatar(Game.Abstractions.IAvatarView view, AvatarLook createdWith)
         {
             _gameAvatar = view;
             _gameAvatar.SetVisible(_headAndBodyVisible);
-            _head.GetChild(0).gameObject.SetActive(false);
-            if (!_inLevel)
+            if (_ownLook != null && !ReferenceEquals(_ownLook, createdWith))
             {
-                // Lobby: hands only, like the vanilla lobby.
-                ShowBars(false);
+                // The player's own look arrived while the avatar was still loading with the default one.
+                _gameAvatar.SetLook(_ownLook);
             }
         }
 
@@ -114,18 +133,18 @@ namespace XC.Multiplayer.Avatars
             if (_leftSaber == null)
             {
                 _leftSaber = sabers.Create(true, _left);
-                if (_leftSaber != null)
+                if (_leftSaber != null && _leftBar != null)
                 {
-                    _left.GetChild(0).gameObject.SetActive(false);
+                    _leftBar.SetActive(false);
                 }
             }
 
             if (_rightSaber == null)
             {
                 _rightSaber = sabers.Create(false, _right);
-                if (_rightSaber != null)
+                if (_rightSaber != null && _rightBar != null)
                 {
-                    _right.GetChild(0).gameObject.SetActive(false);
+                    _rightBar.SetActive(false);
                 }
             }
 
@@ -134,12 +153,6 @@ namespace XC.Multiplayer.Avatars
 
         /// <summary>True once the game's saber models are shown.</summary>
         public bool HasGameSabers => _leftSaber != null && _rightSaber != null;
-
-        private void ShowBars(bool visible)
-        {
-            _left.GetChild(0).gameObject.SetActive(visible);
-            _right.GetChild(0).gameObject.SetActive(visible);
-        }
 
         /// <summary>Places the avatar's play space in the local scene.</summary>
         public void SetAnchor(Vector3 position, Quaternion rotation)
@@ -189,21 +202,26 @@ namespace XC.Multiplayer.Avatars
             }
         }
 
-        private Transform CreatePart(string name, PrimitiveType type, Vector3 scale, Vector3 meshOffset, Material material, Color color)
+        /// <summary>An empty pivot that follows one tracked point (head or hand).</summary>
+        private Transform CreatePivot(string name)
         {
-            // The pivot follows the tracked point; the mesh is offset so a saber starts at the hand.
             var pivot = new GameObject(name).transform;
             pivot.SetParent(_root.transform, false);
-            GameObject mesh = GameObject.CreatePrimitive(type);
-            Object.Destroy(mesh.GetComponent<Collider>());
-            mesh.transform.SetParent(pivot, false);
-            mesh.transform.localScale = scale;
-            mesh.transform.localPosition = meshOffset;
-            var renderer = mesh.GetComponent<Renderer>();
+            return pivot;
+        }
+
+        /// <summary>A thin bar under <paramref name="pivot"/>, offset so it starts at the hand.</summary>
+        private GameObject CreateSaberBar(Transform pivot, Material material, Color color)
+        {
+            GameObject bar = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Object.Destroy(bar.GetComponent<Collider>());
+            bar.transform.SetParent(pivot, false);
+            bar.transform.localScale = new Vector3(SaberThicknessMetres, SaberThicknessMetres, SaberLengthMetres);
+            bar.transform.localPosition = new Vector3(0f, 0f, SaberLengthMetres / 2f);
             var instance = new Material(material) { color = color };
             _ownedMaterials.Add(instance);
-            renderer.sharedMaterial = instance;
-            return pivot;
+            bar.GetComponent<Renderer>().sharedMaterial = instance;
+            return bar;
         }
 
         private static void Follow(Transform target, float[] t, float lerp)

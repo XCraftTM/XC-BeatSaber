@@ -127,36 +127,37 @@ namespace XC.Multiplayer.Game.V1_40_8
 
             try
             {
-                // Load MultiplayerGameplay.unity additively without activating first.
+                // Load MultiplayerGameplay.unity additively without activating first, so the context guard below
+                // is in place before the scene's Zenject context could run.
                 sceneHandle = Addressables.LoadSceneAsync(MultiplayerGameplaySceneKey, LoadSceneMode.Additive, activateOnLoad: false);
                 SceneInstance sceneInstance = await sceneHandle.Value.Task;
 
-                if (!TryFindInLoadedResources())
+                // Unity only materializes scene .sharedAssets objects on activation; suppress Zenject SceneContext.Awake
+                // strictly for MultiplayerGameplay so solo gameplay DI is untouched, then immediately deactivate all roots.
+                // Activate even when the bundle load alone already surfaced the clips: a scene loaded with
+                // activateOnLoad=false that is released without ever being activated blocks Unity's async operation
+                // queue, and every later asset load (remote avatars, for one) would never finish.
+                guardHarmony = PatchMultiplayerSceneContext();
+                _suppressMultiplayerSceneContext = true;
+
+                AsyncOperation activateOp = sceneInstance.ActivateAsync();
+                while (!activateOp.isDone)
                 {
-                    // Unity only materializes scene .sharedAssets objects on activation; suppress Zenject SceneContext.Awake
-                    // strictly for MultiplayerGameplay so solo gameplay DI is untouched, then immediately deactivate all roots.
-                    guardHarmony = PatchMultiplayerSceneContext();
-                    _suppressMultiplayerSceneContext = true;
-
-                    AsyncOperation activateOp = sceneInstance.ActivateAsync();
-                    while (!activateOp.isDone)
-                    {
-                        await Task.Yield();
-                    }
-
-                    sceneActivated = true;
-                    Scene mpScene = sceneInstance.Scene;
-                    if (mpScene.IsValid())
-                    {
-                        foreach (GameObject root in mpScene.GetRootGameObjects())
-                        {
-                            root.SetActive(false);
-                            ExtractFromCountdownComponent(root);
-                        }
-                    }
-
-                    TryFindInLoadedResources();
+                    await Task.Yield();
                 }
+
+                sceneActivated = true;
+                Scene mpScene = sceneInstance.Scene;
+                if (mpScene.IsValid())
+                {
+                    foreach (GameObject root in mpScene.GetRootGameObjects())
+                    {
+                        root.SetActive(false);
+                        ExtractFromCountdownComponent(root);
+                    }
+                }
+
+                TryFindInLoadedResources();
 
                 PreserveClip(_cachedBuildUp);
                 PreserveClip(_cachedReady);

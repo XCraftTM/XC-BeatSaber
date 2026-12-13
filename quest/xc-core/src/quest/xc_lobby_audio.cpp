@@ -440,27 +440,9 @@ void QuestLobbyAudio::tickCountdownExtract() noexcept {
 
                 sceneInstance_ = sceneHandle_.get_Result();
 
-                // Check whether loading the bundle alone already brought the AudioClips into memory.
-                if (tryFindInLoadedResources()) {
-                    preserveClip(buildUpClip_);
-                    preserveClip(readyClip_);
-                    preserveClip(setClip_);
-                    preserveClip(goClip_);
-                    ALog.info("Loaded original Beat Saber countdown audio: buildUp={}, ready={}, set={}, go={} (activated=false).",
-                              clipNameOrNull(buildUpClip_), clipNameOrNull(readyClip_),
-                              clipNameOrNull(setClip_), clipNameOrNull(goClip_));
-                    try {
-                        UnityEngine::AddressableAssets::Addressables::Release(toUntypedHandle(sceneHandle_));
-                    } catch (...) {
-                    }
-                    sceneHandleValid_ = false;
-                    sceneHandle_ = {};
-                    clearAsyncHandleRoots(sceneHandleOpRoot_, sceneHandleLocRoot_);
-                    sceneInstance_ = {};
-                    extractState_ = CountdownExtractState::Done;
-                    return;
-                }
-
+                // Always activate and then unload the scene, even if its bundle already brought the clips into
+                // memory: a scene loaded with activateOnLoad=false that is never activated blocks Unity's async
+                // operation queue, so every later asset load (remote avatars, for one) would never finish.
                 // Activate MultiplayerGameplay while suppressing Zenject context init so scene assets materialize.
                 gSuppressMultiplayerSceneContext.store(true, std::memory_order_release);
                 auto* op = sceneInstance_.ActivateAsync();

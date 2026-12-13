@@ -25,9 +25,6 @@ namespace XC.Multiplayer.Avatars
     {
         private const float StalePoseSec = 3f;
 
-        // Players without avatar data (test bots, other clients) get a random game avatar after this.
-        private const float RandomLookAfterSec = 1.5f;
-
         private static readonly string[] ShaderCandidates = { "Custom/SimpleLit", "Custom/Glowing", "Unlit/Color", "Sprites/Default", "UI/Default" };
 
         private readonly MultiplayerSession _session;
@@ -141,23 +138,14 @@ namespace XC.Multiplayer.Avatars
                     return;
                 }
 
-                avatar = new RemoteAvatar(room.NameOf(playerId), Material(), new Color(0f, 0.9f, 1f), new Color(0.9f, 0.15f, 0.2f), new Color(0.15f, 0.4f, 1f), _inLevel);
+                avatar = new RemoteAvatar(room.NameOf(playerId), Material(), new Color(0.9f, 0.15f, 0.2f), new Color(0.15f, 0.4f, 1f), _inLevel);
                 _avatars[playerId] = avatar;
                 _log.Info($"Avatar created for {room.NameOf(playerId)} ({(_inLevel ? "level" : "menu")}).");
             }
 
-            if (!avatar.GameAvatarRequested && _gameAvatars.IsAvailable)
+            if (_gameAvatars.IsAvailable)
             {
-                if (room.AvatarLooks.TryGetValue(playerId, out AvatarLook? look))
-                {
-                    avatar.MarkGameAvatarRequested();
-                    _ = AttachGameAvatarAsync(avatar, Task.FromResult<AvatarLook?>(look), room.NameOf(playerId));
-                }
-                else if (Time.unscaledTime - avatar.CreatedTime > RandomLookAfterSec)
-                {
-                    avatar.MarkGameAvatarRequested();
-                    _ = AttachGameAvatarAsync(avatar, _gameAvatars.CreateRandomLookAsync(StableSeed(room.NameOf(playerId))), room.NameOf(playerId) + " (random look)");
-                }
+                UpdateGameAvatar(room, playerId, avatar);
             }
 
             if (_inLevel)
@@ -186,6 +174,35 @@ namespace XC.Multiplayer.Avatars
             }
         }
 
+        /// <summary>
+        /// Starts the player's game avatar right away: with their own look when they sent a usable one,
+        /// otherwise with the default look (test bots, other clients). A look that arrives or changes
+        /// later replaces the shown one in place.
+        /// </summary>
+        private void UpdateGameAvatar(RoomModel room, int playerId, RemoteAvatar avatar)
+        {
+            AvatarLook? ownLook = room.AvatarLooks.TryGetValue(playerId, out AvatarLook? sent) && _gameAvatars.CanShow(sent) ? sent : null;
+            string name = room.NameOf(playerId);
+            if (!avatar.GameAvatarRequested)
+            {
+                avatar.MarkGameAvatarRequested();
+                if (ownLook != null)
+                {
+                    avatar.SetOwnLook(ownLook);
+                    _ = AttachGameAvatarAsync(avatar, Task.FromResult<AvatarLook?>(ownLook), name);
+                }
+                else
+                {
+                    _ = AttachGameAvatarAsync(avatar, _gameAvatars.CreateRandomLookAsync(StableSeed(name)), name + " (random look)");
+                }
+            }
+            else if (ownLook != null && !ReferenceEquals(avatar.OwnLook, ownLook))
+            {
+                avatar.SetOwnLook(ownLook);
+                _log.Info($"Avatar look updated for {name} ({(_inLevel ? "level" : "menu")}).");
+            }
+        }
+
         /// <summary>FNV-1a of the name: the same seed (and random look) on every client.</summary>
         private static int StableSeed(string name)
         {
@@ -206,14 +223,21 @@ namespace XC.Multiplayer.Avatars
             try
             {
                 AvatarLook? look = await lookTask;
-                if (look == null || !_avatars.ContainsValue(avatar) || avatar.Root == null)
+                if (!_avatars.ContainsValue(avatar) || avatar.Root == null)
                 {
+                    return;   // removed while loading
+                }
+
+                if (look == null)
+                {
+                    _log.Warn($"Game avatar for {name} failed: no look available.");
                     return;
                 }
 
                 Game.Abstractions.IAvatarView? view = await _gameAvatars.CreateAsync(look, avatar.Root);
                 if (view == null)
                 {
+                    _log.Warn($"Game avatar for {name} failed: the game created none.");
                     return;
                 }
 
@@ -223,12 +247,12 @@ namespace XC.Multiplayer.Avatars
                     return;
                 }
 
-                avatar.AttachGameAvatar(view);
+                avatar.AttachGameAvatar(view, look);
                 _log.Info($"Game avatar shown for {name} ({(_inLevel ? "level" : "menu")}).");
             }
             catch (System.Exception ex)
             {
-                _log.Warn($"Game avatar for {name} failed, keeping the simple one: {ex.Message}");
+                _log.Warn($"Game avatar for {name} failed: {ex.Message}");
             }
         }
 

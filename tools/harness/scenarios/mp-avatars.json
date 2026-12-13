@@ -1,6 +1,6 @@
 {
   "name": "mp-avatars",
-  "description": "Phase 5: bots send poses and the game's real avatar look; the game shows them as its own avatars (BeatAvatar) in the lobby and the level (a bot without avatar data gets a random game avatar); the game's saber models in the level, the others' notes on their lanes. Lanes layout: shared ring, a bot's lane flashes red on a miss.",
+  "description": "Phase 5: bots send poses and the game's real avatar look; the game shows them as its own avatars (BeatAvatar) in the lobby and the level (a bot without avatar data gets the default game avatar right away; no placeholder body); the game's saber models in the level, the others' notes on their lanes. Lanes layout: shared ring, a bot's lane flashes red on a miss.",
   "steps": [
     {
       "name": "main menu",

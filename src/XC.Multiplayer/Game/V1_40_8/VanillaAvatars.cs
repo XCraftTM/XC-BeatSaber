@@ -131,26 +131,17 @@ namespace XC.Multiplayer.Game.V1_40_8
             return look.Entries.Count > 0 ? look : null;
         }
 
+        public bool CanShow(AvatarLook look) => FindSystem(look) != null;
+
         public async Task<IAvatarView?> CreateAsync(AvatarLook look, Transform parent)
         {
-            if (_collection == null || look.Entries.Count == 0 || parent == null)
+            if (_collection == null || parent == null)
             {
                 return null;
             }
 
-            var entries = look.Entries.Select(e => new MultiplayerAvatarData(e.TypeHash, e.Data)).ToList();
-            var data = new MultiplayerAvatarsData(entries, entries.Select(e => e.avatarTypeIdentifierHash));
-            // Check every entry so crossplay payloads with multiple avatar systems (e.g. Quest Meta + BeatAvatar)
-            // cleanly resolve the first avatar system installed on this client.
-            IAvatarSystem? system = null;
-            for (int i = 0; i < entries.Count; i++)
-            {
-                system = _collection.GetAvatarSystem(entries[i].avatarTypeIdentifierHash);
-                if (system != null)
-                {
-                    break;
-                }
-            }
+            AvatarSystemCollection collection = _collection;
+            IAvatarSystem? system = FindSystem(look);
             if (system == null)
             {
                 return null;
@@ -172,19 +163,68 @@ namespace XC.Multiplayer.Game.V1_40_8
             avatar.transform.SetParent(parent, false);
             avatar.transform.localPosition = Vector3.zero;
             avatar.transform.localRotation = Quaternion.identity;
-            avatar.SetVisualDataProvider(new StaticAvatarVisualDataProvider(data));
-            return new View(avatar, avatar.GetComponentInChildren<BeatAvatarPoseController>());
+            var view = new View(avatar, avatar.GetComponentInChildren<BeatAvatarPoseController>(), collection, system);
+            view.SetLook(look);
+            return view;
+        }
+
+        /// <summary>
+        /// The first avatar system installed on this client for one of the look's entries. Every entry is
+        /// checked so crossplay payloads with several avatar systems (e.g. Quest Meta + BeatAvatar) resolve.
+        /// </summary>
+        private IAvatarSystem? FindSystem(AvatarLook look)
+        {
+            if (_collection == null)
+            {
+                return null;
+            }
+
+            foreach ((uint TypeHash, byte[] Data) entry in look.Entries)
+            {
+                IAvatarSystem? system = _collection.GetAvatarSystem(entry.TypeHash);
+                if (system != null)
+                {
+                    return system;
+                }
+            }
+
+            return null;
         }
 
         private sealed class View : IAvatarView
         {
             private readonly Avatar _avatar;
             private readonly BeatAvatarPoseController? _pose;
+            private readonly AvatarSystemCollection _collection;
+            private readonly IAvatarSystem _system;
 
-            public View(Avatar avatar, BeatAvatarPoseController? pose)
+            public View(Avatar avatar, BeatAvatarPoseController? pose, AvatarSystemCollection collection, IAvatarSystem system)
             {
                 _avatar = avatar;
                 _pose = pose;
+                _collection = collection;
+                _system = system;
+            }
+
+            public void SetLook(AvatarLook look)
+            {
+                if (_avatar == null)
+                {
+                    return;
+                }
+
+                // Only the entries of this avatar's own system: the game hands the provider's data to it unfiltered.
+                List<MultiplayerAvatarData> entries = look.Entries
+                    .Where(e => ReferenceEquals(_collection.GetAvatarSystem(e.TypeHash), _system))
+                    .Select(e => new MultiplayerAvatarData(e.TypeHash, e.Data))
+                    .ToList();
+                if (entries.Count == 0)
+                {
+                    return;
+                }
+
+                var data = new MultiplayerAvatarsData(entries, entries.Select(e => e.avatarTypeIdentifierHash));
+                _avatar.SetVisualDataProvider(new StaticAvatarVisualDataProvider(data));
             }
 
             public void SetPose(Vector3 headPosition, Quaternion headRotation, Vector3 leftPosition, Quaternion leftRotation, Vector3 rightPosition, Quaternion rightRotation)

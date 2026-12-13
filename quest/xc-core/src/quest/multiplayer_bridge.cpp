@@ -87,6 +87,7 @@
 #include "GlobalNamespace/ScoreController.hpp"
 #include "GlobalNamespace/SongPreviewPlayer.hpp"
 #include "GlobalNamespace/StandardLevelReturnToMenuController.hpp"
+#include "System/AggregateException.hpp"
 #include "System/String.hpp"
 #ifdef XC_BS_1_45_3
 #include "GlobalNamespace/BeatmapCharacteristic.hpp"
@@ -474,9 +475,6 @@ struct RemoteAvatarObjects {
     SafePtrUnity<UnityEngine::Transform> head;
     SafePtrUnity<UnityEngine::Transform> leftHand;
     SafePtrUnity<UnityEngine::Transform> rightHand;
-    SafePtrUnity<UnityEngine::GameObject> fallbackHeadMesh;
-    SafePtrUnity<UnityEngine::GameObject> fallbackLeftHandMesh;
-    SafePtrUnity<UnityEngine::GameObject> fallbackRightHandMesh;
     SafePtrUnity<UnityEngine::GameObject> fallbackLeftSaberBar;
     SafePtrUnity<UnityEngine::GameObject> fallbackRightSaberBar;
     RemoteSaberHandle leftSaberModel;
@@ -487,10 +485,15 @@ struct RemoteAvatarObjects {
     SafePtrUnity<BeatSaber::BeatAvatarSDK::BeatAvatarPoseController> gameAvatarPose;
     SafePtr<System::Threading::Tasks::Task_1<GlobalNamespace::MultiplayerAvatarData>> randomLookTask;
     SafePtr<System::Threading::Tasks::Task_1<UnityW<BeatSaber::AvatarCore::Avatar>>> instantiateTask;
-    xc::protocol::AvatarLook pendingInstantiateLook;
+    /// Look seeded from the player's name, worn until (or instead of) the player's own look.
+    xc::protocol::AvatarLook defaultLook;
+    bool defaultLookRequested = false;
     bool holdsRandomSlot = false;
-    bool gameAvatarRequested = false;
     bool gameAvatarAttached = false;
+    int instantiateAttempts = 0;
+    int64_t instantiateStartedMs = 0;
+    bool instantiateSlowLogged = false;
+    bool missingSystemLogged = false;
     int64_t createdMonoMs = 0;
     uint64_t appliedLookHash = 0;
     std::string playerName;
@@ -799,32 +802,6 @@ BeatSaber::AvatarCore::IAvatarSystem* findBeatAvatarSystem(
     return nullptr;
 }
 
-BeatSaber::AvatarCore::IAvatarSystem* pickAvatarSystemForLook(
-    BeatSaber::AvatarCore::AvatarSystemCollection* col,
-    const xc::protocol::AvatarLook& look) noexcept {
-    if (!col || look.entries.empty()) return nullptr;
-    try {
-        // First pass: prefer BeatAvatar (works 100% offline on modded Quest and matches PC crossplay).
-        for (const auto& e : look.entries) {
-            if (e.data.empty()) continue;
-            if (auto* sys = col->GetAvatarSystem(e.typeHash)) {
-                if (isBeatAvatarSystem(sys)) {
-                    return sys;
-                }
-            }
-        }
-        // Second pass: any installed avatar system matching an entry.
-        for (const auto& e : look.entries) {
-            if (e.data.empty()) continue;
-            if (auto* sys = col->GetAvatarSystem(e.typeHash)) {
-                return sys;
-            }
-        }
-    } catch (...) {
-    }
-    return nullptr;
-}
-
 void appendAvatarEntry(const GlobalNamespace::MultiplayerAvatarData& entry, xc::protocol::AvatarLook& outLook) noexcept {
     if (outLook.entries.size() >= xc::protocol::AvatarLook::kMaxEntries) return;
     if (!entry.data) return;
@@ -926,9 +903,6 @@ void clearSingleAvatarObjects(RemoteAvatarObjects& av) noexcept {
     av.head = nullptr;
     av.leftHand = nullptr;
     av.rightHand = nullptr;
-    av.fallbackHeadMesh = nullptr;
-    av.fallbackLeftHandMesh = nullptr;
-    av.fallbackRightHandMesh = nullptr;
     av.fallbackLeftSaberBar = nullptr;
     av.fallbackRightSaberBar = nullptr;
     av.sabersRequested = false;
@@ -936,9 +910,14 @@ void clearSingleAvatarObjects(RemoteAvatarObjects& av) noexcept {
     av.gameAvatarPose = nullptr;
     av.randomLookTask = nullptr;
     av.instantiateTask = nullptr;
-    av.pendingInstantiateLook.entries.clear();
-    av.gameAvatarRequested = false;
+    av.defaultLook.entries.clear();
+    av.defaultLookRequested = false;
     av.gameAvatarAttached = false;
+    av.instantiateAttempts = 0;
+    av.instantiateStartedMs = 0;
+    av.instantiateSlowLogged = false;
+    av.missingSystemLogged = false;
+    av.appliedLookHash = 0;
     av.nameScreenRoot = nullptr;
     av.nameTag = nullptr;
 }
@@ -5556,6 +5535,246 @@ void MultiplayerBridge::updateLiveLeaderboardHud() noexcept {
     gLiveHudText->set_text(ss.str());
 }
 
+namespace {
+
+/// How long an avatar instantiation may run before it is reported as slow (it is not cancelled).
+constexpr int64_t kAvatarInstantiateSlowMs = 8000;
+/// How often a failed avatar instantiation is retried for one remote player.
+constexpr int kAvatarInstantiateMaxAttempts = 3;
+
+/// Reduces `look` to the entries `sys` can display (crossplay looks may carry other avatar systems).
+xc::protocol::AvatarLook lookForSystem(BeatSaber::AvatarCore::AvatarSystemCollection* col,
+                                       BeatSaber::AvatarCore::IAvatarSystem* sys,
+                                       const xc::protocol::AvatarLook& look) noexcept {
+    xc::protocol::AvatarLook out;
+    try {
+        for (const auto& e : look.entries) {
+            if (e.data.empty()) continue;
+            if (col->GetAvatarSystem(e.typeHash) == sys) out.entries.push_back(e);
+        }
+    } catch (...) {
+        out.entries.clear();
+    }
+    return out;
+}
+
+std::string taskFailureText(System::Threading::Tasks::Task* task) noexcept {
+    try {
+        if (!task) return "no task";
+        if (task->get_IsCanceled()) return "cancelled";
+        if (auto* ex = task->get_Exception()) {
+            if (auto msg = ex->get_Message()) return static_cast<std::string>(msg);
+        }
+    } catch (...) {
+    }
+    return "unknown error";
+}
+
+/// Starts or finishes creating the real Beat Saber avatar of one remote player.
+void tickAvatarInstantiation(RemoteAvatarObjects& av, BeatSaber::AvatarCore::IAvatarSystem* sys,
+                             bool inLevel, int64_t nowMs) noexcept {
+    const char* where = inLevel ? "level" : "lobby";
+    if (av.instantiateTask.isHandleValid() && av.instantiateTask.ptr()) {
+        auto* task = av.instantiateTask.ptr();
+        if (!task->get_IsCompleted()) {
+            if (!av.instantiateSlowLogged && nowMs - av.instantiateStartedMs > kAvatarInstantiateSlowMs) {
+                av.instantiateSlowLogged = true;
+                MLog.warn("Game avatar for '{}' ({}) is still loading after {} ms", av.playerName, where,
+                          nowMs - av.instantiateStartedMs);
+            }
+            return;
+        }
+        av.instantiateTask = nullptr;
+        try {
+            if (!task->get_IsCompletedSuccessfully()) {
+                MLog.warn("Game avatar for '{}' ({}) failed to load (attempt {}): {}", av.playerName, where,
+                          av.instantiateAttempts, taskFailureText(task));
+                return;
+            }
+            auto* gameAv = xc::quest::ui::safePtr(task->get_Result());
+            if (!gameAv) {
+                MLog.warn("Game avatar for '{}' ({}) loaded as null (attempt {})", av.playerName, where,
+                          av.instantiateAttempts);
+                return;
+            }
+            if (!av.root.isAlive()) {
+                UnityEngine::Object::Destroy(gameAv->get_gameObject());   // the player left while it was loading
+                return;
+            }
+            auto tr = gameAv->get_transform();
+            tr->SetParent(av.root->get_transform(), false);
+            tr->set_localPosition(UnityEngine::Vector3(0.0f, 0.0f, 0.0f));
+            tr->set_localRotation(UnityEngine::Quaternion::get_identity());
+            av.gameAvatar = gameAv;
+            av.gameAvatarPose = gameAv->GetComponentInChildren<BeatSaber::BeatAvatarSDK::BeatAvatarPoseController*>();
+            av.gameAvatarAttached = true;
+            av.appliedLookHash = 0;
+            MLog.info("Game avatar attached for '{}' ({}, hasPoseCtrl={}, {} ms)", av.playerName, where,
+                      av.gameAvatarPose.isAlive(), nowMs - av.instantiateStartedMs);
+        } catch (const std::exception& e) {
+            MLog.warn("Attach game avatar exception for '{}': {}", av.playerName, e.what());
+        } catch (...) {
+            MLog.warn("Attach game avatar unknown exception for '{}'", av.playerName);
+        }
+        return;
+    }
+
+    if (av.gameAvatar.isAlive() || av.instantiateAttempts >= kAvatarInstantiateMaxAttempts) return;
+    ++av.instantiateAttempts;
+    av.instantiateStartedMs = nowMs;
+    av.instantiateSlowLogged = false;
+    try {
+        // container null: the avatar system injects from its own container (same call as PC VanillaAvatars.cs).
+        auto* task = sys->InstantiateAvatar(BeatSaber::AvatarCore::AvatarDisplayContext::MultiplayerGameplay, 0, nullptr);
+        if (task) {
+            av.instantiateTask = task;
+            MLog.info("Loading game avatar for '{}' ({}, attempt {})", av.playerName, where, av.instantiateAttempts);
+        } else {
+            MLog.warn("InstantiateAvatar returned no task for '{}' (attempt {})", av.playerName, av.instantiateAttempts);
+        }
+    } catch (const std::exception& e) {
+        MLog.warn("InstantiateAvatar exception for '{}': {}", av.playerName, e.what());
+    } catch (...) {
+        MLog.warn("InstantiateAvatar unknown exception for '{}'", av.playerName);
+    }
+}
+
+/// Requests (once) and collects the default look: the game's randomizer seeded with the player's name,
+/// so every client shows the same default avatar for the same player.
+void tickDefaultAvatarLook(RemoteAvatarObjects& av, BeatSaber::AvatarCore::IAvatarSystem* sys, int64_t nowMs) noexcept {
+    if (av.randomLookTask.isHandleValid() && av.randomLookTask.ptr()) {
+        auto* task = av.randomLookTask.ptr();
+        if (!task->get_IsCompleted()) return;
+        av.randomLookTask = nullptr;
+        if (av.holdsRandomSlot) {
+            av.holdsRandomSlot = false;
+            gRandomAvatarInFlight = false;
+        }
+        try {
+            if (task->get_IsCompletedSuccessfully()) {
+                appendAvatarEntry(task->get_Result(), av.defaultLook);
+            }
+            if (av.defaultLook.entries.empty()) {
+                MLog.warn("Default avatar look for '{}' could not be created: {}", av.playerName,
+                          task->get_IsCompletedSuccessfully() ? "empty look" : taskFailureText(task));
+            }
+        } catch (...) {
+        }
+        return;
+    }
+
+    // The game's randomizer uses the global UnityEngine.Random: one request at a time.
+    if (av.defaultLookRequested || gRandomAvatarInFlight) return;
+    av.defaultLookRequested = true;
+    try {
+        UnityEngine::Random::InitState(stableAvatarSeed(av.playerName));
+        if (auto* task = sys->__GetRandomizedMultiplayerAvatarsData()) {
+            av.randomLookTask = task;
+            av.holdsRandomSlot = true;
+            gRandomAvatarInFlight = true;
+        } else {
+            MLog.warn("Default avatar look for '{}' returned no task", av.playerName);
+        }
+        UnityEngine::Random::InitState(static_cast<int32_t>(nowMs ^ (nowMs >> 17)));
+    } catch (const std::exception& e) {
+        MLog.warn("Default avatar look exception for '{}': {}", av.playerName, e.what());
+    } catch (...) {
+        MLog.warn("Default avatar look unknown exception for '{}'", av.playerName);
+    }
+}
+
+/// Shows one remote player as a real Beat Saber avatar.
+/// The avatar is created as soon as the player appears. It wears the player's own look when this client
+/// can display it, otherwise the default look; a look that arrives or changes later is applied in place.
+void updateRemoteGameAvatar(RemoteAvatarObjects& av, BeatSaber::AvatarCore::AvatarSystemCollection* col,
+                            const xc::protocol::AvatarLook* remoteLook, bool inLevel, int64_t nowMs) noexcept {
+    if (!col || !gAnyAvatarCreatedDone || !av.root.isAlive()) return;
+    auto* sys = findBeatAvatarSystem(col);
+    if (!sys) {
+        if (!av.missingSystemLogged) {
+            av.missingSystemLogged = true;
+            MLog.warn("No Beat Saber avatar system available: '{}' stays invisible", av.playerName);
+        }
+        return;
+    }
+
+    tickAvatarInstantiation(av, sys, inLevel, nowMs);
+
+    xc::protocol::AvatarLook ownLook;
+    if (remoteLook && !remoteLook->entries.empty()) ownLook = lookForSystem(col, sys, *remoteLook);
+    const bool hasOwnLook = !ownLook.entries.empty();
+    if (!hasOwnLook) tickDefaultAvatarLook(av, sys, nowMs);
+
+    if (!av.gameAvatar.isAlive()) return;
+    const xc::protocol::AvatarLook& wanted = hasOwnLook ? ownLook : av.defaultLook;
+    if (wanted.entries.empty()) return;
+    const uint64_t wantedHash = hashAvatarLook(wanted);
+    if (wantedHash == av.appliedLookHash) return;
+    av.appliedLookHash = wantedHash;
+    try {
+        auto data = buildMultiplayerAvatarsData(wanted);
+        if (auto* provider = BeatSaber::AvatarCore::StaticAvatarVisualDataProvider::New_ctor(data)) {
+            av.gameAvatar->SetVisualDataProvider(provider->i___BeatSaber__AvatarCore__IAvatarVisualDataProvider());
+            MLog.info("Avatar look applied for '{}' ({})", av.playerName, hasOwnLook ? "own look" : "default look");
+        }
+    } catch (const std::exception& e) {
+        MLog.warn("Apply avatar look exception for '{}': {}", av.playerName, e.what());
+    } catch (...) {
+        MLog.warn("Apply avatar look unknown exception for '{}'", av.playerName);
+    }
+}
+
+}  // namespace
+
+std::string MultiplayerBridge::harnessAvatarProbe(bool start) noexcept {
+    struct Probe {
+        SafePtr<System::Threading::Tasks::Task_1<UnityW<BeatSaber::AvatarCore::Avatar>>> task;
+        int64_t startedMs = 0;
+        int64_t doneMs = -1;
+        std::string result;
+    };
+    static std::vector<Probe> probes;
+    std::ostringstream out;
+    try {
+        const int64_t nowMs = xc::multiplayer::MultiplayerSession::nowMonoMs();
+        auto* col = (gAvatarSystemCollection.isHandleValid() && gAvatarSystemCollection.ptr())
+                        ? gAvatarSystemCollection.ptr() : nullptr;
+        if (start) {
+            auto* sys = col ? findBeatAvatarSystem(col) : nullptr;
+            if (!sys) return "no avatar system (anyAvatarCreated=" + std::string(gAnyAvatarCreatedDone ? "true" : "false") + ")";
+            Probe probe;
+            probe.startedMs = nowMs;
+            probe.task = sys->InstantiateAvatar(BeatSaber::AvatarCore::AvatarDisplayContext::MultiplayerGameplay, 0, nullptr);
+            probes.push_back(std::move(probe));
+        }
+        out << "probes=" << probes.size() << " anyAvatarCreated=" << (gAnyAvatarCreatedDone ? "true" : "false");
+        for (std::size_t i = 0; i < probes.size(); ++i) {
+            auto& probe = probes[i];
+            if (probe.doneMs < 0 && probe.task.isHandleValid() && probe.task.ptr() && probe.task.ptr()->get_IsCompleted()) {
+                auto* task = probe.task.ptr();
+                probe.doneMs = nowMs - probe.startedMs;
+                if (task->get_IsCompletedSuccessfully()) {
+                    auto* avatar = xc::quest::ui::safePtr(task->get_Result());
+                    probe.result = avatar ? "ok" : "null";
+                    if (avatar) UnityEngine::Object::Destroy(avatar->get_gameObject());
+                } else {
+                    probe.result = "failed: " + taskFailureText(task);
+                }
+                probe.task = nullptr;
+            }
+            out << " | #" << i << " ";
+            if (probe.doneMs >= 0) out << probe.result << " (seen after " << probe.doneMs << " ms)";
+            else out << "pending " << (nowMs - probe.startedMs) << " ms status="
+                     << (probe.task.isHandleValid() && probe.task.ptr() ? static_cast<int>(probe.task.ptr()->get_Status().value__) : -1);
+        }
+    } catch (const std::exception& e) {
+        out << " exception: " << e.what();
+    } catch (...) {
+        out << " unknown exception";
+    }
+    return out.str();
+}
+
 void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
     auto& avatarMap = inLevel ? gRemoteAvatars : gLobbyAvatars;
     if (!gMpSession || !gMpSession->config().showAvatars ||
@@ -5603,23 +5822,6 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
         : nullptr;
     const int32_t spectateTarget = (inLevel && gIsSpectating) ? gSpectateTargetId : 0;
 
-    auto startInstantiateForLook = [avatarCol](RemoteAvatarObjects& av, const xc::protocol::AvatarLook& look) {
-        if (!avatarCol || look.entries.empty()) return;
-        auto* sys = pickAvatarSystemForLook(avatarCol, look);
-        if (!sys) return;
-        try {
-            auto* task = sys->InstantiateAvatar(
-                BeatSaber::AvatarCore::AvatarDisplayContext::MultiplayerGameplay, 0, nullptr);
-            if (task) {
-                av.pendingInstantiateLook = look;
-                av.instantiateTask = task;
-            }
-        } catch (const std::exception& e) {
-            MLog.warn("InstantiateAvatar exception for '{}': {}", av.playerName, e.what());
-        } catch (...) {
-        }
-    };
-
     for (const auto& p : snap.players) {
         const int32_t pid = p.info.playerId;
         if (pid == snap.localPlayerId) continue;
@@ -5653,18 +5855,14 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
                 }
             }
 
-            // Keep an empty Head pivot so av.head stays active even after hiding fallbackHeadMesh!
+            // Head and hands are empty pivots that carry the smoothed pose; the visible body is always the
+            // real Beat Saber avatar (updateRemoteGameAvatar), never a placeholder primitive.
             auto* headPivot = UnityEngine::GameObject::New_ctor("Head");
-            UnityEngine::GameObject* headMesh = nullptr;
             if (headPivot) {
                 headPivot->get_transform()->SetParent(root->get_transform(), false);
-                headMesh = createColoredPrimitive(UnityEngine::PrimitiveType::Cube, headPivot->get_transform(),
-                                                  UnityEngine::Vector3(0.22f, 0.22f, 0.22f),
-                                                  UnityEngine::Color(0.15f, 0.85f, 0.98f, 0.75f));
             }
 
             auto* leftPivot = UnityEngine::GameObject::New_ctor("LeftHand");
-            UnityEngine::GameObject* leftHandMesh = nullptr;
             UnityEngine::GameObject* leftSaberBar = nullptr;
             if (leftPivot) {
                 leftPivot->get_transform()->SetParent(root->get_transform(), false);
@@ -5674,14 +5872,9 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
                                                           UnityEngine::Vector3(0.035f, 0.035f, 1.00f),
                                                           UnityEngine::Color(0.95f, 0.16f, 0.20f, 0.95f),
                                                           UnityEngine::Vector3(0.0f, 0.0f, 0.50f));
-                } else {
-                    leftHandMesh = createColoredPrimitive(UnityEngine::PrimitiveType::Cube, leftPivot->get_transform(),
-                                                          UnityEngine::Vector3(0.10f, 0.10f, 0.14f),
-                                                          UnityEngine::Color(0.95f, 0.20f, 0.25f, 0.85f));
                 }
             }
             auto* rightPivot = UnityEngine::GameObject::New_ctor("RightHand");
-            UnityEngine::GameObject* rightHandMesh = nullptr;
             UnityEngine::GameObject* rightSaberBar = nullptr;
             if (rightPivot) {
                 rightPivot->get_transform()->SetParent(root->get_transform(), false);
@@ -5690,10 +5883,6 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
                                                            UnityEngine::Vector3(0.035f, 0.035f, 1.00f),
                                                            UnityEngine::Color(0.16f, 0.45f, 1.00f, 0.95f),
                                                            UnityEngine::Vector3(0.0f, 0.0f, 0.50f));
-                } else {
-                    rightHandMesh = createColoredPrimitive(UnityEngine::PrimitiveType::Cube, rightPivot->get_transform(),
-                                                           UnityEngine::Vector3(0.10f, 0.10f, 0.14f),
-                                                           UnityEngine::Color(0.16f, 0.45f, 1.00f, 0.85f));
                 }
             }
 
@@ -5728,15 +5917,11 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
             if (headPivot) av.head = headPivot->get_transform();
             if (leftPivot) av.leftHand = leftPivot->get_transform();
             if (rightPivot) av.rightHand = rightPivot->get_transform();
-            av.fallbackHeadMesh = headMesh;
-            av.fallbackLeftHandMesh = leftHandMesh;
-            av.fallbackRightHandMesh = rightHandMesh;
             av.fallbackLeftSaberBar = leftSaberBar;
             av.fallbackRightSaberBar = rightSaberBar;
             av.sabersRequested = false;
             av.createdMonoMs = nowMs;
             av.playerName = p.info.name.empty() ? ("Player " + std::to_string(pid)) : p.info.name;
-            av.gameAvatarRequested = false;
             av.gameAvatarAttached = false;
             av.appliedLookHash = 0;
         }
@@ -5761,111 +5946,10 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
             av.sabersRequested = true;
         }
 
-        // Poll async Beat Saber game-avatar tasks for this remote player (never blocks main thread!).
-        if (av.randomLookTask.isHandleValid() && av.randomLookTask.ptr()) {
-            auto* rt = av.randomLookTask.ptr();
-            if (rt->get_IsCompleted()) {
-                av.randomLookTask = nullptr;
-                if (av.holdsRandomSlot) {
-                    av.holdsRandomSlot = false;
-                    gRandomAvatarInFlight = false;
-                }
-                if (rt->get_IsCompletedSuccessfully()) {
-                    xc::protocol::AvatarLook randLook;
-                    appendAvatarEntry(rt->get_Result(), randLook);
-                    if (!randLook.entries.empty()) {
-                        startInstantiateForLook(av, randLook);
-                    }
-                }
-            }
-        }
-
-        if (av.instantiateTask.isHandleValid() && av.instantiateTask.ptr()) {
-            auto* itask = av.instantiateTask.ptr();
-            if (itask->get_IsCompleted()) {
-                av.instantiateTask = nullptr;
-                try {
-                    if (itask->get_IsCompletedSuccessfully()) {
-                        auto* gameAv = xc::quest::ui::safePtr(itask->get_Result());
-                        if (gameAv && av.root.isAlive()) {
-                            if (av.gameAvatar.isAlive() && av.gameAvatar.ptr() != gameAv) {
-                                UnityEngine::Object::Destroy(av.gameAvatar->get_gameObject());
-                            }
-                            auto tr = gameAv->get_transform();
-                            tr->SetParent(av.root->get_transform(), false);
-                            tr->set_localPosition(UnityEngine::Vector3(0.0f, 0.0f, 0.0f));
-                            tr->set_localRotation(UnityEngine::Quaternion::get_identity());
-                            auto avData = buildMultiplayerAvatarsData(av.pendingInstantiateLook);
-                            auto* provider = BeatSaber::AvatarCore::StaticAvatarVisualDataProvider::New_ctor(avData);
-                            if (provider) {
-                                gameAv->SetVisualDataProvider(provider->i___BeatSaber__AvatarCore__IAvatarVisualDataProvider());
-                            }
-                            av.gameAvatar = gameAv;
-                            av.gameAvatarPose = gameAv->GetComponentInChildren<BeatSaber::BeatAvatarSDK::BeatAvatarPoseController*>();
-                            av.gameAvatarAttached = true;
-                            if (av.fallbackHeadMesh.isAlive()) {
-                                av.fallbackHeadMesh->SetActive(false);
-                            }
-                            if (!inLevel) {
-                                if (av.fallbackLeftHandMesh.isAlive()) av.fallbackLeftHandMesh->SetActive(false);
-                                if (av.fallbackRightHandMesh.isAlive()) av.fallbackRightHandMesh->SetActive(false);
-                            }
-                            MLog.info("Game avatar attached for '{}' ({}, hasPoseCtrl={})",
-                                      av.playerName, inLevel ? "level" : "lobby", av.gameAvatarPose.isAlive());
-                        } else if (gameAv) {
-                            UnityEngine::Object::Destroy(gameAv->get_gameObject());
-                        }
-                    } else {
-                        MLog.warn("InstantiateAvatar task failed for '{}'; keeping fallback cubes", av.playerName);
-                    }
-                } catch (const std::exception& e) {
-                    MLog.warn("Attach game avatar exception for '{}': {}", av.playerName, e.what());
-                } catch (...) {
-                }
-            }
-        }
-
-        // Kick off real Beat Saber avatar load when AvatarLook arrives (or deterministic random BeatAvatar after 1.5s).
-        if (avatarCol && gAnyAvatarCreatedDone &&
-            (!av.instantiateTask.isHandleValid() || !av.instantiateTask.ptr()) &&
-            (!av.randomLookTask.isHandleValid() || !av.randomLookTask.ptr())) {
+        {
             auto lookIt = snap.avatarLooks.find(pid);
-            if (lookIt != snap.avatarLooks.end() && !lookIt->second.entries.empty()) {
-                const uint64_t lh = hashAvatarLook(lookIt->second);
-                if (!av.gameAvatarRequested || (av.appliedLookHash != 0 && lh != av.appliedLookHash)) {
-                    av.gameAvatarRequested = true;
-                    av.appliedLookHash = lh;
-                    if (pickAvatarSystemForLook(avatarCol, lookIt->second) != nullptr) {
-                        startInstantiateForLook(av, lookIt->second);
-                    } else if (!gRandomAvatarInFlight) {
-                        if (auto* beatSys = findBeatAvatarSystem(avatarCol)) {
-                            UnityEngine::Random::InitState(stableAvatarSeed(av.playerName));
-                            if (auto* rt = beatSys->__GetRandomizedMultiplayerAvatarsData()) {
-                                av.randomLookTask = rt;
-                                av.holdsRandomSlot = true;
-                                gRandomAvatarInFlight = true;
-                            }
-                            UnityEngine::Random::InitState(static_cast<int32_t>(nowMs ^ (nowMs >> 17)));
-                        }
-                    }
-                }
-            } else if (!av.gameAvatarRequested && !gRandomAvatarInFlight && (nowMs - av.createdMonoMs) >= 1500) {
-                if (auto* beatSys = findBeatAvatarSystem(avatarCol)) {
-                    av.gameAvatarRequested = true;
-                    try {
-                        UnityEngine::Random::InitState(stableAvatarSeed(av.playerName));
-                        if (auto* rt = beatSys->__GetRandomizedMultiplayerAvatarsData()) {
-                            av.randomLookTask = rt;
-                            av.holdsRandomSlot = true;
-                            gRandomAvatarInFlight = true;
-                        }
-                        UnityEngine::Random::InitState(static_cast<int32_t>(nowMs ^ (nowMs >> 17)));
-                    } catch (const std::exception& e) {
-                        MLog.warn("Random BeatAvatar exception for '{}': {}", av.playerName, e.what());
-                    } catch (...) {
-                    }
-                }
-            }
+            updateRemoteGameAvatar(av, avatarCol, lookIt != snap.avatarLooks.end() ? &lookIt->second : nullptr,
+                                   inLevel, nowMs);
         }
 
         if (av.root.isAlive()) {

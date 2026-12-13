@@ -217,6 +217,11 @@ std::string executeCommand(const std::string& line) noexcept {
         iss >> index;
         return ui::selectSettingsTab(index) ? "OK settings_tab" : "No XC settings page with that tab is shown";
     }
+    if (cmd == "avatar_probe") {
+        std::string mode;
+        iss >> mode;
+        return MultiplayerBridge::instance().harnessAvatarProbe(mode != "status");
+    }
     if (cmd == "create_room") {
         MultiplayerBridge::instance().createRoom();
         return "OK create_room";
