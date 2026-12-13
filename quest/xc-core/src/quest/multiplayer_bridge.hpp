@@ -168,7 +168,7 @@ private:
 
     void ensureMapAvailability() noexcept;
     void requestBeatSaverPreview(std::string hash) noexcept;
-    void startDownloadForSelection(std::string selKey, std::string levelId, std::string hash) noexcept;
+    void startDownloadForSelection(std::string selKey, std::string levelId, std::string hash, bool sharedOnly = false) noexcept;
     void cancelActiveDownload() noexcept;
 
     void launchSynchronizedLevel(float joinOffsetSec = 0.0f, bool spectating = false, int32_t spectateTargetId = 0) noexcept;

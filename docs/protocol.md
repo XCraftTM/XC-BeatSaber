@@ -54,18 +54,18 @@ Host ── SelectLevel ──► Server ── SelectLevel + PlayerStateChanged
 Player ── SetPlayerState(ready, map) ──► Server ── PlayerStateChanged ──► all
 ```
 - The host is whoever presents the `hostKey`, otherwise the first player. If the host leaves the room, the next player (in join order) becomes host.
-- Ready is only allowed in the lobby, with a selected level and `MapAvailability.Ready`. Rejected ready requests still apply the map availability.
+- Custom rooms allow Ready in the lobby with a selection and `Ready` or `NeedsDownload` availability. Quick Play accepts readiness before picking a level. Missing mods or an unavailable map clear readiness. Cancelling an unsuccessful Quick Play start clears votes to start (song suggestions remain).
 - Empty rooms are deleted after `EmptyRoomTimeoutSec` (120 s).
 
 ### Round (MVP, #1 Force Start, #2 Quick Return)
 ```
 Host ── StartRequest(force) ──► Server: determine candidates
 Server ── RoomCountdown(WaitingForMaps, now + 40 s) ──► all   (download missing maps)
-  (all candidates Ready/Unavailable OR deadline) ─► RoomCountdown(Countdown, now + 5 s)
+  (all candidates Ready/Unavailable/MissingMods OR deadline) ─► RoomCountdown(Countdown, now + 5 s)
   (unready/leave locked, gong in lobby) ─► end ─► participants = candidates with map
 Server ── LoadLevel(selection, participants, deadline) ──► all
 Participant ── LevelLoaded(success) ──► Server
-  (all loaded OR 15 s deadline) ─► Server ── LevelStart(startTime = now + 3500 ms) ──► all
+  (all loaded OR 30 s deadline) ─► Server ── LevelStart(startTime = now + 3500 ms) ──► all
   (clients show "READY! / SET! / GO!" during this time)
 Participant ── ScoreUpdate (≈4 Hz) ──► Server ── PlayerScore ──► all others
 Participant ── LevelFinished(result) ──► Server
@@ -76,7 +76,8 @@ Participant ── LevelFinished(result) ──► Server
 - **Force (host start):** candidates = everyone without forbidden mods, ready or not. Anyone who does not have the map gets `MapWaitSec` (40 s) to download it; afterwards everyone with `MapAvailability.Ready` plays.
 - During the lobby countdown, the server rejects "Unready" (`InvalidState`) and level changes. If all candidates leave the room, the start is cancelled (`RoomCountdown(None)`).
 - Anyone who does not load in time or reports `Success = false` is dropped from the round. If nobody loads: `ErrorPacket(RoundCancelled)` + empty `Results`.
-- Disconnect during gameplay: the player stays in the results as `DidNotFinish`.
+- While a player has a pending scene load, the load deadline takes precedence over the application heartbeat. A timeout sends `RoundCancelled` to the affected client. The remaining players can continue.
+- Results reserve the ten wire slots for current players first. Remaining slots hold the most recent departed players, preserving submitted results or recording `DidNotFinish`.
 - Identity in `LevelFinished` (PlayerId/Name) is **overwritten** by the server.
 - Results sorting: `Cleared` before Failed/Quit, then score descending, then `DidNotFinish`.
 - Safety net: a round ends at the latest after `MaxRoundDurationMin` (30 min).
@@ -219,7 +220,7 @@ Join a room by its code. Rooms are created via REST (POST /rooms).
 
 ### RoomState
 
-**Id** 21 · **Version** 5 (v5: `VoiceToken` appended; v4: Settings Extras 2 and `PickerPlayerId` appended; v2: `ForbiddenModIds`, `RuleViolatorIds` appended; v3: Settings Extras, `Kind`, `Difficulties`, `CountdownEndServerMs` appended; older frames remain readable) · **Direction** Server → client · **Channel** ReliableOrdered · **Class** `RoomStatePacket`
+**Id** 21 · **Version** 6 (v6 appends selection requirements when present, v5: `VoiceToken` appended; v4: Settings Extras 2 and `PickerPlayerId` appended; v2: `ForbiddenModIds`, `RuleViolatorIds` appended; v3: Settings Extras, `Kind`, `Difficulties`, `CountdownEndServerMs` appended; older frames remain readable) · **Direction** Server → client · **Channel** ReliableOrdered · **Class** `RoomStatePacket`
 
 Full snapshot of a room. Sent to a player right after joining.
 
@@ -240,6 +241,7 @@ Full snapshot of a room. Sent to a player right after joining.
 | v3 `CountdownEndServerMs` | int64 | End of the current start stage, otherwise 0. |
 | v4 `PickerPlayerId` | int32 | Player ID currently allowed to pick the level. |
 | v5 `VoiceToken` | string (≤ 48 chars) | Server-generated random token for the room's private voice channel (does not change on code reroll). |
+| v6 `RequiredCapabilities` | uint16 count + up to 16 strings of 64 characters | Appended only when the room has a selection. |
 
 ### PlayerJoined
 
@@ -295,13 +297,14 @@ Authoritative lobby state of one player.
 
 ### SelectLevel
 
-**Id** 27 · **Version** 1 · **Direction** Host → server (request), server → clients (confirmed) · **Channel** ReliableOrdered · **Class** `SelectLevelPacket`
+**Id** 27 · **Version** 2 · **Direction** Host → server (request), server → clients (confirmed) · **Channel** ReliableOrdered · **Class** `SelectLevelPacket`
 
-Level selection. Resets everybody's ready state and map availability.
+Each selection resets availability, including identical picks. Custom rooms reset readiness. Quick Play preserves it until a player opts out or reports an unplayable level.
 
 | Field | Type | Description |
 |---|---|---|
 | `Selection` | `LevelSelection` | The selected level. |
+| v2 `RequiredCapabilities` | uint16 count + up to 16 strings of 64 characters | Required SongCore capabilities. |
 
 ### RoomSettings
 
@@ -380,7 +383,7 @@ The client finished loading (or could not load) the level and waits for LevelSta
 
 **Id** 63 · **Version** 1 · **Direction** Server → clients · **Channel** ReliableOrdered · **Class** `LevelStartPacket`
 
-Synchronized start. Every participant starts the song at exactly this server time.
+The first packet synchronizes playback. A new room member joining mid-round receives the active roster immediately after `RoomState`. Subsequent roster updates keep the original timestamp and exclude pending loads and finished participants. Clients release the start gate only when their own ID is present. Against older servers, incoming live scores can identify active players until the roster arrives.
 
 | Field | Type | Description |
 |---|---|---|
@@ -442,7 +445,7 @@ IDs of enabled BSIPA plugins (≤ 200, each ≤ 48 chars). Sent after `Welcome`,
 
 ### Suggest / PlayerSuggestion
 
-**Id** 33 / 34 · **Version** 1 · **Channel** ReliableOrdered. `Suggestion` = optional `LevelSelection` + optional modifiers (`HasModifiers`, `ModifierFlags`, `SongSpeed`). Any player in the lobby may make one suggestion (replaces their previous one, empty = clear); the server broadcasts it as `PlayerSuggestion` to everyone (including the sender). Newly joined players receive existing suggestions after `RoomState`. After each round, the server clears all suggestions. Outside the lobby: `InvalidState`.
+**Id** 33 / 34 · **Version** 2 · **Channel** ReliableOrdered. When a level is present, v2 appends `RequiredCapabilities` after the complete v1 payload, using the same limits as `SelectLevel`. Older frames imply an empty list. `Suggestion` = optional `LevelSelection` + optional modifiers (`HasModifiers`, `ModifierFlags`, `SongSpeed`). Any player in the lobby may make one suggestion (replaces their previous one, empty = clear); the server broadcasts it as `PlayerSuggestion` to everyone (including the sender). Newly joined players receive existing suggestions after `RoomState`. After each round, the server clears all suggestions. Outside the lobby: `InvalidState`.
 
 ### SetAvatarLook / PlayerAvatarLook
 
@@ -502,7 +505,7 @@ The server never opens the archives; it keeps them for at most `SharedMapLifetim
 
 **Id** 68 · **Version** 1 · **Direction** Client → server · **Channel** ReliableOrdered · **Class** `JoinRoundPacket`
 
-Jump into a running round (#6). Only in phase `Playing` and only for room members not already playing (otherwise `InvalidState`). The server sends `LoadLevel` to the joiner (`AllowScoreSubmission = false`, like Practice). After their `LevelLoaded`, it sends `LevelStart` to **everyone** with the **unchanged** start time and updated participant list. The late joiner appears in the results like everyone else.
+A room member may request Jump-In while the round is playing, including after quitting. The server checks forbidden mods, map availability and outstanding loads. Legacy `Unknown` availability is accepted. A private `LoadLevel` disables score submission. A successful load adds the player to the active roster. The server sends `LevelStart` with the unchanged song start time to everyone except other pending joiners. A failed or expired load receives a targeted `RoundCancelled`. A player can retry while the round is still running.
 
 _No fields._
 

@@ -10,8 +10,8 @@
 
 | | |
 |---|---|
-| **What** | **XC Core**: modular mod framework for Beat Saber (custom menu, modules toggled live on/off). **XC Multiplayer**: custom MP module + server. **XC Voice** (planned): game-wide & MP voice chat |
-| **Target versions** | PC **1.40.8** (active) & **1.44.1** (planned) · Meta Quest **1.40.8** & **1.45.3** (C++/Scotland2, planned – see `docs/quest-architecture.md`) |
+| **What** | **XC Core**: modular mod framework for Beat Saber (custom menu, modules toggled live on/off). **XC Multiplayer**: custom MP module + server. **XC Voice**: game-wide & MP voice chat |
+| **Target versions** | PC **1.40.8** & **1.44.1** · Meta Quest **1.40.8** & **1.45.3** (C++/Scotland2, see `docs/quest-architecture.md`) |
 | **Client** | C#, **net472**, BSIPA 4.3.6 · SiraUtil 3.2.1 · BSML 1.12.5 · SongCore 3.15.3 |
 | **Server** | C#, **.NET 10**, ASP.NET Core Minimal API + ENet (UDP), Docker |
 | **Shared** | `XC.Protocol` (netstandard2.0) – packets for both client **and** server |
@@ -58,7 +58,7 @@ src/
     Game/Abstractions/ · Game/V1_40_8/
   XC.Sample/                    ← sample module
   XC.Server/                    ← .NET 10 + Dockerfile
-quest/                          ← (planned, Phase 14) C++20 clients for Meta Quest
+quest/                          ← Native C++ clients for Meta Quest
 third_party/enet/               ← MIT, `enet.h` (parity with `ENet-CSharp 2.4.8` for Quest C++)
 tests/  XC.Protocol.Tests/ · XC.Server.Tests/
 tools/  XC.FakeClient/ · XC.TestHarness/ · harness/ · scripts/
@@ -102,6 +102,7 @@ docker build -f src/XC.Server/Dockerfile -t xc-server .
 - Development and testing take place on Erik's **homelab** (Linux). The server will only move to the dedicated root server at the end.
 - Without game files: `dotnet test XC.NoGame.slnf` (protocol, server, FakeClient, tests).
 - With game files (homelab: `/home/CodeProjects/BeatSaber-1.40.8`, downloaded via DepotDownloader, never committed to the repo): `dotnet build XC.sln` additionally builds the game plugins and copies them to `Plugins/`/`Libs/` in the game folder. The game cannot be launched directly there (no Windows, no GPU/VR): Erik runs game tests on Windows.
+- Run `bash tools/scripts/test_quest_native.sh` for Quest protocol, core, multiplayer and voice tests on Linux. Only explicit `--live` invocations of individual binaries run live-server tests.
 - Shared build logic for the game plugins: `src/Client.Build.props` + `src/Client.Build.targets`.
 - End-to-end without the game: start the server, then `dotnet run --project tools/XC.FakeClient -- --scenario smoke --bots 3` (exit code 0 = passed).
 - `src/XC.Core/Networking/**` and `src/XC.Core/Time/LocalClock.cs` are also compiled into FakeClient and server tests (linked files). **Game and Unity types are forbidden there.**

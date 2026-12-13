@@ -87,4 +87,5 @@ Prerequisites: Sealskin "Gaming Desktop" is running and Steam is signed in insid
 | `mp-spectate-replay.json` | Spectating Stage B: bots send real note events for map 43a1f, game spectates and replays the hits | ✅ 2026-11-25 |
 | `mp-pause.json` | In-round pause: vanilla pause menu without Restart while song continues; *Continue* closes it, *Menu* exits the level | ✅ 2026-11-25 |
 | `module-toggle.json` | XC menu, live toggle on/off of XC.Sample, solo level with module active, exit via pause menu, zero errors | ✅ 2026-11-25 |
-| `voice-chat.json` | Phase 12: `XC.Voice` settings, lobby-code auto-connect over ENet (`xc_enet.dll`), live Opus decoding of a `VoiceBot` stream with HUD indicator, mute sync, live module toggle off/on | ✅ 2026-12-10 |
+| `voice-chat.json` | Contextual voice controls, advanced settings, local voice bot, Opus playback, mute sync and live reconnect | ✅ 2026-12-13 |
+| `mp-player-management.json` | Open player details from the kick icon, cancel Ban, reopen via the row and confirm Kick against a bot | ✅ 2026-12-13 |

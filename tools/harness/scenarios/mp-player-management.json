@@ -1,0 +1,201 @@
+{
+  "name": "mp-player-management",
+  "description": "The native kick icon and row open player details. Cancelling a ban keeps the bot. Only a confirmed kick removes it.",
+  "steps": [
+    {
+      "do": "click",
+      "text": "XC"
+    },
+    {
+      "do": "click",
+      "text": "Multiplayer"
+    },
+    {
+      "do": "click",
+      "text": "Create Server"
+    },
+    {
+      "name": "lobby: code hidden (title without code), private",
+      "expect": {
+        "texts_contain": [
+          "Players",
+          "XC Multiplayer · Private"
+        ],
+        "texts_match": "^XC Multiplayer · Private$"
+      },
+      "timeout": 20
+    },
+    {
+      "sleep": 1
+    },
+    {
+      "name": "show the code",
+      "do": "click",
+      "text": "hint:Show / hide the room code"
+    },
+    {
+      "name": "code in the title",
+      "expect": {
+        "texts_match": "XC Multiplayer · [A-Z0-9]{5} · Private"
+      },
+      "timeout": 5
+    },
+    {
+      "capture": {
+        "regex": "XC Multiplayer · ([A-Z0-9]{5})",
+        "var": "code"
+      }
+    },
+    {
+      "spawn_bots": {
+        "room": "${code}",
+        "count": 1,
+        "name": "Bot",
+        "song_sec": 60
+      }
+    },
+    {
+      "expect": {
+        "texts_contain": "Bot1"
+      },
+      "timeout": 20
+    },
+    {
+      "sleep": 0.8
+    },
+    {
+      "do": "click-cell-button",
+      "text": "Bot1",
+      "field": "_kickPlayerButton"
+    },
+    {
+      "expect": {
+        "buttons_contain": [
+          "Make Host",
+          "Ban",
+          "Kick",
+          "Close"
+        ],
+        "texts_contain": ["Bot1", "No beatmap suggested", "No song selected"]
+      },
+      "timeout": 5
+    },
+    {
+      "sleep": 0.5
+    },
+    {
+      "do": "screenshot",
+      "file": "player-actions"
+    },
+    {
+      "do": "click",
+      "text": "Ban"
+    },
+    {
+      "expect": {
+        "buttons_contain": "Confirm ban",
+        "texts_contain": "Bot1"
+      }
+    },
+    {
+      "do": "click",
+      "text": "Close"
+    },
+    {
+      "sleep": 0.6
+    },
+    {
+      "expect": {
+        "texts_contain": "Bot1",
+        "texts_not_contain": "Confirm ban"
+      }
+    },
+    {
+      "do": "select-cell",
+      "text": "Bot1"
+    },
+    {
+      "expect": {
+        "buttons_contain": [
+          "Make Host",
+          "Ban",
+          "Kick",
+          "Close"
+        ],
+        "texts_contain": ["Bot1", "No beatmap suggested", "No song selected"]
+      },
+      "timeout": 5
+    },
+    {
+      "sleep": 0.5
+    },
+    {
+      "do": "click",
+      "text": "Kick"
+    },
+    {
+      "expect": {
+        "buttons_contain": "Confirm kick",
+        "texts_contain": "Bot1"
+      }
+    },
+    {
+      "sleep": 0.5
+    },
+    {
+      "do": "screenshot",
+      "file": "confirm-kick"
+    },
+    {
+      "do": "click",
+      "text": "Confirm kick"
+    },
+    {
+      "expect": {
+        "texts_not_contain": [
+          "Bot1",
+          "Confirm kick"
+        ]
+      },
+      "timeout": 8
+    },
+    {
+      "do": "back"
+    },
+    {
+      "expect": {
+        "buttons_contain": "Leave"
+      },
+      "timeout": 5
+    },
+    {
+      "do": "click",
+      "text": "Leave"
+    },
+    {
+      "expect": {
+        "buttons_contain": "Create Server"
+      },
+      "timeout": 10
+    },
+    {
+      "do": "back"
+    },
+    {
+      "sleep": 0.4
+    },
+    {
+      "do": "back"
+    },
+    {
+      "expect": {
+        "context": "menu",
+        "buttons_contain": "XC"
+      },
+      "timeout": 10
+    },
+    {
+      "expect_no_errors": true
+    }
+  ]
+}

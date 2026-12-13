@@ -167,6 +167,7 @@ namespace XC.Server.Rooms
             }
 
             _sink.Send(member.PlayerId, BuildState());
+            Round.SendRosterTo(member.PlayerId);
 
             // Avatar looks in both directions (they are not part of RoomState).
             foreach (RoomMember other in _members.Where(m => m != member && m.Session.AvatarLook != null))
@@ -241,6 +242,11 @@ namespace XC.Server.Rooms
                 return ErrorCode.InvalidState;
             }
 
+            if (member.MapAvailability != availability)
+            {
+                _logger.LogInformation("Room {Code}: player {PlayerId} map {Availability} during {Stage}.",
+                    Code, playerId, availability, Start.Stage);
+            }
             member.MapAvailability = availability;
 
             ErrorCode? error = null;
@@ -266,7 +272,8 @@ namespace XC.Server.Rooms
             }
 
             // A refused ready request still updates the availability.
-            member.IsReady = wantsReady && error == null;
+            member.IsReady = wantsReady && error == null
+                && !(Kind == RoomKind.QuickPlay && availability is MapAvailability.MissingMods or MapAvailability.Unavailable);
             if (!member.IsReady && Kind == RoomKind.QuickPlay && Start.Stage == StartStage.WaitingForMaps)
             {
                 Start.RemoveCandidate(playerId);
@@ -310,7 +317,8 @@ namespace XC.Server.Rooms
             }
 
             RoomMember member = Find(playerId) ?? throw new InvalidOperationException("Member not in room.");
-            bool newLevel = suggestion.Level?.Level.LevelId != member.Suggestion.Level?.Level.LevelId
+            bool newLevel = suggestion.Level?.Level.Characteristic != member.Suggestion.Level?.Level.Characteristic
+                || suggestion.Level?.Level.LevelId != member.Suggestion.Level?.Level.LevelId
                 || suggestion.Level?.Level.Difficulty != member.Suggestion.Level?.Level.Difficulty;
             if (newLevel)
             {
@@ -325,6 +333,16 @@ namespace XC.Server.Rooms
         /// <summary>Relays a player's map download progress to the others (fire-and-forget).</summary>
         public ErrorCode? RelayMapProgress(int playerId, byte percent)
         {
+            // Log bounded milestones for diagnosing stalled transfers without a headset log.
+            var member = Find(playerId);
+            int milestone = percent >= 100 ? 100 : percent >= 99 ? 99 : percent / 25 * 25;
+            if (member != null && milestone > member.DownloadMilestone)
+            {
+                member.DownloadMilestone = milestone;
+                _logger.LogInformation("Room {Code}: player {PlayerId} map progress {Percent}% during {Stage}.",
+                    Code, playerId, milestone, Start.Stage);
+            }
+
             Broadcast(new PlayerMapProgressPacket { PlayerId = playerId, Percent = (byte)Math.Min((int)percent, 100) }, exceptPlayerId: playerId);
             return null;
         }
@@ -684,6 +702,7 @@ namespace XC.Server.Rooms
             {
                 member.IsReady = member.IsReady && !resetReady;
                 member.MapAvailability = MapAvailability.Unknown;
+                member.DownloadMilestone = -1;
                 BroadcastPlayerState(member);
             }
         }

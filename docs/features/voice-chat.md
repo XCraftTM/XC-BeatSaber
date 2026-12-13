@@ -1,7 +1,7 @@
 # Feature: XC Voice Chat (`XC.Voice`)
 
-> **Status:** 🟢 Implemented & tested in-game (1.40.8 fpfc: `voice-chat` scenario 31/31 passing; protocol, server SFU, PC module `src/XC.Voice/` with `Concentus 2.2.3`, FakeClient voice bot; VR microphone test & Quest C++ pending in Phase 14)  
-> **Target Platforms:** PC (`1.40.8` active, `1.44.1` planned) and Quest (`1.40.8`, `1.45.3` planned), crossplay via `XC.Server`
+> PC 1.40.8 and 1.44.1, Quest 1.40.8 and 1.45.3. The PC 1.40.8 `voice-chat` scenario covers the settings and a local voice bot. Native and managed tests use synthetic signals. Physical microphone and acoustic tests remain necessary.
+
 
 ---
 
@@ -37,16 +37,19 @@ Instead, `XC.Core.Api` provides a small optional bridge:
 
 ## 3. Settings & In-Game Controls
 
-JSON config at `UserData/XC/XC.Voice.json`:
+The main view shows mute, voice and activation modes, master volume and **Noise and echo reduction**. The code field appears for modes that use it. Button and controller choices appear for Hold and Toggle. **Advanced settings** contains server, microphone, gate and HUD controls. Changing modes preserves hidden values.
+
+PC settings are stored in `UserData/XC/XC.Voice.json`.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `Mode` | `VoiceMode` | `LobbyCode` | `LobbyCode`, `MultiplayerOnly`, or `AutoSwitch` |
 | `ChannelCode` | `string` | `""` | Code for the persistent voice channel (min. 4, max. 32 characters; maskable in the UI) |
-| `ServerUrl` | `string` | `http://127.0.0.1:5180` | XC server address (same server as multiplayer) |
+| `ServerUrl` | `string` | `https://xcbsmp.xcrafttm.dev` | XC server address (same server as multiplayer) |
 | `InputDevice` | `string` | `""` | Microphone name (PC; empty = system default) |
 | `MasterVolume` | `float` | `1.0` | Master output volume (0.0–2.0) |
 | `MicGain` | `float` | `1.0` | Microphone gain (0.2–3.0) |
+| `VoiceCleanup` | `bool` | `true` | Reduce background noise and echoes from XC voice playback before gain and activation. |
 | `VadThreshold` | `float` | `0.02` | Voice activity threshold (noise gate against breathing/ambient noise) |
 | `StartMuted` | `bool` | `false` | Start muted |
 | `ShowHudIndicator` | `bool` | `true` | Camera-locked visor HUD microphone icon in view (menu & gameplay) |
@@ -74,7 +77,9 @@ JSON config at `UserData/XC/XC.Voice.json`:
   - Libraries: **`Concentus 2.2.3`** (pure managed C#, `net452` build + `System.Memory`/`Buffers`/`Numerics.Vectors`/`Runtime.CompilerServices.Unsafe` shims in `Libs/` on PC; bit-compatible with native `libopus.so` on Quest ARM64).
 - **Capture:**
   - PC: `UnityEngine.Microphone` (optionally WASAPI later for even lower latency), ring buffer, simple RMS VAD + 250 ms hold time (so word endings are not clipped).
-  - Quest: Android `RECORD_AUDIO` permission + Oboe (`AAudio`/`OpenSL ES`) or Unity `Microphone`.
+  - Quest uses Android `RECORD_AUDIO` and AAudio.
+  - Echo reduction compares each input frame against up to 300 ms of delayed XC voice audio. PC uses the loudest recent peer, Quest uses the playback mix. Strong matches are subtracted before a high-pass filter and adaptive three-band noise suppression. The reference does not include unrelated music, other apps or room reflections.
+  - For a hardware check, compare the toggle off and on with a steady fan, one remote speaker, then simultaneous speech. Check quiet word endings, clipping and microphone feedback with the actual headset volume.
 - **Playback:**
   - Per active speaker: small jitter buffer (~60–80 ms, 3–4 frames) + Opus decoder + dedicated `AudioSource` (`OnAudioFilterRead`).
   - This design allows enabling **optional 3D spatial audio** in multiplayer later (positioned at player avatars) without refactoring.
@@ -82,6 +87,8 @@ JSON config at `UserData/XC/XC.Voice.json`:
 ---
 
 ## 5. Protocol Design (`XC.Protocol/Packets/Voice/`)
+
+The client keeps the requested channel separate from the confirmed one. It suspends transmission during a switch. On `RoomFull` it leaves the previous channel and retries with backoff.
 
 Transport: unified UDP transport (Option A / ENet, see [`docs/quest-architecture.md`](../quest-architecture.md)). Audio frames travel over a dedicated **unreliable, sequenced** channel (`DeliveryChannel.Voice`, avoiding head-of-line blocking with lobby/gameplay traffic).
 

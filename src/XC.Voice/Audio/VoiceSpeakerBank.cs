@@ -18,11 +18,36 @@ namespace XC.Voice.Audio
         {
             VoiceSpeaker speaker = GetOrCreate(peerId, gain);
             speaker.Gain = gain;
+            int active = gain > 0f ? 1 : 0;
+            foreach (var other in _speakers.Values)
+            {
+                if (other != null && other != speaker && other.IsSpeaking && other.Gain > 0f) active++;
+            }
+            foreach (var other in _speakers.Values)
+            {
+                if (other != null) other.SetMixSize(active);
+            }
             speaker.EnqueuePacket(sequence, opusFrame);
         }
 
         public bool IsPeerSpeaking(int peerId) =>
             _speakers.TryGetValue(peerId, out VoiceSpeaker? speaker) && speaker != null && speaker.IsSpeaking;
+
+        /// <summary>Use the strongest current speaker without scanning every stream for echo.</summary>
+        public PlaybackReference? LoudestReference()
+        {
+            VoiceSpeaker? best = null;
+            foreach (var speaker in _speakers.Values)
+            {
+                if (speaker != null && speaker.IsSpeaking && speaker.Gain > 0f
+                    && (best == null || speaker.ReferencePower > best.ReferencePower))
+                {
+                    best = speaker;
+                }
+            }
+
+            return best?.Reference;
+        }
 
         public void SetPeerGain(int peerId, float gain)
         {

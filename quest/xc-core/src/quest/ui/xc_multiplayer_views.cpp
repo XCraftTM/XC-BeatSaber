@@ -357,7 +357,7 @@ void loadCoverSpriteAsync(const std::string& levelId) noexcept {
 // ============================================================================
 
 constexpr std::string_view kServerBrowserBsml = R"xml(
-<vertical child-control-height='true' child-expand-height='false' child-align='UpperCenter'
+<vertical child-control-height='true' child-expand-height='false' child-align='MiddleCenter' child-control-width='true' child-expand-width='false'
           spacing='1.4' pad='1.5' pref-width='114'>
   <horizontal bg='round-rect-panel' background-color='#000000' background-alpha='0.58'
               pad-left='4' pad-right='4' pad-top='1.4' pad-bottom='1.4'
@@ -383,7 +383,7 @@ constexpr std::string_view kServerBrowserBsml = R"xml(
 )xml";
 
 constexpr std::string_view kResultsBsml = R"xml(
-<vertical child-control-height='true' child-expand-height='false' child-align='UpperCenter'
+<vertical child-control-height='true' child-expand-height='false' child-align='MiddleCenter' child-control-width='true' child-expand-width='false'
           spacing='1.3' pad='1.5' pref-width='116'>
   <!-- Header Banner -->
   <vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.64'
@@ -417,7 +417,7 @@ constexpr std::string_view kResultsBsml = R"xml(
 )xml";
 
 constexpr std::string_view kRoomSettingsBsml = R"xml(
-<vertical pad='1.5' spacing='1.4' child-control-height='true' child-expand-height='false' child-align='UpperCenter' pref-width='104'>
+<vertical pad='1.5' spacing='1.4' child-control-height='true' child-expand-height='false' child-align='MiddleCenter' child-control-width='true' child-expand-width='false' pref-width='104'>
   <vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.58'
             pad-left='3.5' pad-right='3.5' pad-top='1.5' pad-bottom='1.5'
             spacing='0.3' pref-width='100' child-control-height='true' child-expand-height='false'>
@@ -436,7 +436,7 @@ constexpr std::string_view kRoomSettingsBsml = R"xml(
 )xml";
 
 constexpr std::string_view kLobbyCenterBsml = R"xml(
-<vertical pad='1.5' spacing='1.4' child-control-height='true' child-expand-height='false' child-align='UpperCenter' pref-width='112'>
+<vertical pad='1.5' spacing='1.4' child-control-height='true' child-expand-height='false' child-align='MiddleCenter' child-control-width='true' child-expand-width='false' pref-width='112'>
   <!-- Top Room Status Card -->
   <vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.58'
             pad-left='4' pad-right='4' pad-top='1.5' pad-bottom='1.5'
@@ -489,7 +489,7 @@ constexpr std::string_view kLobbyCenterBsml = R"xml(
 
 std::string buildPlayerListBsml() {
     std::ostringstream xml;
-    xml << "<vertical pad='1.5' spacing='1.0' child-control-height='true' child-expand-height='false' child-align='UpperCenter' pref-width='98'>"
+    xml << "<vertical pad='1.5' spacing='1.0' child-control-height='true' child-expand-height='false' child-align='MiddleCenter' child-control-width='true' child-expand-width='false' pref-width='98'>"
         << "<vertical bg='round-rect-panel' background-color='#000000' background-alpha='0.58' "
         << "pad-left='3.5' pad-right='3.5' pad-top='1.4' pad-bottom='1.4' spacing='0.2' "
         << "pref-width='94' child-control-height='true' child-expand-height='false'>"

@@ -38,6 +38,7 @@
 #include "xc/core/config.hpp"
 #include "xc/core/enet_client.hpp"
 #include "xc/core/runtime.hpp"
+#include "xc/multiplayer/rest_client.hpp"
 #include "xc/protocol/serializer.hpp"
 
 namespace {
@@ -171,13 +172,17 @@ void runUdpEnetCheck(std::function<void(std::string)> onResult) {
         return;
     }
 
-    Logger.info("Testing ENet UDP handshake to {}:7650", parsed.host);
-
-    std::thread([host = parsed.host, onResult = std::move(onResult)]() mutable {
+    std::thread([host = parsed.host, serverUrl = cfg.serverUrl, onResult = std::move(onResult)]() mutable {
         std::string result = "ENet UDP: timeout";
         try {
             xc::core::EnetClient client;
-            if (!client.connect(host, 7650, xc::core::EnetClient::kDefaultMagic)) {
+            xc::multiplayer::RestClient api(xc::quest::createWebUtilsHttpTransport());
+            const auto status = api.getStatus(serverUrl);
+            if (!status || !status.value.udpPort) {
+                result = "ENet UDP: cannot read port from /status";
+            } else if (status.value.protocolVersion != static_cast<int>(xc::protocol::ProtocolInfo::kProtocolVersion)) {
+                result = "ENet UDP: incompatible protocol";
+            } else if (!client.connect(host, status.value.udpPort, xc::core::EnetClient::kDefaultMagic)) {
                 result = "ENet UDP: failed to start worker";
             } else {
                 auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(6);
@@ -193,7 +198,7 @@ void runUdpEnetCheck(std::function<void(std::string)> onResult) {
                             xc::protocol::HelloPacket hello;
                             hello.protocolVersion = xc::protocol::ProtocolInfo::kProtocolVersion;
                             hello.modVersion = VERSION;
-                            hello.userId = "quest-probe";
+                            hello.userId = "quest-probe-" + std::to_string(xc::multiplayer::MultiplayerSession::nowMonoMs());
                             hello.userName = "QuestProbe";
                             hello.platform = xc::protocol::Platform::Oculus;
                             hello.capabilities.push_back("XC.Core");

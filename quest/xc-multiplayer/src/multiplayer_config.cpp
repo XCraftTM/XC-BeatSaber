@@ -123,6 +123,15 @@ struct JsonCursor {
         return false;
     }
 
+    bool consumeNull() {
+        skipWs();
+        if (s.compare(pos, 4, "null") == 0) {
+            pos += 4;
+            return true;
+        }
+        return false;
+    }
+
     bool parseBool(bool& out) {
         skipWs();
         if (s.compare(pos, 4, "true") == 0) {
@@ -199,7 +208,279 @@ struct JsonCursor {
     }
 };
 
+std::string toLowerAscii(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (unsigned char ch : s) {
+        out.push_back(static_cast<char>(std::tolower(ch)));
+    }
+    return out;
+}
+
+bool parsePlayerLayoutValue(JsonCursor& cur, xc::protocol::PlayerLayout& out) {
+    std::string str;
+    double num = 0.0;
+    if (cur.parseString(str)) {
+        std::string lower = toLowerAscii(str);
+        if (lower == "front") {
+            out = xc::protocol::PlayerLayout::Front;
+        } else if (lower == "gallery") {
+            out = xc::protocol::PlayerLayout::Gallery;
+        } else {
+            out = xc::protocol::PlayerLayout::Lanes;
+        }
+        return true;
+    }
+    if (cur.parseNumber(num)) {
+        long v = std::lround(num);
+        if (v == static_cast<long>(xc::protocol::PlayerLayout::Front)) {
+            out = xc::protocol::PlayerLayout::Front;
+        } else if (v == static_cast<long>(xc::protocol::PlayerLayout::Gallery)) {
+            out = xc::protocol::PlayerLayout::Gallery;
+        } else {
+            out = xc::protocol::PlayerLayout::Lanes;
+        }
+        return true;
+    }
+    return cur.skipValue();
+}
+
+bool parseSongPickModeValue(JsonCursor& cur, xc::protocol::SongPickMode& out) {
+    std::string str;
+    double num = 0.0;
+    if (cur.parseString(str)) {
+        std::string lower = toLowerAscii(str);
+        if (lower == "vote") {
+            out = xc::protocol::SongPickMode::Vote;
+        } else if (lower == "roundrobin" || lower == "round robin") {
+            out = xc::protocol::SongPickMode::RoundRobin;
+        } else if (lower == "randomplayer" || lower == "random player") {
+            out = xc::protocol::SongPickMode::RandomPlayer;
+        } else {
+            out = xc::protocol::SongPickMode::HostPicks;
+        }
+        return true;
+    }
+    if (cur.parseNumber(num)) {
+        long v = std::lround(num);
+        if (v == static_cast<long>(xc::protocol::SongPickMode::Vote)) {
+            out = xc::protocol::SongPickMode::Vote;
+        } else if (v == static_cast<long>(xc::protocol::SongPickMode::RoundRobin)) {
+            out = xc::protocol::SongPickMode::RoundRobin;
+        } else if (v == static_cast<long>(xc::protocol::SongPickMode::RandomPlayer)) {
+            out = xc::protocol::SongPickMode::RandomPlayer;
+        } else {
+            out = xc::protocol::SongPickMode::HostPicks;
+        }
+        return true;
+    }
+    return cur.skipValue();
+}
+
+bool parseRoomDefaultsObject(JsonCursor& cur, std::optional<xc::protocol::RoomSettings>& out) {
+    if (cur.consumeNull()) {
+        out.reset();
+        return true;
+    }
+    if (!cur.consume('{')) {
+        return cur.skipValue();
+    }
+    xc::protocol::RoomSettings settings;
+    if (!cur.consume('}')) {
+        while (cur.pos < cur.s.size()) {
+            std::string key;
+            if (!cur.parseString(key) || !cur.consume(':')) {
+                return false;
+            }
+            if (key == "ResultsTimeoutSec" || key == "resultsTimeoutSec") {
+                double num = 0.0;
+                if (cur.parseNumber(num)) {
+                    long v = std::lround(num);
+                    if (v < 0) v = 0;
+                    if (v > 65535) v = 65535;
+                    settings.resultsTimeoutSec = static_cast<uint16_t>(v);
+                } else if (!cur.skipValue()) {
+                    return false;
+                }
+            } else if (key == "AllowScoreSubmission" || key == "allowScoreSubmission") {
+                bool b = false;
+                if (cur.parseBool(b)) {
+                    settings.allowScoreSubmission = b;
+                } else if (!cur.skipValue()) {
+                    return false;
+                }
+            } else if (key == "Layout" || key == "layout") {
+                if (!parsePlayerLayoutValue(cur, settings.layout)) {
+                    return false;
+                }
+            } else if (key == "CountdownSec" || key == "countdownSec") {
+                double num = 0.0;
+                if (cur.parseNumber(num)) {
+                    long v = std::lround(num);
+                    if (v < 0) v = 0;
+                    if (v > 255) v = 255;
+                    settings.countdownSec = static_cast<uint8_t>(v);
+                } else if (!cur.skipValue()) {
+                    return false;
+                }
+            } else if (key == "SkipResults" || key == "skipResults") {
+                bool b = false;
+                if (cur.parseBool(b)) {
+                    settings.skipResults = b;
+                } else if (!cur.skipValue()) {
+                    return false;
+                }
+            } else if (key == "SongSelection" || key == "songSelection") {
+                if (!parseSongPickModeValue(cur, settings.songSelection)) {
+                    return false;
+                }
+            } else if (key == "PerPlayerDifficulty" || key == "perPlayerDifficulty") {
+                bool b = false;
+                if (cur.parseBool(b)) {
+                    settings.perPlayerDifficulty = b;
+                } else if (!cur.skipValue()) {
+                    return false;
+                }
+            } else if (key == "PerPlayerModifiers" || key == "perPlayerModifiers") {
+                bool b = false;
+                if (cur.parseBool(b)) {
+                    settings.perPlayerModifiers = b;
+                } else if (!cur.skipValue()) {
+                    return false;
+                }
+            } else {
+                if (!cur.skipValue()) {
+                    return false;
+                }
+            }
+
+            if (cur.consume('}')) {
+                break;
+            }
+            if (!cur.consume(',')) {
+                return false;
+            }
+        }
+    }
+    out = sanitizeRoomDefaultsForStorage(settings);
+    return true;
+}
+
+bool parseStringArrayOpt(JsonCursor& cur, std::optional<std::vector<std::string>>& out) {
+    if (cur.consumeNull()) {
+        out.reset();
+        return true;
+    }
+    if (!cur.consume('[')) {
+        return cur.skipValue();
+    }
+    std::vector<std::string> items;
+    if (!cur.consume(']')) {
+        while (cur.pos < cur.s.size()) {
+            std::string item;
+            if (cur.parseString(item)) {
+                items.push_back(std::move(item));
+            } else if (!cur.skipValue()) {
+                return false;
+            }
+            if (cur.consume(']')) {
+                break;
+            }
+            if (!cur.consume(',')) {
+                return false;
+            }
+        }
+    }
+    out = normalizeForbiddenModIds(items);
+    return true;
+}
+
 }  // namespace
+
+bool hasRememberedRoomSettingsChanged(const xc::protocol::RoomSettings& a,
+                                      const xc::protocol::RoomSettings& b) noexcept {
+    return a.resultsTimeoutSec != b.resultsTimeoutSec ||
+           a.allowScoreSubmission != b.allowScoreSubmission ||
+           a.layout != b.layout ||
+           a.countdownSec != b.countdownSec ||
+           a.skipResults != b.skipResults ||
+           a.songSelection != b.songSelection ||
+           a.perPlayerDifficulty != b.perPlayerDifficulty ||
+           a.perPlayerModifiers != b.perPlayerModifiers;
+}
+
+xc::protocol::RoomSettings sanitizeRoomDefaultsForStorage(const xc::protocol::RoomSettings& settings) noexcept {
+    xc::protocol::RoomSettings clamped = settings.Clamped(xc::protocol::ProtocolInfo::kMaxPlayersPerRoom);
+    clamped.isPublic = false;
+    clamped.maxPlayers = static_cast<uint8_t>(xc::protocol::ProtocolInfo::kMaxPlayersPerRoom);
+    return clamped;
+}
+
+std::vector<std::string> normalizeForbiddenModIds(const std::vector<std::string>& mods) {
+    std::vector<std::string> result;
+    std::vector<std::string> seenLower;
+    result.reserve(std::min(mods.size(), xc::protocol::ProtocolInfo::kMaxForbiddenMods));
+    for (const auto& raw : mods) {
+        std::string trimmed = trim(raw);
+        if (trimmed.empty() || trimmed.size() > xc::protocol::ProtocolInfo::kMaxModIdLength) {
+            continue;
+        }
+        std::string lower = toLowerAscii(trimmed);
+        if (std::find(seenLower.begin(), seenLower.end(), lower) == seenLower.end()) {
+            seenLower.push_back(std::move(lower));
+            result.push_back(std::move(trimmed));
+            if (result.size() >= xc::protocol::ProtocolInfo::kMaxForbiddenMods) {
+                break;
+            }
+        }
+    }
+    return result;
+}
+
+std::optional<xc::protocol::RoomSettings> mergeRoomDefaultsForRoom(
+    const xc::protocol::RoomSettings& current,
+    const std::optional<xc::protocol::RoomSettings>& saved) noexcept {
+    if (!saved.has_value()) {
+        return std::nullopt;
+    }
+    xc::protocol::RoomSettings clamped = sanitizeRoomDefaultsForStorage(*saved);
+    if (!hasRememberedRoomSettingsChanged(current, clamped)) {
+        return std::nullopt;
+    }
+    xc::protocol::RoomSettings merged = current;
+    merged.resultsTimeoutSec = clamped.resultsTimeoutSec;
+    merged.allowScoreSubmission = clamped.allowScoreSubmission;
+    merged.layout = clamped.layout;
+    merged.countdownSec = clamped.countdownSec;
+    merged.skipResults = clamped.skipResults;
+    merged.songSelection = clamped.songSelection;
+    merged.perPlayerDifficulty = clamped.perPlayerDifficulty;
+    merged.perPlayerModifiers = clamped.perPlayerModifiers;
+    return merged;
+}
+
+std::optional<std::vector<std::string>> buildRulesToApplyForRoom(
+    const std::vector<std::string>& current,
+    const std::optional<std::vector<std::string>>& saved) {
+    if (!saved.has_value()) {
+        return std::nullopt;
+    }
+    std::vector<std::string> normalizedSaved = normalizeForbiddenModIds(*saved);
+    std::vector<std::string> normalizedCurrent = normalizeForbiddenModIds(current);
+    if (normalizedSaved.size() == normalizedCurrent.size()) {
+        bool equal = true;
+        for (size_t i = 0; i < normalizedSaved.size(); ++i) {
+            if (toLowerAscii(normalizedSaved[i]) != toLowerAscii(normalizedCurrent[i])) {
+                equal = false;
+                break;
+            }
+        }
+        if (equal) {
+            return std::nullopt;
+        }
+    }
+    return normalizedSaved;
+}
 
 void MultiplayerConfig::sanitize() noexcept {
     try {
@@ -231,6 +512,12 @@ void MultiplayerConfig::sanitize() noexcept {
     }
 
     quickPlayDifficulties = static_cast<uint8_t>(quickPlayDifficulties & 0x1Fu);
+    if (roomDefaults.has_value()) {
+        roomDefaults = sanitizeRoomDefaultsForStorage(*roomDefaults);
+    }
+    if (roomForbiddenMods.has_value()) {
+        roomForbiddenMods = normalizeForbiddenModIds(*roomForbiddenMods);
+    }
 }
 
 MultiplayerConfig loadMultiplayerConfig(const std::string& filePath) noexcept {
@@ -316,6 +603,13 @@ MultiplayerConfig loadMultiplayerConfig(const std::string& filePath) noexcept {
                     } else if (!cur.skipValue()) {
                         return defaults;
                     }
+                } else if (key == "CompactMenus" || key == "compactMenus") {
+                    bool b = false;
+                    if (cur.parseBool(b)) {
+                        parsed.compactMenus = b;
+                    } else if (!cur.skipValue()) {
+                        return defaults;
+                    }
                 } else if (key == "ReplaceOnlineButton" || key == "replaceOnlineButton") {
                     bool b = true;
                     if (cur.parseBool(b)) {
@@ -370,6 +664,14 @@ MultiplayerConfig loadMultiplayerConfig(const std::string& filePath) noexcept {
                             parsed.quickPlayDifficulties = static_cast<uint8_t>(v);
                         }
                     } else if (!cur.skipValue()) {
+                        return defaults;
+                    }
+                } else if (key == "RoomDefaults" || key == "roomDefaults") {
+                    if (!parseRoomDefaultsObject(cur, parsed.roomDefaults)) {
+                        return defaults;
+                    }
+                } else if (key == "RoomForbiddenMods" || key == "roomForbiddenMods") {
+                    if (!parseStringArrayOpt(cur, parsed.roomForbiddenMods)) {
                         return defaults;
                     }
                 } else {
@@ -446,10 +748,38 @@ bool saveMultiplayerConfig(const std::string& filePath, const MultiplayerConfig&
         } else if (sanitized.spectateView == SpectateViewMode::Pov) {
             spectateViewStr = "Pov";
         }
+        out << "  \"CompactMenus\": " << (sanitized.compactMenus ? "true" : "false") << ",\n";
         out << "  \"ReplaceOnlineButton\": " << (sanitized.replaceOnlineButton ? "true" : "false") << ",\n";
         out << "  \"SpectateView\": \"" << spectateViewStr << "\",\n";
         out << "  \"HideSpectateAvatars\": " << (sanitized.hideSpectateAvatars ? "true" : "false") << ",\n";
-        out << "  \"QuickPlayDifficulties\": " << static_cast<unsigned>(sanitized.quickPlayDifficulties) << "\n";
+        out << "  \"QuickPlayDifficulties\": " << static_cast<unsigned>(sanitized.quickPlayDifficulties) << ",\n";
+        if (sanitized.roomDefaults.has_value()) {
+            const auto& rd = *sanitized.roomDefaults;
+            out << "  \"RoomDefaults\": {\n";
+            out << "    \"MaxPlayers\": " << static_cast<unsigned>(rd.maxPlayers) << ",\n";
+            out << "    \"ResultsTimeoutSec\": " << static_cast<unsigned>(rd.resultsTimeoutSec) << ",\n";
+            out << "    \"AllowScoreSubmission\": " << (rd.allowScoreSubmission ? "true" : "false") << ",\n";
+            out << "    \"IsPublic\": false,\n";
+            out << "    \"Layout\": " << static_cast<unsigned>(rd.layout) << ",\n";
+            out << "    \"CountdownSec\": " << static_cast<unsigned>(rd.countdownSec) << ",\n";
+            out << "    \"SkipResults\": " << (rd.skipResults ? "true" : "false") << ",\n";
+            out << "    \"SongSelection\": " << static_cast<unsigned>(rd.songSelection) << ",\n";
+            out << "    \"PerPlayerDifficulty\": " << (rd.perPlayerDifficulty ? "true" : "false") << ",\n";
+            out << "    \"PerPlayerModifiers\": " << (rd.perPlayerModifiers ? "true" : "false") << "\n";
+            out << "  },\n";
+        } else {
+            out << "  \"RoomDefaults\": null,\n";
+        }
+        if (sanitized.roomForbiddenMods.has_value()) {
+            out << "  \"RoomForbiddenMods\": [";
+            for (size_t i = 0; i < sanitized.roomForbiddenMods->size(); ++i) {
+                if (i > 0) out << ", ";
+                out << "\"" << escapeJson((*sanitized.roomForbiddenMods)[i]) << "\"";
+            }
+            out << "]\n";
+        } else {
+            out << "  \"RoomForbiddenMods\": null\n";
+        }
         out << "}\n";
 
         {

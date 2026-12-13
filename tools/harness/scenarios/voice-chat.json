@@ -48,19 +48,30 @@
       "text": "hint:Module settings: Voice Chat"
     },
     {
-      "name": "Voice Chat settings view visible with PTT options",
+      "name": "Simple voice settings hide advanced and push-to-talk controls",
       "expect": {
         "texts_contain": [
           "Voice Chat settings",
           "Activation mode",
-          "Activation button",
+          "Noise and echo reduction",
           "Lobby code"
-        ]
+        ],
+        "texts_not_contain": ["Server host", "Activation button", "HUD offset X"]
       },
       "timeout": 5
     },
     {
       "mark_log": true
+    },
+    {
+      "do": "screenshot",
+      "file": "voice-settings-simple"
+    },
+    {
+      "name": "show advanced voice controls",
+      "do": "toggle",
+      "label": "Advanced settings",
+      "value": true
     },
     {
       "name": "set dev server host",

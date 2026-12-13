@@ -1,6 +1,6 @@
 <vertical xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
           xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
-          pad='2' spacing='1.5' child-control-height='true' child-expand-height='false' child-align='UpperCenter' pref-width='108'>
+          pad='2' spacing='1.5' child-control-height='true' child-expand-height='false' child-align='MiddleCenter' child-control-width='true' child-expand-width='false' pref-width='108'>
   <vertical bg='round-rect-panel' bg-color='#000000AA' pad-left='4' pad-right='4' pad-top='2' pad-bottom='2'
             spacing='0.3' pref-width='104' child-control-height='true' child-expand-height='false'>
     <text text='Room settings' font-size='4.8' color='#00E5FF' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />

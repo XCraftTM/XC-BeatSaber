@@ -40,6 +40,9 @@ namespace XC.Voice.Config
         /// <summary>RMS voice activity threshold (0.0 disables gate, ~0.02 suppresses room noise).</summary>
         public float VadThreshold { get; set; } = 0.02f;
 
+        /// <summary>Reduce steady noise and correlated remote voice before encoding.</summary>
+        public bool VoiceCleanup { get; set; } = true;
+
         /// <summary>Start with microphone muted when Beat Saber launches.</summary>
         public bool StartMuted { get; set; }
 

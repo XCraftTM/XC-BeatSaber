@@ -59,6 +59,15 @@ struct RoomSnapshot {
     int64_t countdownEndServerMs = 0;
     int64_t roundStartTimeServerMs = 0;
     xc::protocol::RoomSettings settings;
+    // A repeat selection resets the server's map status even when every field matches.
+    uint64_t selectionRevision = 0;
+    void selectMap(const xc::protocol::LevelSelection& level);
+    std::string selectionKey() const;
+    bool shouldDownloadNow() const noexcept;
+    // Older servers omit LevelStart on mid-round room entry. Only actual scoring proves play.
+    bool awaitingRoster = false;
+    void receiveScore(const xc::protocol::PlayerScorePacket& score);
+    bool admitsLocalPlayer(const xc::protocol::LevelStartPacket& start) const noexcept;
     std::optional<xc::protocol::LevelSelection> selection;
     std::vector<xc::protocol::RoomPlayer> players;
     std::vector<std::string> forbiddenModIds;
@@ -117,6 +126,8 @@ struct SessionCallbacks {
     std::function<void(const xc::protocol::ResultsPacket&)> onResults;
     std::function<void(const xc::protocol::MapShareStatusPacket&)> onMapShareStatus;
     std::function<void(const xc::protocol::UploadMapSharePacket&)> onUploadMapShare;
+    std::function<void()> onLoadRejected;
+    std::function<void(const MultiplayerConfig&)> onConfigChanged;
     std::function<void(const std::string&)> onError;
 };
 
@@ -257,10 +268,14 @@ private:
 
     void publishSnapshot() noexcept;
     void notifyRoomChanged() noexcept;
+    void notifyConfigChanged() noexcept;
     void notifyError(const std::string& message) noexcept;
     void syncRoomContext() noexcept;
     void clearRoomContext() noexcept;
     void sortPlayersLocked() noexcept;
+    bool sendRoomSettingsPacket(const xc::protocol::RoomSettings& settings) noexcept;
+    bool sendRoomRulesPacket(const std::vector<std::string>& normalizedMods) noexcept;
+    void tryApplyPendingHostDefaults() noexcept;
 
     MultiplayerConfig config_;
     PlayerIdentity identity_;
@@ -286,6 +301,7 @@ private:
     int64_t lastMapProgressMonoMs_ = 0;
     std::optional<xc::protocol::AvatarLook> localAvatarLook_;
     bool resultSentForCurrentRound_ = false;
+    bool pendingHostDefaultsApply_ = false;
 
     int pingsSent_ = 0;
     int64_t nextPingMonoMs_ = 0;

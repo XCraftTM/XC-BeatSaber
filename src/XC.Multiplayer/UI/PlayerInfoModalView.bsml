@@ -2,25 +2,28 @@
        xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
        show-event='show-modal' hide-event='hide-modal' click-off-closes='true' move-to-center='true'
        size-delta-x='86' size-delta-y='54'>
-  <vertical pad='4' spacing='2.5' child-control-width='true' child-expand-width='true'
+  <vertical pref-width='86' pref-height='54' pad='4' spacing='1.5' child-control-width='true' child-expand-width='true'
             child-control-height='true' child-expand-height='false' child-align='MiddleCenter'>
-    <text text='~player-header' font-size='5.2' bold='true' color='#FFFFFF' align='Center'
-          word-wrapping='false' overflow-mode='Ellipsis' />
-    <text text='~status-line' font-size='3.5' color='#CCCCCC' align='Center'
-          word-wrapping='false' overflow-mode='Ellipsis' />
-    <vertical bg='round-rect-panel' bg-color='#00000088' pad-left='3' pad-right='3' pad-top='2' pad-bottom='2'
+    <text text='~player-header' pref-width='78' pref-height='7' font-size='4.4' bold='true' color='#FFFFFF' align='Center'
+          word-wrapping='false' overflow-mode='Overflow' />
+    <text text='~status-line' pref-width='78' pref-height='5' font-size='3.3' color='#CCCCCC' align='Center'
+          word-wrapping='false' overflow-mode='Overflow' />
+    <vertical pref-width='78' pref-height='10' bg='round-rect-panel' bg-color='#00000088' pad-left='3' pad-right='3' pad-top='2' pad-bottom='2'
               child-control-height='true' child-expand-height='false' child-align='MiddleCenter'>
-      <text text='~suggestion-line' font-size='3.3' color='#E0F7FA' align='Center'
-            word-wrapping='true' overflow-mode='Ellipsis' />
+      <text text='~suggestion-line' pref-width='72' pref-height='6' font-size='3.3' color='#E0F7FA' align='Center'
+            word-wrapping='false' overflow-mode='Ellipsis' />
     </vertical>
-    <horizontal spacing='2.5' pad-top='2' child-control-width='true' child-expand-width='true'
+    <horizontal pref-width='78' pref-height='10' active='~show-actions' spacing='2.5' pad-top='2' child-control-width='true' child-expand-width='true'
                 child-control-height='true' child-expand-height='false' child-align='MiddleCenter'>
-      <button text='Make Host' on-click='make-host' pref-height='9' font-size='3.5'
+      <button text='Make Host' on-click='make-host' pref-width='24' pref-height='9' font-size='3.5'
               hover-hint='Transfer host rights to this player' />
-      <button text='Kick' on-click='kick' pref-height='9' font-size='3.5'
+      <button text='Kick' on-click='kick' pref-width='24' pref-height='9' font-size='3.5'
               hover-hint='Remove this player from the lobby (they can rejoin)' />
-      <button id='ban-button' text='Ban' font-color='#FF5A5A' bold='true' on-click='ban' pref-height='9' font-size='3.5'
+      <button id='ban-button' text='Ban' font-color='#FF5A5A' bold='true' on-click='ban' pref-width='24' pref-height='9' font-size='3.5'
               hover-hint='Permanently ban this player from this lobby' />
+    </horizontal>
+    <horizontal pref-height='10' active='~confirming' child-align='MiddleCenter' pad-top='2'>
+      <button text='~confirm-label' on-click='confirm-action' pref-width='48' pref-height='9' font-size='3.5' />
     </horizontal>
     <horizontal pad-top='1' child-control-width='false' child-expand-width='false' child-align='MiddleCenter'>
       <button text='Close' on-click='close' pref-width='32' pref-height='7.5' font-size='3.3' />

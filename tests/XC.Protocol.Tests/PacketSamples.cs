@@ -186,9 +186,9 @@ namespace XC.Protocol.Tests
                 case PacketId.PlayerPose:
                     return new PlayerPosePacket { PlayerId = 3, Pose = SamplePose() };
                 case PacketId.Suggest:
-                    return new SuggestPacket { Suggestion = new Suggestion { Level = Selection(max), HasModifiers = true, Modifiers = ModifierFlags.NoFail, SongSpeed = SongSpeed.Faster } };
+                    return new SuggestPacket { Suggestion = new Suggestion { Level = SuggestedLevel(max), HasModifiers = true, Modifiers = ModifierFlags.NoFail, SongSpeed = SongSpeed.Faster } };
                 case PacketId.PlayerSuggestion:
-                    return new PlayerSuggestionPacket { PlayerId = 4, Suggestion = new Suggestion { Level = Selection(max) } };
+                    return new PlayerSuggestionPacket { PlayerId = 4, Suggestion = new Suggestion { Level = SuggestedLevel(max) } };
                 case PacketId.SetAvatarLook:
                     return new SetAvatarLookPacket { Look = Look(max) };
                 case PacketId.PlayerAvatarLook:
@@ -328,6 +328,18 @@ namespace XC.Protocol.Tests
             IsReady = index % 2 == 0,
             MapAvailability = MapAvailability.Ready,
         };
+
+        private static LevelSelection SuggestedLevel(bool max)
+        {
+            var level = Selection(max);
+            int count = max ? LevelSelection.MaxRequiredCapabilities : 1;
+            for (int i = 0; i < count; ++i)
+            {
+                level.RequiredCapabilities.Add(max ? new string('界', LevelSelection.MaxCapabilityLength) : "Chroma");
+            }
+
+            return level;
+        }
 
         private static LevelSelection Selection(bool max) => new LevelSelection
         {

@@ -1,7 +1,9 @@
 #nullable enable
+using System.Collections.Generic;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using XC.Core.Config;
+using XC.Protocol.Models;
 
 namespace XC.Multiplayer.Config
 {
@@ -46,6 +48,9 @@ namespace XC.Multiplayer.Config
         /// </summary>
         public float ReplayDelaySec { get; set; } = 0.35f;
 
+        /// <summary>Uniformly shrink and lower the multiplayer menu screens.</summary>
+        public bool CompactMenus { get; set; }
+
         /// <summary>Volume of the round's song in the lobby (#4), 0..1; 0 turns it off.</summary>
         public float LobbyMusicVolume { get; set; } = 0.8f;
 
@@ -69,5 +74,18 @@ namespace XC.Multiplayer.Config
 
         /// <summary>Last Quick Play difficulty filter (bit mask Easy = 1 … Expert+ = 16, 0 = all).</summary>
         public byte QuickPlayDifficulties { get; set; }
+
+        /// <summary>
+        /// The host's last room settings (left MULTIPLAYER tab); applied automatically whenever the
+        /// player creates a custom room or becomes host of one. Null until the host changed a setting.
+        /// <c>IsPublic</c> and <c>MaxPlayers</c> are never overwritten automatically.
+        /// </summary>
+        public RoomSettings? RoomDefaults { get; set; }
+
+        /// <summary>
+        /// The host's last blocked mod list (#5); applied automatically alongside <see cref="RoomDefaults"/>
+        /// when creating a custom room or becoming host. Null until the host edited blocked mods.
+        /// </summary>
+        public List<string>? RoomForbiddenMods { get; set; }
     }
 }

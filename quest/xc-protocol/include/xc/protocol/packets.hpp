@@ -384,9 +384,9 @@ struct RoomRulesPacket {
 
 struct SuggestPacket {
     static constexpr PacketId kId = PacketId::Suggest;
-    static constexpr uint8_t kVersion = 1;
+    static constexpr uint8_t kVersion = 2;
     static constexpr DeliveryChannel kChannel = DeliveryChannel::ReliableOrdered;
-    static constexpr size_t kMaxPayloadSizeBytes = Suggestion::kMaxSizeBytes;
+    static constexpr size_t kMaxPayloadSizeBytes = Suggestion::kMaxSizeBytes + LevelSelection::kMaxRequiredCapabilitiesBytes;
 
     Suggestion suggestion;
 
@@ -396,9 +396,9 @@ struct SuggestPacket {
 
 struct PlayerSuggestionPacket {
     static constexpr PacketId kId = PacketId::PlayerSuggestion;
-    static constexpr uint8_t kVersion = 1;
+    static constexpr uint8_t kVersion = 2;
     static constexpr DeliveryChannel kChannel = DeliveryChannel::ReliableOrdered;
-    static constexpr size_t kMaxPayloadSizeBytes = 4 + Suggestion::kMaxSizeBytes;
+    static constexpr size_t kMaxPayloadSizeBytes = 4 + Suggestion::kMaxSizeBytes + LevelSelection::kMaxRequiredCapabilitiesBytes;
 
     int32_t playerId = 0;
     Suggestion suggestion;

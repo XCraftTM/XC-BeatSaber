@@ -3,8 +3,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using BeatSaberMarkupLanguage.Attributes;
+using BeatSaberMarkupLanguage.Components;
 using BeatSaberMarkupLanguage.ViewControllers;
 using HMUI;
+using IPA.Utilities;
 using UnityEngine;
 using UnityEngine.UI;
 using XC.Core.Config;
@@ -96,6 +98,38 @@ namespace XC.Voice.UI
             }
         }
 
+        private bool _advanced;
+
+        [UIValue("advanced")]
+        public bool Advanced
+        {
+            get => _advanced;
+            set
+            {
+                if (_advanced == value) return;
+                _advanced = value;
+                NotifyPropertyChanged(nameof(Advanced));
+                RebuildScrollContent();
+            }
+        }
+
+        [UIValue("show-code")]
+        public bool ShowCode => _session.Config.Mode != VoiceMode.MultiplayerOnly;
+
+        [UIValue("show-binding")]
+        public bool ShowBinding => _session.Config.ActivationMode != VoiceActivationMode.VoiceActivity;
+
+        [UIValue("cleanup")]
+        public bool Cleanup
+        {
+            get => _session.Config.VoiceCleanup;
+            set
+            {
+                _session.Config.VoiceCleanup = value;
+                _session.ApplyConfig();
+            }
+        }
+
         [UIValue("is-muted")]
         public bool IsMuted
         {
@@ -119,6 +153,7 @@ namespace XC.Voice.UI
                 {
                     _session.Config.ActivationMode = match.Key;
                     _session.ApplyConfig();
+                    RebuildScrollContent();
                 }
             }
         }
@@ -177,6 +212,7 @@ namespace XC.Voice.UI
                 {
                     _session.Config.Mode = match.Key;
                     _session.ApplyConfig();
+                    RebuildScrollContent();
                 }
             }
         }
@@ -343,6 +379,9 @@ namespace XC.Voice.UI
             }
         }
 
+        [UIAction("reconnect")]
+        private void Reconnect() => _session.Reconnect();
+
         [UIAction("reset-hud")]
         private void OnResetHud()
         {
@@ -386,26 +425,58 @@ namespace XC.Voice.UI
 
         private void FixScrollContentPadding()
         {
-            if (_paddingFixed)
-            {
-                return;
-            }
-
-            ScrollView? scroll = GetComponentInChildren<ScrollView>(true);
+            ScrollView? scroll = GetComponentInChildren<BSMLScrollView>(true) as ScrollView ?? GetComponentInChildren<ScrollView>(true);
             if (scroll == null || scroll.contentTransform == null)
             {
                 return;
             }
 
-            VerticalLayoutGroup? vlg = scroll.contentTransform.GetComponent<VerticalLayoutGroup>();
-            if (vlg != null)
+            if (!_paddingFixed)
             {
-                vlg.childControlWidth = true;
-                vlg.childForceExpandWidth = true;
-                vlg.padding = new RectOffset(5, 3, 1, 2);
-                LayoutRebuilder.ForceRebuildLayoutImmediate(scroll.contentTransform);
+                RectTransform? viewport = FieldAccessor<ScrollView, RectTransform>.Get(scroll, "_viewport");
+                if (viewport != null && viewport.GetComponent<RectMask2D>() == null)
+                {
+                    viewport.gameObject.AddComponent<RectMask2D>();
+                }
+
+                VerticalLayoutGroup? vlg = scroll.contentTransform.GetComponent<VerticalLayoutGroup>();
+                if (vlg != null)
+                {
+                    vlg.childControlWidth = true;
+                    vlg.childForceExpandWidth = true;
+                    vlg.padding = new RectOffset(5, 3, 1, 2);
+                }
+
+                RectTransform? rows = scroll.contentTransform.Find("BSMLScrollViewContentContainer") as RectTransform;
+                if (rows != null && rows.TryGetComponent(out VerticalLayoutGroup rowsLayout))
+                {
+                    rowsLayout.childControlWidth = true;
+                    rowsLayout.childForceExpandWidth = true;
+                    rowsLayout.padding = new RectOffset(2, 2, 1, 2);
+                }
+
                 _paddingFixed = true;
             }
+
+            RebuildScrollContent();
+        }
+
+        private void RebuildScrollContent()
+        {
+            ScrollView? scroll = GetComponentInChildren<BSMLScrollView>(true) as ScrollView ?? GetComponentInChildren<ScrollView>(true);
+            if (scroll == null || scroll.contentTransform == null || !scroll.isActiveAndEnabled)
+            {
+                return;
+            }
+
+            RectTransform? rows = scroll.contentTransform.Find("BSMLScrollViewContentContainer") as RectTransform;
+            if (rows != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(rows);
+            }
+
+            LayoutRebuilder.ForceRebuildLayoutImmediate(scroll.contentTransform);
+            scroll.UpdateContentSize();
         }
 
         private void RefreshDeviceList()
@@ -427,6 +498,9 @@ namespace XC.Voice.UI
             NotifyPropertyChanged(nameof(HasPeers));
             NotifyPropertyChanged(nameof(PeersLine));
             NotifyPropertyChanged(nameof(IsMuted));
+            NotifyPropertyChanged(nameof(ShowBinding));
+            NotifyPropertyChanged(nameof(ShowCode));
+            NotifyPropertyChanged(nameof(Cleanup));
             NotifyPropertyChanged(nameof(ActivationModeValue));
             NotifyPropertyChanged(nameof(KeybindValue));
             NotifyPropertyChanged(nameof(KeybindControllerValue));

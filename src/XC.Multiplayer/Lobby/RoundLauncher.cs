@@ -48,11 +48,20 @@ namespace XC.Multiplayer.Lobby
             // replayed, #3 stage B) and cannot fail.
             selection = round.IsSpectating ? WithNoFail(selection) : selection;
             _log.Info($"Loading {selection.SongName} [{selection.Level.Difficulty}] ({selection.Modifiers}){(round.IsSpectating ? " to spectate" : string.Empty)}.");
-            if (_launcher.Start(selection, round.JoinOffsetSec, outcome => OnLevelFinished(round, outcome), startInAdvanceAndClearNotes: !round.IsSpectating))
+            try
             {
-                _session.SetInLevel(true);
+                if (_launcher.Start(selection, round.JoinOffsetSec, outcome => OnLevelFinished(round, outcome), startInAdvanceAndClearNotes: !round.IsSpectating))
+                {
+                    _session.SetInLevel(true);
+                    return;
+                }
             }
-            else if (round.IsSpectating)
+            catch (System.Exception ex)
+            {
+                _log.Error($"Level launch failed: {ex}");
+            }
+
+            if (round.IsSpectating)
             {
                 _session.EndSpectating();
             }

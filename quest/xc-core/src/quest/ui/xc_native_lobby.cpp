@@ -125,6 +125,12 @@ SafePtrUnity<BSML::ModalView> gHostPlayerModal;
 SafePtrUnity<TMPro::TextMeshProUGUI> gHostModalNameText;
 SafePtrUnity<TMPro::TextMeshProUGUI> gHostModalStatusText;
 SafePtrUnity<TMPro::TextMeshProUGUI> gHostModalSugText;
+enum class HostAction { None, Transfer, Kick, Ban };
+HostAction gHostAction = HostAction::None;
+int64_t gHostActionAfterMs = 0;
+SafePtrUnity<UnityEngine::GameObject> gHostActionRow;
+SafePtrUnity<UnityEngine::GameObject> gHostConfirmRow;
+SafePtrUnity<UnityEngine::UI::Button> gHostConfirmBtn;
 int32_t gHostModalTargetId = 0;
 bool gHostModalVisible = false;
 
@@ -552,27 +558,30 @@ constexpr std::string_view kLeftTabBsml = R"xml(
 // Exact 1:1 port of PC PlayerInfoModalView.bsml (86x54, centered header + status, dark suggestion box, 3 action buttons + centered Close)
 constexpr std::string_view kHostPlayerModalBsml = R"xml(
 <vertical tags='hm-root-bg' bg='round-rect-panel' background-color='#000000' background-alpha='0.92'
-          pad='4' spacing='2.4' pref-width='86' pref-height='54'
+          pad='4' spacing='1.5' pref-width='86' pref-height='54'
           child-control-width='true' child-expand-width='true'
           child-control-height='true' child-expand-height='false' child-align='MiddleCenter'>
-  <text tags='hm-name' text='Player' font-size='5.0' color='#FFFFFF' align='Center' pref-width='78'
-        rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
-  <text tags='hm-status' text='' font-size='3.4' color='#CCCCCC' align='Center' pref-width='78'
-        rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
+  <text tags='hm-name' text='Player' font-size='4.4' pref-height='7' color='#FFFFFF' align='Center' pref-width='78'
+        rich-text='true' word-wrapping='false' overflow-mode='Overflow' />
+  <text tags='hm-status' text='' font-size='3.3' pref-height='5' color='#CCCCCC' align='Center' pref-width='78'
+        rich-text='true' word-wrapping='false' overflow-mode='Overflow' />
   <vertical tags='hm-sug-box' bg='round-rect-panel' background-color='#000000' background-alpha='0.53'
             pad-left='3' pad-right='3' pad-top='2' pad-bottom='2' pref-width='78'
             child-control-height='true' child-expand-height='false' child-align='MiddleCenter'>
     <text tags='hm-sug' text='' font-size='3.3' color='#E0F7FA' align='Center' pref-width='72'
           rich-text='true' word-wrapping='true' overflow-mode='Ellipsis' />
   </vertical>
-  <horizontal spacing='2.5' pad-top='2' child-control-width='true' child-expand-width='true'
-              child-control-height='true' child-expand-height='false' child-align='MiddleCenter' pref-height='9.5'>
+  <horizontal tags='hm-actions' spacing='2.5' pad-top='1' child-control-width='true' child-expand-width='true'
+              child-control-height='true' child-expand-height='false' child-align='MiddleCenter' pref-height='10'>
     <button tags='hm-btn-host' text='Make Host' pref-width='24' pref-height='9' font-size='3.5'
             hover-hint='Transfer host rights to this player' />
     <button tags='hm-btn-kick' text='Kick' pref-width='24' pref-height='9' font-size='3.5'
             hover-hint='Remove this player from the lobby (they can rejoin)' />
     <button tags='hm-btn-ban' text='Ban' font-color='#FF5A5A' pref-width='24' pref-height='9' font-size='3.5'
             hover-hint='Permanently ban this player from this lobby' />
+  </horizontal>
+  <horizontal tags='hm-confirm' child-align='MiddleCenter' child-expand-width='false' pref-height='10'>
+    <button tags='hm-btn-confirm' text='Confirm' pref-width='48' pref-height='9' font-size='3.5' />
   </horizontal>
   <horizontal pad-top='1' child-control-width='false' child-expand-width='false' child-align='MiddleCenter' pref-height='8'>
     <button tags='hm-btn-close' text='Close' pref-width='32' pref-height='7.5' font-size='3.3' />
@@ -700,6 +709,38 @@ void hideHostPlayerModal(bool animated = false) noexcept {
     }
 }
 
+void setHostAction(HostAction action) {
+    gHostAction = action;
+    gHostActionAfterMs = xc::multiplayer::MultiplayerSession::nowMonoMs() + 300;
+    if (gHostActionRow.isAlive()) gHostActionRow->SetActive(action == HostAction::None);
+    if (gHostConfirmRow.isAlive()) gHostConfirmRow->SetActive(action != HostAction::None);
+    if (gHostConfirmBtn.isAlive()) {
+        setButtonText(gHostConfirmBtn.ptr(), action == HostAction::Kick ? "Confirm kick" :
+            action == HostAction::Ban ? "Confirm ban" : "Confirm transfer");
+    }
+}
+
+void requestHostAction(HostAction action) {
+    if (gHostModalVisible && gHostAction == HostAction::None &&
+        xc::multiplayer::MultiplayerSession::nowMonoMs() >= gHostActionAfterMs) setHostAction(action);
+}
+
+void confirmHostAction() {
+    if (!gHostModalVisible || xc::multiplayer::MultiplayerSession::nowMonoMs() < gHostActionAfterMs) return;
+    auto& bridge = MultiplayerBridge::instance();
+    const auto snap = bridge.roomSnapshot();
+    const int32_t target = gHostModalTargetId;
+    const auto action = gHostAction;
+    hideHostPlayerModal(false);
+    if (!snap.isHost() || target == 0 || target == snap.localPlayerId || !snap.findPlayer(target)) return;
+    switch (action) {
+        case HostAction::Transfer: bridge.transferHost(target); break;
+        case HostAction::Kick: bridge.kickPlayer(target); break;
+        case HostAction::Ban: bridge.banPlayer(target); break;
+        case HostAction::None: break;
+    }
+}
+
 void updateHostPlayerModalContent(const xc::multiplayer::RoomSnapshot& snap, int32_t targetId) noexcept {
     try {
         const auto* target = snap.findPlayer(targetId);
@@ -708,12 +749,21 @@ void updateHostPlayerModalContent(const xc::multiplayer::RoomSnapshot& snap, int
             return;
         }
         std::string rawName = target->info.name.empty() ? ("Player " + std::to_string(targetId)) : target->info.name;
+        // Keep the action target visible even with a long display name.
+        std::size_t end = 0;
+        for (int chars = 0; chars < 21 && end < rawName.size(); ++chars) {
+            ++end;
+            while (end < rawName.size() && (static_cast<unsigned char>(rawName[end]) & 0xC0) == 0x80) ++end;
+        }
+        if (end < rawName.size()) rawName = rawName.substr(0, end) + "…";
         std::string badge;
         if (targetId == snap.hostPlayerId) {
             badge = "<color=#00E5FF>Host</color>";
-        } else if (snap.phase == xc::protocol::RoomPhase::Playing) {
+        } else if (snap.phase == xc::protocol::RoomPhase::Playing &&
+                   std::find(snap.currentParticipants.begin(), snap.currentParticipants.end(), targetId) != snap.currentParticipants.end()) {
             badge = "<color=#55CCFF>Playing</color>";
-        } else if (snap.phase == xc::protocol::RoomPhase::Loading) {
+        } else if (snap.phase == xc::protocol::RoomPhase::Loading &&
+                   std::find(snap.currentParticipants.begin(), snap.currentParticipants.end(), targetId) != snap.currentParticipants.end()) {
             badge = "<color=#FFD54F>Loading</color>";
         } else if (target->isReady) {
             badge = "<color=#7CFC8A>Ready</color>";
@@ -821,21 +871,12 @@ void openHostPlayerModal(int32_t targetId) noexcept {
             gHostModalNameText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "hm-name");
             gHostModalStatusText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "hm-status");
             gHostModalSugText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "hm-sug");
-            bindButton(parser, "hm-btn-host", []() {
-                int32_t pid = gHostModalTargetId;
-                hideHostPlayerModal(false);
-                if (pid != 0) MultiplayerBridge::instance().transferHost(pid);
-            });
-            bindButton(parser, "hm-btn-kick", []() {
-                int32_t pid = gHostModalTargetId;
-                hideHostPlayerModal(false);
-                if (pid != 0) MultiplayerBridge::instance().kickPlayer(pid);
-            });
-            if (auto* banBtn = bindButton(parser, "hm-btn-ban", []() {
-                    int32_t pid = gHostModalTargetId;
-                    hideHostPlayerModal(false);
-                    if (pid != 0) MultiplayerBridge::instance().banPlayer(pid);
-                })) {
+            gHostActionRow = findTagged(parser, "hm-actions");
+            gHostConfirmRow = findTagged(parser, "hm-confirm");
+            gHostConfirmBtn = bindButton(parser, "hm-btn-confirm", confirmHostAction);
+            bindButton(parser, "hm-btn-host", []() { requestHostAction(HostAction::Transfer); });
+            bindButton(parser, "hm-btn-kick", []() { requestHostAction(HostAction::Kick); });
+            if (auto* banBtn = bindButton(parser, "hm-btn-ban", []() { requestHostAction(HostAction::Ban); })) {
                 setButtonText(banBtn, "<color=#FF5A5A><b>Ban</b></color>");
                 auto borderTr = banBtn->get_transform()->Find("Border");
                 if (!borderTr) borderTr = banBtn->get_transform()->Find("Underline");
@@ -854,6 +895,7 @@ void openHostPlayerModal(int32_t targetId) noexcept {
         auto* hmModal = static_cast<HMUI::ModalView*>(gHostPlayerModal.ptr());
         if (!hmModal) return;
 
+        setHostAction(HostAction::None);
         gHostModalTargetId = targetId;
         updateHostPlayerModalContent(snap, targetId);
         if (!hmModal->_isShown) {
@@ -2964,10 +3006,13 @@ void NativeLobbyUi::refreshStatusAndTitleIcons(const xc::multiplayer::RoomSnapsh
             gRunningBtnsRow->SetActive(canJoinRound);
         }
         if (canJoinRound && gBtnJoinRound.isAlive() && gBtnWatchRound.isAlive()) {
-            bool hasMap = snap.selection.has_value() &&
-                          MultiplayerBridge::instance().findLevel(snap.selection->level.levelId) != nullptr;
-            bool hasTargets = !snap.currentParticipants.empty() || snap.players.size() > 1;
-            gBtnJoinRound->set_interactable(hasMap);
+            const auto* local = snap.localPlayer();
+            bool hasMap = local && local->mapAvailability == xc::protocol::MapAvailability::Ready;
+            bool hasTargets = std::any_of(snap.currentParticipants.begin(), snap.currentParticipants.end(),
+                [&](int32_t id) { return id != snap.localPlayerId; });
+            bool blocked = std::find(snap.ruleViolatorIds.begin(), snap.ruleViolatorIds.end(), snap.localPlayerId)
+                           != snap.ruleViolatorIds.end();
+            gBtnJoinRound->set_interactable(hasMap && !blocked);
             gBtnWatchRound->set_interactable(hasMap && hasTargets);
         }
     } catch (...) {
@@ -3020,6 +3065,9 @@ void NativeLobbyUi::resetHandles() noexcept {
     gLtReadOnlyHintObj = nullptr;
     gLtScrollContent = nullptr;
     gLtWasHost = false;
+    gHostActionRow = nullptr;
+    gHostConfirmRow = nullptr;
+    gHostConfirmBtn = nullptr;
     gHostPlayerModal = nullptr;
     gHostModalNameText = nullptr;
     gHostModalStatusText = nullptr;

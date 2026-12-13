@@ -63,6 +63,7 @@ struct VoiceConfig {
     float masterVolume = 1.0f;
     float micGain = 1.0f;
     float vadThreshold = 0.02f;
+    bool voiceCleanup = true;
     bool startMuted = false;
     bool showHudIndicator = true;
     float hudOpacity = kDefaultHudOpacity;

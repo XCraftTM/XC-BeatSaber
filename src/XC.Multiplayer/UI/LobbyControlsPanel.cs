@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.ComponentModel;
+using System.Linq;
 using BeatSaberMarkupLanguage;
 using BeatSaberMarkupLanguage.Attributes;
 using UnityEngine;
@@ -27,7 +28,7 @@ namespace XC.Multiplayer.UI
         private static readonly string[] BoundProperties =
         {
             nameof(ShowCodeLabel), nameof(HasCode), nameof(CanReroll), nameof(StatusText), nameof(HasStatus),
-            nameof(CanCancelStart), nameof(CanJoinRound), nameof(CanStopRound), nameof(HasRunningControls),
+            nameof(CanCancelStart), nameof(CanJoinRound), nameof(CanWatch), nameof(CanStopRound), nameof(HasRunningControls),
             nameof(PublicIcon), nameof(PublicHint), nameof(IsHostCustom),
             nameof(HasLevel),
         };
@@ -160,7 +161,15 @@ namespace XC.Multiplayer.UI
         public bool CanCancelStart => _session.Room is { IsHost: true, Phase: RoomPhase.Lobby } room && room.StartStage != StartStage.None;
 
         [UIValue("can-join-round")]
-        public bool CanJoinRound => _session.Room?.Phase == RoomPhase.Playing && !_session.IsInLevel && _session.Round == null;
+        public bool CanJoinRound => CanEnterLevel && _session.Room is RoomModel room && !room.ViolatesRules(room.LocalPlayerId);
+
+        [UIValue("can-watch")]
+        public bool CanWatch => CanEnterLevel && _session.Room is RoomModel room
+            && room.CurrentParticipants.Any(id => id != room.LocalPlayerId);
+
+        private bool CanEnterLevel => _session.Room is { Phase: RoomPhase.Playing } room
+            && room.LocalPlayer?.MapAvailability == MapAvailability.Ready
+            && !_session.IsInLevel && _session.Round == null;
 
         [UIValue("can-stop-round")]
         public bool CanStopRound => _session.Room is { IsHost: true } room
@@ -168,7 +177,7 @@ namespace XC.Multiplayer.UI
             && (room.Phase == RoomPhase.Playing || room.Phase == RoomPhase.Loading);
 
         [UIValue("has-running-controls")]
-        public bool HasRunningControls => CanJoinRound || CanStopRound;
+        public bool HasRunningControls => CanJoinRound || CanWatch;
 
         [UIValue("is-host-custom")]
         public bool IsHostCustom => CanReroll;

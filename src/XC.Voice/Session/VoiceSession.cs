@@ -48,6 +48,7 @@ namespace XC.Voice.Session
         private XcConnection? _connection;
         private string? _connectedServerUrl;
         private string? _joinedChannelHex;
+        private string? _pendingChannelHex;
         private string? _desiredServerUrl;
         private byte[]? _desiredChannelKey;
         private string? _desiredChannelHex;
@@ -205,7 +206,7 @@ namespace XC.Voice.Session
                 float vad = (Config.ActivationMode == VoiceActivationMode.Hold && IsPushToTalkHeld && !IsMuted)
                     ? 0f
                     : Config.VadThreshold;
-                _mic.ReadFrames(OnCapturedVoiceFrame, Config.MicGain, vad, IsEffectivelyMuted);
+                _mic.ReadFrames(OnCapturedVoiceFrame, Config.MicGain, vad, IsEffectivelyMuted, Config.VoiceCleanup, _speakers.LoudestReference());
             }
         }
 
@@ -298,6 +299,14 @@ namespace XC.Voice.Session
             });
         }
 
+        public void Reconnect()
+        {
+            if (!State.IsEnabled) return;
+            _reconnectDelaySec = InitialReconnectDelaySec;
+            CloseConnection(sendLeave: true);
+            ReconcileTarget();
+        }
+
         private void ReconcileTarget()
         {
             ResolveDesiredTarget(out string? serverUrl, out byte[]? key, out string label);
@@ -326,7 +335,7 @@ namespace XC.Voice.Session
             if (_connection != null && _connection.State == ConnectionState.Connected
                 && string.Equals(_connectedServerUrl, serverUrl, StringComparison.OrdinalIgnoreCase))
             {
-                if (!string.Equals(_joinedChannelHex, hex, StringComparison.Ordinal))
+                if (_pendingChannelHex == null && !string.Equals(_joinedChannelHex, hex, StringComparison.Ordinal))
                 {
                     SendJoinChannel(key);
                 }
@@ -485,7 +494,6 @@ namespace XC.Voice.Session
 
         private void OnConnected()
         {
-            _reconnectDelaySec = InitialReconnectDelaySec;
             if (_desiredChannelKey != null)
             {
                 SendJoinChannel(_desiredChannelKey);
@@ -499,7 +507,10 @@ namespace XC.Voice.Session
                 return;
             }
 
-            _joinedChannelHex = VoiceChannelKey.ToHex(channelKey);
+            // ChannelState has no request id. Serialize switches and ignore audio until acknowledged.
+            _pendingChannelHex = VoiceChannelKey.ToHex(channelKey);
+            _joinedChannelHex = null;
+            _mic.StopCapture();
             _speakers.Clear();
             ClearPeers();
             _connection.Send(new JoinVoiceChannelPacket
@@ -546,9 +557,14 @@ namespace XC.Voice.Session
                 case ErrorPacket error:
                     _log.Warn($"Voice server error {error.Code}: {error.Message}");
                     LastError = error.Message;
-                    if (error.Code == ErrorCode.RoomFull)
+                    if (_pendingChannelHex != null && error.Code == ErrorCode.RoomFull)
                     {
-                        Status = VoiceConnectionStatus.Error;
+                        _pendingChannelHex = null;
+                        _connection?.Send(new LeaveVoiceChannelPacket());
+                        _speakers.Clear();
+                        ClearPeers();
+                        FailAndScheduleReconnect("Voice channel full. Retrying…", scheduleReconnect: true);
+                        return;
                     }
 
                     NotifyChanged();
@@ -558,12 +574,33 @@ namespace XC.Voice.Session
 
         private void HandleChannelState(VoiceChannelStatePacket state)
         {
+            if (_pendingChannelHex == null)
+            {
+                return;
+            }
+
+            _joinedChannelHex = _pendingChannelHex;
+            _pendingChannelHex = null;
+            if (_joinedChannelHex != _desiredChannelHex)
+            {
+                ReconcileTarget();
+                return;
+            }
+
+            _nextReconnectAt = -1f;
+            _reconnectDelaySec = InitialReconnectDelaySec;
             _speakers.Clear();
             _peers.Clear();
             for (int i = 0; i < state.Peers.Count; i++)
             {
                 VoicePeer peer = state.Peers[i];
                 _peers[peer.PeerId] = new VoicePeerState(peer.PeerId, peer.DisplayName, peer.IsMuted);
+            }
+
+            if (_peers.TryGetValue(LocalPeerId, out var local) && local.IsMuted != IsMuted)
+            {
+                local.IsMuted = IsMuted;
+                _connection?.Send(new VoiceMuteStatePacket { IsMuted = IsMuted });
             }
 
             RebuildPeerSnapshot();
@@ -600,7 +637,7 @@ namespace XC.Voice.Session
 
         private void HandleVoiceAudio(VoiceAudioPacket audio)
         {
-            if (audio.SenderId == LocalPeerId || audio.OpusFrame.Length == 0)
+            if (_joinedChannelHex == null || !_peers.ContainsKey(audio.SenderId) || audio.SenderId == LocalPeerId || audio.OpusFrame.Length == 0)
             {
                 return;
             }
@@ -665,6 +702,7 @@ namespace XC.Voice.Session
             XcConnection? connection = _connection;
             _connection = null;
             _connectedServerUrl = null;
+            _pendingChannelHex = null;
             _joinedChannelHex = null;
             if (connection == null)
             {

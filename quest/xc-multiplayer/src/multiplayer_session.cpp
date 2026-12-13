@@ -3,11 +3,47 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <sstream>
 #include <utility>
 
 #include "xc/core/config.hpp"
 
 namespace xc::multiplayer {
+
+void RoomSnapshot::selectMap(const xc::protocol::LevelSelection& level) {
+    ++selectionRevision;
+    selection = level;
+    for (auto& player : players) player.mapAvailability = xc::protocol::MapAvailability::Unknown;
+    downloadPercent.clear();
+}
+
+std::string RoomSnapshot::selectionKey() const {
+    if (!inRoom || !selection) return {};
+    std::ostringstream key;
+    key << roomCode << "|" << selectionRevision << "|" << selection->level.levelId << "|"
+        << selection->level.characteristic << "|" << static_cast<int>(selection->level.difficulty)
+        << "|" << static_cast<uint32_t>(selection->modifiers) << "|" << static_cast<int>(selection->songSpeed);
+    return key.str();
+}
+
+bool RoomSnapshot::shouldDownloadNow() const noexcept {
+    return inRoom && selection && (startStage == xc::protocol::StartStage::WaitingForMaps ||
+        phase == xc::protocol::RoomPhase::Loading || phase == xc::protocol::RoomPhase::Playing);
+}
+
+void RoomSnapshot::receiveScore(const xc::protocol::PlayerScorePacket& score) {
+    liveScores[score.playerId] = score.score;
+    if (awaitingRoster && phase == xc::protocol::RoomPhase::Playing && findPlayer(score.playerId) &&
+        std::find(currentParticipants.begin(), currentParticipants.end(), score.playerId) == currentParticipants.end()) {
+        currentParticipants.push_back(score.playerId);
+    }
+}
+
+bool RoomSnapshot::admitsLocalPlayer(const xc::protocol::LevelStartPacket& start) const noexcept {
+    return inRoom && std::find(start.participantIds.begin(), start.participantIds.end(), localPlayerId)
+        != start.participantIds.end();
+}
+
 namespace {
 
 std::string normalizeRoomCode(std::string code) {
@@ -450,7 +486,8 @@ bool MultiplayerSession::setMapAvailability(xc::protocol::MapAvailability availa
     bool keepReady = localReady &&
         (availability == xc::protocol::MapAvailability::Ready ||
          (state_.kind == xc::protocol::RoomKind::QuickPlay &&
-          availability != xc::protocol::MapAvailability::Unavailable));
+          availability != xc::protocol::MapAvailability::Unavailable &&
+          availability != xc::protocol::MapAvailability::MissingMods));
 
     if (localMapAvailability_ == availability &&
         (serverAvail == availability || serverAvail == xc::protocol::MapAvailability::Unknown) &&
@@ -471,23 +508,62 @@ bool MultiplayerSession::selectLevel(const xc::protocol::LevelSelection& selecti
     return sendPacket(pkt);
 }
 
-bool MultiplayerSession::updateSettings(const xc::protocol::RoomSettings& settings) noexcept {
+bool MultiplayerSession::sendRoomSettingsPacket(const xc::protocol::RoomSettings& settings) noexcept {
     xc::protocol::RoomSettingsPacket pkt;
     pkt.settings = settings;
     return sendPacket(pkt);
 }
 
-bool MultiplayerSession::updateRules(const std::vector<std::string>& forbiddenMods) noexcept {
+bool MultiplayerSession::sendRoomRulesPacket(const std::vector<std::string>& normalizedMods) noexcept {
     xc::protocol::RoomRulesPacket pkt;
-    const size_t limit = std::min(forbiddenMods.size(), xc::protocol::ProtocolInfo::kMaxForbiddenMods);
-    pkt.forbiddenModIds.reserve(limit);
-    for (size_t i = 0; i < limit; ++i) {
-        if (!forbiddenMods[i].empty() &&
-            forbiddenMods[i].size() <= xc::protocol::ProtocolInfo::kMaxModIdLength) {
-            pkt.forbiddenModIds.push_back(forbiddenMods[i]);
-        }
-    }
+    pkt.forbiddenModIds = normalizedMods;
     return sendPacket(pkt);
+}
+
+bool MultiplayerSession::updateSettings(const xc::protocol::RoomSettings& settings) noexcept {
+    if (!state_.inRoom || !state_.isHost()) {
+        return false;
+    }
+    const bool rememberedChanged = hasRememberedRoomSettingsChanged(state_.settings, settings);
+    bool sent = sendRoomSettingsPacket(settings);
+    if (rememberedChanged && state_.kind != xc::protocol::RoomKind::QuickPlay) {
+        config_.roomDefaults = sanitizeRoomDefaultsForStorage(settings);
+        notifyConfigChanged();
+    }
+    return sent;
+}
+
+bool MultiplayerSession::updateRules(const std::vector<std::string>& forbiddenMods) noexcept {
+    if (!state_.inRoom || !state_.isHost()) {
+        return false;
+    }
+    std::vector<std::string> normalized = normalizeForbiddenModIds(forbiddenMods);
+    bool sent = sendRoomRulesPacket(normalized);
+    if (state_.kind != xc::protocol::RoomKind::QuickPlay) {
+        config_.roomForbiddenMods = std::move(normalized);
+        notifyConfigChanged();
+    }
+    return sent;
+}
+
+void MultiplayerSession::tryApplyPendingHostDefaults() noexcept {
+    if (!pendingHostDefaultsApply_ || !state_.inRoom || !state_.isHost() ||
+        state_.kind == xc::protocol::RoomKind::QuickPlay) {
+        pendingHostDefaultsApply_ = false;
+        return;
+    }
+    // The server rejects RoomSettings/RoomRules outside RoomPhase::Lobby; wait for ResultsPacket.
+    if (state_.phase != xc::protocol::RoomPhase::Lobby) {
+        return;
+    }
+    pendingHostDefaultsApply_ = false;
+
+    if (auto merged = mergeRoomDefaultsForRoom(state_.settings, config_.roomDefaults)) {
+        (void)sendRoomSettingsPacket(*merged);
+    }
+    if (auto rules = buildRulesToApplyForRoom(state_.forbiddenModIds, config_.roomForbiddenMods)) {
+        (void)sendRoomRulesPacket(*rules);
+    }
 }
 
 bool MultiplayerSession::suggest(const xc::protocol::Suggestion& suggestion) noexcept {
@@ -765,6 +841,7 @@ void MultiplayerSession::connectAndJoin(const std::string& serverUrl,
 }
 
 void MultiplayerSession::disconnectInternal(bool sendLeave) noexcept {
+    pendingHostDefaultsApply_ = false;
     if (sendLeave && enetClient_.isConnected()) {
         (void)sendPacket(xc::protocol::LeaveRoomPacket{});
         // Give the ENet background loop one brief tick to flush LeaveRoom before disconnect_now.
@@ -954,7 +1031,7 @@ void MultiplayerSession::handleDecodedPacket(const xc::protocol::Packet& packet)
         return;
     }
     if (const auto* score = std::get_if<PlayerScorePacket>(&packet)) {
-        state_.liveScores[score->playerId] = score->score;
+        state_.receiveScore(*score);
         publishSnapshot();
         auto cb = callbacks_.onPlayerScore;
         if (cb) {
@@ -1029,7 +1106,14 @@ void MultiplayerSession::handleDecodedPacket(const xc::protocol::Packet& packet)
         return;
     }
     if (const auto* host = std::get_if<HostChangedPacket>(&packet)) {
+        const bool wasHost = state_.isHost();
         state_.hostPlayerId = host->hostPlayerId;
+        if (!state_.isHost()) {
+            pendingHostDefaultsApply_ = false;
+        } else if (!wasHost && state_.kind != xc::protocol::RoomKind::QuickPlay) {
+            pendingHostDefaultsApply_ = true;
+            tryApplyPendingHostDefaults();
+        }
         publishSnapshot();
         notifyRoomChanged();
         return;
@@ -1041,14 +1125,10 @@ void MultiplayerSession::handleDecodedPacket(const xc::protocol::Packet& packet)
         return;
     }
     if (const auto* selected = std::get_if<SelectLevelPacket>(&packet)) {
-        state_.selection = selected->selection;
+        state_.selectMap(selected->selection);
         localMapAvailability_ = MapAvailability::Unknown;
         lastMapProgressSent_ = -1;
         lastMapProgressMonoMs_ = 0;
-        for (auto& p : state_.players) {
-            p.mapAvailability = MapAvailability::Unknown;
-        }
-        state_.downloadPercent.clear();
         publishSnapshot();
         notifyRoomChanged();
         return;
@@ -1166,6 +1246,9 @@ void MultiplayerSession::handleErrorPacket(const xc::protocol::ErrorPacket& pkt)
         return;
     }
 
+    if (pkt.code == xc::protocol::ErrorCode::RoundCancelled && callbacks_.onLoadRejected) {
+        try { callbacks_.onLoadRejected(); } catch (...) {}
+    }
     const std::string formatted = std::string(errorCodeName(pkt.code)) + ": " + pkt.message;
     state_.lastError = formatted;
     publishSnapshot();
@@ -1192,9 +1275,12 @@ void MultiplayerSession::handleRoomState(const xc::protocol::RoomStatePacket& pk
     state_.inRoom = true;
     state_.roomCode = pkt.roomCode;
     state_.phase = pkt.phase;
+    state_.currentParticipants.clear();
+    state_.awaitingRoster = pkt.phase == xc::protocol::RoomPhase::Playing;
     state_.hostPlayerId = pkt.hostPlayerId;
     state_.pickerPlayerId = pkt.pickerPlayerId;
     state_.settings = pkt.settings;
+    ++state_.selectionRevision;
     state_.selection = pkt.selection;
     state_.players = pkt.players;
     sortPlayersLocked();
@@ -1216,6 +1302,12 @@ void MultiplayerSession::handleRoomState(const xc::protocol::RoomStatePacket& pk
     }
     lastMapProgressSent_ = -1;
     lastMapProgressMonoMs_ = 0;
+
+    pendingHostDefaultsApply_ = false;
+    if (state_.isHost() && state_.kind != xc::protocol::RoomKind::QuickPlay) {
+        pendingHostDefaultsApply_ = true;
+        tryApplyPendingHostDefaults();
+    }
 
     publishSnapshot();
     syncRoomContext();
@@ -1255,6 +1347,7 @@ void MultiplayerSession::handleLoadLevel(const xc::protocol::LoadLevelPacket& pk
 void MultiplayerSession::handleLevelStart(const xc::protocol::LevelStartPacket& pkt) noexcept {
     if (state_.inRoom) {
         state_.phase = xc::protocol::RoomPhase::Playing;
+        state_.awaitingRoster = false;
         state_.roundStartTimeServerMs = pkt.startTimeServerMs;
         state_.currentParticipants = pkt.participantIds;
     }
@@ -1277,10 +1370,16 @@ void MultiplayerSession::handleResults(const xc::protocol::ResultsPacket& pkt) n
         state_.startStage = xc::protocol::StartStage::None;
         state_.countdownEndServerMs = 0;
         state_.roundStartTimeServerMs = 0;
+        state_.awaitingRoster = false;
         state_.currentParticipants.clear();
         state_.lastResults = pkt;
+        if (state_.kind == xc::protocol::RoomKind::QuickPlay) {
+            state_.selection.reset();
+            localMapAvailability_ = xc::protocol::MapAvailability::Unknown;
+        }
     }
     resultSentForCurrentRound_ = false;
+    tryApplyPendingHostDefaults();
     publishSnapshot();
     notifyRoomChanged();
 
@@ -1369,6 +1468,16 @@ void MultiplayerSession::notifyRoomChanged() noexcept {
     try {
         RoomSnapshot snap = snapshot();
         cb(snap);
+    } catch (...) {
+    }
+}
+
+void MultiplayerSession::notifyConfigChanged() noexcept {
+    auto cb = callbacks_.onConfigChanged;
+    if (!cb) return;
+    try {
+        MultiplayerConfig cfg = config_;
+        cb(cfg);
     } catch (...) {
     }
 }

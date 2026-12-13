@@ -21,6 +21,7 @@
 #include "xc/protocol/serializer.hpp"
 #include "xc/protocol/voice_channel_key.hpp"
 #include "xc/voice/audio_engine.hpp"
+#include "xc/voice/voice_cleanup.hpp"
 #include "xc/voice/opus_codec.hpp"
 #include "xc/voice/voice_config.hpp"
 
@@ -215,6 +216,7 @@ private:
     int32_t localPeerId_ = 0;
     std::string connectedServerUrl_;
     std::string joinedChannelHex_;
+    std::string pendingChannelHex_;
     std::string activeChannelLabel_;
     std::string lastError_;
     DesiredTarget currentTarget_;
@@ -233,6 +235,8 @@ private:
 
     std::unordered_map<int32_t, PeerDecoderState> peers_;
     std::vector<xc::core::EnetEvent> eventScratch_;
+    VoiceCleanup cleanup_;
+    std::chrono::steady_clock::time_point lastPlayback_{};
     std::array<float, kFrameSamples> captureFrame_{};
     std::array<float, kFrameSamples> decodeScratch_{};
     std::array<float, kFrameSamples> mixBuffer_{};

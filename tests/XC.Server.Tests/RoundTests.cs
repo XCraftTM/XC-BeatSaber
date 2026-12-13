@@ -120,7 +120,7 @@ namespace XC.Server.Tests
             f.Send(1, new StartRequestPacket());
             f.Send(1, new LevelLoadedPacket { Success = true });
 
-            f.Clock.Advance(f.Options.LoadTimeoutSec * 1000);
+            f.AdvanceWithHeartbeats(f.Options.LoadTimeoutSec * 1000, 1, 2);
             f.Hub.Tick();
 
             Assert.Equal(new[] { 1 }, f.Sink.LastTo<LevelStartPacket>(2).ParticipantIds);
@@ -375,7 +375,7 @@ namespace XC.Server.Tests
             f.Send(2, new JoinRoundPacket());
 
             f.Send(1, new LevelFinishedPacket { Result = Cleared(100) });
-            f.Clock.Advance(f.Options.LoadTimeoutSec * 1000L);
+            f.AdvanceWithHeartbeats(f.Options.LoadTimeoutSec * 1000L, 1, 2);
             f.Hub.Tick();
 
             Assert.Single(f.Sink.To<ResultsPacket>(1));

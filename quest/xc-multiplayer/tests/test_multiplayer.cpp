@@ -145,6 +145,41 @@ bool writeRawStoredZip(const std::filesystem::path& zipPath,
     return out.good();
 }
 
+void testSelectionAndRoster() {
+    RoomSnapshot room;
+    room.inRoom = true;
+    room.localPlayerId = 1;
+    room.players.resize(3);
+    for (int i = 0; i < 3; ++i) room.players[i].info.playerId = i + 1;
+    LevelSelection song;
+    song.level.levelId = "custom_level_repeat";
+    room.selectMap(song);
+    const auto key = room.selectionKey();
+    room.players[0].mapAvailability = MapAvailability::Ready;
+    room.downloadPercent[1] = 90;
+    room.selectMap(song);
+    CHECK(!key.empty() && room.selectionKey() != key, "identical pick gets a new availability report");
+    CHECK(room.localPlayer()->mapAvailability == MapAvailability::Unknown && room.downloadPercent.empty(),
+          "stale availability and progress cleared");
+    CHECK(!room.shouldDownloadNow(), "browsing never downloads a ZIP");
+    room.startStage = StartStage::WaitingForMaps;
+    CHECK(room.shouldDownloadNow(), "start permits download");
+    room.startStage = StartStage::None;
+    room.phase = RoomPhase::Playing;
+    CHECK(room.shouldDownloadNow(), "late join permits download");
+    room.awaitingRoster = true;
+    PlayerScorePacket score;
+    score.playerId = 3;
+    room.receiveScore(score);
+    room.receiveScore(score);
+    CHECK(room.currentParticipants == std::vector<int32_t>{3}, "legacy scoring excludes idle host and duplicates");
+    LevelStartPacket start;
+    start.participantIds = {3};
+    CHECK(!room.admitsLocalPlayer(start), "another joiner cannot release our start gate");
+    start.participantIds.push_back(1);
+    CHECK(room.admitsLocalPlayer(start), "confirmed player may start");
+}
+
 void testMultiplayerConfig() {
     std::cout << "=== Test 1: MultiplayerConfig save/load + corrupt fallback ===\n";
     auto root = makeTempTestRoot("config");
@@ -176,9 +211,23 @@ void testMultiplayerConfig() {
     custom.showAvatars = false;
     custom.showOtherPlayersNotes = false;
     custom.replaceOnlineButton = false;
+    custom.compactMenus = true;
     custom.spectateView = SpectateViewMode::Pov;
     custom.hideSpectateAvatars = true;
     custom.quickPlayDifficulties = 0x15;
+    xc::protocol::RoomSettings savedDefaults;
+    savedDefaults.isPublic = true;
+    savedDefaults.maxPlayers = 4;
+    savedDefaults.layout = xc::protocol::PlayerLayout::Front;
+    savedDefaults.songSelection = xc::protocol::SongPickMode::Vote;
+    savedDefaults.perPlayerDifficulty = true;
+    savedDefaults.perPlayerModifiers = true;
+    savedDefaults.countdownSec = 99;
+    savedDefaults.skipResults = true;
+    savedDefaults.resultsTimeoutSec = 45;
+    savedDefaults.allowScoreSubmission = true;
+    custom.roomDefaults = savedDefaults;
+    custom.roomForbiddenMods = std::vector<std::string>{" IntroSkip ", "", "introskip", "Chroma"};
 
     CHECK(saveMultiplayerConfig(cfgPath, custom), "saveMultiplayerConfig succeeded");
     CHECK(!std::filesystem::exists(cfgPath + ".tmp"), "atomic save left no .tmp file");
@@ -192,10 +241,45 @@ void testMultiplayerConfig() {
     CHECK(loaded.poseSendRateHz == 45, "loaded poseSendRateHz matches");
     CHECK(loaded.showAvatars == false, "loaded showAvatars matches");
     CHECK(loaded.showOtherPlayersNotes == false, "loaded showOtherPlayersNotes matches");
+    CHECK(!def.compactMenus && loaded.compactMenus, "compact menus default off and persist");
     CHECK(loaded.replaceOnlineButton == false, "loaded replaceOnlineButton matches");
     CHECK(loaded.spectateView == SpectateViewMode::Pov, "loaded spectateView matches");
     CHECK(loaded.hideSpectateAvatars == true, "loaded hideSpectateAvatars matches");
     CHECK(loaded.quickPlayDifficulties == 0x15, "loaded quickPlayDifficulties matches");
+    CHECK(!def.roomDefaults.has_value() && !def.roomForbiddenMods.has_value(), "room defaults start empty");
+    CHECK(loaded.roomDefaults.has_value(), "loaded roomDefaults present");
+    if (loaded.roomDefaults.has_value()) {
+        const auto& rd = *loaded.roomDefaults;
+        CHECK(!rd.isPublic, "roomDefaults forces isPublic false");
+        CHECK(rd.countdownSec == xc::protocol::RoomSettings::kMaxCountdownSec, "roomDefaults clamps countdownSec");
+        CHECK(rd.layout == xc::protocol::PlayerLayout::Front, "roomDefaults layout matches");
+        CHECK(rd.songSelection == xc::protocol::SongPickMode::Vote, "roomDefaults songSelection matches");
+        CHECK(rd.perPlayerDifficulty && rd.perPlayerModifiers, "roomDefaults per-player flags match");
+        CHECK(rd.skipResults && rd.allowScoreSubmission && rd.resultsTimeoutSec == 45, "roomDefaults extra flags match");
+    }
+    CHECK(loaded.roomForbiddenMods.has_value() &&
+              *loaded.roomForbiddenMods == (std::vector<std::string>{"IntroSkip", "Chroma"}),
+          "loaded roomForbiddenMods normalized and preserved");
+
+    // Merge preserves existing room's isPublic & maxPlayers and returns nullopt when already matching.
+    xc::protocol::RoomSettings existingRoom;
+    existingRoom.isPublic = true;
+    existingRoom.maxPlayers = 6;
+    auto merged = mergeRoomDefaultsForRoom(existingRoom, loaded.roomDefaults);
+    CHECK(merged.has_value() && merged->isPublic && merged->maxPlayers == 6 &&
+              merged->layout == xc::protocol::PlayerLayout::Front &&
+              merged->songSelection == xc::protocol::SongPickMode::Vote,
+          "mergeRoomDefaultsForRoom preserves isPublic/maxPlayers and applies saved fields");
+    CHECK(!mergeRoomDefaultsForRoom(*merged, loaded.roomDefaults).has_value(),
+          "mergeRoomDefaultsForRoom returns nullopt when room already matches");
+    auto rulesApply = buildRulesToApplyForRoom({}, loaded.roomForbiddenMods);
+    CHECK(rulesApply.has_value() && *rulesApply == (std::vector<std::string>{"IntroSkip", "Chroma"}),
+          "buildRulesToApplyForRoom applies saved blocked mods");
+    CHECK(!buildRulesToApplyForRoom({"introskip", "chroma"}, loaded.roomForbiddenMods).has_value(),
+          "buildRulesToApplyForRoom returns nullopt when matching case-insensitively");
+    auto clearRules = buildRulesToApplyForRoom({"IntroSkip"}, std::vector<std::string>{});
+    CHECK(clearRules.has_value() && clearRules->empty(),
+          "buildRulesToApplyForRoom clears previous host rules when empty list saved");
 
     // Legacy timing defaults migration (6.0s -> 1.5s, 0.75s -> 0.35s)
     {
@@ -1178,13 +1262,14 @@ void testLiveE2EAgainstProductionServer() {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    testSelectionAndRoster();
     testMultiplayerConfig();
     testRestJsonParsers();
     testZipSlipAndArchives();
     testSameBatchBanAndDisconnect();
     testFatalErrorCodesAndRestFailures();
-    testLiveE2EAgainstProductionServer();
+    if (argc == 2 && std::string(argv[1]) == "--live") testLiveE2EAgainstProductionServer();
 
     std::cout << "\n========================================\n"
               << "xc-multiplayer tests: " << gPassed << " passed, " << gFailed << " failed.\n"

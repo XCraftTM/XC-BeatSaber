@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Extensions.Logging;
+using XC.Protocol;
 using XC.Protocol.Models;
 using XC.Protocol.Packets.Connection;
 using XC.Protocol.Packets.Gameplay;
@@ -30,7 +31,8 @@ namespace XC.Server.Rooms
         private readonly HashSet<int> _loaded = new HashSet<int>();
         private readonly Dictionary<int, PlayerResult> _results = new Dictionary<int, PlayerResult>();
         private readonly Dictionary<int, string> _participantNames = new Dictionary<int, string>();
-        private readonly HashSet<int> _departed = new HashSet<int>();
+        // Departed results fill spare slots only. Never count them against the live roster.
+        private readonly List<PlayerResult> _departed = new List<PlayerResult>();
         private readonly Dictionary<int, long> _lateJoinersLoading = new Dictionary<int, long>();
         private LevelSelection? _selection;
 
@@ -52,6 +54,10 @@ namespace XC.Server.Rooms
 
         /// <summary>Player ids taking part in the current round.</summary>
         public IReadOnlyList<int> Participants => _participants;
+
+        // Unity may block the client heartbeat while loading. Tick still enforces the load deadline.
+        public bool IsLoading(int id) => _lateJoinersLoading.ContainsKey(id)
+            || (Phase == RoomPhase.Loading && _participants.Contains(id) && !_loaded.Contains(id));
 
         /// <summary>Begins loading. Caller has checked host rights and readiness.</summary>
         public void Start(LevelSelection selection, List<int> participantIds, long nowMs)
@@ -91,14 +97,22 @@ namespace XC.Server.Rooms
                 return ErrorCode.InvalidState;
             }
 
-            _departed.Remove(playerId);
-            _results.Remove(playerId);
-            if (!_participants.Contains(playerId))
+            RoomMember? member = _room.Find(playerId);
+            if (member == null || _lateJoinersLoading.ContainsKey(playerId))
             {
-                _participants.Add(playerId);
+                return ErrorCode.InvalidState;
             }
 
-            _participantNames[playerId] = _room.Find(playerId)?.Session.Info.Name ?? string.Empty;
+            if (_room.ViolatesRules(member))
+            {
+                return ErrorCode.ForbiddenMods;
+            }
+
+            if (member.MapAvailability != MapAvailability.Ready && member.MapAvailability != MapAvailability.Unknown)
+            {
+                return ErrorCode.MapNotReady;
+            }
+
             long deadlineMs = nowMs + (long)_options.LoadTimeoutSec * MillisecondsPerSecond;
             _lateJoinersLoading[playerId] = deadlineMs;
 
@@ -108,7 +122,8 @@ namespace XC.Server.Rooms
                 LoadDeadlineServerMs = deadlineMs,
                 AllowScoreSubmission = false,   // joining mid-song is like practice (E4)
             };
-            load.ParticipantIds.AddRange(_participants);
+            load.ParticipantIds.AddRange(_participants.Where(IsPlayingParticipant));
+            load.ParticipantIds.Add(playerId);
             _room.SendTo(playerId, load);
             _logger.LogInformation("Room {Code}: player {PlayerId} joins the running round.", _room.Code, playerId);
             return null;
@@ -134,14 +149,20 @@ namespace XC.Server.Rooms
         /// <summary>A participant reports the load result.</summary>
         public ErrorCode? OnLevelLoaded(int playerId, bool success, long nowMs)
         {
-            if (Phase == RoomPhase.Playing && _lateJoinersLoading.Remove(playerId))
+            if (Phase == RoomPhase.Playing && _lateJoinersLoading.Remove(playerId, out long deadline))
             {
-                return OnLateJoinerLoaded(playerId, success);
+                return OnLateJoinerLoaded(playerId, success && nowMs < deadline);
             }
 
             if (Phase != RoomPhase.Loading || !IsActiveParticipant(playerId))
             {
                 return ErrorCode.InvalidState;
+            }
+
+            if (nowMs >= _loadDeadlineServerMs)
+            {
+                CheckLoadingComplete(nowMs, deadlinePassed: true);
+                return null;
             }
 
             if (success)
@@ -204,6 +225,10 @@ namespace XC.Server.Rooms
             {
                 Finish("all participants finished");
             }
+            else
+            {
+                PublishRoster();
+            }
 
             return null;
         }
@@ -230,7 +255,13 @@ namespace XC.Server.Rooms
         /// <summary>A player left the room or disconnected.</summary>
         public void OnPlayerRemoved(int playerId, long nowMs)
         {
-            if (Phase == RoomPhase.Lobby || !_participants.Contains(playerId))
+            if (Phase == RoomPhase.Lobby)
+            {
+                return;
+            }
+
+            bool pending = _lateJoinersLoading.Remove(playerId);
+            if (!pending && !_participants.Contains(playerId))
             {
                 return;
             }
@@ -242,19 +273,22 @@ namespace XC.Server.Rooms
                 return;
             }
 
-            if (_lateJoinersLoading.Remove(playerId))
+            if (_participants.Contains(playerId))
             {
-                DropParticipant(playerId);
-                if (AllActiveParticipantsFinished())
+                _departed.Add(_results.Remove(playerId, out PlayerResult? result) ? result : new PlayerResult
                 {
-                    Finish("remaining participants finished");
+                    PlayerId = playerId,
+                    PlayerName = _participantNames[playerId],
+                    EndReason = LevelEndReason.DidNotFinish,
+                });
+                if (_departed.Count > ProtocolInfo.MaxPlayersPerRoom)
+                {
+                    _departed.RemoveAt(0);
                 }
 
-                return;
+                DropParticipant(playerId);
             }
 
-            // While playing, the player stays in the results as "did not finish".
-            _departed.Add(playerId);
             if (AllActiveParticipantsFinished())
             {
                 Finish("remaining participants finished");
@@ -299,7 +333,7 @@ namespace XC.Server.Rooms
             {
                 _lateJoinersLoading.Remove(lateId);
                 _logger.LogWarning("Room {Code}: late joiner {PlayerId} did not load in time.", _room.Code, lateId);
-                DropParticipant(lateId);
+                RejectLoad(lateId);
             }
 
             if (AllActiveParticipantsFinished())
@@ -315,6 +349,7 @@ namespace XC.Server.Rooms
                 foreach (int lateId in _participants.Where(id => !_loaded.Contains(id)).ToList())
                 {
                     _logger.LogWarning("Room {Code}: player {PlayerId} did not load in time.", _room.Code, lateId);
+                    if (_loaded.Count > 0) RejectLoad(lateId);
                     DropParticipant(lateId);
                 }
             }
@@ -331,9 +366,10 @@ namespace XC.Server.Rooms
 
         private ErrorCode? OnLateJoinerLoaded(int playerId, bool success)
         {
-            if (!success)
+            RoomMember? member = _room.Find(playerId);
+            if (!success || member == null || _room.ViolatesRules(member))
             {
-                DropParticipant(playerId);
+                RejectLoad(playerId);
                 if (AllActiveParticipantsFinished())
                 {
                     Finish("remaining participants finished");
@@ -342,12 +378,53 @@ namespace XC.Server.Rooms
                 return null;
             }
 
+            if (!_participants.Contains(playerId))
+            {
+                _participants.Add(playerId);
+            }
+            _participantNames[playerId] = member.Session.Info.Name;
+            _results.Remove(playerId);
+            _departed.RemoveAll(result => result.PlayerId == playerId);
+
             // Same start time for everybody: the joiner skips ahead, the others just
             // learn the new participant list (for scoreboards and results).
-            var start = new LevelStartPacket { StartTimeServerMs = StartTimeServerMs };
-            start.ParticipantIds.AddRange(_participants);
-            _room.Broadcast(start);
+            PublishRoster();
             return null;
+        }
+
+        private void RejectLoad(int playerId) => _room.SendTo(playerId, new ErrorPacket
+        {
+            Code = ErrorCode.RoundCancelled,
+            Message = "Could not join this round. Return to the lobby and try again.",
+        });
+
+        /// <summary>Send the current roster to a new spectator without restarting anyone.</summary>
+        public void SendRosterTo(int id)
+        {
+            if (Phase == RoomPhase.Playing)
+            {
+                _room.SendTo(id, CurrentRoster());
+            }
+        }
+
+        private LevelStartPacket CurrentRoster()
+        {
+            var start = new LevelStartPacket { StartTimeServerMs = StartTimeServerMs };
+            start.ParticipantIds.AddRange(_participants.Where(IsPlayingParticipant));
+            return start;
+        }
+
+        private void PublishRoster()
+        {
+            var packet = CurrentRoster();
+            foreach (var member in _room.Members)
+            {
+                // Older clients interpret every LevelStart as permission to release their gate.
+                if (!_lateJoinersLoading.ContainsKey(member.PlayerId))
+                {
+                    _room.SendTo(member.PlayerId, packet);
+                }
+            }
         }
 
         private void BeginPlaying(long nowMs)
@@ -382,7 +459,9 @@ namespace XC.Server.Rooms
 
         private IEnumerable<PlayerResult> BuildResults()
         {
-            IEnumerable<PlayerResult> finished = _results.Values;
+            // The wire format has ten slots. Current members take priority over history.
+            var history = _departed.TakeLast(ProtocolInfo.MaxPlayersPerRoom - _participants.Count);
+            var finished = _results.Values.Concat(history.Where(r => r.EndReason != LevelEndReason.DidNotFinish));
             IEnumerable<PlayerResult> notFinished = _participants
                 .Where(id => !_results.ContainsKey(id))
                 .Select(id => new PlayerResult
@@ -397,7 +476,7 @@ namespace XC.Server.Rooms
             return finished
                 .OrderBy(r => r.EndReason == LevelEndReason.Cleared ? 0 : 1)
                 .ThenByDescending(r => r.Score)
-                .Concat(notFinished);
+                .Concat(notFinished).Concat(history.Where(r => r.EndReason == LevelEndReason.DidNotFinish));
         }
 
         private void ReturnToLobby()
@@ -435,12 +514,12 @@ namespace XC.Server.Rooms
         }
 
         private bool IsActiveParticipant(int playerId) =>
-            _participants.Contains(playerId) && !_departed.Contains(playerId);
+            _participants.Contains(playerId);
 
         private bool IsPlayingParticipant(int playerId) =>
-            IsActiveParticipant(playerId) && !_lateJoinersLoading.ContainsKey(playerId);
+            IsActiveParticipant(playerId) && !_results.ContainsKey(playerId);
 
         private bool AllActiveParticipantsFinished() =>
-            _participants.Where(id => !_departed.Contains(id)).All(_results.ContainsKey);
+            _lateJoinersLoading.Count == 0 && _participants.All(_results.ContainsKey);
     }
 }

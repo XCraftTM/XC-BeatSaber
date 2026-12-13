@@ -78,6 +78,10 @@ namespace XC.Server.Rooms
                 _logger.LogInformation("Room {Code}: start cancelled ({Reason}).", _room.Code, reason);
                 _candidates.Clear();
                 SetStage(StartStage.None, 0);
+                if (_room.Kind == RoomKind.QuickPlay)
+                {
+                    _room.ResetReadyStates();
+                }
             }
         }
 
@@ -101,7 +105,7 @@ namespace XC.Server.Rooms
                 long countdownMs = (long)_room.Settings.CountdownSec * MillisecondsPerSecond;
                 long remainingMs = System.Math.Max(0L, EndServerMs - nowMs);
                 // Drop to the 5 s countdown when everyone finishes early; if already under 5 s
-                // remaining on the 30 s map-wait timer, keep the shorter remaining time unchanged.
+                // remaining on the map-wait timer, keep the shorter remaining time unchanged.
                 long targetEndMs = nowMs + System.Math.Min(remainingMs, countdownMs);
                 SetStage(StartStage.Countdown, targetEndMs);
             }

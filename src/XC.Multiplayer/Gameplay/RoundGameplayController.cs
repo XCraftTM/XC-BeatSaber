@@ -77,7 +77,8 @@ namespace XC.Multiplayer.Gameplay
             if (_round != _session.Round)
             {
                 // Round ended on the server (e.g. host pressed End Round) or forced disconnect (kicked/banned/timeout).
-                bool shouldReturnToLobby = _session.Room?.Phase == RoomPhase.Lobby && (!_round.ResultSent || _round.IsSpectating);
+                bool shouldReturnToLobby = _session.Room != null && !_round.ResultSent
+                    && (_session.Room.Phase == RoomPhase.Lobby || !_round.StartTimeServerMs.HasValue);
                 bool forcedDisconnect = _session.ForcedDisconnect;
                 _round = null;
                 if (shouldReturnToLobby || forcedDisconnect)
@@ -207,7 +208,7 @@ namespace XC.Multiplayer.Gameplay
             _round = _session.Round;
             if (_round == null)
             {
-                if (_session.ForcedDisconnect || (_session.IsInLevel && _session.Room?.Phase == RoomPhase.Lobby))
+                if (_session.ForcedDisconnect || (_session.IsInLevel && _session.Room != null))
                 {
                     _pendingForcedExit = true;
                 }

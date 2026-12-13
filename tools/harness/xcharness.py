@@ -126,9 +126,28 @@ def stop_game():
     time.sleep(2)
 
 
+def forget_room_defaults():
+    """Clear remembered host room settings before a fresh game start so scenarios stay isolated."""
+    path = os.path.join(GAME_DIR, "UserData", "XC", "XC.Multiplayer.json")
+    if not os.path.exists(path):
+        return
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            config = json.load(f)
+        if config.get("RoomDefaults") is None and config.get("RoomForbiddenMods") is None:
+            return
+        config["RoomDefaults"] = None
+        config["RoomForbiddenMods"] = None
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(config, f, indent=2)
+    except OSError:
+        pass
+
+
 def restart_game():
     ensure_steam()
     stop_game()
+    forget_room_defaults()
     check_available_memory()
     clear_dir(os.path.join(HARNESS_DIR, "commands"))
     print("Starting Beat Saber ...")

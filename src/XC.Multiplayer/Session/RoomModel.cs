@@ -37,6 +37,7 @@ namespace XC.Multiplayer.Session
             CountdownEndServerMs = state.CountdownEndServerMs;
             PickerPlayerId = state.PickerPlayerId;
             Phase = state.Phase;
+            AwaitingRoster = Phase == RoomPhase.Playing;
             HostPlayerId = state.HostPlayerId;
             Settings = state.Settings;
             Selection = state.Selection;
@@ -238,7 +239,18 @@ namespace XC.Multiplayer.Session
             }
         }
 
-        internal void SetLiveScore(int playerId, ScoreSnapshot score) => _liveScores[playerId] = score;
+        internal bool AwaitingRoster { get; set; }
+
+        internal void SetLiveScore(int playerId, ScoreSnapshot score)
+        {
+            _liveScores[playerId] = score;
+            // Older servers omit LevelStart on mid-round room entry. Only actual scoring proves play.
+            if (AwaitingRoster && Phase == RoomPhase.Playing && _players.ContainsKey(playerId)
+                && !CurrentParticipants.Contains(playerId))
+            {
+                CurrentParticipants = CurrentParticipants.Concat(new[] { playerId }).ToList();
+            }
+        }
 
         internal void SetPose(int playerId, PlayerPose pose, float receivedTime)
         {

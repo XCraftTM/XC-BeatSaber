@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Host room settings and blocked mods from the left `MULTIPLAYER` tab are now persisted in `XC.Multiplayer.json` (`RoomDefaults`, `RoomForbiddenMods`) on PC and Quest and automatically applied whenever the player creates a custom room or becomes host of one (deferred until returning to the lobby if host transfers mid-round; `IsPublic` and `MaxPlayers` are preserved).
+- PC and Quest player management now confirms Kick, Ban and Make Host. Both the row and the native kick icon open player details with fixed-height info rows. The startup log identifies the loaded multiplayer DLL.
+- Voice shows common settings first with an `Advanced settings` toggle and hides irrelevant controls (lobby code / PTT bindings) dynamically on PC and Quest. Adaptive 3-band noise suppression and playback-referenced voice echo reduction default to on, default playback volume is raised by ~+6 dB with soft limiting, and clients wait for channel confirmation and retry rejected switches.
+- Added toggleable **Compact menus** mode (`72%` scale, `18 cm` lower) across the curved multiplayer screen rig on PC and Quest, centered all PC/Quest menus cleanly, fixed PC `MultiplayerSettingsView` scroll viewport left-edge clipping, brought PC/Quest REST & ENet connection probes to parity, and added `tools/scripts/check_ui_parity.py` to CI.
+- Quest reports availability on repeated selections, waits for an outstanding map share, verifies SongCore indexing before reporting completion, and displays `Quest 1.45.3` in the Hub footer on `1.45.3` builds.
+- Multiplayer separates active players from pending loads, enforces mod rules on Jump-In, extends the heartbeat grace period during active scene loads, and sends roster updates to spectators. Timeouts return players to the lobby. Map wait defaults to 40 seconds and scene load to 30 seconds.
+- Quick Play stops retrying unplayable selections automatically. Suggestions carry required capabilities across both platforms.
+- Offline native tests now cover all four Quest libraries (`protocol`, `core`, `multiplayer`, `voice`). Added PC in-game checks (`mp-layout`, `mp-player-management`) and server, protocol and audio regressions.
+
 ## [0.1.0] – 2026-12-12
 
 ### Added

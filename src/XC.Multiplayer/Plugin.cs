@@ -11,6 +11,10 @@ namespace XC.Multiplayer
     {
         /// <summary>Called by BSIPA.</summary>
         [Init]
-        public Plugin(IPALogger logger, Zenjector zenjector) => zenjector.UseLogger(logger);
+        public Plugin(IPALogger logger, Zenjector zenjector)
+        {
+            zenjector.UseLogger(logger);
+            logger.Info($"XC.Multiplayer build {typeof(Plugin).Module.ModuleVersionId} (player management with confirmation).");
+        }
     }
 }

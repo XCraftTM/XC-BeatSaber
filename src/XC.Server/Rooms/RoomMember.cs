@@ -24,6 +24,9 @@ namespace XC.Server.Rooms
         /// <summary>Availability of the selected level on this player's PC.</summary>
         public MapAvailability MapAvailability { get; set; }
 
+        /// <summary>Highest download milestone logged for the current selection.</summary>
+        public int DownloadMilestone { get; set; } = -1;
+
         /// <summary>The player's level/modifier suggestion for the host.</summary>
         public Suggestion Suggestion { get; set; } = new Suggestion();
 

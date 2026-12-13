@@ -5,17 +5,17 @@ using XC.Protocol.Serialization;
 namespace XC.Protocol.Packets.Lobby
 {
     /// <summary>Server → clients: a player's current suggestion (empty = none).</summary>
-    /// <remarks>Id: PlayerSuggestion · Version: 1 · Channel: ReliableOrdered · Docs: docs/protocol.md#playersuggestion</remarks>
+    /// <remarks>Id: PlayerSuggestion · Version: 2 · Channel: ReliableOrdered · Docs: docs/protocol.md#playersuggestion</remarks>
     public sealed class PlayerSuggestionPacket : IXcPacket
     {
         /// <summary>Upper bound of the encoded payload in bytes (checked by tests).</summary>
-        public const int MaxPayloadSizeBytes = 4 + Suggestion.MaxSizeBytes;
+        public const int MaxPayloadSizeBytes = 4 + Suggestion.MaxSizeBytes + LevelSelection.MaxRequiredCapabilitiesBytes;
 
         /// <inheritdoc />
         public PacketId Id => PacketId.PlayerSuggestion;
 
         /// <inheritdoc />
-        public byte Version => 1;
+        public byte Version => 2;
 
         /// <inheritdoc />
         public DeliveryChannel Channel => DeliveryChannel.ReliableOrdered;
@@ -31,6 +31,7 @@ namespace XC.Protocol.Packets.Lobby
         {
             writer.WriteInt(PlayerId);
             Suggestion.Write(writer);
+            Suggestion.Level?.WriteRequirements(writer);
         }
 
         /// <inheritdoc />
@@ -38,6 +39,10 @@ namespace XC.Protocol.Packets.Lobby
         {
             PlayerId = reader.ReadInt();
             Suggestion = Suggestion.Read(reader);
+            if (version >= 2)
+            {
+                Suggestion.Level?.ReadRequirements(reader);
+            }
         }
     }
 }

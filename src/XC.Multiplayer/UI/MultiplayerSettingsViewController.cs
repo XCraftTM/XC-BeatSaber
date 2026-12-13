@@ -2,7 +2,12 @@
 using System.Collections.Generic;
 using System.Linq;
 using BeatSaberMarkupLanguage.Attributes;
+using BeatSaberMarkupLanguage.Components;
 using BeatSaberMarkupLanguage.ViewControllers;
+using HMUI;
+using IPA.Utilities;
+using UnityEngine;
+using UnityEngine.UI;
 using XC.Core.Config;
 using XC.Multiplayer.Config;
 using XC.Multiplayer.Session;
@@ -24,6 +29,20 @@ namespace XC.Multiplayer.UI
 
         [Inject]
         public void Construct(MultiplayerSession session) => _session = session;
+
+        public event System.Action? LayoutChanged;
+
+        [UIValue("compact-menus")]
+        public bool CompactMenus
+        {
+            get => _session.Config.CompactMenus;
+            set
+            {
+                if (CompactMenus == value) return;
+                Change(() => _session.Config.CompactMenus = value);
+                LayoutChanged?.Invoke();
+            }
+        }
 
         [UIValue("replace-online")]
         public bool ReplaceOnline
@@ -118,6 +137,57 @@ namespace XC.Multiplayer.UI
             }
         }
 
+        private System.Threading.CancellationTokenSource? _probe;
+
+        [UIValue("probe-status")]
+        public string ProbeStatus { get; private set; } = "Test the server before joining a room";
+
+        [UIAction("test-rest")]
+        private void TestRest() => _ = ProbeAsync(false);
+
+        [UIAction("test-enet")]
+        private void TestEnet() => _ = ProbeAsync(true);
+
+        private async System.Threading.Tasks.Task ProbeAsync(bool enet)
+        {
+            if (_probe != null) return;
+            using var probe = new System.Threading.CancellationTokenSource();
+            _probe = probe;
+            ProbeStatus = enet ? "Connecting to ENet…" : "Checking REST…";
+            NotifyPropertyChanged(nameof(ProbeStatus));
+            try
+            {
+                string message = await _session.ProbeServerAsync(enet, probe.Token);
+                if (!probe.IsCancellationRequested) ProbeStatus = message;
+            }
+            catch (System.Exception)
+            {
+                if (!probe.IsCancellationRequested) ProbeStatus = "Connection failed. Check the server address.";
+            }
+            finally
+            {
+                if (_probe == probe)
+                {
+                    _probe = null;
+                    NotifyPropertyChanged(nameof(ProbeStatus));
+                }
+            }
+        }
+
+        private void ResetProbe()
+        {
+            _probe?.Cancel();
+            _probe = null;
+            ProbeStatus = "Test the server before joining a room";
+            NotifyPropertyChanged(nameof(ProbeStatus));
+        }
+
+        protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
+        {
+            ResetProbe();
+            base.DidDeactivate(removedFromHierarchy, screenSystemDisabling);
+        }
+
         [UIAction("format-percent")]
         private string FormatPercent(int percent) => percent == 0 ? "Off" : $"{percent} %";
 
@@ -125,10 +195,47 @@ namespace XC.Multiplayer.UI
         {
             base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
             RefreshBindings();
+            FixScrollContentPadding();
+        }
+
+        private void FixScrollContentPadding()
+        {
+            ScrollView? scroll = GetComponentInChildren<BSMLScrollView>(true) as ScrollView ?? GetComponentInChildren<ScrollView>(true);
+            if (scroll == null || scroll.contentTransform == null)
+            {
+                return;
+            }
+
+            RectTransform? viewport = FieldAccessor<ScrollView, RectTransform>.Get(scroll, "_viewport");
+            if (viewport != null && viewport.GetComponent<RectMask2D>() == null)
+            {
+                viewport.gameObject.AddComponent<RectMask2D>();
+            }
+
+            RectTransform content = scroll.contentTransform;
+            if (content.TryGetComponent(out VerticalLayoutGroup contentLayout))
+            {
+                contentLayout.childControlWidth = true;
+                contentLayout.childForceExpandWidth = true;
+                contentLayout.padding = new RectOffset(5, 3, 1, 2);
+            }
+
+            RectTransform? rows = content.Find("BSMLScrollViewContentContainer") as RectTransform;
+            if (rows != null && rows.TryGetComponent(out VerticalLayoutGroup rowsLayout))
+            {
+                rowsLayout.childControlWidth = true;
+                rowsLayout.childForceExpandWidth = true;
+                rowsLayout.padding = new RectOffset(2, 2, 1, 2);
+                LayoutRebuilder.ForceRebuildLayoutImmediate(rows);
+            }
+
+            LayoutRebuilder.ForceRebuildLayoutImmediate(content);
+            scroll.UpdateContentSize();
         }
 
         private void UpdateServerUrl(string protocol, string host, string port)
         {
+            ResetProbe();
             Change(() => _session.Config.ServerUrl = ServerUrlParts.Combine(protocol, host, port));
             NotifyPropertyChanged(nameof(ServerProtocol));
             NotifyPropertyChanged(nameof(ServerHost));
@@ -137,6 +244,7 @@ namespace XC.Multiplayer.UI
 
         private void RefreshBindings()
         {
+            NotifyPropertyChanged(nameof(CompactMenus));
             NotifyPropertyChanged(nameof(ReplaceOnline));
             NotifyPropertyChanged(nameof(ShowAvatars));
             NotifyPropertyChanged(nameof(ShowNotes));

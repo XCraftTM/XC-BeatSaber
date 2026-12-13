@@ -33,10 +33,9 @@ namespace XC.Server.Configuration
         public int MaxPlayersPerRoom { get; set; } = ProtocolInfo.MaxPlayersPerRoom;
 
         /// <summary>
-        /// How long participants have to load a level. BeatTogether uses 15 s,
-        /// which works well in practice (PLAN.md 2.1).
+        /// Allow slower headsets to finish scene loading and shader initialization.
         /// </summary>
-        public int LoadTimeoutSec { get; set; } = 15;
+        public int LoadTimeoutSec { get; set; } = 30;
 
         /// <summary>
         /// Delay between sending LevelStart and the actual song start, so the
@@ -90,7 +89,7 @@ namespace XC.Server.Configuration
         public int RoomCreationsPerMinute { get; set; } = 10;
 
         /// <summary>After "Start": how long players without the map get to download it, in seconds.</summary>
-        public int MapWaitSec { get; set; } = 30;
+        public int MapWaitSec { get; set; } = 40;
 
         /// <summary>Lobby countdown once everybody has the map, in seconds (unready/leave blocked).</summary>
         public int StartCountdownSec { get; set; } = 5;

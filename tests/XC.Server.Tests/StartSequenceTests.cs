@@ -144,13 +144,13 @@ namespace XC.Server.Tests
         public void Start_DownloadFinishesUnder5SecondsLeft_KeepsRemainingTimeUnchanged()
         {
             HubFixture f = RoomWithSelection(out XcServerOptions options);
-            Assert.Equal(30, options.MapWaitSec);
+            Assert.Equal(40, options.MapWaitSec);
             f.Send(2, new SetPlayerStatePacket { MapAvailability = MapAvailability.NeedsDownload });
             f.Send(1, new StartRequestPacket { Force = true });
             RoomCountdownPacket wait = f.Sink.LastTo<RoomCountdownPacket>(2);
             Assert.Equal(StartStage.WaitingForMaps, wait.Stage);
 
-            // Player 2 finishes downloading with only 3 seconds left on the 30 s wait timer.
+            // Player 2 finishes downloading with only 3 seconds left on the 40 s wait timer.
             f.AdvanceWithHeartbeats((options.MapWaitSec - 3) * 1000L, 1, 2);
             f.Send(2, new SetPlayerStatePacket { IsReady = true, MapAvailability = MapAvailability.Ready });
             f.Hub.Tick();

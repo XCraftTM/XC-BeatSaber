@@ -36,6 +36,17 @@ namespace XC.Voice.Audio
         private bool _hasSequence;
         private ushort _lastSequence;
         private volatile float _gain = 1f;
+        private volatile float _boost = 2f;
+        private volatile int _activeSpeakers = 1;
+
+        public void SetMixSize(int count)
+        {
+            _activeSpeakers = Math.Max(1, count);
+            _boost = VoicePlayback.Boost(count);
+        }
+        public PlaybackReference Reference { get; } = new PlaybackReference();
+        public float ReferencePower { get; private set; }
+
         private float _lastActivityTime = -10f;
 
         /// <summary>Playback volume multiplier (MasterVolume * PerUserVolume).</summary>
@@ -119,6 +130,14 @@ namespace XC.Voice.Audio
 
             if (decoded > 0)
             {
+                if (decoded == VoiceAudioFormat.FrameSamples)
+                {
+                    Reference.Add(_decodeScratch, Gain * _boost);
+                    float energy = 0f;
+                    for (int i = 0; i < decoded; i++) energy += _decodeScratch[i] * _decodeScratch[i];
+                    ReferencePower = energy * Gain * Gain;
+                }
+
                 WriteSamples(_decodeScratch, decoded);
                 _lastActivityTime = Time.unscaledTime;
             }
@@ -154,7 +173,9 @@ namespace XC.Voice.Audio
                 return;
             }
 
-            float gain = _gain;
+            // Unity mixes separate AudioSources. Reserve peak headroom before summation.
+            int active = _activeSpeakers;
+            float gain = _gain * _boost;
             int outFrames = data.Length / channels;
             double ratio = (double)VoiceAudioFormat.SampleRate / _outputSampleRate;
 
@@ -188,6 +209,7 @@ namespace XC.Voice.Audio
                             _isPlayingBuffered = false;
                         }
 
+                        sample = VoicePlayback.Limit(sample * active) / active;
                         int baseIdx = f * channels;
                         for (int ch = 0; ch < channels; ch++)
                         {
@@ -231,6 +253,7 @@ namespace XC.Voice.Audio
                         _isPlayingBuffered = false;
                     }
 
+                    sample = VoicePlayback.Limit(sample * active) / active;
                     int baseIdx = f * channels;
                     for (int ch = 0; ch < channels; ch++)
                     {

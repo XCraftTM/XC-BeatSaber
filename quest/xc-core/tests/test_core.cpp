@@ -194,11 +194,11 @@ void testLiveEnetHandshake() {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     testConfig();
     testMainThreadQueue();
     testModuleIsolation();
-    testLiveEnetHandshake();
+    if (argc == 2 && std::string(argv[1]) == "--live") testLiveEnetHandshake();
     std::cout << "ALL XC.CORE NATIVE TESTS PASSED (ASan + UBSan)\n";
     return 0;
 }

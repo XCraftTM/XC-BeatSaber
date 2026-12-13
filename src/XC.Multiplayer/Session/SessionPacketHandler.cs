@@ -30,7 +30,7 @@ namespace XC.Multiplayer.Session
                 case ResultsPacket results:
                     session.HandleResults(results);
                     return;
-                case PongPacket _:
+                case XC.Protocol.Packets.Connection.PongPacket _:
                     return;
                 case PlayerNoteEventsPacket notes:
                     session.HandleNoteEvents(notes);
@@ -47,6 +47,9 @@ namespace XC.Multiplayer.Session
                     return;
                 case RoomCodeChangedPacket code:
                     session.HandleRoomCodeChanged(code.RoomCode);
+                    return;
+                case HostChangedPacket host:
+                    session.HandleHostChanged(host.HostPlayerId);
                     return;
                 case PlayerLeftPacket left:
                     session.HandlePlayerLeft(left.PlayerId);
@@ -71,9 +74,6 @@ namespace XC.Multiplayer.Session
                     break;
                 case PlayerStateChangedPacket changed:
                     room.ApplyPlayerState(changed);
-                    break;
-                case HostChangedPacket host:
-                    room.HostPlayerId = host.HostPlayerId;
                     break;
                 case SelectLevelPacket selected:
                     room.Selection = selected.Selection;

@@ -220,7 +220,6 @@ void ensureRememberedModifiersInitialized() noexcept {
 // Map availability / download worker state (guarded against redundant packet spam!).
 std::string gLastCheckedSelectionKey;
 std::string gLastReportedSelectionKey;
-std::string gLastReportedLevelId;
 xc::protocol::MapAvailability gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
 uint64_t gDownloadGen = 0;
 bool gDownloadActive = false;
@@ -228,6 +227,7 @@ std::string gActiveDownloadLevelId;
 std::string gActiveDownloadHash;
 std::shared_ptr<std::atomic<bool>> gActiveDownloadCancel;
 std::string gPendingMapShareHash;
+int64_t gShareDeadlineMs = 0;
 bool gSongsLoadedHooked = false;
 
 // Bounded in-memory BeatSaver metadata + cover sprite cache for unowned custom maps (main-thread only).
@@ -261,20 +261,9 @@ void evictOldestPreviewIfNeeded() noexcept {
     }
 }
 
-std::string makeSelectionKey(const xc::multiplayer::RoomSnapshot& snap) {
-    if (!snap.inRoom || !snap.selection.has_value()) return {};
-    const auto& sel = *snap.selection;
-    std::ostringstream ss;
-    ss << snap.roomCode << "|" << sel.level.levelId << "|" << sel.level.characteristic << "|"
-       << static_cast<int>(sel.level.difficulty) << "|" << static_cast<uint32_t>(sel.modifiers) << "|"
-       << static_cast<int>(sel.songSpeed);
-    return ss.str();
-}
-
 void resetAvailabilityTracking() noexcept {
     gLastCheckedSelectionKey.clear();
     gLastReportedSelectionKey.clear();
-    gLastReportedLevelId.clear();
     gLastReportedAvail = xc::protocol::MapAvailability::Unknown;
 }
 
@@ -1472,7 +1461,15 @@ void MultiplayerBridge::registerModule(const std::string& configDir) noexcept {
         cbs.onLoadLevel = [](const xc::protocol::LoadLevelPacket& pkt) {
             MultiplayerBridge::instance().onLoadLevel(&pkt);
         };
-        cbs.onLevelStart = [](const xc::protocol::LevelStartPacket&, int64_t localStartMonoMs) {
+        cbs.onLoadRejected = []() {
+            if (gInGameplay && !gIsSpectating && gWaitingForStart) gPendingForcedExit = true;
+        };
+        cbs.onLevelStart = [](const xc::protocol::LevelStartPacket& pkt, int64_t localStartMonoMs) {
+            if (!gMpSession || !gInGameplay || gIsSpectating || !gWaitingForStart) return;
+            if (!gMpSession->snapshot().admitsLocalPlayer(pkt)) {
+                gPendingForcedExit = true;
+                return;
+            }
             MultiplayerBridge::instance().onLevelStart(localStartMonoMs);
         };
         cbs.onPlayerPose = [](const xc::protocol::PlayerPosePacket& pkt) {
@@ -1560,10 +1557,9 @@ void MultiplayerBridge::registerModule(const std::string& configDir) noexcept {
                     auto snap = gMpSession->snapshot();
                     if (snap.inRoom && snap.selection.has_value() &&
                         extractCustomHash(snap.selection->level.levelId) == pkt.hash) {
-                        const std::string selKey = makeSelectionKey(snap);
+                        const std::string selKey = snap.selectionKey();
                         gLastCheckedSelectionKey = selKey;
                         gLastReportedSelectionKey = selKey;
-                        gLastReportedLevelId = snap.selection->level.levelId;
                         gLastReportedAvail = xc::protocol::MapAvailability::Unavailable;
                         gMpSession->setMapAvailability(xc::protocol::MapAvailability::Unavailable);
                         MultiplayerBridge::instance().notifyUiChanged();
@@ -1574,12 +1570,14 @@ void MultiplayerBridge::registerModule(const std::string& configDir) noexcept {
             if (!gDownloadActive && gPendingMapShareHash == pkt.hash) {
                 gPendingMapShareHash.clear();
                 auto snap = gMpSession->snapshot();
-                std::string levelId = snap.selection.has_value()
-                                          ? snap.selection->level.levelId
-                                          : ("custom_level_" + pkt.hash);
-                std::string selKey = makeSelectionKey(snap);
+                if (!snap.inRoom || !snap.selection || extractCustomHash(snap.selection->level.levelId) != pkt.hash) return;
                 MultiplayerBridge::instance().startDownloadForSelection(
-                    std::move(selKey), std::move(levelId), pkt.hash);
+                    snap.selectionKey(), snap.selection->level.levelId, pkt.hash, true);
+            }
+        };
+        cbs.onConfigChanged = [](const xc::multiplayer::MultiplayerConfig& updatedCfg) {
+            if (!gMpConfigPath.empty()) {
+                xc::multiplayer::saveMultiplayerConfig(gMpConfigPath, updatedCfg);
             }
         };
         cbs.onError = [](const std::string& err) {
@@ -1901,11 +1899,6 @@ void MultiplayerBridge::startSpectating() noexcept {
         if (!snap.currentParticipants.empty()) {
             for (int32_t id : snap.currentParticipants) {
                 if (id != snap.localPlayerId) targets.push_back(id);
-            }
-        }
-        if (targets.empty()) {
-            for (const auto& p : snap.players) {
-                if (p.info.playerId != snap.localPlayerId) targets.push_back(p.info.playerId);
             }
         }
         if (targets.empty()) {
@@ -2604,6 +2597,17 @@ void MultiplayerBridge::tickMainThread() noexcept {
         }
 
         gMpSession->tick();
+        if (gInGameplay && gWaitingForStart && !gIsSpectating && gLocalStartMonoMs == 0 &&
+            gPendingLoadLevel && gPendingLoadLevel->loadDeadlineServerMs > 0 &&
+            gMpSession->serverTimeMs() > gPendingLoadLevel->loadDeadlineServerMs + 2000) {
+            gPendingForcedExit = true;
+        }
+        if (!gPendingMapShareHash.empty() && xc::multiplayer::MultiplayerSession::nowMonoMs() >= gShareDeadlineMs) {
+            MLog.warn("Server map share timed out for {}", gPendingMapShareHash);
+            gPendingMapShareHash.clear();
+            gLastReportedAvail = xc::protocol::MapAvailability::Unavailable;
+            gMpSession->setMapAvailability(gLastReportedAvail);
+        }
         QuestLobbyAudio::instance().tickMainThread();
         {
             auto curSnap = gMpSession->snapshot();
@@ -3214,15 +3218,8 @@ void MultiplayerBridge::onRoomStateChanged() noexcept {
                 }
             }
         }
-        if (liveTargets.empty()) {
-            for (const auto& p : snap.players) {
-                if (p.info.playerId != snap.localPlayerId) {
-                    liveTargets.push_back(p.info.playerId);
-                }
-            }
-        }
         gSpectateParticipants = std::move(liveTargets);
-        if (gSpectateTargetId != 0 && snap.findPlayer(gSpectateTargetId) == nullptr) {
+        if (std::find(gSpectateParticipants.begin(), gSpectateParticipants.end(), gSpectateTargetId) == gSpectateParticipants.end()) {
             if (!gSpectateParticipants.empty()) {
                 gSpectateTargetId = gSpectateParticipants.front();
                 gSpectateClockBiasSec = 0.0f;
@@ -3266,7 +3263,7 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
     if (!gMpSession) return;
     auto snap = gMpSession->snapshot();
     if (!snap.inRoom || !snap.selection.has_value()) {
-        if (gDownloadActive) {
+        if (gDownloadActive || !gPendingMapShareHash.empty()) {
             cancelActiveDownload();
         }
         resetAvailabilityTracking();
@@ -3275,7 +3272,10 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
 
     const std::string& levelId = snap.selection->level.levelId;
     if (levelId.empty()) return;
-    const std::string selKey = makeSelectionKey(snap);
+    const std::string selKey = snap.selectionKey();
+    if (!gPendingMapShareHash.empty() && gPendingMapShareHash != extractCustomHash(levelId)) {
+        cancelActiveDownload();
+    }
 
     auto reportAvail = [&](xc::protocol::MapAvailability avail) {
         if (selKey == gLastReportedSelectionKey && gLastReportedAvail == avail) {
@@ -3284,9 +3284,10 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
         if (avail == xc::protocol::MapAvailability::Ready) {
             clearRateLimitNoticeIfPresent();
         }
+        MLog.info("Map {} selection #{} status={} stage={}", levelId, snap.selectionRevision,
+                  static_cast<int>(avail), static_cast<int>(snap.startStage));
         gLastCheckedSelectionKey = selKey;
         gLastReportedSelectionKey = selKey;
-        gLastReportedLevelId = levelId;
         gLastReportedAvail = avail;
         gMpSession->setMapAvailability(avail);
     };
@@ -3294,7 +3295,7 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
     // 1. Check host-declared required SongCore capabilities FIRST (e.g. Chroma / Noodle Extensions / Mapping Extensions).
     if (!snap.selection->requiredCapabilities.empty() &&
         !missingCapabilities(snap.selection->requiredCapabilities).empty()) {
-        if (gDownloadActive) {
+        if (gDownloadActive || !gPendingMapShareHash.empty()) {
             cancelActiveDownload();
         }
         reportAvail(xc::protocol::MapAvailability::MissingMods);
@@ -3304,7 +3305,13 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
     // 2. Check local level + exact (characteristic, difficulty) + local map requirements + DLC entitlement!
     auto* existing = findBeatmapLevel(levelId);
     if (existing != nullptr) {
-        if (gDownloadActive && gActiveDownloadLevelId != levelId) {
+        // Wait for our own SongCore refresh to finish before checking difficulties.
+        if (gDownloadActive && gActiveDownloadLevelId == levelId && !gActiveDownloadCancel) {
+            reportAvail(xc::protocol::MapAvailability::Downloading);
+            return;
+        }
+        // The level may have arrived through a different downloader during MapShare.
+        if (gDownloadActive || !gPendingMapShareHash.empty()) {
             cancelActiveDownload();
         }
 #ifdef XC_BS_1_45_3
@@ -3378,7 +3385,7 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
                             [entGen, safeTask, expectKey, expectLid]() {
                                 if (entGen != gEntitlementCheckGen || !gMpSession) return;
                                 auto curSnap = gMpSession->snapshot();
-                                if (!curSnap.inRoom || makeSelectionKey(curSnap) != expectKey) return;
+                                if (!curSnap.inRoom || curSnap.selectionKey() != expectKey) return;
                                 bool owned = true;
                                 try {
                                     if (safeTask && safeTask->isHandleValid() && safeTask->ptr() &&
@@ -3392,7 +3399,6 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
                                                    : xc::protocol::MapAvailability::Unavailable;
                                 gLastCheckedSelectionKey = expectKey;
                                 gLastReportedSelectionKey = expectKey;
-                                gLastReportedLevelId = expectLid;
                                 gLastReportedAvail = avail;
                                 gMpSession->setMapAvailability(avail);
                                 MultiplayerBridge::instance().notifyUiChanged();
@@ -3414,12 +3420,17 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
         return;
     }
 
+    // While awaiting an upload, ping and player events must not restart BeatSaver.
+    if (!gPendingMapShareHash.empty()) {
+        reportAvail(xc::protocol::MapAvailability::Downloading);
+        return;
+    }
+
     // Already downloading this exact map (even if host tweaked difficulty/modifiers).
     if (gDownloadActive && gActiveDownloadLevelId == levelId) {
         if (selKey != gLastReportedSelectionKey) {
             gLastCheckedSelectionKey = selKey;
             gLastReportedSelectionKey = selKey;
-            gLastReportedLevelId = levelId;
             gLastReportedAvail = xc::protocol::MapAvailability::Downloading;
             gMpSession->setMapAvailability(xc::protocol::MapAvailability::Downloading);
         }
@@ -3436,7 +3447,6 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
     std::string hash = extractCustomHash(levelId);
     if (hash.empty()) {
         gLastReportedSelectionKey = selKey;
-        gLastReportedLevelId = levelId;
         gLastReportedAvail = xc::protocol::MapAvailability::Unavailable;
         gMpSession->setMapAvailability(xc::protocol::MapAvailability::Unavailable);
         return;
@@ -3449,11 +3459,7 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
     // Defer the full map ZIP download + SongCore refresh until the Host starts the round
     // (WaitingForMaps) OR when joining a round already Loading/Playing (for Watch / Jump-In),
     // matching PC MapAvailabilityReporter 1:1!
-    const bool shouldDownloadNow =
-        (snap.startStage == xc::protocol::StartStage::WaitingForMaps) ||
-        (snap.phase == xc::protocol::RoomPhase::Loading) ||
-        (snap.phase == xc::protocol::RoomPhase::Playing);
-    if (shouldDownloadNow) {
+    if (snap.shouldDownloadNow()) {
         startDownloadForSelection(selKey, levelId, hash);
         return;
     }
@@ -3463,7 +3469,6 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
         return;
     }
     gLastReportedSelectionKey = selKey;
-    gLastReportedLevelId = levelId;
     gLastReportedAvail = xc::protocol::MapAvailability::NeedsDownload;
     gMpSession->setMapAvailability(xc::protocol::MapAvailability::NeedsDownload);
 }
@@ -3563,7 +3568,7 @@ void MultiplayerBridge::cancelActiveDownload() noexcept {
 
 void MultiplayerBridge::startDownloadForSelection(std::string selKey,
                                                   std::string levelId,
-                                                  std::string hash) noexcept {
+                                                  std::string hash, bool sharedOnly) noexcept {
     if (!gMpSession) return;
 
     // Cancel any previous download and advance generation so stale callbacks are ignored.
@@ -3578,7 +3583,6 @@ void MultiplayerBridge::startDownloadForSelection(std::string selKey,
     gActiveDownloadHash = hash;
     gLastCheckedSelectionKey = selKey;
     gLastReportedSelectionKey = selKey;
-    gLastReportedLevelId = levelId;
     gLastReportedAvail = xc::protocol::MapAvailability::Downloading;
 
     clearRateLimitNoticeIfPresent();
@@ -3603,7 +3607,7 @@ void MultiplayerBridge::startDownloadForSelection(std::string selKey,
     auto lastSentMs = std::make_shared<std::atomic<int64_t>>(
         xc::multiplayer::MultiplayerSession::nowMonoMs());
 
-    std::thread([myGen, levelId = std::move(levelId), hash = std::move(hash),
+    std::thread([myGen, sharedOnly, levelId = std::move(levelId), hash = std::move(hash),
                  serverUrl = std::move(serverUrl), customRoot = std::move(customRoot),
                  cancelFlag = std::move(cancelFlag), lastPct = std::move(lastPct),
                  lastSentMs = std::move(lastSentMs), cachedMeta = std::move(cachedMeta)]() {
@@ -3638,14 +3642,18 @@ void MultiplayerBridge::startDownloadForSelection(std::string selKey,
             };
 
             std::optional<xc::multiplayer::BeatSaverMapInfo> bsInfo = cachedMeta;
-            if (!bsInfo.has_value() || bsInfo->downloadUrl.empty()) {
+            std::filesystem::create_directories(customRoot);
+            if (!sharedOnly && (!bsInfo.has_value() || bsInfo->downloadUrl.empty())) {
                 auto fetched = rest.getBeatSaverMapByHash(hash);
                 if (fetched) {
                     bsInfo = std::move(fetched.value);
+                } else {
+                    MLog.warn("BeatSaver metadata {} failed: HTTP {} {}", hash, fetched.httpStatus, fetched.error);
                 }
             }
-            if (bsInfo.has_value() && !bsInfo->downloadUrl.empty()) {
+            if (!sharedOnly && bsInfo.has_value() && !bsInfo->downloadUrl.empty()) {
                 auto dl = rest.downloadBeatSaverZip(bsInfo->downloadUrl, tmpZip, onProgress, cancelFlag.get());
+                if (!dl && !cancelFlag->load()) MLog.warn("BeatSaver download {} failed: HTTP {} {}", hash, dl.httpStatus, dl.error);
                 if (dl && !cancelFlag->load(std::memory_order_acquire)) {
                     std::string folder = xc::multiplayer::RestClient::buildBeatSaverFolderName(*bsInfo);
                     destDir = customRoot + "/" + folder;
@@ -3674,7 +3682,9 @@ void MultiplayerBridge::startDownloadForSelection(std::string selKey,
                         MLog.warn("MapShare ZIP extract failed for {}: {}", hash, ex.error);
                     }
                 } else {
-                    tryMapShare = true;
+                    // A failed download after the upload acknowledgement is final for this attempt.
+                    tryMapShare = !sharedOnly;
+                    if (!cancelFlag->load()) MLog.warn("Map share download {} failed: HTTP {} {}", hash, shared.httpStatus, shared.error);
                 }
             }
         } catch (const std::exception& e) {
@@ -3702,7 +3712,7 @@ void MultiplayerBridge::startDownloadForSelection(std::string selKey,
                 return;
             }
             auto snap = gMpSession->snapshot();
-            if (!snap.inRoom || !snap.selection.has_value()) {
+            if (!snap.inRoom || !snap.selection || snap.selection->level.levelId != levelId) {
                 finishDownloadState();
                 return;
             }
@@ -3711,7 +3721,7 @@ void MultiplayerBridge::startDownloadForSelection(std::string selKey,
                 // Keep gDownloadActive=true and gActiveDownloadLevelId set until SongCore finishes
                 // indexing so periodic room updates (pings, peer state) do NOT trigger a duplicate download!
                 MLog.info("Map {} downloaded & extracted to '{}' -> refreshing SongCore", hash, destDir);
-                gMpSession->sendMapProgress(100);
+                gMpSession->sendMapProgress(99);
 
                 auto refreshFuture = SongCore::API::Loading::RefreshSongs(false);
                 auto sharedFut = std::make_shared<std::shared_future<void>>(std::move(refreshFuture));
@@ -3749,7 +3759,7 @@ void MultiplayerBridge::startDownloadForSelection(std::string selKey,
                             return;
                         }
 
-                        const std::string curKey = makeSelectionKey(curSnap);
+                        const std::string curKey = curSnap.selectionKey();
                         auto* loaded = findBeatmapLevel(levelId);
                         if (loaded != nullptr) {
                             auto localReqs = MultiplayerBridge::instance().requiredCapabilities(
@@ -3780,14 +3790,12 @@ void MultiplayerBridge::startDownloadForSelection(std::string selKey,
                                 MLog.warn("Map {} loaded in SongCore but missing required capabilities -> reporting MissingMods", hash);
                                 gLastCheckedSelectionKey = curKey;
                                 gLastReportedSelectionKey = curKey;
-                                gLastReportedLevelId = levelId;
                                 gLastReportedAvail = xc::protocol::MapAvailability::MissingMods;
                                 gMpSession->setMapAvailability(xc::protocol::MapAvailability::MissingMods);
                             } else if (!hasDiff) {
                                 MLog.warn("Map {} loaded in SongCore but missing requested difficulty -> reporting Unavailable", hash);
                                 gLastCheckedSelectionKey = curKey;
                                 gLastReportedSelectionKey = curKey;
-                                gLastReportedLevelId = levelId;
                                 gLastReportedAvail = xc::protocol::MapAvailability::Unavailable;
                                 gMpSession->setMapAvailability(xc::protocol::MapAvailability::Unavailable);
                             } else {
@@ -3797,8 +3805,8 @@ void MultiplayerBridge::startDownloadForSelection(std::string selKey,
                                 clearRateLimitNoticeIfPresent();
                                 gLastCheckedSelectionKey = curKey;
                                 gLastReportedSelectionKey = curKey;
-                                gLastReportedLevelId = levelId;
                                 gLastReportedAvail = xc::protocol::MapAvailability::Ready;
+                                gMpSession->sendMapProgress(100);
                                 gMpSession->setMapAvailability(xc::protocol::MapAvailability::Ready);
                             }
                         } else {
@@ -3806,7 +3814,6 @@ void MultiplayerBridge::startDownloadForSelection(std::string selKey,
                                       hash, elapsed);
                             gLastCheckedSelectionKey = curKey;
                             gLastReportedSelectionKey = curKey;
-                            gLastReportedLevelId = levelId;
                             gLastReportedAvail = xc::protocol::MapAvailability::Unavailable;
                             gMpSession->setMapAvailability(xc::protocol::MapAvailability::Unavailable);
                         }
@@ -3816,14 +3823,18 @@ void MultiplayerBridge::startDownloadForSelection(std::string selKey,
                 finishDownloadState();
                 MLog.info("BeatSaver miss for {} -> requesting server MapShare", hash);
                 gPendingMapShareHash = hash;
-                gMpSession->requestMapShare(hash);
+                gShareDeadlineMs = xc::multiplayer::MultiplayerSession::nowMonoMs() + 65000;
+                if (!gMpSession->requestMapShare(hash)) {
+                    gPendingMapShareHash.clear();
+                    gLastReportedAvail = xc::protocol::MapAvailability::Unavailable;
+                    gMpSession->setMapAvailability(gLastReportedAvail);
+                }
             } else {
                 finishDownloadState();
                 if (snap.selection->level.levelId == levelId) {
-                    const std::string curKey = makeSelectionKey(snap);
+                    const std::string curKey = snap.selectionKey();
                     gLastCheckedSelectionKey = curKey;
                     gLastReportedSelectionKey = curKey;
-                    gLastReportedLevelId = levelId;
                     gLastReportedAvail = xc::protocol::MapAvailability::Unavailable;
                     gMpSession->setMapAvailability(xc::protocol::MapAvailability::Unavailable);
                 }

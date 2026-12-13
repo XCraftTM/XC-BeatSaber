@@ -1,7 +1,7 @@
 <vertical xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
           xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
-          child-control-height='true' child-expand-height='false' child-align='UpperCenter'
-          vertical-fit='PreferredSize' pref-width='122' spacing='2' pad='2'>
+          child-control-height='true' child-expand-height='false' child-align='MiddleCenter' child-control-width='true' child-expand-width='false'
+          vertical-fit='PreferredSize' pref-width='124' spacing='2' pad='2'>
   <text text='No XC modules installed.' active='~has-no-modules' align='Center' font-size='4' />
 
   <macro.for-each hosts='modules'>

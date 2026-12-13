@@ -202,6 +202,7 @@ void testVoiceConfig() {
     assert(std::fabs(def.micGain - 1.0f) < 1e-5f);
     assert(std::fabs(def.vadThreshold - 0.02f) < 1e-5f);
     assert(!def.startMuted);
+    assert(def.voiceCleanup);
     assert(def.showHudIndicator);
     assert(std::fabs(def.hudOpacity - 0.75f) < 1e-5f);
     assert(std::fabs(def.hudOffsetCamX - 0.68f) < 1e-5f);
@@ -222,6 +223,7 @@ void testVoiceConfig() {
     cfg.micGain = 2.25f;
     cfg.vadThreshold = 0.035f;
     cfg.startMuted = true;
+    cfg.voiceCleanup = false;
     cfg.showHudIndicator = false;
     cfg.hudOpacity = 0.45f;
     cfg.hudOffsetCamX = 0.25f;
@@ -246,6 +248,7 @@ void testVoiceConfig() {
     assert(std::fabs(loaded.micGain - 2.25f) < 1e-3f);
     assert(std::fabs(loaded.vadThreshold - 0.035f) < 1e-3f);
     assert(loaded.startMuted);
+    assert(!loaded.voiceCleanup);
     assert(!loaded.showHudIndicator);
     assert(std::fabs(loaded.hudOpacity - 0.45f) < 1e-3f);
     assert(std::fabs(loaded.hudOffsetCamX - 0.25f) < 1e-3f);
@@ -355,6 +358,39 @@ void testOpusCodec() {
     movedDec.reset();
 
     std::cout << "  PASS\n";
+}
+
+void testCleanup() {
+    constexpr int frame = xc::voice::kFrameSamples;
+    std::mt19937 rng(17);
+    std::uniform_real_distribution<float> random(-1.f, 1.f);
+    assert(xc::voice::playbackBoost(1) == 2.f);
+    assert(xc::voice::playbackBoost(4) == 1.f);
+    assert(xc::voice::softClip(0.1f * xc::voice::playbackBoost(1)) == 0.2f);
+    assert(xc::voice::softClip(8.f) <= 1.f && xc::voice::softClip(-8.f) >= -1.f);
+    xc::voice::VoiceCleanup cleaner;
+    std::vector<float> playback(24 * frame);
+    float smooth = 0.f;
+    for (auto& sample : playback) sample = smooth = 0.88f * smooth + 0.08f * random(rng);
+    for (int i = 0; i < 24; ++i) cleaner.addPlayback(playback.data() + i * frame);
+
+    std::array<float, frame> mic{};
+    // Non-integral frame delay across the playback ring boundary.
+    for (int i = 0; i < frame; ++i) mic[i] = 0.4f * playback[16 * frame - 213 + i];
+    const float echo = computeRms(mic.data(), frame);
+    assert(echo > 0.01f);
+    cleaner.process(mic.data(), true);
+    assert(computeRms(mic.data(), frame) < 0.15f * echo);
+    for (int n = 0; n < 150; ++n) {
+        for (auto& sample : mic) sample = 0.01f * random(rng);
+        cleaner.process(mic.data(), false);
+    }
+    assert(computeRms(mic.data(), frame) < 0.002f);
+    auto local = makeSineWave(frame, 800., 0.15f);
+    for (int i = 0; i < frame; ++i) mic[i] = local[i] + 0.4f * playback[16 * frame - 213 + i];
+    cleaner.process(mic.data(), true);
+    cleaner.process(local.data(), true);
+    assert(computeRms(local.data(), frame) > 0.09f);
 }
 
 void testPermissionDeniedGraceful() {
@@ -524,12 +560,13 @@ void testLiveE2eVoiceSessions() {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     testRingBuffer();
     testVoiceConfig();
+    testCleanup();
     testOpusCodec();
     testPermissionDeniedGraceful();
-    testLiveE2eVoiceSessions();
-    std::cout << "ALL XC.VOICE NATIVE + LIVE E2E TESTS PASSED (ASan + UBSan)\n";
+    if (argc == 2 && std::string(argv[1]) == "--live") testLiveE2eVoiceSessions();
+    std::cout << "ALL REQUESTED XC.VOICE TESTS PASSED (ASan + UBSan)\n";
     return 0;
 }

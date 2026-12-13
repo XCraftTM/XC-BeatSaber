@@ -39,6 +39,7 @@ namespace XC.Voice.Audio
         private readonly float[] _frameOut = new float[VoiceAudioFormat.FrameSamples];
         private float[] _rawScratch = Array.Empty<float>();
 
+        private VoiceCleanup _cleanup = new VoiceCleanup();
         private AudioClip? _clip;
         private string? _activeDevice;
         private int _lastSamplePos;
@@ -104,6 +105,7 @@ namespace XC.Voice.Audio
                 }
 
                 _activeDevice = normalized;
+                _cleanup = new VoiceCleanup();
                 _lastSamplePos = 0;
                 _holdRemaining = 0;
                 _resamplePhase = 0;
@@ -152,7 +154,7 @@ namespace XC.Voice.Audio
         /// Reads newly recorded samples from Unity, slices 20 ms frames, runs gain + VAD,
         /// and invokes <paramref name="onVoiceFrame"/> for each active voice frame.
         /// </summary>
-        public void ReadFrames(Action<float[]> onVoiceFrame, float micGain, float vadThreshold, bool isMuted)
+        public void ReadFrames(Action<float[]> onVoiceFrame, float micGain, float vadThreshold, bool isMuted, bool cleanup, PlaybackReference? playback)
         {
             AudioClip? clip = _clip;
             if (clip == null)
@@ -212,10 +214,16 @@ namespace XC.Voice.Audio
             int emitted = 0;
             while (_accumulator.Count >= VoiceAudioFormat.FrameSamples && emitted < MaxFramesPerTick)
             {
+                _accumulator.CopyTo(0, _frameOut, 0, VoiceAudioFormat.FrameSamples);
+                if (cleanup && !isMuted)
+                {
+                    _cleanup.Process(_frameOut, playback);
+                }
+
                 double sumSq = 0;
                 for (int i = 0; i < VoiceAudioFormat.FrameSamples; i++)
                 {
-                    float sample = _accumulator[i] * micGain;
+                    float sample = _frameOut[i] * micGain;
                     if (sample > 1f)
                     {
                         sample = 1f;

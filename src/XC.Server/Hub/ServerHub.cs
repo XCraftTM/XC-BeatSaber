@@ -175,6 +175,11 @@ namespace XC.Server.Hub
                         long idleMs = nowMs - session.LastActivityMs;
                         if (idleMs >= limitMs)
                         {
+                            if (session.RoomCode != null && _rooms.Find(session.RoomCode)?.Round.IsLoading(session.SessionId) == true)
+                            {
+                                continue;
+                            }
+
                             long idleSec = idleMs / MillisecondsPerSecond;
                             _logger.LogWarning(
                                 "Session {SessionId} ({UserName}) timed out after {IdleSec}s without heartbeat -> removing from lobby",

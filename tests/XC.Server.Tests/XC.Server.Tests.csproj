@@ -17,7 +17,10 @@
     <Compile Include="../../src/XC.Core/Networking/**/*.cs" Link="Linked/XC.Core/Networking/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../src/XC.Core/Time/LocalClock.cs" Link="Linked/XC.Core/Time/LocalClock.cs" />
     <!-- Pure game-independent PC client logic tested directly without Unity DLLs. -->
+    <Compile Include="../../src/XC.Voice/Audio/VoiceAudioFormat.cs" Link="Linked/XC.Voice/Audio/VoiceAudioFormat.cs" />
+    <Compile Include="../../src/XC.Voice/Audio/VoiceCleanup.cs" Link="Linked/XC.Voice/Audio/VoiceCleanup.cs" />
     <Compile Include="../../src/XC.Multiplayer/Avatars/RingLayoutMath.cs" Link="Linked/XC.Multiplayer/Avatars/RingLayoutMath.cs" />
+    <Compile Include="../../src/XC.Multiplayer/Session/HostRoomSettingsMemory.cs" Link="Linked/XC.Multiplayer/Session/HostRoomSettingsMemory.cs" />
     <Compile Include="../../src/XC.Multiplayer/Session/RoomModel.cs" Link="Linked/XC.Multiplayer/Session/RoomModel.cs" />
     <Compile Include="../../src/XC.Multiplayer/Gameplay/NoteReplayQueue.cs" Link="Linked/XC.Multiplayer/Gameplay/NoteReplayQueue.cs" />
     <Compile Include="../../src/XC.Multiplayer/Gameplay/SpectatorSyncCalibrator.cs" Link="Linked/XC.Multiplayer/Gameplay/SpectatorSyncCalibrator.cs" />

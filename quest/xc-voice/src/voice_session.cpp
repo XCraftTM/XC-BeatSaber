@@ -10,17 +10,6 @@
 namespace xc::voice {
 namespace {
 
-inline float softClip(float x) noexcept {
-    // Unity gain within [-0.8, 0.8] with C1-continuous tanh saturation bounded strictly in (-1, 1).
-    if (x > 0.8f) {
-        return 0.8f + 0.2f * std::tanh((x - 0.8f) * 5.0f);
-    }
-    if (x < -0.8f) {
-        return -0.8f + 0.2f * std::tanh((x + 0.8f) * 5.0f);
-    }
-    return x;
-}
-
 inline float clamp01(float v, float lo, float hi) noexcept {
     if (std::isnan(v) || std::isinf(v)) {
         return lo;
@@ -380,7 +369,9 @@ void VoiceSession::reconcileTarget(const VoiceConfig& cfg,
 
         // Reuse existing ENet connection if connected/connecting to the same server.
         if (enetClient_.isRunning() && connectedServerUrl_ == desired.serverUrl) {
-            if (welcomed_ && joinedChannelHex_ != desired.channelHex) {
+            if (welcomed_ && pendingChannelHex_.empty() && joinedChannelHex_ != desired.channelHex) {
+                if (reconnectScheduled_ && now < nextReconnectAt_) return;
+                reconnectScheduled_ = false;
                 sendJoinChannel(desired);
             }
             return;
@@ -436,6 +427,7 @@ void VoiceSession::disconnectAndClear(bool sendLeave) noexcept {
         localPeerId_ = 0;
         connectedServerUrl_.clear();
         joinedChannelHex_.clear();
+        pendingChannelHex_.clear();
         peers_.clear();
         vadHoldRemaining_ = 0;
         isTransmitting_ = false;
@@ -491,7 +483,9 @@ void VoiceSession::sendJoinChannel(const DesiredTarget& target) noexcept {
             return;
         }
 
-        joinedChannelHex_ = target.channelHex;
+        cleanup_.reset();
+        pendingChannelHex_ = target.channelHex;
+        joinedChannelHex_.clear();
         inChannel_ = false;
         peers_.clear();
         if (audioEngine_) {
@@ -590,6 +584,7 @@ void VoiceSession::processEnetEvents(std::chrono::steady_clock::time_point now) 
                     inChannel_ = false;
                     localPeerId_ = 0;
                     joinedChannelHex_.clear();
+                    pendingChannelHex_.clear();
                     peers_.clear();
                     vadHoldRemaining_ = 0;
                     isTransmitting_ = false;
@@ -658,6 +653,18 @@ void VoiceSession::handlePacket(const xc::protocol::Packet& packet,
 
         if (const auto* err = std::get_if<xc::protocol::ErrorPacket>(&packet)) {
             lastError_ = err->message;
+            if (err->code == xc::protocol::ErrorCode::RoomFull && !pendingChannelHex_.empty()) {
+                pendingChannelHex_.clear();
+                auto leave = serializer_.Encode(xc::protocol::LeaveVoiceChannelPacket{});
+                if (leave.ok) {
+                    (void)enetClient_.send(static_cast<uint8_t>(xc::protocol::DeliveryChannel::ReliableOrdered),
+                                           std::move(leave.value), true, false);
+                }
+                if (audioEngine_) audioEngine_->stop();
+                reconnectScheduled_ = true;
+                nextReconnectAt_ = now + std::chrono::milliseconds(reconnectDelayMs_);
+                reconnectDelayMs_ = std::min(15000, reconnectDelayMs_ * 2);
+            }
             if (err->code == xc::protocol::ErrorCode::IncompatibleProtocol ||
                 err->code == xc::protocol::ErrorCode::Replaced) {
                 fatalError_ = true;
@@ -670,6 +677,15 @@ void VoiceSession::handlePacket(const xc::protocol::Packet& packet,
 
 void VoiceSession::handleChannelState(const xc::protocol::VoiceChannelStatePacket& state) noexcept {
     try {
+        if (pendingChannelHex_.empty()) return;
+        joinedChannelHex_ = pendingChannelHex_;
+        pendingChannelHex_.clear();
+        if (joinedChannelHex_ != currentTarget_.channelHex) {
+            sendJoinChannel(currentTarget_);
+            return;
+        }
+        reconnectScheduled_ = false;
+        reconnectDelayMs_ = 2000;
         peers_.clear();
         for (const auto& peer : state.peers) {
             auto& entry = peers_[peer.peerId];
@@ -679,6 +695,10 @@ void VoiceSession::handleChannelState(const xc::protocol::VoiceChannelStatePacke
         }
         inChannel_ = true;
         lastError_.clear();
+        const bool muted = isMuted_.load(std::memory_order_acquire);
+        if (auto it = peers_.find(localPeerId_); it != peers_.end() && it->second.isMuted != muted) {
+            sendMuteState(muted);
+        }
 
         if (audioEngine_ && !audioEngine_->isRunning()) {
             (void)audioEngine_->start();
@@ -710,7 +730,7 @@ void VoiceSession::handlePeerMute(const xc::protocol::VoiceMuteStatePacket& mute
 
 void VoiceSession::handleVoiceAudio(const xc::protocol::VoiceAudioPacket& audio,
                                     std::chrono::steady_clock::time_point now) noexcept {
-    if (audio.senderId == localPeerId_ ||
+    if (!inChannel_ || audio.senderId == localPeerId_ ||
         audio.opusFrame.empty() ||
         audio.opusFrame.size() > xc::protocol::VoiceAudioPacket::kMaxOpusFrameBytes) {
         return;
@@ -801,6 +821,10 @@ void VoiceSession::processCaptureAndSend(const VoiceConfig& cfg,
         avail -= got;
         ++emitted;
         lastCaptureActivity_ = now;
+
+        if (cfg.voiceCleanup && !effectivelyMuted) {
+            cleanup_.process(captureFrame_.data(), now - lastPlayback_ < std::chrono::milliseconds(320));
+        }
 
         double sumSq = 0.0;
         for (int i = 0; i < kFrameSamples; ++i) {
@@ -903,7 +927,7 @@ void VoiceSession::processMixAndPlayback(const VoiceConfig& cfg,
         }
 
         mixBuffer_.fill(0.0f);
-        bool wroteAny = false;
+        int audible = 0;
 
         for (auto& [peerId, peer] : peers_) {
             if (peerId == localPeerId_ || peer.bufferedSamples == 0) {
@@ -922,15 +946,18 @@ void VoiceSession::processMixAndPlayback(const VoiceConfig& cfg,
                 for (std::size_t i = 0; i < popped; ++i) {
                     mixBuffer_[i] += decodeScratch_[i] * gain;
                 }
-                wroteAny = true;
+                ++audible;
             }
         }
 
-        if (wroteAny) {
+        if (audible > 0) {
+            const float boost = playbackBoost(audible);
             for (float& sample : mixBuffer_) {
-                sample = softClip(sample);
+                sample = softClip(sample * boost);
             }
             (void)audioEngine_->writePlaybackSamples(mixBuffer_.data(), kFrameSamples);
+            cleanup_.addPlayback(mixBuffer_.data());
+            lastPlayback_ = now;
         }
     }
 }

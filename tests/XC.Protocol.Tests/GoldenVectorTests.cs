@@ -61,7 +61,7 @@ namespace XC.Protocol.Tests
             int expectedPacketCount = _serializer.RegisteredIds.Count();
 
             Assert.Equal(expectedPacketCount * 2, entries.Count(e => e.Kind == KindRoundtrip));
-            Assert.Equal(5, entries.Count(e => e.Kind == KindOldVersion));
+            Assert.Equal(7, entries.Count(e => e.Kind == KindOldVersion));
             Assert.Equal(3, entries.Count(e => e.Kind == KindVoiceKey));
 
             foreach (VectorEntry entry in entries)
@@ -133,6 +133,20 @@ namespace XC.Protocol.Tests
             entries.Add(new VectorEntry(KindOldVersion, (ushort)PacketId.RoomSettings, "RoomSettings.v1", BuildRoomSettingsV1()));
             entries.Add(new VectorEntry(KindOldVersion, (ushort)PacketId.RoomSettings, "RoomSettings.v2", BuildRoomSettingsV2()));
             entries.Add(new VectorEntry(KindOldVersion, (ushort)PacketId.RoomState, "RoomState.v4", BuildRoomStateV4()));
+
+            foreach (var id in new[] { PacketId.Suggest, PacketId.PlayerSuggestion })
+            {
+                var writer = new XcWriter();
+                writer.WriteUShort((ushort)id);
+                writer.WriteByte(1);
+                if (id == PacketId.PlayerSuggestion)
+                {
+                    writer.WriteInt(7);
+                }
+
+                new Suggestion { Level = new LevelSelection { SongName = "Legacy" } }.Write(writer);
+                entries.Add(new VectorEntry(KindOldVersion, (ushort)id, $"{id}.v1", writer.ToArray()));
+            }
 
             // 3. VoiceChannelKey vectors.
             entries.Add(new VectorEntry(KindVoiceKey, VoiceKeyLobbyCode, "  MyLobby-42 ", VoiceChannelKey.FromLobbyCode("  MyLobby-42 ")));

@@ -394,6 +394,22 @@ namespace XC.Server.Tests
         }
 
         [Fact]
+        public void MidRoundEntryUsesOnlyScoringMembersUntilTheRosterArrives()
+        {
+            var state = new RoomStatePacket { Phase = RoomPhase.Playing };
+            state.Players.Add(new RoomPlayer { Info = new PlayerInfo { PlayerId = 2 } });
+            state.Players.Add(new RoomPlayer { Info = new PlayerInfo { PlayerId = 3 } });
+            var room = new RoomModel(state, localPlayerId: 1);
+            room.SetLiveScore(3, new ScoreSnapshot());
+            room.SetLiveScore(3, new ScoreSnapshot());
+            room.SetLiveScore(4, new ScoreSnapshot());
+            Assert.Equal(new[] { 3 }, room.CurrentParticipants);
+            room.AwaitingRoster = false;
+            room.SetLiveScore(2, new ScoreSnapshot());
+            Assert.Equal(new[] { 3 }, room.CurrentParticipants);
+        }
+
+        [Fact]
         public void RoomModel_Remove_PrunesCurrentParticipants()
         {
             var state = new RoomStatePacket { RoomCode = "SPEC" };
@@ -407,6 +423,71 @@ namespace XC.Server.Tests
 
             room.Remove(2);
             Assert.Equal(new[] { 3 }, room.CurrentParticipants);
+        }
+
+        [Fact]
+        public void HostRoomSettingsMemory_SanitizesMergesPreservesPublicAndDiffsRules()
+        {
+            var edited = new RoomSettings
+            {
+                MaxPlayers = 4,
+                IsPublic = true,
+                Layout = PlayerLayout.Front,
+                SongSelection = SongPickMode.Vote,
+                PerPlayerDifficulty = true,
+                PerPlayerModifiers = true,
+                CountdownSec = 99,
+                SkipResults = true,
+                ResultsTimeoutSec = 45,
+                AllowScoreSubmission = true,
+            };
+
+            RoomSettings stored = HostRoomSettingsMemory.SanitizeForStorage(edited);
+            Assert.False(stored.IsPublic);
+            Assert.Equal(ProtocolInfo.MaxPlayersPerRoom, stored.MaxPlayers);
+            Assert.Equal(RoomSettings.MaxCountdownSec, stored.CountdownSec);
+            Assert.Equal(PlayerLayout.Front, stored.Layout);
+            Assert.Equal(SongPickMode.Vote, stored.SongSelection);
+            Assert.True(stored.PerPlayerDifficulty);
+            Assert.True(stored.PerPlayerModifiers);
+            Assert.True(stored.SkipResults);
+            Assert.Equal(45, stored.ResultsTimeoutSec);
+            Assert.True(stored.AllowScoreSubmission);
+
+            // Only toggling IsPublic or MaxPlayers does NOT mark remembered fields changed.
+            RoomSettings publicOnly = edited.Copy();
+            publicOnly.IsPublic = !edited.IsPublic;
+            publicOnly.MaxPlayers = 6;
+            Assert.False(HostRoomSettingsMemory.HasRememberedFieldsChanged(edited, publicOnly));
+
+            // Merging onto another host's private/public room preserves that room's IsPublic & MaxPlayers.
+            var transferredRoom = new RoomSettings { IsPublic = true, MaxPlayers = 6 };
+            RoomSettings? merged = HostRoomSettingsMemory.MergeForRoom(transferredRoom, stored);
+            Assert.NotNull(merged);
+            Assert.True(merged!.IsPublic);
+            Assert.Equal(6, merged.MaxPlayers);
+            Assert.Equal(PlayerLayout.Front, merged.Layout);
+            Assert.Equal(SongPickMode.Vote, merged.SongSelection);
+            Assert.True(merged.PerPlayerDifficulty);
+            Assert.True(merged.PerPlayerModifiers);
+            Assert.Equal(RoomSettings.MaxCountdownSec, merged.CountdownSec);
+            Assert.True(merged.SkipResults);
+            Assert.Equal(45, merged.ResultsTimeoutSec);
+            Assert.True(merged.AllowScoreSubmission);
+
+            // Second merge against already-matching room returns null (no redundant packet).
+            Assert.Null(HostRoomSettingsMemory.MergeForRoom(merged, stored));
+
+            // Blocked mods normalization + diffing (including explicit empty list clearing another host's rules).
+            List<string> normalized = HostRoomSettingsMemory.NormalizeForbiddenMods(new[] { " IntroSkip ", "", "introskip", "NoodleExtensions" });
+            Assert.Equal(new[] { "IntroSkip", "NoodleExtensions" }, normalized);
+            Assert.Null(HostRoomSettingsMemory.BuildRulesToApply(new[] { "IntroSkip" }, null));
+            Assert.Null(HostRoomSettingsMemory.BuildRulesToApply(new[] { "introskip", "NoodleExtensions" }, normalized));
+            List<string>? toApply = HostRoomSettingsMemory.BuildRulesToApply(Array.Empty<string>(), normalized);
+            Assert.Equal(new[] { "IntroSkip", "NoodleExtensions" }, toApply);
+            List<string>? clearRules = HostRoomSettingsMemory.BuildRulesToApply(new[] { "IntroSkip" }, Array.Empty<string>());
+            Assert.NotNull(clearRules);
+            Assert.Empty(clearRules!);
         }
 
         private static int PickFreeUdpPort()

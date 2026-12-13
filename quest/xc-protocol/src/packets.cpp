@@ -474,27 +474,33 @@ Status RoomRulesPacket::Read(XcReader& reader, uint8_t /*version*/) {
 }
 
 Status SuggestPacket::Write(XcWriter& writer) const {
-    return suggestion.Write(writer);
+    Status status = suggestion.Write(writer);
+    if (!status || !suggestion.level) return status;
+    return suggestion.level->WriteRequirements(writer);
 }
 
-Status SuggestPacket::Read(XcReader& reader, uint8_t /*version*/) {
+Status SuggestPacket::Read(XcReader& reader, uint8_t version) {
     Result<Suggestion> res = Suggestion::Read(reader);
     if (!res) return Status::Error(std::move(res.error));
     suggestion = std::move(res.value);
+    if (version >= 2 && suggestion.level) return suggestion.level->ReadRequirements(reader);
     return Status::Ok();
 }
 
 Status PlayerSuggestionPacket::Write(XcWriter& writer) const {
     writer.WriteInt(playerId);
-    return suggestion.Write(writer);
+    Status status = suggestion.Write(writer);
+    if (!status || !suggestion.level) return status;
+    return suggestion.level->WriteRequirements(writer);
 }
 
-Status PlayerSuggestionPacket::Read(XcReader& reader, uint8_t /*version*/) {
+Status PlayerSuggestionPacket::Read(XcReader& reader, uint8_t version) {
     Status s = reader.ReadInt(playerId);
     if (!s) return s;
     Result<Suggestion> res = Suggestion::Read(reader);
     if (!res) return Status::Error(std::move(res.error));
     suggestion = std::move(res.value);
+    if (version >= 2 && suggestion.level) return suggestion.level->ReadRequirements(reader);
     return Status::Ok();
 }
 

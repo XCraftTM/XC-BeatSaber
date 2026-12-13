@@ -108,6 +108,7 @@ namespace XC.Server.Rooms
                 SongName = level.SongName,
                 SongAuthor = level.SongAuthor,
                 Mapper = level.Mapper,
+                RequiredCapabilities = new List<string>(level.RequiredCapabilities),
             }, resetReady: false);
             _partialReadySinceMs = null;
             _room.Start.Begin(ready.Select(m => m.PlayerId), nowMs);

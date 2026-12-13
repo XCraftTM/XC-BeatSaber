@@ -259,6 +259,11 @@ void TestGoldenVectors(const std::vector<VectorEntry>& entries) {
                     EXPECT(p->pickerPlayerId == 1, "RoomState.v4 pickerPlayerId");
                     EXPECT(p->voiceToken.empty(), "RoomState.v4 default voiceToken");
                 }
+            } else if (e.name == "Suggest.v1" || e.name == "PlayerSuggestion.v1") {
+                const auto* direct = std::get_if<SuggestPacket>(&decoded.value);
+                const auto* relay = std::get_if<PlayerSuggestionPacket>(&decoded.value);
+                const auto& level = direct ? direct->suggestion.level : relay->suggestion.level;
+                EXPECT(level && level->songName == "Legacy" && level->requiredCapabilities.empty(), "Legacy requirements");
             } else {
                 EXPECT(false, "Unexpected old-version vector name: " + e.name);
             }
@@ -282,7 +287,7 @@ void TestGoldenVectors(const std::vector<VectorEntry>& entries) {
     EXPECT(roundtripCount == registered.size() * 2, "Expected typical+max for all registered packets");
     EXPECT(seenTypicalIds.size() == registered.size(), "All registered packet ids seen in typical");
     EXPECT(seenMaxIds.size() == registered.size(), "All registered packet ids seen in max");
-    EXPECT(oldVersionCount == 5, "Expected 5 old-version vectors");
+    EXPECT(oldVersionCount == 7, "Expected 7 old-version vectors");
     EXPECT(voiceKeyCount == 3, "Expected 3 voice key vectors");
 
     std::cout << "[OK] Golden vectors verified: " << roundtripCount << " roundtrip frames ("

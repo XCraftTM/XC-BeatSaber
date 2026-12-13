@@ -1,0 +1,149 @@
+{
+  "name": "mp-layout",
+  "description": "Measure compact mode activation, restoration on exit and persistence across MP entries.",
+  "steps": [
+    {
+      "do": "click",
+      "text": "XC"
+    },
+    {
+      "sleep": 0.6
+    },
+    {
+      "do": "screenshot",
+      "file": "hub"
+    },
+    {
+      "do": "click",
+      "text": "Multiplayer"
+    },
+    {
+      "expect": {
+        "texts_contain": "Compact menus"
+      },
+      "timeout": 5
+    },
+    {
+      "do": "toggle",
+      "label": "Compact menus",
+      "value": false
+    },
+    {
+      "sleep": 0.6
+    },
+    {
+      "do": "screenshot",
+      "file": "mp-standard"
+    },
+    {
+      "do": "screenshot",
+      "file": "mp-standard-left",
+      "yaw": -32
+    },
+    { "do": "click", "text": "Test REST" },
+    { "expect": { "texts_contain": "REST OK" }, "timeout": 10 },
+    { "do": "click", "text": "Test ENet" },
+    { "expect": { "texts_contain": "ENet OK" }, "timeout": 10 },
+    {
+      "mark_log": true
+    },
+    {
+      "do": "toggle",
+      "label": "Compact menus",
+      "value": true
+    },
+    {
+      "expect_log": "Compact menus applied",
+      "timeout": 4
+    },
+    {
+      "sleep": 0.5
+    },
+    {
+      "do": "screenshot",
+      "file": "mp-compact"
+    },
+    {
+      "do": "screenshot",
+      "file": "mp-compact-left",
+      "yaw": -28
+    },
+    {
+      "do": "click",
+      "text": "Create Server"
+    },
+    {
+      "name": "compact lobby opens with room controls",
+      "expect": {
+        "texts_contain": [
+          "Players",
+          "XC Multiplayer · Private"
+        ]
+      },
+      "timeout": 20
+    },
+    {
+      "sleep": 0.6
+    },
+    {
+      "do": "screenshot",
+      "file": "mp-compact-lobby"
+    },
+    {
+      "do": "back"
+    },
+    {
+      "expect": {
+        "buttons_contain": "Leave"
+      },
+      "timeout": 5
+    },
+    {
+      "do": "click",
+      "text": "Leave"
+    },
+    {
+      "expect": {
+        "buttons_contain": "Create Server"
+      },
+      "timeout": 10
+    },
+    {
+      "do": "back"
+    },
+    {
+      "expect_log": "Original menu layout restored",
+      "timeout": 5
+    },
+    {
+      "sleep": 0.6
+    },
+    {
+      "do": "click",
+      "text": "Multiplayer"
+    },
+    {
+      "expect": {
+        "toggle": {
+          "label": "Compact menus",
+          "on": true
+        }
+      },
+      "timeout": 5
+    },
+    {
+      "do": "toggle",
+      "label": "Compact menus",
+      "value": false
+    },
+    {
+      "do": "back"
+    },
+    {
+      "do": "back"
+    },
+    {
+      "expect_no_errors": true
+    }
+  ]
+}

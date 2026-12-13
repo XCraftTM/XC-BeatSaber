@@ -566,6 +566,13 @@ VoiceConfig loadVoiceConfig(const std::string& filePath) noexcept {
                 } else if (!cur.skipValue()) {
                     return VoiceConfig{};
                 }
+            } else if (lk == "voicecleanup") {
+                bool val = true;
+                if (cur.parseBool(val)) {
+                    cfg.voiceCleanup = val;
+                } else if (!cur.skipValue()) {
+                    return VoiceConfig{};
+                }
             } else if (lk == "startmuted") {
                 bool val = false;
                 if (cur.parseBool(val)) {
@@ -711,6 +718,7 @@ bool saveVoiceConfig(const std::string& filePath, const VoiceConfig& config) noe
         out << "  \"MasterVolume\": " << formatFloatC(clamped.masterVolume) << ",\n";
         out << "  \"MicGain\": " << formatFloatC(clamped.micGain) << ",\n";
         out << "  \"VadThreshold\": " << formatFloatC(clamped.vadThreshold) << ",\n";
+        out << "  \"VoiceCleanup\": " << (clamped.voiceCleanup ? "true" : "false") << ",\n";
         out << "  \"StartMuted\": " << (clamped.startMuted ? "true" : "false") << ",\n";
         out << "  \"ShowHudIndicator\": " << (clamped.showHudIndicator ? "true" : "false") << ",\n";
         out << "  \"HudOpacity\": " << formatFloatC(clamped.hudOpacity) << ",\n";

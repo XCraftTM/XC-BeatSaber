@@ -385,7 +385,7 @@ namespace XC.Core.Networking
                 return;
             }
 
-            if (packet is PongPacket pong)
+            if (packet is XC.Protocol.Packets.Connection.PongPacket pong)
             {
                 Clock.AddSample(pong.ClientTimeMs, pong.ServerTimeMs, _nowMs());
             }
@@ -410,7 +410,7 @@ namespace XC.Core.Networking
         private void SendPing()
         {
             long nowMs = _nowMs();
-            Send(new PingPacket { ClientTimeMs = nowMs });
+            Send(new XC.Protocol.Packets.Connection.PingPacket { ClientTimeMs = nowMs });
             _pingsSent++;
 
             // A quick burst gives a usable estimate within ~1 s, then we keep it fresh slowly.

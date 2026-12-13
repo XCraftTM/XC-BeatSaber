@@ -1,5 +1,6 @@
 #nullable enable
 using System.ComponentModel;
+using System.Linq;
 using BeatSaberMarkupLanguage;
 using BeatSaberMarkupLanguage.Attributes;
 using BeatSaberMarkupLanguage.Parser;
@@ -30,6 +31,26 @@ namespace XC.Multiplayer.UI
         private Transform? _modalOriginalParent;
         private BSMLParserParams? _parserParams;
         private int _playerId;
+        private string? _pendingAction;
+        private float _openedAt;
+
+        [UIValue("show-actions")]
+        public bool ShowActions => _pendingAction == null;
+
+        [UIValue("confirming")]
+        public bool Confirming => !ShowActions;
+
+        [UIValue("confirm-label")]
+        public string ConfirmLabel => $"Confirm {_pendingAction}";
+
+        private void SetAction(string? action)
+        {
+            _pendingAction = action;
+            _openedAt = Time.unscaledTime;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ConfirmLabel)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Confirming)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowActions)));
+        }
 
         [UIComponent("modal")]
         private ModalView? _modal = null;
@@ -100,6 +121,7 @@ namespace XC.Multiplayer.UI
                 return;
             }
 
+            SetAction(null);
             _playerId = playerId;
             UpdateFields(room);
             if (!_modal.isShown)
@@ -169,12 +191,17 @@ namespace XC.Multiplayer.UI
                 return;
             }
 
-            string safeName = TextSanitizer.EscapeRichText(player.Info.Name);
-            string badge = _playerId == room.HostPlayerId
-                ? "<color=#00E5FF>Host</color>"
-                : player.IsReady
-                    ? "<color=#7CFC8A>Ready</color>"
-                    : "<color=#FFD54F>Not Ready</color>";
+            var name = new System.Globalization.StringInfo(player.Info.Name);
+            string safeName = TextSanitizer.EscapeRichText(name.LengthInTextElements > 22
+                ? name.SubstringByTextElements(0, 21) + "…" : player.Info.Name);
+            string badge = room.Phase switch
+            {
+                _ when _playerId == room.HostPlayerId => "<color=#00E5FF>Host</color>",
+                RoomPhase.Playing when room.CurrentParticipants.Contains(_playerId) => "<color=#55CCFF>Playing</color>",
+                RoomPhase.Loading when room.CurrentParticipants.Contains(_playerId) => "<color=#FFD54F>Loading</color>",
+                _ when player.IsReady => "<color=#7CFC8A>Ready</color>",
+                _ => "<color=#FFD54F>Not Ready</color>",
+            };
             PlayerHeader = $"{safeName}  <size=75%>[{badge}]</size>";
 
             string pingText = room.RoundTripsMs.TryGetValue(_playerId, out int pingMs)
@@ -257,35 +284,40 @@ namespace XC.Multiplayer.UI
         }
 
         [UIAction("make-host")]
-        private void MakeHost()
-        {
-            int target = _playerId;
-            Hide();
-            if (target != 0)
-            {
-                _session.TransferHost(target);
-            }
-        }
+        private void MakeHost() => Request("transfer");
 
         [UIAction("kick")]
-        private void Kick()
+        private void Kick() => Request("kick");
+
+        [UIAction("ban")]
+        private void Ban() => Request("ban");
+
+        private void Request(string action)
         {
-            int target = _playerId;
-            Hide();
-            if (target != 0)
+            if (IsShown && ShowActions && Time.unscaledTime - _openedAt >= 0.3f)
             {
-                _session.Kick(target);
+                SetAction(action);
             }
         }
 
-        [UIAction("ban")]
-        private void Ban()
+        [UIAction("confirm-action")]
+        private void Confirm()
         {
-            int target = _playerId;
-            Hide();
-            if (target != 0)
+            if (!IsShown || _pendingAction == null || Time.unscaledTime - _openedAt < 0.3f
+                || _session.Room is not { IsHost: true } room || _playerId == 0
+                || room.LocalPlayerId == _playerId || FindPlayer(room, _playerId) == null)
             {
-                _session.Ban(target);
+                return;
+            }
+
+            int target = _playerId;
+            string action = _pendingAction;
+            Hide();
+            switch (action)
+            {
+                case "kick": _session.Kick(target); break;
+                case "ban": _session.Ban(target); break;
+                case "transfer": _session.TransferHost(target); break;
             }
         }
 

@@ -1,9 +1,12 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include "xc/core/config.hpp"
+#include "xc/protocol/models.hpp"
 
 namespace xc::multiplayer {
 
@@ -46,6 +49,7 @@ struct MultiplayerConfig {
 
     /// Main menu "Online" button opens XC Multiplayer instead of vanilla multiplayer.
     bool replaceOnlineButton = true;
+    bool compactMenus = false;
 
     /// Spectator camera position while watching a round (Right, Left, Back, POV).
     SpectateViewMode spectateView = SpectateViewMode::FromRight;
@@ -56,9 +60,37 @@ struct MultiplayerConfig {
     /// Last Quick Play difficulty filter bitmask (Easy=1 .. Expert+=16, 0=all).
     uint8_t quickPlayDifficulties = 0;
 
+    /// Host's last custom-room settings (left MULTIPLAYER tab), re-applied whenever the player
+    /// creates a custom room or becomes host of one. IsPublic and MaxPlayers are never overwritten.
+    std::optional<xc::protocol::RoomSettings> roomDefaults;
+
+    /// Host's last blocked mod list (#5), re-applied alongside roomDefaults when creating/becoming host.
+    std::optional<std::vector<std::string>> roomForbiddenMods;
+
     /// Clamps numeric fields and validates serverUrl into safe runtime bounds.
     void sanitize() noexcept;
 };
+
+/// Returns true when any persisted host setting (excluding isPublic/maxPlayers) differs between a and b.
+bool hasRememberedRoomSettingsChanged(const xc::protocol::RoomSettings& a,
+                                      const xc::protocol::RoomSettings& b) noexcept;
+
+/// Copies and clamps settings for disk storage (always keeping isPublic false).
+xc::protocol::RoomSettings sanitizeRoomDefaultsForStorage(const xc::protocol::RoomSettings& settings) noexcept;
+
+/// Trims, drops empty/too-long entries, case-insensitively deduplicates, and caps blocked mod IDs.
+std::vector<std::string> normalizeForbiddenModIds(const std::vector<std::string>& mods);
+
+/// Merges saved defaults onto current room settings while preserving isPublic and maxPlayers.
+/// Returns std::nullopt when the room already matches the saved defaults.
+std::optional<xc::protocol::RoomSettings> mergeRoomDefaultsForRoom(
+    const xc::protocol::RoomSettings& current,
+    const std::optional<xc::protocol::RoomSettings>& saved) noexcept;
+
+/// Returns normalized blocked mod IDs to send when saved is set and differs from current.
+std::optional<std::vector<std::string>> buildRulesToApplyForRoom(
+    const std::vector<std::string>& current,
+    const std::optional<std::vector<std::string>>& saved);
 
 /// Loads MultiplayerConfig from disk. Missing or corrupt JSON safely falls back to defaults.
 MultiplayerConfig loadMultiplayerConfig(const std::string& filePath) noexcept;

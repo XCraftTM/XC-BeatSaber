@@ -57,13 +57,39 @@ def our_types():
     return found
 
 
+# Global in BGNetCore 1.44.1. Check the client use sites even on hosted CI without game files.
+BGNET_PACKETS = {"PingPacket", "PongPacket", "KickPlayerPacket"}
+
+
+def unqualified_packets():
+    packet = re.compile(r"(?<![.\w])(" + "|".join(sorted(BGNET_PACKETS)) + r")\b")
+    for project in ("src/XC.Core", "src/XC.Multiplayer", "src/XC.Voice", "src/XC.Sample", "tools/XC.TestHarness"):
+        for root, dirs, files in os.walk(os.path.join(REPO, project)):
+            dirs[:] = [d for d in dirs if d not in ("bin", "obj")]
+            for file in files:
+                if not file.endswith(".cs"):
+                    continue
+                path = os.path.join(root, file)
+                with open(path, encoding="utf-8") as source:
+                    for number, line in enumerate(source, 1):
+                        match = packet.search(line.partition("//")[0])
+                        if match:
+                            yield f"{os.path.relpath(path, REPO)}:{number} qualify {match[1]} with its XC namespace"
+
+
 def main():
+    errors = list(unqualified_packets())
+    if errors:
+        print("\n".join(errors))
+        return 1
+    print("Known BGNetCore packet references are qualified.")
     decompiled = sys.argv[1] if len(sys.argv) > 1 else "/home/CodeProjects/tools/decompiled/1.40.8"
     if not os.path.isdir(decompiled):
-        print(f"Decompiled game not found at {decompiled}; skipping check.")
+        print(f"::warning::Name check skipped because {decompiled} is missing.")
         return 0
     mine = our_types()
-    clashes = sorted((set(mine) & global_game_types(decompiled)) - NESTED_ONLY)
+    qualified = {name for name in BGNET_PACKETS if mine.get(name, "").startswith("src/XC.Protocol/")}
+    clashes = sorted((set(mine) & global_game_types(decompiled)) - NESTED_ONLY - qualified)
     for name in clashes:
         print(f"CLASH: {name} ({mine[name]}) shadows/is shadowed by the game's global type")
     print("No name clashes." if not clashes else f"{len(clashes)} clash(es).")

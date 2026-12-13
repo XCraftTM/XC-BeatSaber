@@ -89,6 +89,44 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _log = log;
         }
 
+        private UnityEngine.Transform? _compactRoot;
+        private UnityEngine.Vector3 _originalScale;
+        private UnityEngine.Vector3 _originalPosition;
+
+        private void UpdateMenuLayout()
+        {
+            if (!_session.Config.CompactMenus)
+            {
+                RestoreMenuLayout();
+                return;
+            }
+
+            if (_compactRoot != null) return;
+            var system = FieldAccessor<FlowCoordinator, ScreenSystem>.Get(this, "_screenSystem");
+            if (system == null || system.mainScreen == null) return;
+            var center = system.mainScreen.transform;
+            // Keep the entire curved screen rig together, including the back button and modals.
+            var controller = center.GetComponentInParent<ScreenModeController>();
+            var root = controller != null ? controller.transform : system.transform;
+            if (!center.IsChildOf(root)) return;
+            _originalPosition = root.localPosition;
+            _originalScale = root.localScale;
+            _compactRoot = root;
+            var target = center.position + UnityEngine.Vector3.down * 0.18f;
+            root.localScale = _originalScale * 0.72f;
+            root.position += target - center.position;
+            _log.Info($"Compact menus applied on {root.name}, center {center.position}, scale {root.localScale}.");
+        }
+
+        private void RestoreMenuLayout()
+        {
+            if (_compactRoot == null) return;
+            _compactRoot.localScale = _originalScale;
+            _compactRoot.localPosition = _originalPosition;
+            _compactRoot = null;
+            _log.Info("Original menu layout restored.");
+        }
+
         protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
         {
             if (firstActivation)
@@ -100,8 +138,10 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 ProvideInitialViewControllers(root, root == _modeSelection ? _settings : null);
             }
 
+            UpdateMenuLayout();
             if (addedToHierarchy)
             {
+                _settings.LayoutChanged += UpdateMenuLayout;
                 Subscribe(true);
                 SetVanillaOnlyButtonsVisible(false);
                 _lastStatus = _session.Status;
@@ -114,8 +154,10 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
         {
+            if (removedFromHierarchy || screenSystemDisabling) RestoreMenuLayout();
             if (removedFromHierarchy)
             {
+                _settings.LayoutChanged -= UpdateMenuLayout;
                 Subscribe(false);
                 _controls.SetVisible(false);
                 _multiplayerTab.SetXcActive(false);
@@ -132,6 +174,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         private void OnDestroy()
         {
+            RestoreMenuLayout();
             _browser?.Dispose();
         }
 
@@ -1069,14 +1112,15 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 return;
             }
 
-            List<IConnectedPlayer>? sorted = FieldAccessor<GameServerPlayersTableView, List<IConnectedPlayer>>.Get(PlayerTable(), "_sortedConnectedPlayers");
-            if (sorted == null || idx < 0 || idx >= sorted.Count)
+            // LobbyPresenter passes RoomModel.Players in order to both versions of SetData.
+            var sorted = room.Players;
+            if (idx < 0 || idx >= sorted.Count)
             {
                 return;
             }
 
-            if (int.TryParse(sorted[idx].userId, NumberStyles.Integer, CultureInfo.InvariantCulture, out int playerId)
-                && playerId != room.LocalPlayerId)
+            int playerId = sorted[idx].Info.PlayerId;
+            if (playerId != room.LocalPlayerId)
             {
                 _playerInfoModal.Show(playerId);
             }

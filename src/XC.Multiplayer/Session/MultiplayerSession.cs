@@ -41,8 +41,10 @@ namespace XC.Multiplayer.Session
 
         private XcConnection? _connection;
         private (string Code, string HostKey)? _pendingJoin;
+        private bool _pendingHostDefaultsApply;
         private Game.Abstractions.PlatformUserIdentity? _userInfo;
         private int _connectAttemptId;
+        private long _loadDeadlineMs;
 
         public MultiplayerSession(IXcModuleState<MultiplayerModule> state, SiraLog log, JsonConfigStore configStore, ServerApiClient api,
             [InjectOptional] IXcRoomContext? roomContext,
@@ -135,6 +137,43 @@ namespace XC.Multiplayer.Session
         {
             _mainThread.Drain(ex => _log.Warn($"Main-thread action failed: {ex.Message}"));
             _connection?.Poll();
+            if (Round is { IsSpectating: false, StartTimeServerMs: null } && _loadDeadlineMs > 0
+                && ServerTimeMs > _loadDeadlineMs + 2000)
+            {
+                CancelLocalLoad("Server did not confirm the load in time.");
+            }
+        }
+
+        /// <summary>Test the configured server without interfering with an existing user or room.</summary>
+        public async Task<string> ProbeServerAsync(bool enet, CancellationToken token)
+        {
+            string url = Config.ServerUrl;
+            var (protocol, port) = await _api.GetStatusAsync(url);
+            token.ThrowIfCancellationRequested();
+            if (protocol != ProtocolInfo.ProtocolVersion) return "Incompatible protocol";
+            if (!enet) return $"REST OK · Protocol {protocol} · UDP {port}";
+
+            // Stay on the Unity synchronization context, like the regular connection.
+            using var probe = new XcConnection(new SiraNetworkLog(_log));
+            var hello = BuildHello();
+            hello.UserId = "probe-" + Guid.NewGuid().ToString("N");
+            hello.UserName = "PCProbe";
+            probe.Connect(new Uri(url).Host, port, hello);
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            while (timer.ElapsedMilliseconds < 5000)
+            {
+                token.ThrowIfCancellationRequested();
+                probe.Poll();
+                if (probe.State == ConnectionState.Connected)
+                {
+                    probe.Disconnect();
+                    return $"ENet OK · UDP {port}";
+                }
+                if (probe.State == ConnectionState.Disconnected) return "ENet disconnected";
+                await Task.Delay(20, token);
+            }
+
+            return "ENet timed out";
         }
 
         /// <summary>Creates a room on the server and joins it as host.</summary>
@@ -174,6 +213,7 @@ namespace XC.Multiplayer.Session
         {
             _connectAttemptId++;
             _pendingJoin = null;
+            _pendingHostDefaultsApply = false;
             CloseConnection(sendLeave: true);
             Room = null;
             Round = null;
@@ -212,7 +252,7 @@ namespace XC.Multiplayer.Session
         /// </summary>
         public void ReportMapAvailability(MapAvailability availability) =>
             SendPlayerState(Room?.LocalPlayer?.IsReady == true
-                && (availability == MapAvailability.Ready || (Room.Kind == RoomKind.QuickPlay && availability != MapAvailability.Unavailable)), availability);
+                && (availability == MapAvailability.Ready || (Room.Kind == RoomKind.QuickPlay && availability != MapAvailability.Unavailable && availability != MapAvailability.MissingMods)), availability);
 
         public void SelectLevel(LevelSelection selection) => _connection?.Send(new SelectLevelPacket { Selection = selection });
 
@@ -222,29 +262,79 @@ namespace XC.Multiplayer.Session
         /// <summary>Host: changes the room settings (sent only if something changed; the server confirms).</summary>
         public void ChangeSettings(Action<RoomSettings> change)
         {
-            RoomSettings? current = Room?.Settings;
-            if (current == null || Room?.IsHost != true)
+            RoomModel? room = Room;
+            RoomSettings? current = room?.Settings;
+            if (room == null || current == null || !room.IsHost)
             {
                 return;
             }
 
             RoomSettings updated = current.Copy();
             change(updated);
-            if (updated.ResultsTimeoutSec != current.ResultsTimeoutSec || updated.AllowScoreSubmission != current.AllowScoreSubmission
-                || updated.IsPublic != current.IsPublic || updated.Layout != current.Layout || updated.MaxPlayers != current.MaxPlayers
-                || updated.CountdownSec != current.CountdownSec || updated.SkipResults != current.SkipResults || updated.SongSelection != current.SongSelection
-                || updated.PerPlayerDifficulty != current.PerPlayerDifficulty || updated.PerPlayerModifiers != current.PerPlayerModifiers)
+            bool rememberedChanged = HostRoomSettingsMemory.HasRememberedFieldsChanged(current, updated);
+            if (rememberedChanged || updated.IsPublic != current.IsPublic || updated.MaxPlayers != current.MaxPlayers)
             {
                 UpdateSettings(updated);
+                if (rememberedChanged && !room.IsQuickPlay)
+                {
+                    Config.RoomDefaults = HostRoomSettingsMemory.SanitizeForStorage(updated);
+                    SaveConfig();
+                }
             }
         }
 
         /// <summary>Host only: sets the mods that are forbidden in the room (#5).</summary>
         public void UpdateRules(System.Collections.Generic.IEnumerable<string> forbiddenModIds)
         {
+            RoomModel? room = Room;
+            if (room == null || !room.IsHost)
+            {
+                return;
+            }
+
+            List<string> normalized = HostRoomSettingsMemory.NormalizeForbiddenMods(forbiddenModIds);
             var rules = new RoomRulesPacket();
-            rules.ForbiddenModIds.AddRange(forbiddenModIds.Take(ProtocolInfo.MaxForbiddenMods));
+            rules.ForbiddenModIds.AddRange(normalized);
             _connection?.Send(rules);
+            if (!room.IsQuickPlay)
+            {
+                Config.RoomForbiddenMods = normalized;
+                SaveConfig();
+            }
+        }
+
+        private void TryApplyPendingHostDefaults()
+        {
+            RoomModel? room = Room;
+            if (!_pendingHostDefaultsApply || room == null || !room.IsHost || room.IsQuickPlay)
+            {
+                _pendingHostDefaultsApply = false;
+                return;
+            }
+
+            // The server rejects RoomSettings/RoomRules outside RoomPhase.Lobby; wait for ResultsPacket.
+            if (room.Phase != RoomPhase.Lobby)
+            {
+                return;
+            }
+
+            _pendingHostDefaultsApply = false;
+
+            RoomSettings? merged = HostRoomSettingsMemory.MergeForRoom(room.Settings, Config.RoomDefaults);
+            if (merged != null)
+            {
+                UpdateSettings(merged);
+                _log.Info("Applied saved host room settings.");
+            }
+
+            List<string>? rulesToApply = HostRoomSettingsMemory.BuildRulesToApply(room.ForbiddenModIds, Config.RoomForbiddenMods);
+            if (rulesToApply != null)
+            {
+                var rules = new RoomRulesPacket();
+                rules.ForbiddenModIds.AddRange(rulesToApply);
+                _connection?.Send(rules);
+                _log.Info($"Applied saved host blocked mods ({rulesToApply.Count}).");
+            }
         }
 
         /// <summary>Suggests a level and/or modifiers to the host (replaces the own suggestion).</summary>
@@ -284,17 +374,13 @@ namespace XC.Multiplayer.Session
         public void Spectate()
         {
             RoomModel? room = Room;
-            if (room?.Selection == null || room.Phase != RoomPhase.Playing || Round != null)
+            if (room?.Selection == null || room.Phase != RoomPhase.Playing || Round != null || room.LocalPlayer?.MapAvailability != MapAvailability.Ready)
             {
                 return;
             }
 
-            // Someone who joined the room mid-round has not seen the participant list
-            // (RoomState does not carry it); everybody else is the best guess until the
-            // next LevelStart.
-            List<int> participants = room.CurrentParticipants.Count > 0
-                ? room.CurrentParticipants.ToList()
-                : room.Players.Select(p => p.Info.PlayerId).Where(id => id != room.LocalPlayerId).ToList();
+            // A late entrant receives the server's live roster immediately after RoomState.
+            List<int> participants = room.CurrentParticipants.Where(id => id != room.LocalPlayerId).ToList();
             if (participants.Count == 0)
             {
                 return;
@@ -343,7 +429,14 @@ namespace XC.Multiplayer.Session
         }
 
         /// <summary>Joins the running round mid-song (#6).</summary>
-        public void JoinRound() => _connection?.Send(new JoinRoundPacket());
+        public void JoinRound()
+        {
+            if (Room is { Phase: RoomPhase.Playing } room && !IsInLevel && Round == null
+                && room.LocalPlayer?.MapAvailability == MapAvailability.Ready && !room.ViolatesRules(room.LocalPlayerId))
+            {
+                _connection?.Send(new JoinRoundPacket());
+            }
+        }
 
         /// <summary>Own difficulty/modifiers for the room's level (used when the room allows per-player options).</summary>
         public void SetOwnOptions(PlayerOptions options) => _connection?.Send(new SetPlayerOptionsPacket { Options = options });
@@ -397,7 +490,22 @@ namespace XC.Multiplayer.Session
         /// <summary>Host aborts a loading or running round for everyone and returns all players to the lobby.</summary>
         public void StopRound() => _connection?.Send(new StopRoundPacket());
 
-        public void SendLevelLoaded(bool success) => _connection?.Send(new LevelLoadedPacket { Success = success });
+        public void SendLevelLoaded(bool success)
+        {
+            _connection?.Send(new LevelLoadedPacket { Success = success });
+            if (!success)
+            {
+                CancelLocalLoad("Could not start the selected level.");
+            }
+        }
+
+        private void CancelLocalLoad(string reason)
+        {
+            _log.Warn(reason);
+            _loadDeadlineMs = 0;
+            Round = null;
+            NotifyChanged();
+        }
 
         public void SendPose(PlayerPose pose) => _connection?.Send(new PoseUpdatePacket { Pose = pose });
 
@@ -413,6 +521,10 @@ namespace XC.Multiplayer.Session
 
             Round.ResultSent = true;
             _connection?.Send(new LevelFinishedPacket { Result = result });
+            if (result.EndReason == LevelEndReason.Quit)
+            {
+                Round = null;
+            }
         }
 
         /// <summary>Called by the round launcher around the local level.</summary>
@@ -549,6 +661,7 @@ namespace XC.Multiplayer.Session
         {
             _connectAttemptId++;
             _pendingJoin = null;
+            _pendingHostDefaultsApply = false;
             CloseConnection(sendLeave: false);
             Room = null;
             Round = null;
@@ -573,11 +686,40 @@ namespace XC.Multiplayer.Session
         internal void HandleRoomState(RoomStatePacket state)
         {
             _pendingJoin = null;
+            _pendingHostDefaultsApply = false;
             ClearLastError();
             Room = new RoomModel(state, _connection?.PlayerId ?? 0);
             _roomContext?.SetRoom(state.RoomCode, string.IsNullOrEmpty(state.VoiceToken) ? null : state.VoiceToken, Config.ServerUrl);
             _log.Info($"Joined room {state.RoomCode} with {state.Players.Count} player(s).");
+            if (Room.IsHost && !Room.IsQuickPlay)
+            {
+                _pendingHostDefaultsApply = true;
+                TryApplyPendingHostDefaults();
+            }
+
             SetStatus(SessionStatus.InRoom);
+        }
+
+        internal void HandleHostChanged(int hostPlayerId)
+        {
+            if (Room == null)
+            {
+                return;
+            }
+
+            bool wasHost = Room.IsHost;
+            Room.HostPlayerId = hostPlayerId;
+            if (!Room.IsHost)
+            {
+                _pendingHostDefaultsApply = false;
+            }
+            else if (!wasHost && !Room.IsQuickPlay)
+            {
+                _pendingHostDefaultsApply = true;
+                TryApplyPendingHostDefaults();
+            }
+
+            NotifyChanged();
         }
 
         internal void HandleRoomCodeChanged(string roomCode)
@@ -628,6 +770,7 @@ namespace XC.Multiplayer.Session
             // Must be checked before the phase is overwritten below.
             bool joiningRunningRound = Room.Phase == RoomPhase.Playing && Room.RoundStartTimeServerMs > 0;
             bool participating = load.ParticipantIds.Contains(Room.LocalPlayerId);
+            _loadDeadlineMs = participating ? load.LoadDeadlineServerMs : 0;
             Room.CurrentParticipants = load.ParticipantIds.ToList();
             if (!joiningRunningRound)
             {
@@ -657,11 +800,29 @@ namespace XC.Multiplayer.Session
             {
                 Room.Phase = RoomPhase.Playing;
                 Room.RoundStartTimeServerMs = start.StartTimeServerMs;
+                Room.AwaitingRoster = false;
                 Room.CurrentParticipants = start.ParticipantIds.ToList();
             }
 
-            if (Round != null && !Round.IsSpectating)
+            if (Round?.IsSpectating == true && Room != null)
             {
+                Round.Participants = start.ParticipantIds.Where(id => id != Room.LocalPlayerId).ToList();
+                if (!Round.Participants.Contains(Round.SpectateTargetId))
+                {
+                    Round.SpectateTargetId = Round.Participants.FirstOrDefault();
+                }
+            }
+            else if (Round != null && Room != null && !Round.ResultSent)
+            {
+                if (!start.ParticipantIds.Contains(Room.LocalPlayerId))
+                {
+                    if (!Round.StartTimeServerMs.HasValue)
+                    {
+                        CancelLocalLoad("Not admitted to this round.");
+                    }
+                    return;
+                }
+                _loadDeadlineMs = 0;
                 Round.Participants = start.ParticipantIds.ToList();
                 Round.StartTimeServerMs = start.StartTimeServerMs;
                 _log.Info($"Round starts in {start.StartTimeServerMs - ServerTimeMs} ms.");
@@ -676,9 +837,17 @@ namespace XC.Multiplayer.Session
             {
                 Room.Phase = RoomPhase.Lobby;
                 Room.LastResults = results;
+                Room.AwaitingRoster = false;
+                Room.CurrentParticipants = Array.Empty<int>();
+                Room.RoundStartTimeServerMs = 0;
+                if (Room.IsQuickPlay)
+                {
+                    Room.Selection = null;
+                }
             }
 
             Round = null;
+            TryApplyPendingHostDefaults();
             NotifyChanged();
             ResultsReceived?.Invoke(results);
         }
@@ -686,6 +855,12 @@ namespace XC.Multiplayer.Session
         internal void HandleError(ErrorPacket error)
         {
             _log.Warn($"Server error {error.Code}: {error.Message}");
+            if (error.Code == ErrorCode.RoundCancelled && Round is { IsSpectating: false, StartTimeServerMs: null })
+            {
+                CancelLocalLoad(error.Message);
+                return;
+            }
+
             (string title, string message, bool forceExitLevel) = DescribeDisconnect(error);
             LastDisconnectTitle = title;
             LastError = message;
@@ -695,6 +870,7 @@ namespace XC.Multiplayer.Session
             {
                 _connectAttemptId++;
                 _pendingJoin = null;
+                _pendingHostDefaultsApply = false;
                 CloseConnection(sendLeave: false);
                 Room = null;
                 Round = null;

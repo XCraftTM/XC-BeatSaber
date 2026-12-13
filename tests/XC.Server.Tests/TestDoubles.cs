@@ -23,7 +23,10 @@ namespace XC.Server.Tests
 
         public List<(int SessionId, ErrorPacket Reason)> Disconnects { get; } = new List<(int, ErrorPacket)>();
 
-        public void Send(int sessionId, IXcPacket packet) => Sent.Add((sessionId, packet));
+        private readonly PacketSerializer _wire = new PacketSerializer();
+
+        public void Send(int sessionId, IXcPacket packet) =>
+            Sent.Add((sessionId, _wire.Decode(_wire.Encode(packet))));
 
         public void Disconnect(int sessionId, ErrorPacket reason) => Disconnects.Add((sessionId, reason));
 
