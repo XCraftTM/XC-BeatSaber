@@ -30,13 +30,13 @@ namespace XC.Multiplayer.UI
                 switch (_session.Status)
                 {
                     case SessionStatus.Connecting:
-                        return "<color=#FFD54F>●</color> Connecting …";
+                        return "<color=#FFD54F>Connecting...</color>";
                     case SessionStatus.InRoom when room != null:
                         string kind = room.IsQuickPlay ? "Quick Play" : room.Settings.IsPublic ? "public room" : "private room";
                         int ping = _session.Connection?.PingMs ?? 0;
-                        return $"<color=#7CFC8A>●</color> Online · {kind} · {room.PlayerCount} player(s) · {ping} ms";
+                        return $"<color=#7CFC8A>Online</color> - {kind} - {room.PlayerCount} player(s) - {ping} ms";
                     default:
-                        return string.IsNullOrEmpty(_session.LastError) ? "<color=#888888>●</color> Offline" : $"<color=#FF6B6B>●</color> {TextSanitizer.EscapeRichText(_session.LastError)}";
+                        return string.IsNullOrEmpty(_session.LastError) ? "<color=#9AA5AD>Offline</color>" : $"<color=#FF6B6B>Error:</color> {TextSanitizer.EscapeRichText(_session.LastError)}";
                 }
             }
         }

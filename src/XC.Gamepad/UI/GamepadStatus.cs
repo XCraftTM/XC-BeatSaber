@@ -25,25 +25,25 @@ namespace XC.Gamepad.UI
             {
                 if (!_runtime.IsModuleEnabled)
                 {
-                    return "<color=#888888>●</color> Disabled";
+                    return "<color=#9AA5AD>Disabled</color>";
                 }
 
                 if (!_runtime.IsDeviceless)
                 {
-                    return "<color=#888888>●</color> Dormant (VR headset active)";
+                    return "<color=#9AA5AD>Dormant (VR headset active)</color>";
                 }
 
                 if (_runtime.IsControllerConnected)
                 {
-                    return $"<color=#7CFC8A>●</color> Active · Controller {_runtime.Config.ControllerIndex} connected";
+                    return $"<color=#7CFC8A>Active</color> - Controller {_runtime.Config.ControllerIndex} connected";
                 }
 
                 if (_runtime.Config.UseMouseMode)
                 {
-                    return "<color=#7CFC8A>●</color> Active · Mouse + Keyboard mode";
+                    return "<color=#7CFC8A>Active</color> - Mouse + Keyboard mode";
                 }
 
-                return $"<color=#FFD54F>●</color> Ready (No VR) · Waiting for Controller {_runtime.Config.ControllerIndex}";
+                return $"<color=#FFD54F>Ready (No VR)</color> - Waiting for Controller {_runtime.Config.ControllerIndex}";
             }
         }
 

@@ -467,6 +467,23 @@ namespace XC.UI.Components
             return this;
         }
 
+        /// <summary>Replaces the selectable options list and updates the displayed label.</summary>
+        public XcChoice SetOptions(IReadOnlyList<string> options, int selectedIndex = 0)
+        {
+            _options.Clear();
+            if (options != null)
+            {
+                for (int i = 0; i < options.Count; i++)
+                {
+                    _options.Add(options[i]);
+                }
+            }
+
+            _index = _options.Count > 0 ? Mathf.Clamp(selectedIndex, 0, _options.Count - 1) : 0;
+            _valueText.Text = CurrentLabel;
+            return this;
+        }
+
         /// <summary>Selects an index programmatically.</summary>
         public XcChoice Select(int index, bool notify = false)
         {

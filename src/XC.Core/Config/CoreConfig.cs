@@ -14,5 +14,8 @@ namespace XC.Core.Config
 
         /// <summary>XC server REST base URL, e.g. "https://xcbsmp.xcrafttm.dev".</summary>
         public string ServerUrl { get; set; } = DefaultServerUrl;
+
+        /// <summary>Selected XC.UI accent theme preset id (e.g. "bs-blue", "steel-cyan", "saber-red", "emerald", "graphite").</summary>
+        public string UiTheme { get; set; } = "bs-blue";
     }
 }

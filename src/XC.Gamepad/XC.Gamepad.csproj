@@ -15,6 +15,7 @@
   <ItemGroup>
     <!-- Shipped by XC.Core (Plugins/), so not copied again. -->
     <ProjectReference Include="../XC.Core/XC.Core.csproj" Private="false" />
+    <ProjectReference Include="../XC.UI/XC.UI.csproj" Private="false" />
   </ItemGroup>
 
   <ItemGroup>
@@ -38,6 +39,7 @@
     <Reference Include="UnityEngine.InputLegacyModule" HintPath="$(BeatSaberManaged)/UnityEngine.InputLegacyModule.dll" Private="false" />
     <Reference Include="UnityEngine.UI" HintPath="$(BeatSaberManaged)/UnityEngine.UI.dll" Private="false" />
     <Reference Include="UnityEngine.UIModule" HintPath="$(BeatSaberManaged)/UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(BeatSaberManaged)/UnityEngine.TextRenderingModule.dll" Private="false" />
     <Reference Include="Unity.TextMeshPro" HintPath="$(BeatSaberManaged)/Unity.TextMeshPro.dll" Private="false" />
     <Reference Include="Newtonsoft.Json" HintPath="$(BeatSaberManaged)/Newtonsoft.Json.dll" Private="false" />
     <Reference Include="0Harmony" HintPath="$(IpaLibsDir)/0Harmony.dll" Private="false" />

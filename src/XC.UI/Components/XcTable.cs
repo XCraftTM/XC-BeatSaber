@@ -123,12 +123,13 @@ namespace XC.UI.Components
             }
 
             _scroll = new XcScrollArea(height: bodyHeight, showBackground: false, parent: Rect);
-            _scroll.Content.Spacing(0.6f).Padding(0, 0);
+            _scroll.Content.Spacing(0.6f).Padding(0, 2);
 
             _emptyText = new XcText(emptyMessage, XcTextStyle.Body, _scroll.Content.Rect)
                 .Align(TextAlignmentOptions.Midline)
+                .Wrap(true)
                 .Color(p => p.TextMuted);
-            _emptyText.Height(12f);
+            _emptyText.Height(18f);
             _emptyText.ExpandWidth();
 
             ExpandWidth();
@@ -230,6 +231,13 @@ namespace XC.UI.Components
             }
 
             ApplyRowColor(visual, XcThemeManager.Current);
+            return this;
+        }
+
+        /// <summary>Updates the message shown when the table has zero rows.</summary>
+        public XcTable SetEmptyMessage(string message)
+        {
+            _emptyText.Text = message;
             return this;
         }
 

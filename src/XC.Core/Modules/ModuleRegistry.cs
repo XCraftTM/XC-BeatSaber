@@ -6,6 +6,7 @@ using System.Reflection;
 using IPA.Loader;
 using XC.Core.Api;
 using XC.Core.Config;
+using XC.UI.Theme;
 using Zenject;
 using IPALogger = IPA.Logging.Logger;
 
@@ -35,6 +36,23 @@ namespace XC.Core.Modules
             if (store.LastError != null)
             {
                 logger.Warn(store.LastError);
+            }
+
+            XcThemeManager.SetTheme(_config.UiTheme);
+        }
+
+        /// <summary>Updates and persists the active XC.UI accent theme preset.</summary>
+        public void SetUiTheme(string themeId)
+        {
+            XcPalette resolved = XcThemePresets.Find(themeId);
+            XcThemeManager.SetTheme(resolved);
+            if (!string.Equals(_config.UiTheme, resolved.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                _config.UiTheme = resolved.Id;
+                if (!_store.Save(ConfigName, _config))
+                {
+                    _logger.Warn(_store.LastError ?? "Could not save XC.Core.json.");
+                }
             }
         }
 

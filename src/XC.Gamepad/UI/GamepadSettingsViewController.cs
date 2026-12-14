@@ -1,39 +1,74 @@
 #nullable enable
-using System.Collections.Generic;
-using System.Linq;
-using BeatSaberMarkupLanguage.Attributes;
-using BeatSaberMarkupLanguage.ViewControllers;
-using HMUI;
+using System;
+using System.Globalization;
+using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
-using XC.Core.UI;
 using XC.Gamepad.Config;
 using XC.Gamepad.Core;
+using XC.UI.Assets;
+using XC.UI.Components;
+using XC.UI.Core;
+using XC.UI.Layout;
+using XC.UI.Theme;
 using Zenject;
 
 namespace XC.Gamepad.UI
 {
     /// <summary>
-    /// Tabbed settings screen for XC.Gamepad (opened via the gear button in the XC Hub).
+    /// BSML-free XC.UI tabbed settings screen for XC.Gamepad (General | Gameplay | Camera | Leaderboard).
     /// Changes persist immediately to <c>UserData/XC/XC.Gamepad.json</c>.
     /// </summary>
-    [ViewDefinition("XC.Gamepad.UI.GamepadSettingsView.bsml")]
-    internal sealed class GamepadSettingsViewController : BSMLAutomaticViewController
+    internal sealed class GamepadSettingsViewController : XcViewController
     {
-        private const float RowWidth = 92f;
-        private const float RowHeight = 7.0f;
+        private const float PageWidth = 104f;
         private static readonly string[] TabLabels = { "General", "Gameplay", "Camera", "Leaderboard" };
 
         private GamepadRuntime _runtime = null!;
         private GamepadStatus _status = null!;
+        private bool _built;
+        private bool _suppressCallbacks;
         private int _activeTab;
-        private bool _updatingTab;
 
-        [UIComponent("tabs")]
-        private TextSegmentedControl _tabs = null!;
+        // Status banner
+        private XcText? _statusLineText;
+        private XcText? _detailLineText;
 
-        [UIObject("tab-content")]
-        private GameObject _tabContent = null!;
+        // Tabs & panels
+        private XcSegmentedTabs? _tabs;
+        private XcScrollArea? _generalScroll;
+        private XcScrollArea? _gameplayScroll;
+        private XcScrollArea? _cameraScroll;
+        private XcCard? _leaderboardCard;
+
+        // General controls
+        private XcSlider? _controllerIndex;
+        private XcToggle? _useMouseMode;
+        private XcSlider? _deadzone;
+        private XcSlider? _lookSpeed;
+        private XcToggle? _enableRumble;
+        private XcSlider? _rumbleStrength;
+
+        // Gameplay controls
+        private XcToggle? _autoMoveSabers;
+        private XcToggle? _onlyMoveOnInput;
+        private XcToggle? _moveWithTriggers;
+        private XcSlider? _saberSpeed;
+        private XcSlider? _addedSwing;
+        private XcSlider? _saberZOffset;
+
+        // Camera controls
+        private XcToggle? _useSmoothCamera;
+        private XcSlider? _cameraFov;
+        private XcSlider? _cameraHeight;
+        private XcSlider? _cameraZOffset;
+        private XcToggle? _subtleCameraMotion;
+
+        // Leaderboard controls
+        private XcToggle? _useCustomChar;
+        private XcToggle? _useTimingScoring;
+        private XcToggle? _allowCustomUpload;
+        private XcCard? _noteCard;
+        private XcText? _noteText;
 
         [Inject]
         public void Construct(GamepadRuntime runtime, GamepadStatus status)
@@ -42,375 +77,376 @@ namespace XC.Gamepad.UI
             _status = status;
         }
 
-        [UIValue("status-line")]
-        public string StatusLine => _status.StatusText;
-
-        [UIValue("detail-line")]
-        public string DetailLine
+        /// <inheritdoc />
+        protected override void BuildUi(XcVStack root)
         {
-            get
-            {
-                if (!_runtime.IsDeviceless)
-                {
-                    return "Automatically activates when launching Beat Saber without a VR headset.";
-                }
+            root.Spacing(1.5f).Padding(0, 0, 1, 0);
 
-                string mode = _runtime.Config.UseCustomCharacteristic
-                    ? "-XC_Gamepad characteristic enabled"
-                    : "Standard characteristic (scores blocked)";
-                string upload = _runtime.Config.AllowCustomLeaderboardUpload
-                    ? " · BeatLeader custom upload ON"
-                    : " · Score submission blocked";
-                return mode + upload;
+            // 1. LIVE STATUS CARD
+            var statusCard = new XcCard(XcCardVariant.Default, XcRadius.Md, name: "GamepadStatusCard")
+                .Padding(3, 2)
+                .Spacing(0f)
+                .FitVertical();
+            statusCard.Width(PageWidth);
+
+            var statusRow = new XcHStack()
+                .Spacing(2.0f)
+                .Align(TextAnchor.MiddleLeft)
+                .ExpandChildren(width: false, height: false);
+            statusRow.ExpandWidth();
+
+            var icon = new XcIcon(XcIconId.Gamepad, 4.4f).Color(p => p.AccentSecondary);
+            var statusCol = new XcVStack().Spacing(0.2f).Align(TextAnchor.MiddleLeft).ExpandChildren(width: true, height: false);
+            statusCol.ExpandWidth();
+            _statusLineText = new XcText(string.Empty, XcTextStyle.Label).Bold().Wrap(false);
+            _statusLineText.ExpandWidth();
+            _detailLineText = new XcText(string.Empty, XcTextStyle.Caption).Wrap(false).Color(p => p.TextSecondary);
+            _detailLineText.ExpandWidth();
+            statusCol.Add(_statusLineText, _detailLineText);
+
+            statusRow.Add(icon, statusCol);
+            statusCard.Add(statusRow);
+
+            // 2. TAB BAR
+            _tabs = new XcSegmentedTabs(TabLabels, _activeTab, XcTabVariant.Pill)
+                .OnSelect(idx =>
+                {
+                    _activeTab = idx;
+                    ApplyActiveTab();
+                });
+            _tabs.Size(PageWidth, 6.2f);
+            _tabs.Layout.minHeight = 6.2f;
+            _tabs.Layout.flexibleHeight = 0f;
+
+            // TAB 0: GENERAL
+            _generalScroll = new XcScrollArea(height: 50f, showBackground: true);
+            _generalScroll.Width(PageWidth);
+
+            _controllerIndex = new XcSlider(1f, 4f, 1f, step: 1f, integerOnly: true, v => $"Slot {v:0}")
+                .OnChange(v =>
+                {
+                    if (_suppressCallbacks) return;
+                    _runtime.Config.ControllerIndex = Mathf.RoundToInt(v);
+                    _runtime.SaveConfig();
+                });
+            _useMouseMode = new XcToggle(false).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                _runtime.Config.UseMouseMode = v;
+                _runtime.SaveConfig();
+            });
+            _deadzone = new XcSlider(5f, 50f, 15f, step: 1f, integerOnly: true, v => $"{v:0} %")
+                .OnChange(v =>
+                {
+                    if (_suppressCallbacks) return;
+                    _runtime.Config.Deadzone = v / 100f;
+                    _runtime.SaveConfig();
+                });
+            _lookSpeed = new XcSlider(0.2f, 3.0f, 1.0f, step: 0.1f, integerOnly: false, v => $"{v.ToString("0.0", CultureInfo.InvariantCulture)}x")
+                .OnChange(v =>
+                {
+                    if (_suppressCallbacks) return;
+                    _runtime.Config.JoystickLookSpeed = v;
+                    _runtime.SaveConfig();
+                });
+            _enableRumble = new XcToggle(true).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                _runtime.Config.EnableRumble = v;
+                _runtime.SaveConfig();
+            });
+            _rumbleStrength = new XcSlider(0f, 100f, 75f, step: 5f, integerOnly: true, v => v <= 0.1f ? "Off" : $"{v:0} %")
+                .OnChange(v =>
+                {
+                    if (_suppressCallbacks) return;
+                    _runtime.Config.RumbleStrength = v / 100f;
+                    _runtime.SaveConfig();
+                });
+
+            _generalScroll.Add(
+                new XcSettingRow("Controller slot", _controllerIndex, "XInput controller index (1-4)"),
+                new XcSettingRow("Mouse & keyboard mode", _useMouseMode, "Control sabers and menus without an XInput gamepad"),
+                new XcSettingRow("Stick deadzone", _deadzone),
+                new XcSettingRow("Menu look speed", _lookSpeed),
+                new XcSettingRow("Controller rumble", _enableRumble),
+                new XcSettingRow("Rumble strength", _rumbleStrength));
+
+            // TAB 1: GAMEPLAY
+            _gameplayScroll = new XcScrollArea(height: 50f, showBackground: true);
+            _gameplayScroll.Width(PageWidth);
+
+            _autoMoveSabers = new XcToggle(true).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                _runtime.Config.AutoMoveSabers = v;
+                _runtime.SaveConfig();
+            });
+            _onlyMoveOnInput = new XcToggle(false).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                _runtime.Config.OnlyMoveOnInput = v;
+                _runtime.SaveConfig();
+            });
+            _moveWithTriggers = new XcToggle(true).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                _runtime.Config.MovePlayerWithTriggers = v;
+                _runtime.SaveConfig();
+            });
+            _saberSpeed = new XcSlider(0.4f, 3.0f, 1.2f, step: 0.1f, integerOnly: false, v => $"{v.ToString("0.0", CultureInfo.InvariantCulture)}x")
+                .OnChange(v =>
+                {
+                    if (_suppressCallbacks) return;
+                    _runtime.Config.SaberMovementSpeed = v;
+                    _runtime.SaveConfig();
+                });
+            _addedSwing = new XcSlider(0f, 45f, 15f, step: 1f, integerOnly: true, v => $"{v:0}°")
+                .OnChange(v =>
+                {
+                    if (_suppressCallbacks) return;
+                    _runtime.Config.AddedSaberSwing = v;
+                    _runtime.SaveConfig();
+                });
+            _saberZOffset = new XcSlider(-0.40f, 0.40f, 0f, step: 0.02f, integerOnly: false, v => $"{v.ToString("0.00", CultureInfo.InvariantCulture)} m")
+                .OnChange(v =>
+                {
+                    if (_suppressCallbacks) return;
+                    _runtime.Config.SaberZOffset = v;
+                    _runtime.SaveConfig();
+                });
+
+            _gameplayScroll.Add(
+                new XcSettingRow("Auto-aim sabers", _autoMoveSabers, "Guide sabers toward upcoming notes while sticks cut"),
+                new XcSettingRow("Aim only on stick input", _onlyMoveOnInput, "Track notes only while a stick is deflected"),
+                new XcSettingRow("Dodge walls with triggers", _moveWithTriggers, "LT/RT lean, both crouch (off disables head-wall hits)"),
+                new XcSettingRow("Saber swing speed", _saberSpeed),
+                new XcSettingRow("Extra swing angle", _addedSwing),
+                new XcSettingRow("Saber Z offset", _saberZOffset));
+
+            // TAB 2: CAMERA
+            _cameraScroll = new XcScrollArea(height: 50f, showBackground: true);
+            _cameraScroll.Width(PageWidth);
+
+            _useSmoothCamera = new XcToggle(true).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                _runtime.Config.UseSmoothCamera = v;
+                _runtime.SaveConfig();
+            });
+            _cameraFov = new XcSlider(60f, 120f, 90f, step: 5f, integerOnly: true, v => $"{v:0}°")
+                .OnChange(v =>
+                {
+                    if (_suppressCallbacks) return;
+                    _runtime.Config.CameraFov = v;
+                    _runtime.SaveConfig();
+                });
+            _cameraHeight = new XcSlider(1.20f, 2.10f, GamepadConfig.DefaultCameraHeight, step: 0.05f, integerOnly: false, v => $"{v.ToString("0.00", CultureInfo.InvariantCulture)} m")
+                .OnChange(v =>
+                {
+                    if (_suppressCallbacks) return;
+                    _runtime.Config.CameraHeight = v;
+                    _runtime.SaveConfig();
+                });
+            _cameraZOffset = new XcSlider(-1.50f, 0.40f, GamepadConfig.DefaultCameraZOffset, step: 0.05f, integerOnly: false, v => $"{v.ToString("0.00", CultureInfo.InvariantCulture)} m")
+                .OnChange(v =>
+                {
+                    if (_suppressCallbacks) return;
+                    _runtime.Config.CameraZOffset = v;
+                    _runtime.SaveConfig();
+                });
+            _subtleCameraMotion = new XcToggle(true).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                _runtime.Config.SubtleCameraMotion = v;
+                _runtime.SaveConfig();
+            });
+
+            var resetCamBtn = new XcButton("Reset Camera", XcButtonVariant.Secondary, XcButtonSize.Sm)
+                .OnClick(() =>
+                {
+                    _runtime.Config.UseSmoothCamera = true;
+                    _runtime.Config.CameraHeight = GamepadConfig.DefaultCameraHeight;
+                    _runtime.Config.CameraZOffset = GamepadConfig.DefaultCameraZOffset;
+                    _runtime.Config.CameraFov = GamepadConfig.DefaultCameraFov;
+                    _runtime.Config.SubtleCameraMotion = true;
+                    _runtime.SaveConfig();
+                    RefreshVisuals();
+                    ShowToast("Reset camera settings to defaults", XcBadgeVariant.Info, 1.5f);
+                });
+            resetCamBtn.Width(26f);
+
+            _cameraScroll.Add(
+                new XcSettingRow("Use Smooth Camera", _useSmoothCamera, "Automatically yields viewport control to Camera2 when installed"),
+                new XcSettingRow("Camera FOV", _cameraFov, "Vertical field of view (90° default)"),
+                new XcSettingRow("Camera height", _cameraHeight),
+                new XcSettingRow("Camera Z offset", _cameraZOffset),
+                new XcSettingRow("Subtle camera motion", _subtleCameraMotion),
+                new XcSettingRow("Camera defaults", resetCamBtn));
+
+            // TAB 3: LEADERBOARD
+            _leaderboardCard = new XcCard(XcCardVariant.Default, XcRadius.Md, name: "GamepadLeaderboardCard")
+                .Padding(3, 2)
+                .Spacing(1.4f)
+                .FitVertical();
+            _leaderboardCard.Width(PageWidth);
+
+            _useCustomChar = new XcToggle(true).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                _runtime.Config.UseCustomCharacteristic = v;
+                _runtime.SaveConfig();
+                RefreshVisuals();
+            });
+            _useTimingScoring = new XcToggle(true).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                _runtime.Config.UseTimingScoring = v;
+                _runtime.SaveConfig();
+            });
+            _allowCustomUpload = new XcToggle(false).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                _runtime.Config.AllowCustomLeaderboardUpload = v;
+                _runtime.SaveConfig();
+                RefreshVisuals();
+            });
+
+            _noteCard = new XcCard(XcCardVariant.Outlined, XcRadius.Sm).Padding(3, 2).FitVertical();
+            _noteCard.ExpandWidth();
+            _noteText = new XcText(string.Empty, XcTextStyle.Caption).Wrap().Color(p => p.TextSecondary);
+            _noteText.ExpandWidth();
+            _noteCard.Add(_noteText);
+
+            _leaderboardCard.Add(
+                new XcSettingRow("Use -XC_Gamepad mode", _useCustomChar, "Expose dedicated -XC_Gamepad characteristic on custom songs"),
+                new XcSettingRow("Timing-based scoring", _useTimingScoring, "Fair timing accuracy and full swing scoring in gamepad mode"),
+                new XcSettingRow("Allow BeatLeader test upload", _allowCustomUpload, "Only on -XC_Gamepad; standard VR leaderboards stay strictly blocked"),
+                _noteCard);
+
+            root.Add(statusCard, _tabs, _generalScroll, _gameplayScroll, _cameraScroll, _leaderboardCard);
+
+            _built = true;
+            RefreshVisuals();
+        }
+
+        /// <inheritdoc />
+        protected override void OnActivated(bool firstActivation)
+        {
+            _runtime.Changed -= OnRuntimeChanged;
+            _runtime.Changed += OnRuntimeChanged;
+            if (_built)
+            {
+                RefreshVisuals();
             }
         }
 
-        [UIValue("leaderboard-note")]
-        public string LeaderboardNote =>
-            _runtime.Config.AllowCustomLeaderboardUpload
-                ? "<color=#FFD54F>Test mode:</color> BeatLeader upload allowed on -XC_Gamepad only. Normal VR leaderboards stay strictly blocked."
-                : "Safe default: score submission is disabled on all characteristics while XC Gamepad is active.";
-
-        [UIValue("tab-names")]
-        public List<object> TabNames => TabLabels.Cast<object>().ToList();
-
-        [UIValue("tab-general")]
-        public bool TabGeneral => _activeTab == 0;
-
-        [UIValue("tab-gameplay")]
-        public bool TabGameplay => _activeTab == 1;
-
-        [UIValue("tab-camera")]
-        public bool TabCamera => _activeTab == 2;
-
-        [UIValue("tab-leaderboard")]
-        public bool TabLeaderboard => _activeTab == 3;
-
-        [UIAction("tab-selected")]
-        private void OnTabSelected(SegmentedControl _, int index)
+        /// <inheritdoc />
+        protected override void OnDeactivated()
         {
-            if (_updatingTab || index < 0 || index >= TabLabels.Length || _activeTab == index)
+            _runtime.Changed -= OnRuntimeChanged;
+        }
+
+        /// <inheritdoc />
+        protected override void OnDestroy()
+        {
+            if (_runtime != null)
+            {
+                _runtime.Changed -= OnRuntimeChanged;
+            }
+
+            base.OnDestroy();
+        }
+
+        private void OnRuntimeChanged()
+        {
+            if (_built)
+            {
+                RefreshVisuals();
+            }
+        }
+
+        private void ApplyActiveTab()
+        {
+            _generalScroll?.Visible(_activeTab == 0);
+            _gameplayScroll?.Visible(_activeTab == 1);
+            _cameraScroll?.Visible(_activeTab == 2);
+            _leaderboardCard?.Visible(_activeTab == 3);
+            RebuildAllLayouts();
+        }
+
+        private void RefreshVisuals()
+        {
+            if (!_built)
             {
                 return;
             }
 
-            _activeTab = index;
-            NotifyTabProperties();
-            RebuildTabLayout();
-        }
-
-        [UIValue("controller-index")]
-        public int ControllerIndex
-        {
-            get => _runtime.Config.ControllerIndex;
-            set
+            _suppressCallbacks = true;
+            try
             {
-                _runtime.Config.ControllerIndex = value;
-                _runtime.SaveConfig();
-            }
-        }
+                if (_statusLineText != null) _statusLineText.Text = _status.StatusText;
+                if (_detailLineText != null) _detailLineText.Text = BuildDetailLine();
 
-        [UIValue("use-mouse-mode")]
-        public bool UseMouseMode
-        {
-            get => _runtime.Config.UseMouseMode;
-            set
-            {
-                _runtime.Config.UseMouseMode = value;
-                _runtime.SaveConfig();
-            }
-        }
+                _tabs?.Select(_activeTab, notify: false);
 
-        [UIValue("deadzone")]
-        public int Deadzone
-        {
-            get => (int)(_runtime.Config.Deadzone * 100f + 0.5f);
-            set
-            {
-                _runtime.Config.Deadzone = value / 100f;
-                _runtime.SaveConfig();
-            }
-        }
+                // General
+                _controllerIndex?.SetValue(_runtime.Config.ControllerIndex, notify: false);
+                _useMouseMode?.SetValue(_runtime.Config.UseMouseMode, notify: false);
+                _deadzone?.SetValue(Mathf.Round(_runtime.Config.Deadzone * 100f), notify: false);
+                _lookSpeed?.SetValue(_runtime.Config.JoystickLookSpeed, notify: false);
+                _enableRumble?.SetValue(_runtime.Config.EnableRumble, notify: false);
+                _rumbleStrength?.SetValue(Mathf.Round(_runtime.Config.RumbleStrength * 100f), notify: false);
 
-        [UIValue("joystick-look-speed")]
-        public float JoystickLookSpeed
-        {
-            get => _runtime.Config.JoystickLookSpeed;
-            set
-            {
-                _runtime.Config.JoystickLookSpeed = value;
-                _runtime.SaveConfig();
-            }
-        }
+                // Gameplay
+                _autoMoveSabers?.SetValue(_runtime.Config.AutoMoveSabers, notify: false);
+                _onlyMoveOnInput?.SetValue(_runtime.Config.OnlyMoveOnInput, notify: false);
+                _moveWithTriggers?.SetValue(_runtime.Config.MovePlayerWithTriggers, notify: false);
+                _saberSpeed?.SetValue(_runtime.Config.SaberMovementSpeed, notify: false);
+                _addedSwing?.SetValue(Mathf.Round(_runtime.Config.AddedSaberSwing), notify: false);
+                _saberZOffset?.SetValue(_runtime.Config.SaberZOffset, notify: false);
 
-        [UIValue("enable-rumble")]
-        public bool EnableRumble
-        {
-            get => _runtime.Config.EnableRumble;
-            set
-            {
-                _runtime.Config.EnableRumble = value;
-                _runtime.SaveConfig();
-            }
-        }
+                // Camera
+                _useSmoothCamera?.SetValue(_runtime.Config.UseSmoothCamera, notify: false);
+                _cameraFov?.SetValue(Mathf.Round(_runtime.Config.CameraFov), notify: false);
+                _cameraHeight?.SetValue(_runtime.Config.CameraHeight, notify: false);
+                _cameraZOffset?.SetValue(_runtime.Config.CameraZOffset, notify: false);
+                _subtleCameraMotion?.SetValue(_runtime.Config.SubtleCameraMotion, notify: false);
 
-        [UIValue("rumble-strength")]
-        public int RumbleStrength
-        {
-            get => (int)(_runtime.Config.RumbleStrength * 100f + 0.5f);
-            set
-            {
-                _runtime.Config.RumbleStrength = value / 100f;
-                _runtime.SaveConfig();
-            }
-        }
-
-        [UIValue("auto-move-sabers")]
-        public bool AutoMoveSabers
-        {
-            get => _runtime.Config.AutoMoveSabers;
-            set
-            {
-                _runtime.Config.AutoMoveSabers = value;
-                _runtime.SaveConfig();
-            }
-        }
-
-        [UIValue("only-move-on-input")]
-        public bool OnlyMoveOnInput
-        {
-            get => _runtime.Config.OnlyMoveOnInput;
-            set
-            {
-                _runtime.Config.OnlyMoveOnInput = value;
-                _runtime.SaveConfig();
-            }
-        }
-
-        [UIValue("move-with-triggers")]
-        public bool MoveWithTriggers
-        {
-            get => _runtime.Config.MovePlayerWithTriggers;
-            set
-            {
-                _runtime.Config.MovePlayerWithTriggers = value;
-                _runtime.SaveConfig();
-            }
-        }
-
-        [UIValue("saber-speed")]
-        public float SaberSpeed
-        {
-            get => _runtime.Config.SaberMovementSpeed;
-            set
-            {
-                _runtime.Config.SaberMovementSpeed = value;
-                _runtime.SaveConfig();
-            }
-        }
-
-        [UIValue("added-swing")]
-        public int AddedSwing
-        {
-            get => (int)(_runtime.Config.AddedSaberSwing + 0.5f);
-            set
-            {
-                _runtime.Config.AddedSaberSwing = value;
-                _runtime.SaveConfig();
-            }
-        }
-
-        [UIValue("saber-z-offset")]
-        public float SaberZOffset
-        {
-            get => _runtime.Config.SaberZOffset;
-            set
-            {
-                _runtime.Config.SaberZOffset = value;
-                _runtime.SaveConfig();
-            }
-        }
-
-        [UIValue("use-smooth-camera")]
-        public bool UseSmoothCamera
-        {
-            get => _runtime.Config.UseSmoothCamera;
-            set
-            {
-                _runtime.Config.UseSmoothCamera = value;
-                _runtime.SaveConfig();
-            }
-        }
-
-        [UIValue("camera-height")]
-        public float CameraHeight
-        {
-            get => _runtime.Config.CameraHeight;
-            set
-            {
-                _runtime.Config.CameraHeight = value;
-                _runtime.SaveConfig();
-            }
-        }
-
-        [UIValue("camera-z-offset")]
-        public float CameraZOffset
-        {
-            get => _runtime.Config.CameraZOffset;
-            set
-            {
-                _runtime.Config.CameraZOffset = value;
-                _runtime.SaveConfig();
-            }
-        }
-
-        [UIValue("camera-fov")]
-        public int CameraFov
-        {
-            get => (int)(_runtime.Config.CameraFov + 0.5f);
-            set
-            {
-                _runtime.Config.CameraFov = value;
-                _runtime.SaveConfig();
-            }
-        }
-
-        [UIValue("subtle-camera-motion")]
-        public bool SubtleCameraMotion
-        {
-            get => _runtime.Config.SubtleCameraMotion;
-            set
-            {
-                _runtime.Config.SubtleCameraMotion = value;
-                _runtime.SaveConfig();
-            }
-        }
-
-        [UIValue("use-custom-char")]
-        public bool UseCustomChar
-        {
-            get => _runtime.Config.UseCustomCharacteristic;
-            set
-            {
-                _runtime.Config.UseCustomCharacteristic = value;
-                _runtime.SaveConfig();
-            }
-        }
-
-        [UIValue("use-timing-scoring")]
-        public bool UseTimingScoring
-        {
-            get => _runtime.Config.UseTimingScoring;
-            set
-            {
-                _runtime.Config.UseTimingScoring = value;
-                _runtime.SaveConfig();
-            }
-        }
-
-        [UIValue("allow-custom-upload")]
-        public bool AllowCustomUpload
-        {
-            get => _runtime.Config.AllowCustomLeaderboardUpload;
-            set
-            {
-                _runtime.Config.AllowCustomLeaderboardUpload = value;
-                _runtime.SaveConfig();
-            }
-        }
-
-        [UIAction("reset-camera")]
-        private void OnResetCamera()
-        {
-            _runtime.Config.UseSmoothCamera = true;
-            _runtime.Config.CameraHeight = GamepadConfig.DefaultCameraHeight;
-            _runtime.Config.CameraZOffset = GamepadConfig.DefaultCameraZOffset;
-            _runtime.Config.CameraFov = GamepadConfig.DefaultCameraFov;
-            _runtime.Config.SubtleCameraMotion = true;
-            _runtime.SaveConfig();
-        }
-
-        [UIAction("format-percent")]
-        private string FormatPercent(int percent) => percent == 0 ? "Off" : $"{percent} %";
-
-        [UIAction("format-degrees")]
-        private string FormatDegrees(int deg) => $"{deg}°";
-
-        protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
-        {
-            base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
-            if (firstActivation)
-            {
-                _updatingTab = true;
-                XcUiHelpers.ApplyPillTabStyle(_tabs, TabLabels, _activeTab);
-                _updatingTab = false;
-                if (_tabContent != null)
+                // Leaderboard
+                _useCustomChar?.SetValue(_runtime.Config.UseCustomCharacteristic, notify: false);
+                _useTimingScoring?.SetValue(_runtime.Config.UseTimingScoring, notify: false);
+                _allowCustomUpload?.SetValue(_runtime.Config.AllowCustomLeaderboardUpload, notify: false);
+                if (_noteText != null)
                 {
-                    XcUiHelpers.FitSettingRowsToWidth(_tabContent.transform, RowWidth, RowHeight);
+                    bool upload = _runtime.Config.AllowCustomLeaderboardUpload;
+                    _noteText.Text = upload
+                        ? "Test mode: BeatLeader upload allowed on -XC_Gamepad only. Normal VR leaderboards stay strictly blocked."
+                        : "Safe default: score submission is disabled on all characteristics while XC Gamepad is active.";
+                    _noteText.Color(upload ? (Func<XcPalette, Color>)(p => p.Warning) : (p => p.TextSecondary));
                 }
             }
-            else if (_tabs != null)
+            finally
             {
-                _updatingTab = true;
-                _tabs.SelectCellWithNumber(_activeTab);
-                _updatingTab = false;
+                _suppressCallbacks = false;
             }
 
-            _runtime.Changed += OnRuntimeChanged;
-            RefreshBindings();
-            RebuildTabLayout();
+            ApplyActiveTab();
         }
 
-        protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
+        private string BuildDetailLine()
         {
-            _runtime.Changed -= OnRuntimeChanged;
-            base.DidDeactivate(removedFromHierarchy, screenSystemDisabling);
-        }
-
-        private void OnRuntimeChanged() => RefreshBindings();
-
-        private void NotifyTabProperties()
-        {
-            NotifyPropertyChanged(nameof(TabGeneral));
-            NotifyPropertyChanged(nameof(TabGameplay));
-            NotifyPropertyChanged(nameof(TabCamera));
-            NotifyPropertyChanged(nameof(TabLeaderboard));
-        }
-
-        private void RebuildTabLayout()
-        {
-            if (_tabContent != null && _tabContent.transform is RectTransform panel)
+            if (!_runtime.IsDeviceless)
             {
-                LayoutRebuilder.MarkLayoutForRebuild(panel);
+                return "Automatically activates when launching Beat Saber without a VR headset.";
             }
-        }
 
-        private void RefreshBindings()
-        {
-            NotifyTabProperties();
-            NotifyPropertyChanged(nameof(StatusLine));
-            NotifyPropertyChanged(nameof(DetailLine));
-            NotifyPropertyChanged(nameof(LeaderboardNote));
-            NotifyPropertyChanged(nameof(ControllerIndex));
-            NotifyPropertyChanged(nameof(UseMouseMode));
-            NotifyPropertyChanged(nameof(Deadzone));
-            NotifyPropertyChanged(nameof(JoystickLookSpeed));
-            NotifyPropertyChanged(nameof(EnableRumble));
-            NotifyPropertyChanged(nameof(RumbleStrength));
-            NotifyPropertyChanged(nameof(AutoMoveSabers));
-            NotifyPropertyChanged(nameof(OnlyMoveOnInput));
-            NotifyPropertyChanged(nameof(MoveWithTriggers));
-            NotifyPropertyChanged(nameof(SaberSpeed));
-            NotifyPropertyChanged(nameof(AddedSwing));
-            NotifyPropertyChanged(nameof(SaberZOffset));
-            NotifyPropertyChanged(nameof(UseSmoothCamera));
-            NotifyPropertyChanged(nameof(CameraHeight));
-            NotifyPropertyChanged(nameof(CameraZOffset));
-            NotifyPropertyChanged(nameof(CameraFov));
-            NotifyPropertyChanged(nameof(SubtleCameraMotion));
-            NotifyPropertyChanged(nameof(UseCustomChar));
-            NotifyPropertyChanged(nameof(UseTimingScoring));
-            NotifyPropertyChanged(nameof(AllowCustomUpload));
+            string mode = _runtime.Config.UseCustomCharacteristic
+                ? "-XC_Gamepad characteristic enabled"
+                : "Standard characteristic (scores blocked)";
+            string upload = _runtime.Config.AllowCustomLeaderboardUpload
+                ? " - BeatLeader custom upload ON"
+                : " - Score submission blocked";
+            return mode + upload;
         }
     }
 }

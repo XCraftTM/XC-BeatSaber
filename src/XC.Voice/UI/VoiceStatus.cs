@@ -29,22 +29,22 @@ namespace XC.Voice.UI
                 switch (_session.Status)
                 {
                     case VoiceConnectionStatus.Connecting:
-                        return "<color=#FFD54F>●</color> Connecting …";
+                        return "<color=#FFD54F>Connecting...</color>";
                     case VoiceConnectionStatus.Connected:
                         string micPart;
                         if (_session.IsMuted)
                         {
-                            micPart = " · <color=#FFB74D>Muted</color>";
+                            micPart = " - <color=#FFB74D>Muted</color>";
                         }
                         else if (_session.Config.ActivationMode == VoiceActivationMode.Hold)
                         {
                             micPart = _session.IsPushToTalkHeld
-                                ? " · <color=#00E5FF>Talking</color>"
-                                : " · <color=#9AA5AD>PTT</color>";
+                                ? " - <color=#00E5FF>Talking</color>"
+                                : " - <color=#9AA5AD>PTT</color>";
                         }
                         else if (_session.Config.ActivationMode == VoiceActivationMode.Toggle)
                         {
-                            micPart = " · Toggle";
+                            micPart = " - Toggle";
                         }
                         else
                         {
@@ -53,15 +53,15 @@ namespace XC.Voice.UI
 
                         string label = string.IsNullOrEmpty(_session.ActiveChannelLabel) ? "Voice" : _session.ActiveChannelLabel;
                         int count = _session.Peers.Count;
-                        return $"<color=#7CFC8A>●</color> Connected · {label} · {count} user(s) · {_session.PingMs} ms{micPart}";
+                        return $"<color=#7CFC8A>Connected</color> - {label} - {count} user(s) - {_session.PingMs} ms{micPart}";
                     case VoiceConnectionStatus.Error:
-                        return $"<color=#FF6B6B>●</color> {VoiceTextSanitizer.EscapeRichText(_session.LastError ?? "Error")}";
+                        return $"<color=#FF6B6B>Error:</color> {VoiceTextSanitizer.EscapeRichText(_session.LastError ?? "Error")}";
                     case VoiceConnectionStatus.Idle:
                         return _session.Config.Mode == VoiceMode.MultiplayerOnly
-                            ? "<color=#888888>●</color> Waiting for multiplayer room"
-                            : "<color=#888888>●</color> Set a lobby code (4+ chars) in Settings";
+                            ? "<color=#9AA5AD>Waiting for multiplayer room</color>"
+                            : "<color=#9AA5AD>Set a lobby code (4+ chars) in Settings</color>";
                     default:
-                        return "<color=#888888>●</color> Off";
+                        return "<color=#9AA5AD>Off</color>";
                 }
             }
         }

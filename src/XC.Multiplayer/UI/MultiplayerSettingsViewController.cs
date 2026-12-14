@@ -1,239 +1,379 @@
 #nullable enable
-using System.Collections.Generic;
+using System;
 using System.Linq;
-using BeatSaberMarkupLanguage.Attributes;
-using BeatSaberMarkupLanguage.ViewControllers;
-using HMUI;
+using System.Threading;
+using System.Threading.Tasks;
+using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 using XC.Core.Config;
-using XC.Core.UI;
 using XC.Multiplayer.Config;
 using XC.Multiplayer.Session;
+using XC.Protocol.Models;
+using XC.UI.Assets;
+using XC.UI.Components;
+using XC.UI.Core;
+using XC.UI.Layout;
+using XC.UI.Theme;
 using Zenject;
 
 namespace XC.Multiplayer.UI
 {
     /// <summary>
-    /// XC Multiplayer settings, shown left of the multiplayer mode selection or opened from
-    /// the XC Settings menu button inside a lobby. Every change is saved right away.
+    /// BSML-free XC.UI Multiplayer settings view, mounted either on the Left Screen next to
+    /// Mode Selection (with automatic <see cref="XcViewController.SideScreenGutter"/>) or on
+    /// the Center Screen when opened from the Lobby's XC Settings button.
     /// </summary>
-    [ViewDefinition("XC.Multiplayer.UI.MultiplayerSettingsView.bsml")]
-    internal sealed class MultiplayerSettingsViewController : BSMLAutomaticViewController
+    internal sealed class MultiplayerSettingsViewController : XcViewController
     {
         private const float PercentPerUnit = 100f;
-        private const float RowWidth = 92f;
-
-        /// <summary>GameObject name of Beat Saber's centre screen, the only one with a title bar.</summary>
         private const string MainScreenName = "MainScreen";
-        private const float RowHeight = 7.0f;
-        private static readonly string[] TabLabels = { "General", "Gameplay", "Server" };
-        private static readonly string[] SpectateViewLabels = { "Right", "Left", "Back", "POV" };
 
-        // Index = value of LiveRankingPosition; same labels and order as on Quest.
+        private static readonly string[] TabLabels = { "General", "Gameplay", "Server" };
+        private static readonly PlayerLayout[] ArenaLayouts = { PlayerLayout.Front, PlayerLayout.Lanes, PlayerLayout.Gallery };
+        private static readonly string[] ArenaLabels = { "Front", "Lanes", "Gallery" };
+        private static readonly string[] SpectateViewLabels = { "Right", "Left", "Back", "POV" };
         private static readonly string[] LiveRankingLabels = { "Far left", "Left", "Right", "Far right", "Top" };
 
         private MultiplayerSession _session = null!;
+        private CancellationTokenSource? _probe;
+        private bool _built;
+        private bool _suppressCallbacks;
         private int _activeTab;
-        private bool _updatingTab;
+        private string _probeStatus = "Test the server before joining a room";
 
-        [UIComponent("tabs")]
-        private TextSegmentedControl _tabs = null!;
+        private XcHStack? _headingRow;
+        private XcSegmentedTabs? _tabs;
+        private XcCard? _generalCard;
+        private XcCard? _gameplayCard;
+        private XcCard? _serverCard;
 
-        [UIObject("tab-content")]
-        private GameObject _tabContent = null!;
+        // General controls
+        private XcToggle? _compactMenus;
+        private XcToggle? _replaceOnline;
+        private XcToggle? _showAvatars;
+        private XcToggle? _showNotes;
+        private XcSlider? _musicVolume;
+
+        // Gameplay controls
+        private XcChoice? _arenaLayout;
+        private XcChoice? _liveRanking;
+        private XcChoice? _spectateView;
+        private XcToggle? _hideSpectateAvatars;
+
+        // Server controls
+        private XcChoice? _protocolChoice;
+        private XcTextInput? _hostInput;
+        private XcTextInput? _portInput;
+        private XcText? _probeStatusText;
+        private XcButton? _testRestBtn;
+        private XcButton? _testEnetBtn;
 
         [Inject]
         public void Construct(MultiplayerSession session) => _session = session;
 
-        public event System.Action? LayoutChanged;
+        /// <summary>Raised when Compact Menus is toggled so the active flow coordinator updates screen rig scale.</summary>
+        public event Action? LayoutChanged;
 
-        /// <summary>
-        /// Whether the "XC settings" heading is shown. The main screen names the page in its title
-        /// bar already; on a side screen (left of the mode selection) nothing else says what this is.
-        /// </summary>
-        [UIValue("show-heading")]
-        public bool ShowHeading { get; private set; }
-
-        [UIValue("tab-names")]
-        public List<object> TabNames => TabLabels.Cast<object>().ToList();
-
-        [UIValue("tab-general")]
-        public bool TabGeneral => _activeTab == 0;
-
-        [UIValue("tab-gameplay")]
-        public bool TabGameplay => _activeTab == 1;
-
-        [UIValue("tab-server")]
-        public bool TabServer => _activeTab == 2;
-
-        [UIAction("tab-selected")]
-        private void OnTabSelected(SegmentedControl _, int index)
+        /// <inheritdoc />
+        protected override void BuildUi(XcVStack root)
         {
-            if (_updatingTab || index < 0 || index >= TabLabels.Length || _activeTab == index)
+            float panelWidth = Mathf.Min(SafeContentWidth, 98f);
+            root.Spacing(1.5f).Padding(0, 0, 1, 0);
+
+            // Heading (shown only on side screens where Beat Saber's TopScreen title bar doesn't name it)
+            _headingRow = new XcHStack(name: "MpSettingsHeading")
+                .Spacing(1.6f)
+                .Align(TextAnchor.MiddleLeft);
+            _headingRow.Size(panelWidth, 5.8f);
+            _headingRow.Layout.minHeight = 5.8f;
+            _headingRow.Layout.flexibleHeight = 0f;
+            _headingRow.Add(
+                new XcIcon(XcIconId.Sliders, 3.8f).Color(p => p.AccentSecondary),
+                new XcText("XC Settings", XcTextStyle.Subtitle).Bold());
+
+            // Pill Tab Bar
+            _tabs = new XcSegmentedTabs(TabLabels, _activeTab, XcTabVariant.Pill)
+                .OnSelect(idx =>
+                {
+                    _activeTab = idx;
+                    ApplyActiveTab();
+                });
+            _tabs.Size(panelWidth, 6.2f);
+            _tabs.Layout.minHeight = 6.2f;
+            _tabs.Layout.flexibleHeight = 0f;
+
+            // TAB 0: GENERAL
+            _generalCard = new XcCard(XcCardVariant.Default, XcRadius.Md, name: "MpGeneralCard")
+                .Padding(3, 2)
+                .Spacing(1.2f)
+                .FitVertical();
+            _generalCard.Width(panelWidth);
+
+            _compactMenus = new XcToggle(false).OnChange(v =>
+            {
+                if (_suppressCallbacks || _session.Config.CompactMenus == v) return;
+                Change(() => _session.Config.CompactMenus = v);
+                LayoutChanged?.Invoke();
+            });
+            _replaceOnline = new XcToggle(true).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                Change(() => _session.Config.ReplaceOnlineButton = v);
+            });
+            _showAvatars = new XcToggle(true).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                Change(() => _session.Config.ShowAvatars = v);
+            });
+            _showNotes = new XcToggle(true).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                Change(() => _session.Config.ShowOtherPlayersNotes = v);
+            });
+            _musicVolume = new XcSlider(0f, 100f, 80f, step: 5f, integerOnly: true, v => v <= 0.1f ? "Off" : $"{v:0} %")
+                .OnChange(v =>
+                {
+                    if (_suppressCallbacks) return;
+                    Change(() => _session.Config.LobbyMusicVolume = v / PercentPerUnit);
+                });
+
+            _generalCard.Add(
+                new XcSettingRow("Compact menus", _compactMenus, "Shrink and move multiplayer screens closer"),
+                new XcSettingRow("Online button", _replaceOnline, "Open XC Multiplayer from the main menu Online button"),
+                new XcSettingRow("Show players", _showAvatars, "Display other players' avatars in lobby and levels"),
+                new XcSettingRow("Others' notes", _showNotes, "Show remote players' lane notes and miss pulses"),
+                new XcSettingRow("Lobby music", _musicVolume, "Play the running round's song while waiting in lobby"));
+
+            // TAB 1: GAMEPLAY
+            _gameplayCard = new XcCard(XcCardVariant.Default, XcRadius.Md, name: "MpGameplayCard")
+                .Padding(3, 2)
+                .Spacing(1.2f)
+                .FitVertical();
+            _gameplayCard.Width(panelWidth);
+
+            _arenaLayout = new XcChoice(ArenaLabels, 0).OnChange((idx, _) =>
+            {
+                if (_suppressCallbacks || idx < 0 || idx >= ArenaLayouts.Length) return;
+                _session.SetArenaLayout(ArenaLayouts[idx]);
+            });
+            _arenaLayout.Width(30f);
+
+            _liveRanking = new XcChoice(LiveRankingLabels, 0).OnChange((idx, _) =>
+            {
+                if (_suppressCallbacks || idx < 0 || idx >= LiveRankingLabels.Length) return;
+                Change(() => _session.Config.LiveRankingPosition = (LiveRankingPosition)idx);
+            });
+            _liveRanking.Width(30f);
+
+            _spectateView = new XcChoice(SpectateViewLabels, 0).OnChange((idx, _) =>
+            {
+                if (_suppressCallbacks) return;
+                SpectateViewMode mode = idx switch
+                {
+                    1 => SpectateViewMode.FromLeft,
+                    2 => SpectateViewMode.Behind,
+                    3 => SpectateViewMode.Pov,
+                    _ => SpectateViewMode.FromRight,
+                };
+                Change(() => _session.Config.SpectateView = mode);
+            });
+            _spectateView.Width(30f);
+
+            _hideSpectateAvatars = new XcToggle(false).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                Change(() => _session.Config.HideSpectateAvatars = v);
+            });
+
+            _gameplayCard.Add(
+                new XcSettingRow("My arena view", _arenaLayout, "Personal avatar arrangement during levels"),
+                new XcSettingRow("Live ranking", _liveRanking, "Floating live scoreboard position (when Counters+ is off)"),
+                new XcSettingRow("Spectator view", _spectateView, "Camera angle while spectating another player"),
+                new XcSettingRow("Hide avatars (spectate)", _hideSpectateAvatars, "Hide multiplayer avatars while spectating"));
+
+            // TAB 2: SERVER
+            _serverCard = new XcCard(XcCardVariant.Default, XcRadius.Md, name: "MpServerCard")
+                .Padding(3, 2)
+                .Spacing(1.4f)
+                .FitVertical();
+            _serverCard.Width(panelWidth);
+
+            _protocolChoice = new XcChoice(ServerUrlParts.Protocols.ToArray(), 0).OnChange((idx, val) =>
+            {
+                if (_suppressCallbacks) return;
+                (string _, string host, string port) = ServerUrlParts.Parse(_session.Config.ServerUrl);
+                UpdateServerUrl(val, host, port);
+            });
+            _protocolChoice.Width(26f);
+
+            _hostInput = new XcTextInput(string.Empty, "xcbsmp.xcrafttm.dev", "Server Host", 96, XcIconId.Keyboard)
+                .WithKeyboardHost((t, v, max, cb) => ShowKeyboard(t, v, max, cb))
+                .OnChange(val =>
+                {
+                    if (_suppressCallbacks) return;
+                    (string protocol, _, string port) = ServerUrlParts.Parse(_session.Config.ServerUrl);
+                    UpdateServerUrl(protocol, val, port);
+                });
+
+            _portInput = new XcTextInput(string.Empty, "default", "Server Port", 8, XcIconId.Sliders)
+                .WithKeyboardHost((t, v, max, cb) => ShowKeyboard(t, v, max, cb))
+                .OnChange(val =>
+                {
+                    if (_suppressCallbacks) return;
+                    (string protocol, string host, _) = ServerUrlParts.Parse(_session.Config.ServerUrl);
+                    UpdateServerUrl(protocol, host, val);
+                });
+
+            var probeRow = new XcHStack().Spacing(2f).Align(TextAnchor.MiddleCenter).ExpandChildren(width: true, height: false);
+            probeRow.Height(7.4f);
+            probeRow.ExpandWidth();
+            _testRestBtn = new XcButton("Test REST", XcButtonVariant.Secondary, XcButtonSize.Md, XcIconId.Search)
+                .OnClick(() => _ = ProbeAsync(enet: false));
+            _testEnetBtn = new XcButton("Test ENet", XcButtonVariant.Primary, XcButtonSize.Md, XcIconId.Play)
+                .OnClick(() => _ = ProbeAsync(enet: true));
+            probeRow.Add(_testRestBtn, _testEnetBtn);
+
+            _probeStatusText = new XcText(_probeStatus, XcTextStyle.Body)
+                .Align(TextAlignmentOptions.Midline)
+                .Color(p => p.TextSecondary);
+            _probeStatusText.ExpandWidth();
+
+            _serverCard.Add(
+                new XcSettingRow("Protocol", _protocolChoice),
+                new XcSettingRow("Server host", _hostInput),
+                new XcSettingRow("Port", _portInput, "Leave empty for default HTTPS/HTTP port"),
+                new XcDivider(),
+                probeRow,
+                _probeStatusText);
+
+            root.Add(_headingRow, _tabs, _generalCard, _gameplayCard, _serverCard);
+
+            _built = true;
+            RefreshVisuals();
+        }
+
+        /// <inheritdoc />
+        protected override void OnActivated(bool firstActivation)
+        {
+            if (_built)
+            {
+                RefreshVisuals();
+            }
+        }
+
+        /// <inheritdoc />
+        protected override void OnDeactivated()
+        {
+            ResetProbe();
+        }
+
+        private void ApplyActiveTab()
+        {
+            _generalCard?.Visible(_activeTab == 0);
+            _gameplayCard?.Visible(_activeTab == 1);
+            _serverCard?.Visible(_activeTab == 2);
+            RebuildAllLayouts();
+        }
+
+        private void RefreshVisuals()
+        {
+            if (!_built)
             {
                 return;
             }
 
-            _activeTab = index;
-            NotifyTabProperties();
-            RebuildTabLayout();
-        }
-
-        [UIValue("compact-menus")]
-        public bool CompactMenus
-        {
-            get => _session.Config.CompactMenus;
-            set
+            _suppressCallbacks = true;
+            try
             {
-                if (CompactMenus == value) return;
-                Change(() => _session.Config.CompactMenus = value);
-                LayoutChanged?.Invoke();
+                bool showHeading = screen == null || !string.Equals(screen.name, MainScreenName, StringComparison.Ordinal);
+                _headingRow?.Visible(showHeading);
+
+                _tabs?.Select(_activeTab, notify: false);
+
+                _compactMenus?.SetValue(_session.Config.CompactMenus, notify: false);
+                _replaceOnline?.SetValue(_session.Config.ReplaceOnlineButton, notify: false);
+                _showAvatars?.SetValue(_session.Config.ShowAvatars, notify: false);
+                _showNotes?.SetValue(_session.Config.ShowOtherPlayersNotes, notify: false);
+                _musicVolume?.SetValue(Mathf.Round(_session.Config.LobbyMusicVolume * PercentPerUnit), notify: false);
+
+                int arenaIdx = Array.IndexOf(ArenaLayouts, _session.Config.ArenaLayout);
+                _arenaLayout?.Select(arenaIdx >= 0 ? arenaIdx : 0, notify: false);
+
+                int rankIdx = (int)_session.Config.LiveRankingPosition;
+                _liveRanking?.Select(rankIdx >= 0 && rankIdx < LiveRankingLabels.Length ? rankIdx : 0, notify: false);
+
+                int specIdx = _session.Config.SpectateView switch
+                {
+                    SpectateViewMode.FromLeft => 1,
+                    SpectateViewMode.Behind => 2,
+                    SpectateViewMode.Pov => 3,
+                    _ => 0,
+                };
+                _spectateView?.Select(specIdx, notify: false);
+                _hideSpectateAvatars?.SetValue(_session.Config.HideSpectateAvatars, notify: false);
+
+                (string protocol, string host, string port) = ServerUrlParts.Parse(_session.Config.ServerUrl);
+                int protoIdx = Array.FindIndex(ServerUrlParts.Protocols, p => string.Equals(p, protocol, StringComparison.OrdinalIgnoreCase));
+                _protocolChoice?.Select(protoIdx >= 0 ? protoIdx : 0, notify: false);
+                _hostInput?.SetValue(host, notify: false);
+                _portInput?.SetValue(port, notify: false);
+
+                if (_probeStatusText != null)
+                {
+                    _probeStatusText.Text = _probeStatus;
+                }
             }
-        }
-
-        [UIValue("replace-online")]
-        public bool ReplaceOnline
-        {
-            get => _session.Config.ReplaceOnlineButton;
-            set => Change(() => _session.Config.ReplaceOnlineButton = value);
-        }
-
-        [UIValue("show-avatars")]
-        public bool ShowAvatars
-        {
-            get => _session.Config.ShowAvatars;
-            set => Change(() => _session.Config.ShowAvatars = value);
-        }
-
-        [UIValue("show-notes")]
-        public bool ShowNotes
-        {
-            get => _session.Config.ShowOtherPlayersNotes;
-            set => Change(() => _session.Config.ShowOtherPlayersNotes = value);
-        }
-
-        [UIValue("music-volume")]
-        public int MusicVolume
-        {
-            get => (int)(_session.Config.LobbyMusicVolume * PercentPerUnit + 0.5f);
-            set => Change(() => _session.Config.LobbyMusicVolume = value / PercentPerUnit);
-        }
-
-        [UIValue("live-ranking-options")]
-        public List<object> LiveRankingOptions => LiveRankingLabels.Cast<object>().ToList();
-
-        [UIValue("live-ranking")]
-        public string LiveRanking
-        {
-            get
+            finally
             {
-                int index = (int)_session.Config.LiveRankingPosition;
-                return LiveRankingLabels[index >= 0 && index < LiveRankingLabels.Length ? index : 0];
+                _suppressCallbacks = false;
             }
 
-            set => Change(() => _session.Config.LiveRankingPosition =
-                (LiveRankingPosition)System.Math.Max(0, System.Array.IndexOf(LiveRankingLabels, value)));
+            ApplyActiveTab();
         }
 
-        [UIValue("spectate-view-options")]
-        public List<object> SpectateViewOptions => SpectateViewLabels.Cast<object>().ToList();
-
-        [UIValue("spectate-view")]
-        public string SpectateView
+        private void UpdateServerUrl(string protocol, string host, string port)
         {
-            get => _session.Config.SpectateView switch
+            ResetProbe();
+            Change(() => _session.Config.ServerUrl = ServerUrlParts.Combine(protocol, host, port));
+            RefreshVisuals();
+        }
+
+        private async Task ProbeAsync(bool enet)
+        {
+            if (_probe != null)
             {
-                SpectateViewMode.FromLeft => SpectateViewLabels[1],
-                SpectateViewMode.Behind => SpectateViewLabels[2],
-                SpectateViewMode.Pov => SpectateViewLabels[3],
-                _ => SpectateViewLabels[0],
-            };
-            set => Change(() => _session.Config.SpectateView = value == SpectateViewLabels[1]
-                ? SpectateViewMode.FromLeft
-                : value == SpectateViewLabels[2]
-                    ? SpectateViewMode.Behind
-                    : value == SpectateViewLabels[3]
-                        ? SpectateViewMode.Pov
-                        : SpectateViewMode.FromRight);
-        }
-
-        [UIValue("hide-spectate-avatars")]
-        public bool HideSpectateAvatars
-        {
-            get => _session.Config.HideSpectateAvatars;
-            set => Change(() => _session.Config.HideSpectateAvatars = value);
-        }
-
-        [UIValue("protocol-options")]
-        public List<object> ProtocolOptions => ServerUrlParts.Protocols.Cast<object>().ToList();
-
-        [UIValue("server-protocol")]
-        public string ServerProtocol
-        {
-            get => ServerUrlParts.Parse(_session.Config.ServerUrl).Protocol;
-            set
-            {
-                (_, string host, string port) = ServerUrlParts.Parse(_session.Config.ServerUrl);
-                UpdateServerUrl(value, host, port);
+                return;
             }
-        }
 
-        [UIValue("server-host")]
-        public string ServerHost
-        {
-            get => ServerUrlParts.Parse(_session.Config.ServerUrl).Host;
-            set
-            {
-                (string protocol, _, string port) = ServerUrlParts.Parse(_session.Config.ServerUrl);
-                UpdateServerUrl(protocol, value, port);
-            }
-        }
-
-        [UIValue("server-port")]
-        public string ServerPort
-        {
-            get => ServerUrlParts.Parse(_session.Config.ServerUrl).Port;
-            set
-            {
-                (string protocol, string host, _) = ServerUrlParts.Parse(_session.Config.ServerUrl);
-                UpdateServerUrl(protocol, host, value);
-            }
-        }
-
-        private System.Threading.CancellationTokenSource? _probe;
-
-        [UIValue("probe-status")]
-        public string ProbeStatus { get; private set; } = "Test the server before joining a room";
-
-        [UIAction("test-rest")]
-        private void TestRest() => _ = ProbeAsync(false);
-
-        [UIAction("test-enet")]
-        private void TestEnet() => _ = ProbeAsync(true);
-
-        private async System.Threading.Tasks.Task ProbeAsync(bool enet)
-        {
-            if (_probe != null) return;
-            using var probe = new System.Threading.CancellationTokenSource();
+            using var probe = new CancellationTokenSource();
             _probe = probe;
-            ProbeStatus = enet ? "Connecting to ENet…" : "Checking REST…";
-            NotifyPropertyChanged(nameof(ProbeStatus));
+            SetProbeStatus(enet ? "Connecting to ENet..." : "Checking REST...", p => p.Info);
+            _testRestBtn?.Interactable(false);
+            _testEnetBtn?.Interactable(false);
+
             try
             {
                 string message = await _session.ProbeServerAsync(enet, probe.Token);
-                if (!probe.IsCancellationRequested) ProbeStatus = message;
+                if (!probe.IsCancellationRequested)
+                {
+                    bool ok = message.IndexOf("OK", StringComparison.OrdinalIgnoreCase) >= 0;
+                    SetProbeStatus(message, ok ? (Func<XcPalette, Color>)(p => p.Success) : (p => p.Warning));
+                }
             }
-            catch (System.Exception)
+            catch (Exception)
             {
-                if (!probe.IsCancellationRequested) ProbeStatus = "Connection failed. Check the server address.";
+                if (!probe.IsCancellationRequested)
+                {
+                    SetProbeStatus("Connection failed. Check the server address.", p => p.Danger);
+                }
             }
             finally
             {
                 if (_probe == probe)
                 {
                     _probe = null;
-                    NotifyPropertyChanged(nameof(ProbeStatus));
+                    _testRestBtn?.Interactable(true);
+                    _testEnetBtn?.Interactable(true);
                 }
             }
         }
@@ -242,90 +382,22 @@ namespace XC.Multiplayer.UI
         {
             _probe?.Cancel();
             _probe = null;
-            ProbeStatus = "Test the server before joining a room";
-            NotifyPropertyChanged(nameof(ProbeStatus));
+            _testRestBtn?.Interactable(true);
+            _testEnetBtn?.Interactable(true);
+            SetProbeStatus("Test the server before joining a room", p => p.TextSecondary);
         }
 
-        protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
+        private void SetProbeStatus(string text, Func<XcPalette, Color> color)
         {
-            ResetProbe();
-            base.DidDeactivate(removedFromHierarchy, screenSystemDisabling);
-        }
-
-        [UIAction("format-percent")]
-        private string FormatPercent(int percent) => percent == 0 ? "Off" : $"{percent} %";
-
-        protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
-        {
-            base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
-            ShowHeading = screen == null || screen.name != MainScreenName;
-            if (firstActivation)
+            _probeStatus = text;
+            if (_probeStatusText != null)
             {
-                _updatingTab = true;
-                XcUiHelpers.ApplyPillTabStyle(_tabs, TabLabels, _activeTab);
-                _updatingTab = false;
-                if (_tabContent != null)
-                {
-                    XcUiHelpers.FitSettingRowsToWidth(_tabContent.transform, RowWidth, RowHeight);
-                }
-            }
-            else if (_tabs != null)
-            {
-                _updatingTab = true;
-                _tabs.SelectCellWithNumber(_activeTab);
-                _updatingTab = false;
-            }
-
-            RefreshBindings();
-            RebuildTabLayout();
-        }
-
-        private void NotifyTabProperties()
-        {
-            NotifyPropertyChanged(nameof(TabGeneral));
-            NotifyPropertyChanged(nameof(TabGameplay));
-            NotifyPropertyChanged(nameof(TabServer));
-        }
-
-        /// <summary>
-        /// Re-flows the page from its layout root: the panel hugs the active tab, so switching
-        /// tabs (or revealing rows) changes its height.
-        /// </summary>
-        private void RebuildTabLayout()
-        {
-            if (_tabContent != null && _tabContent.transform is RectTransform panel)
-            {
-                LayoutRebuilder.MarkLayoutForRebuild(panel);
+                _probeStatusText.Text = text;
+                _probeStatusText.Color(color);
             }
         }
 
-        private void UpdateServerUrl(string protocol, string host, string port)
-        {
-            ResetProbe();
-            Change(() => _session.Config.ServerUrl = ServerUrlParts.Combine(protocol, host, port));
-            NotifyPropertyChanged(nameof(ServerProtocol));
-            NotifyPropertyChanged(nameof(ServerHost));
-            NotifyPropertyChanged(nameof(ServerPort));
-        }
-
-        private void RefreshBindings()
-        {
-            NotifyTabProperties();
-            NotifyPropertyChanged(nameof(ShowHeading));
-            NotifyPropertyChanged(nameof(CompactMenus));
-            NotifyPropertyChanged(nameof(ReplaceOnline));
-            NotifyPropertyChanged(nameof(ShowAvatars));
-            NotifyPropertyChanged(nameof(ShowNotes));
-            NotifyPropertyChanged(nameof(MusicVolume));
-            NotifyPropertyChanged(nameof(LiveRanking));
-            NotifyPropertyChanged(nameof(SpectateView));
-            NotifyPropertyChanged(nameof(HideSpectateAvatars));
-            NotifyPropertyChanged(nameof(ServerProtocol));
-            NotifyPropertyChanged(nameof(ServerHost));
-            NotifyPropertyChanged(nameof(ServerPort));
-        }
-
-        private void Change(System.Action change)
+        private void Change(Action change)
         {
             change();
             _session.SaveConfig();
