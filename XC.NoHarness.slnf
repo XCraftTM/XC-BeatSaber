@@ -6,10 +6,12 @@
       "src/XC.Core/XC.Core.csproj",
       "src/XC.Multiplayer/XC.Multiplayer.csproj",
       "src/XC.Voice/XC.Voice.csproj",
+      "src/XC.Gamepad/XC.Gamepad.csproj",
       "src/XC.Sample/XC.Sample.csproj",
       "src/XC.Server/XC.Server.csproj",
       "tests/XC.Protocol.Tests/XC.Protocol.Tests.csproj",
       "tests/XC.Server.Tests/XC.Server.Tests.csproj",
+      "tests/XC.Gamepad.Tests/XC.Gamepad.Tests.csproj",
       "tools/XC.FakeClient/XC.FakeClient.csproj"
     ]
   }

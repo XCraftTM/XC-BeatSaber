@@ -59,6 +59,16 @@ for view, template, tag in [
     if widths != (SETTINGS_PANEL_WIDTH, SETTINGS_PANEL_WIDTH):
         errors.append(f"{view}: settings panel width {widths}, expected {SETTINGS_PANEL_WIDTH} on PC and Quest")
 
+# PC-only XC.Gamepad settings page still follows the exact same top-anchored 100-unit XC settings layout.
+if "GamepadSettingsView" in pc:
+    gp = pc["GamepadSettingsView"]
+    if gp.get("child-align") != "UpperCenter" or gp.get("vertical-fit") != "Unconstrained":
+        errors.append("GamepadSettingsView must be top-anchored (UpperCenter, vertical-fit='Unconstrained')")
+    if panel_width(gp, "id", "tab-content") != SETTINGS_PANEL_WIDTH:
+        errors.append(f"GamepadSettingsView: settings panel width expected {SETTINGS_PANEL_WIDTH}")
+    if gp.find(".//text-segments[@id='tabs']") is None:
+        errors.append("GamepadSettingsView: missing PC segmented tab bar")
+
 for view, template in [
     ("RoomSettingsView", "kRoomSettingsBsml"),
     ("StatusView", "kConnectingBsml"),

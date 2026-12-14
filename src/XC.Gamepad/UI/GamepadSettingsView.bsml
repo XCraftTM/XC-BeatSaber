@@ -1,0 +1,101 @@
+<!-- XC Gamepad settings page (PC-only): matches XC Voice & XC Multiplayer tabbed layout. -->
+<vertical xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'
+          xsi:noNamespaceSchemaLocation='https://monkeymanboy.github.io/BSML-Docs/BSMLSchema.xsd'
+          vertical-fit='Unconstrained' child-align='UpperCenter' spacing='2' pad-top='2'
+          child-control-height='true' child-expand-height='false'
+          child-control-width='true' child-expand-width='false'>
+  <!-- Status strip: always two lines so header height never shifts -->
+  <vertical bg='round-rect-panel' bg-color='#00000099' pad-left='4' pad-right='4' pad-top='1' pad-bottom='1'
+            spacing='0' pref-width='100' flexible-height='0'
+            child-control-width='true' child-expand-width='true' child-control-height='true' child-expand-height='false'>
+    <text text='~status-line' font-size='3.6' align='Center' pref-width='92' pref-height='5' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
+    <text text='~detail-line' font-size='2.8' align='Center' pref-width='92' pref-height='4' color='#A7B4BC' rich-text='true' word-wrapping='false' overflow-mode='Ellipsis' />
+  </vertical>
+
+  <vertical spacing='1' flexible-height='0' child-align='UpperCenter'
+            child-control-height='true' child-expand-height='false'
+            child-control-width='true' child-expand-width='false'>
+    <!-- Native Beat Saber segmented tab bar -->
+    <horizontal pref-width='100' pref-height='8' flexible-height='0' child-expand-width='true'>
+      <text-segments id='tabs' contents='tab-names' select-cell='tab-selected' />
+    </horizontal>
+
+    <!-- Settings panel: hugs active tab rows -->
+    <vertical id='tab-content' bg='round-rect-panel' bg-color='#00000088'
+              pad-left='4' pad-right='4' pad-top='2' pad-bottom='2'
+              pref-width='100' flexible-height='0'
+              child-control-width='true' child-expand-width='true'
+              child-control-height='true' child-expand-height='false' child-align='UpperCenter'>
+      <vertical active='~tab-general' spacing='0.5' child-control-width='true' child-expand-width='true'
+                child-control-height='true' child-expand-height='false'>
+        <slider-setting text='Controller slot' value='controller-index' min='1' max='4' increment='1' integer-only='true'
+                        apply-on-change='true' bind-value='true'
+                        hover-hint='XInput controller slot (1-4)' />
+        <toggle-setting text='Mouse and keyboard mode' value='use-mouse-mode' apply-on-change='true' bind-value='true'
+                        hover-hint='Control menus and sabers with mouse and keyboard even when no gamepad is plugged in' />
+        <slider-setting text='Stick deadzone' value='deadzone' min='5' max='50' increment='1' integer-only='true'
+                        formatter='format-percent' apply-on-change='true' bind-value='true'
+                        hover-hint='Radial deadzone for left and right analog sticks' />
+        <slider-setting text='Stick look speed' value='joystick-look-speed' min='0.2' max='3.0' increment='0.1'
+                        apply-on-change='true' bind-value='true'
+                        hover-hint='Menu pointer and camera speed for analog sticks' />
+        <toggle-setting text='Controller rumble' value='enable-rumble' apply-on-change='true' bind-value='true'
+                        hover-hint='Route Beat Saber haptic pulses to gamepad vibration motors' />
+        <slider-setting text='Rumble strength' value='rumble-strength' min='0' max='100' increment='5' integer-only='true'
+                        formatter='format-percent' apply-on-change='true' bind-value='true'
+                        hover-hint='Overall intensity of gamepad vibration' />
+      </vertical>
+
+      <vertical active='~tab-gameplay' spacing='0.5' child-control-width='true' child-expand-width='true'
+                child-control-height='true' child-expand-height='false'>
+        <toggle-setting text='Auto-aim sabers' value='auto-move-sabers' apply-on-change='true' bind-value='true'
+                        hover-hint='Guide each saber toward upcoming notes of its color while stick direction swings' />
+        <toggle-setting text='Aim only on stick input' value='only-move-on-input' apply-on-change='true' bind-value='true'
+                        hover-hint='Only track the next note while the stick is tilted' />
+        <toggle-setting text='Dodge walls with triggers' value='move-with-triggers' apply-on-change='true' bind-value='true'
+                        hover-hint='LT/RT lean left/right and both crouch; when off, head-wall collision is disabled' />
+        <slider-setting text='Saber speed' value='saber-speed' min='0.4' max='3.0' increment='0.1'
+                        apply-on-change='true' bind-value='true'
+                        hover-hint='Interpolation speed for saber movement and swing rotation' />
+        <slider-setting text='Extra swing angle' value='added-swing' min='0' max='45' increment='5' integer-only='true'
+                        formatter='format-degrees' apply-on-change='true' bind-value='true'
+                        hover-hint='Additional swing angle in degrees along stick cut direction' />
+        <slider-setting text='Saber Z offset' value='saber-z-offset' min='-0.40' max='0.40' increment='0.05'
+                        apply-on-change='true' bind-value='true'
+                        hover-hint='Move saber handles forward or backward (meters)' />
+      </vertical>
+
+      <vertical active='~tab-camera' spacing='0.5' child-control-width='true' child-expand-width='true'
+                child-control-height='true' child-expand-height='false'>
+        <toggle-setting text='Original Smooth Camera' value='use-smooth-camera' apply-on-change='true' bind-value='true'
+                        hover-hint='Use Beat Saber Smooth Camera with high FOV in gameplay (automatically yields to Camera2 when installed)' />
+        <slider-setting text='Camera FOV' value='camera-fov' min='60' max='120' increment='2' integer-only='true'
+                        formatter='format-degrees' apply-on-change='true' bind-value='true'
+                        hover-hint='Vertical field of view in degrees (default 90° ≈ 121° horizontal on 16:9)' />
+        <slider-setting text='Camera height' value='camera-height' min='1.20' max='2.10' increment='0.05'
+                        apply-on-change='true' bind-value='true'
+                        hover-hint='Virtual eye height in meters (default 1.65)' />
+        <slider-setting text='Camera Z offset' value='camera-z-offset' min='-1.50' max='0.40' increment='0.05'
+                        apply-on-change='true' bind-value='true'
+                        hover-hint='Move virtual camera forward or backward (default -0.55)' />
+        <toggle-setting text='Subtle camera motion' value='subtle-camera-motion' apply-on-change='true' bind-value='true'
+                        hover-hint='Gently follow saber midpoint during gameplay' />
+        <horizontal child-expand-width='false' child-align='MiddleCenter' pref-height='9'>
+          <button text='Reset camera defaults' on-click='reset-camera' pref-width='46' pref-height='7'
+                  hover-hint='Reset Smooth Camera, FOV, height, Z offset, and motion to defaults' />
+        </horizontal>
+      </vertical>
+
+      <vertical active='~tab-leaderboard' spacing='0.5' child-control-width='true' child-expand-width='true'
+                child-control-height='true' child-expand-height='false'>
+        <toggle-setting text='Custom -XC_Gamepad mode' value='use-custom-char' apply-on-change='true' bind-value='true'
+                        hover-hint='Add dedicated -XC_Gamepad characteristics to custom maps' />
+        <toggle-setting text='Timing-based scoring' value='use-timing-scoring' apply-on-change='true' bind-value='true'
+                        hover-hint='Award accuracy from cut timing and full swing score in gamepad mode' />
+        <toggle-setting text='Allow BeatLeader test upload' value='allow-custom-upload' apply-on-change='true' bind-value='true'
+                        hover-hint='Allow BeatLeader score submission ONLY on -XC_Gamepad custom modes (normal VR modes are ALWAYS blocked)' />
+        <text text='~leaderboard-note' font-size='2.9' align='Center' pref-width='92' color='#A7B4BC' rich-text='true' />
+      </vertical>
+    </vertical>
+  </vertical>
+</vertical>

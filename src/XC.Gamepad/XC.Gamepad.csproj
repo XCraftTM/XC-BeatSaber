@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- XC Gamepad: PC-only BSIPA plugin + XC module for playing Beat Saber without a VR headset. -->
+  <Import Project="../Client.Build.props" />
+
+  <PropertyGroup>
+    <AssemblyName>XC.Gamepad</AssemblyName>
+    <RootNamespace>XC.Gamepad</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="manifest.json" />
+    <EmbeddedResource Include="UI/**/*.bsml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Shipped by XC.Core (Plugins/), so not copied again. -->
+    <ProjectReference Include="../XC.Core/XC.Core.csproj" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Main" HintPath="$(BeatSaberManaged)/Main.dll" Private="false" />
+    <Reference Include="DataModels" HintPath="$(BeatSaberManaged)/DataModels.dll" Private="false" />
+    <Reference Include="BGLib.UnityExtension" HintPath="$(BeatSaberManaged)/BGLib.UnityExtension.dll" Private="false" />
+    <Reference Include="BeatSaber.Settings" HintPath="$(BeatSaberManaged)/BeatSaber.Settings.dll" Private="false" />
+    <Reference Include="BeatSaber.GameSettings" HintPath="$(BeatSaberManaged)/BeatSaber.GameSettings.dll" Private="false" />
+    <Reference Include="Unity.Mathematics" HintPath="$(BeatSaberManaged)/Unity.Mathematics.dll" Private="false" />
+    <Reference Include="BeatmapCore" HintPath="$(BeatSaberManaged)/BeatmapCore.dll" Private="false" />
+    <Reference Include="GameplayCore" HintPath="$(BeatSaberManaged)/GameplayCore.dll" Private="false" />
+    <Reference Include="HMUI" HintPath="$(BeatSaberManaged)/HMUI.dll" Private="false" />
+    <Reference Include="SegmentedControl" HintPath="$(BeatSaberManaged)/SegmentedControl.dll" Private="false" />
+    <Reference Include="HMLib" HintPath="$(BeatSaberManaged)/HMLib.dll" Private="false" />
+    <Reference Include="BeatSaber.ViewSystem" HintPath="$(BeatSaberManaged)/BeatSaber.ViewSystem.dll" Private="false" />
+    <Reference Include="Zenject" HintPath="$(BeatSaberManaged)/Zenject.dll" Private="false" />
+    <Reference Include="Zenject-usage" HintPath="$(BeatSaberManaged)/Zenject-usage.dll" Private="false" />
+    <Reference Include="UnityEngine" HintPath="$(BeatSaberManaged)/UnityEngine.dll" Private="false" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(BeatSaberManaged)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine.XRModule" HintPath="$(BeatSaberManaged)/UnityEngine.XRModule.dll" Private="false" />
+    <Reference Include="UnityEngine.InputLegacyModule" HintPath="$(BeatSaberManaged)/UnityEngine.InputLegacyModule.dll" Private="false" />
+    <Reference Include="UnityEngine.UI" HintPath="$(BeatSaberManaged)/UnityEngine.UI.dll" Private="false" />
+    <Reference Include="UnityEngine.UIModule" HintPath="$(BeatSaberManaged)/UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="Unity.TextMeshPro" HintPath="$(BeatSaberManaged)/Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(BeatSaberManaged)/Newtonsoft.Json.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(IpaLibsDir)/0Harmony.dll" Private="false" />
+    <Reference Include="IPA.Loader" HintPath="$(IpaManagedDir)/IPA.Loader.dll" Private="false" />
+    <Reference Include="SiraUtil" HintPath="$(BeatSaberDir)/Plugins/SiraUtil.dll" Private="false" />
+    <Reference Include="BSML" HintPath="$(BeatSaberDir)/Plugins/BSML.dll" Private="false" />
+    <Reference Include="SongCore" HintPath="$(BeatSaberDir)/Plugins/SongCore.dll" Private="false" />
+  </ItemGroup>
+</Project>

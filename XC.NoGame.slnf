@@ -6,6 +6,7 @@
       "src/XC.Server/XC.Server.csproj",
       "tests/XC.Protocol.Tests/XC.Protocol.Tests.csproj",
       "tests/XC.Server.Tests/XC.Server.Tests.csproj",
+      "tests/XC.Gamepad.Tests/XC.Gamepad.Tests.csproj",
       "tools/XC.FakeClient/XC.FakeClient.csproj"
     ]
   }

@@ -17,7 +17,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-PLUGINS = ["XC.Core", "XC.Multiplayer", "XC.Voice"]
+PLUGINS = ["XC.Core", "XC.Multiplayer", "XC.Voice", "XC.Gamepad"]
 LIBS = [
     ("XC.Core", "XC.Protocol"),
     ("XC.Voice", "Concentus"),
@@ -50,7 +50,9 @@ Requirements (BeatMods / BSManager): {requirements}.
    (or edit "ServerUrl" in UserData/XC/XC.Multiplayer.json).
 3. Optional for Voice Chat: Mods -> XC -> Voice Chat (gear icon) -> set Lobby Code & Server
    (or choose "Multiplayer only" / "Auto switch" mode).
-4. To play, click "Online" in the main menu (or Mods -> XC -> Multiplayer).
+4. Optional for Gamepad / No-VR play: launch Beat Saber without a VR headset to activate
+   XC Gamepad automatically (configure under Mods -> XC -> Gamepad).
+5. To play, click "Online" in the main menu (or Mods -> XC -> Multiplayer).
 
 Version: {version}
 """

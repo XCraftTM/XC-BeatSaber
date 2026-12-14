@@ -1,0 +1,112 @@
+#nullable enable
+
+namespace XC.Gamepad.Config
+{
+    /// <summary>
+    /// Persisted user configuration for XC.Gamepad (stored in <c>UserData/XC/XC.Gamepad.json</c>).
+    /// </summary>
+    internal sealed class GamepadConfig
+    {
+        public const int DefaultControllerIndex = 1;
+        public const float DefaultDeadzone = 0.15f;
+        public const float DefaultLookSpeed = 1.0f;
+        public const float DefaultRumbleStrength = 0.75f;
+        public const float DefaultSaberMovementSpeed = 1.2f;
+        public const float DefaultAddedSaberSwing = 15f;
+        public const float DefaultNoteAimOffset = 0.0f;
+        public const float DefaultSaberZOffset = 0.0f;
+        public const float DefaultCameraHeight = 1.65f;
+        public const float DefaultCameraZOffset = -0.55f;
+        public const float DefaultCameraFov = 90f;
+
+        /// <summary>1-based XInput controller slot (1..4).</summary>
+        public int ControllerIndex { get; set; } = DefaultControllerIndex;
+
+        /// <summary>Enable mouse and keyboard control even when no XInput controller is connected.</summary>
+        public bool UseMouseMode { get; set; }
+
+        /// <summary>Radial analog stick deadzone (0.05..0.50).</summary>
+        public float Deadzone { get; set; } = DefaultDeadzone;
+
+        /// <summary>Menu look speed multiplier for gamepad sticks.</summary>
+        public float JoystickLookSpeed { get; set; } = DefaultLookSpeed;
+
+        /// <summary>Menu look speed multiplier for mouse mode.</summary>
+        public float MouseLookSpeed { get; set; } = DefaultLookSpeed;
+
+        /// <summary>Route Beat Saber haptic pulses to XInput controller vibration motors.</summary>
+        public bool EnableRumble { get; set; } = true;
+
+        /// <summary>Overall controller vibration scale (0.0..1.0).</summary>
+        public float RumbleStrength { get; set; } = DefaultRumbleStrength;
+
+        /// <summary>Automatically guide each saber toward upcoming notes of its color while stick direction cuts.</summary>
+        public bool AutoMoveSabers { get; set; } = true;
+
+        /// <summary>When <see cref="AutoMoveSabers"/> is enabled, only track the note while the stick is deflected.</summary>
+        public bool OnlyMoveOnInput { get; set; }
+
+        /// <summary>Use LT/RT to lean left/right and both triggers to crouch; disabling turns off head-wall collision.</summary>
+        public bool MovePlayerWithTriggers { get; set; } = true;
+
+        /// <summary>Saber position and swing interpolation speed multiplier (0.4..3.0).</summary>
+        public float SaberMovementSpeed { get; set; } = DefaultSaberMovementSpeed;
+
+        /// <summary>Extra swing rotation in degrees added along the stick cut direction (0..45).</summary>
+        public float AddedSaberSwing { get; set; } = DefaultAddedSaberSwing;
+
+        /// <summary>Vertical/radial offset applied to note-assist saber targeting (-0.25..0.25).</summary>
+        public float NoteAimOffset { get; set; } = DefaultNoteAimOffset;
+
+        /// <summary>Forward/backward offset of saber handles in meters (-0.40..0.40).</summary>
+        public float SaberZOffset { get; set; } = DefaultSaberZOffset;
+
+        /// <summary>Virtual camera height in meters (1.20..2.10).</summary>
+        public float CameraHeight { get; set; } = DefaultCameraHeight;
+
+        /// <summary>Virtual camera Z offset in meters (-1.20..0.40).</summary>
+        public float CameraZOffset { get; set; } = DefaultCameraZOffset;
+
+        /// <summary>Desktop camera vertical field of view in degrees (65..120; 90° vertical ≈ 121° horizontal on 16:9).</summary>
+        public float CameraFov { get; set; } = DefaultCameraFov;
+
+        /// <summary>Use Beat Saber's native Smooth Camera with high FOV during gameplay (automatically yields to Camera2 when installed).</summary>
+        public bool UseSmoothCamera { get; set; } = true;
+
+        /// <summary>Apply gentle camera sway following saber movement during gameplay.</summary>
+        public bool SubtleCameraMotion { get; set; } = true;
+
+        /// <summary>Expose dedicated <c>-XC_Gamepad</c> custom characteristics on custom maps.</summary>
+        public bool UseCustomCharacteristic { get; set; } = true;
+
+        /// <summary>Use fair timing-based accuracy scoring and full swing score while in gamepad mode.</summary>
+        public bool UseTimingScoring { get; set; } = true;
+
+        /// <summary>
+        /// Allows BeatLeader submission ONLY on <c>-XC_Gamepad</c> custom characteristics for testing.
+        /// Standard VR characteristics ALWAYS disable score submission while gamepad mode is active.
+        /// </summary>
+        public bool AllowCustomLeaderboardUpload { get; set; }
+
+        /// <summary>Clamps every numeric field to a safe range.</summary>
+        public void Clamp()
+        {
+            ControllerIndex = ClampInt(ControllerIndex, 1, 4);
+            Deadzone = ClampFloat(Deadzone, 0.05f, 0.50f);
+            JoystickLookSpeed = ClampFloat(JoystickLookSpeed, 0.2f, 3.0f);
+            MouseLookSpeed = ClampFloat(MouseLookSpeed, 0.2f, 3.0f);
+            RumbleStrength = ClampFloat(RumbleStrength, 0f, 1f);
+            SaberMovementSpeed = ClampFloat(SaberMovementSpeed, 0.4f, 3.0f);
+            AddedSaberSwing = ClampFloat(AddedSaberSwing, 0f, 45f);
+            NoteAimOffset = ClampFloat(NoteAimOffset, -0.25f, 0.25f);
+            SaberZOffset = ClampFloat(SaberZOffset, -0.40f, 0.40f);
+            CameraHeight = ClampFloat(CameraHeight, 1.20f, 2.10f);
+            CameraZOffset = ClampFloat(CameraZOffset, -1.50f, 0.40f);
+            CameraFov = ClampFloat(CameraFov, 60f, 120f);
+        }
+
+        private static int ClampInt(int value, int min, int max) => value < min ? min : (value > max ? max : value);
+
+        private static float ClampFloat(float value, float min, float max) => value < min ? min : (value > max ? max : value);
+    }
+}

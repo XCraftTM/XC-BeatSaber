@@ -44,7 +44,7 @@ NESTED_ONLY = {"Platform", "SongSpeed"}
 def our_types():
     found = {}
     # XC.Protocol too: its models are used inside the game client.
-    for project in ("src/XC.Protocol", "src/XC.Core", "src/XC.Multiplayer", "src/XC.Voice", "src/XC.Sample", "tools/XC.TestHarness"):
+    for project in ("src/XC.Protocol", "src/XC.Core", "src/XC.Multiplayer", "src/XC.Voice", "src/XC.Gamepad", "src/XC.Sample", "tools/XC.TestHarness"):
         for dirpath, dirnames, files in os.walk(os.path.join(REPO, project)):
             dirnames[:] = [d for d in dirnames if d not in ("obj", "bin")]
             for file in files:
@@ -63,7 +63,7 @@ BGNET_PACKETS = {"PingPacket", "PongPacket", "KickPlayerPacket"}
 
 def unqualified_packets():
     packet = re.compile(r"(?<![.\w])(" + "|".join(sorted(BGNET_PACKETS)) + r")\b")
-    for project in ("src/XC.Core", "src/XC.Multiplayer", "src/XC.Voice", "src/XC.Sample", "tools/XC.TestHarness"):
+    for project in ("src/XC.Core", "src/XC.Multiplayer", "src/XC.Voice", "src/XC.Gamepad", "src/XC.Sample", "tools/XC.TestHarness"):
         for root, dirs, files in os.walk(os.path.join(REPO, project)):
             dirs[:] = [d for d in dirs if d not in ("bin", "obj")]
             for file in files:
