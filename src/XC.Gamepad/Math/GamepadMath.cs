@@ -227,6 +227,33 @@ namespace XC.Gamepad.Math
             return Clamp(1f - (float)System.Math.Exp(-rate * deltaTime), 0f, 1f);
         }
 
+        /// <summary>
+        /// Converts the user-facing <c>SaberRotationSpeed</c> slider (<c>5..45</c>; lower = smoother S-curve,
+        /// higher = snappier) into a critically-damped <c>SmoothDamp</c> time constant in seconds.
+        /// At default <c>14</c>, <c>smoothTime ≈ 0.068 s</c> so full vertical/horizontal swings sweep smoothly
+        /// through the cube at peak angular speed and follow through cleanly past Beat Saber's 100°/60° arc.
+        /// </summary>
+        public static float ComputeRotationSmoothTime(float rotationSpeed)
+        {
+            float clamped = Clamp(rotationSpeed, 5f, 45f);
+            return Clamp(0.95f / clamped, 0.020f, 0.160f);
+        }
+
+        /// <summary>
+        /// Compensates Beat Saber's raw <c>NoteCutInfo.timeDeviation</c> for the forward cut-plane Z offset
+        /// (since a 1 m blade held ahead of the player physically cuts an incoming note before it reaches z = 0).
+        /// </summary>
+        public static float CompensateCutTimeDeviation(float rawTimeDeviation, float idealCutPlaneZ, float noteSpeedZ)
+        {
+            if (idealCutPlaneZ <= 0f || noteSpeedZ <= 1f)
+            {
+                return rawTimeDeviation;
+            }
+
+            float expectedLeadSeconds = Clamp(idealCutPlaneZ / noteSpeedZ, 0f, 0.11f);
+            return rawTimeDeviation - expectedLeadSeconds;
+        }
+
         /// <summary>Clamps <paramref name="value"/> to <c>[min, max]</c>.</summary>
         public static float Clamp(float value, float min, float max) =>
             value < min ? min : (value > max ? max : value);

@@ -29,7 +29,8 @@ namespace XC.Gamepad.Gameplay
         private const float RestOffsetX = 0.42f;
         private const float RestHeightY = 1.15f;
         private const float ControllableBaseMoveSpeed = 7.5f;
-        private const float MaxSwingAngleDeg = 74f;
+        // ±88° gives a full 176° swing arc — comfortably exceeding Beat Saber's 100° pre-swing + 60° post-swing (160°) requirement.
+        private const float MaxSwingAngleDeg = 88f;
 
         private static readonly FieldInfo? NoteJumpStartPosField = AccessTools.Field(typeof(NoteJump), "_startPos");
         private static readonly FieldInfo? NoteJumpEndPosField = AccessTools.Field(typeof(NoteJump), "_endPos");
@@ -43,6 +44,9 @@ namespace XC.Gamepad.Gameplay
             public float CurrentPitch;
             public float CurrentYaw;
             public float CurrentRoll;
+            public float PitchVelocity;
+            public float YawVelocity;
+            public float RollVelocity;
             public Vector3 Position;
             public Quaternion Rotation = Quaternion.identity;
             public float HazardRetractZ;
@@ -51,10 +55,13 @@ namespace XC.Gamepad.Gameplay
             {
                 AutoPos = new Vector3(restPos.x, restPos.y, 0f);
                 // Relaxed natural downward ready stance (like real VR players waiting for the first note).
-                HeldAim = new Vector2(isLeft ? -0.18f : 0.18f, -0.60f);
+                HeldAim = new Vector2(isLeft ? -0.18f : 0.18f, -0.75f);
                 CurrentPitch = -HeldAim.y * MaxSwingAngleDeg;
                 CurrentYaw = HeldAim.x * MaxSwingAngleDeg;
                 CurrentRoll = -HeldAim.x * 16f;
+                PitchVelocity = 0f;
+                YawVelocity = 0f;
+                RollVelocity = 0f;
                 Rotation = Quaternion.Euler(CurrentPitch, CurrentYaw, CurrentRoll);
                 HazardRetractZ = 0f;
 
@@ -344,9 +351,9 @@ namespace XC.Gamepad.Gameplay
             float otherNoteDt = otherNextNote != null ? (otherNextNote.noteTime - songTime) : float.PositiveInfinity;
 
             // Update circular rim aim vector:
-            // When HoldSwingDirection is ON, releasing the stick relaxes gently on the outer rim (~85%)
-            // instead of snapping back to the awkward dead center (0, 0), so consecutive swings sweep
-            // cleanly in full arcs directly from the previous follow-through angle.
+            // When HoldSwingDirection is ON, releasing the stick stays near the outer rim (~94%, ~83°)
+            // instead of snapping back to dead center (0, 0), so the very next swing starts with a full
+            // 100°+ pre-swing and finishes with a full 60°+ follow-through.
             Vector2 targetAim;
             if (_runtime.Config.HoldSwingDirection)
             {
@@ -357,14 +364,14 @@ namespace XC.Gamepad.Gameplay
                 else
                 {
                     float heldMag = hand.HeldAim.magnitude;
-                    if (heldMag > 0.85f)
+                    if (heldMag > 0.94f)
                     {
-                        hand.HeldAim = hand.HeldAim.normalized * Mathf.Lerp(heldMag, 0.85f, GamepadMath.SmoothLerpFactor(6f, dt));
+                        hand.HeldAim = hand.HeldAim.normalized * Mathf.Lerp(heldMag, 0.94f, GamepadMath.SmoothLerpFactor(5f, dt));
                     }
-                    else if (heldMag < 0.45f)
+                    else if (heldMag < 0.60f)
                     {
-                        Vector2 dir = heldMag > 0.02f ? hand.HeldAim / heldMag : new Vector2(isLeft ? -0.25f : 0.25f, -0.96f);
-                        hand.HeldAim = dir * 0.60f;
+                        Vector2 dir = heldMag > 0.02f ? hand.HeldAim / heldMag : new Vector2(isLeft ? -0.22f : 0.22f, -0.97f);
+                        hand.HeldAim = dir * 0.78f;
                     }
                 }
 
@@ -501,16 +508,23 @@ namespace XC.Gamepad.Gameplay
             float retractRate = targetRetractZ > hand.HazardRetractZ ? baseMoveSpeed * 1.8f : baseMoveSpeed * 1.1f;
             hand.HazardRetractZ = Mathf.Lerp(hand.HazardRetractZ, targetRetractZ, GamepadMath.SmoothLerpFactor(retractRate, dt));
 
-            // Smooth angle-space interpolation guarantees every swing arcs cleanly across the forward
-            // hemisphere (never wrapping behind the player's back and never hitting gimbal lock).
+            // Critically-damped S-curve rotational smoothing along pitch/yaw/roll axes:
+            // - Smooth ease-in builds a clean 100° pre-swing without jerky frame-1 teleporting.
+            // - Angular speed peaks right as the blade crosses 0° through the note hitbox for reliable contact.
+            // - Smooth critically-damped deceleration finishes the full 60°+ follow-through with zero overshoot.
             float targetPitch = -targetAim.y * MaxSwingAngleDeg;
             float targetYaw = targetAim.x * MaxSwingAngleDeg;
             float targetRoll = -targetAim.x * 16f;
 
-            float rotLerp = GamepadMath.SmoothLerpFactor(_runtime.Config.SaberRotationSpeed, dt);
-            hand.CurrentPitch = Mathf.Lerp(hand.CurrentPitch, targetPitch, rotLerp);
-            hand.CurrentYaw = Mathf.Lerp(hand.CurrentYaw, targetYaw, rotLerp);
-            hand.CurrentRoll = Mathf.Lerp(hand.CurrentRoll, targetRoll, rotLerp);
+            float safeDt = Mathf.Min(dt, 0.05f);
+            if (safeDt > 1e-5f)
+            {
+                float rotSmoothTime = GamepadMath.ComputeRotationSmoothTime(_runtime.Config.SaberRotationSpeed);
+                hand.CurrentPitch = Mathf.SmoothDamp(hand.CurrentPitch, targetPitch, ref hand.PitchVelocity, rotSmoothTime, float.PositiveInfinity, safeDt);
+                hand.CurrentYaw = Mathf.SmoothDamp(hand.CurrentYaw, targetYaw, ref hand.YawVelocity, rotSmoothTime, float.PositiveInfinity, safeDt);
+                hand.CurrentRoll = Mathf.SmoothDamp(hand.CurrentRoll, targetRoll, ref hand.RollVelocity, rotSmoothTime, float.PositiveInfinity, safeDt);
+            }
+
             hand.Rotation = Quaternion.Euler(hand.CurrentPitch, hand.CurrentYaw, hand.CurrentRoll);
 
             // True ball-joint / pendulum arm arc:

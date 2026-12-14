@@ -136,5 +136,25 @@ namespace XC.Gamepad.Tests
             Assert.Equal(0f, GamepadMath.SmoothLerpFactor(10f, 0f));
             Assert.InRange(GamepadMath.SmoothLerpFactor(10f, 0.016f), 0.14f, 0.16f);
         }
+
+        [Fact]
+        public void RotationSmoothTimeAndCutPlaneCompensationBehaveSmoothly()
+        {
+            float slow = GamepadMath.ComputeRotationSmoothTime(5f);
+            float mid = GamepadMath.ComputeRotationSmoothTime(14f);
+            float fast = GamepadMath.ComputeRotationSmoothTime(45f);
+
+            Assert.True(slow > mid && mid > fast);
+            Assert.InRange(mid, 0.06f, 0.075f);
+            Assert.InRange(fast, 0.02f, 0.025f);
+
+            // Cutting right at the 1.0 m blade midpoint on an 18 m/s note (~55.6 ms before z=0) yields ~0 deviation
+            float centered = GamepadMath.CompensateCutTimeDeviation(1.0f / 18f, 1.0f, 18f);
+            Assert.InRange(centered, -0.001f, 0.001f);
+            Assert.Equal(1f, GamepadMath.ComputeTimingSwingRating(centered));
+
+            // Invalid note speed leaves deviation untouched
+            Assert.Equal(0.05f, GamepadMath.CompensateCutTimeDeviation(0.05f, 1.0f, 0f));
+        }
     }
 }

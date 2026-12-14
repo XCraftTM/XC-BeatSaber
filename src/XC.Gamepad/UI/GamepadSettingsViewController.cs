@@ -270,7 +270,7 @@ namespace XC.Gamepad.UI
                 new XcSettingRow("Dodge bombs & wrong notes", _avoidHazards, "Actively evade bombs, wrong-color notes, and idle saber overlap"),
                 new XcSettingRow("Hold swing angle", _holdSwingDirection, "Keep saber at its rim angle after a swing instead of snapping back to center"),
                 new XcSettingRow("Saber glide speed", _saberSpeed, "Smooth approach speed toward upcoming notes"),
-                new XcSettingRow("Saber rotation speed", _saberRotationSpeed, "Arc swing speed around the arm pivot (lower = silkier, higher = snappier)"),
+                new XcSettingRow("Saber rotation speed", _saberRotationSpeed, "Smooth S-curve swing speed on the rotation axis (lower = smoother 100°/60° arc, higher = faster)"),
                 new XcSettingRow("Arm pivot radius", _addedSaberMovement, "Pendulum circle radius behind the handle (0.34 m default)"),
                 new XcSettingRow("Pre-cut note offset", _noteAimOffset, "Optional extra offset opposite the cut arrow"),
                 new XcSettingRow("Saber Z offset", _saberZOffset),

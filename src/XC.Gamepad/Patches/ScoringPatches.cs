@@ -18,10 +18,21 @@ namespace XC.Gamepad.Patches
     /// </summary>
     internal static class ScoringPatches
     {
+        private const float DefaultSaberZ = 0.30f;
+        private const float BladeMidLength = 0.55f;
+
         private static readonly FieldInfo? BeforeCutRatingField =
             AccessTools.Field(typeof(SaberSwingRatingCounter), "_beforeCutRating");
         private static readonly FieldInfo? AfterCutRatingField =
             AccessTools.Field(typeof(SaberSwingRatingCounter), "_afterCutRating");
+        private static readonly FieldInfo? NoteJumpStartPosField =
+            AccessTools.Field(typeof(NoteJump), "_startPos");
+        private static readonly FieldInfo? NoteJumpEndPosField =
+            AccessTools.Field(typeof(NoteJump), "_endPos");
+        private static readonly FieldInfo? NoteJumpDurationField =
+            AccessTools.Field(typeof(NoteJump), "_jumpDuration");
+
+        private static float _lastNoteSpeedZ = 16f;
 
         [HarmonyPatch(typeof(GameNoteController), "HandleCut")]
         internal static class HandleCutPatch
@@ -37,6 +48,25 @@ namespace XC.Gamepad.Patches
                     || __instance.noteTransform == null)
                 {
                     return;
+                }
+
+                NoteJump? jump = __instance.GetComponent<NoteJump>();
+                if (jump != null
+                    && NoteJumpStartPosField != null
+                    && NoteJumpEndPosField != null
+                    && NoteJumpDurationField != null)
+                {
+                    float duration = (float)NoteJumpDurationField.GetValue(jump);
+                    if (duration > 0.01f)
+                    {
+                        Vector3 startPos = (Vector3)NoteJumpStartPosField.GetValue(jump);
+                        Vector3 endPos = (Vector3)NoteJumpEndPosField.GetValue(jump);
+                        float speed = Mathf.Abs(startPos.z - endPos.z) / duration;
+                        if (speed > 1f && speed < 60f)
+                        {
+                            _lastNoteSpeedZ = speed;
+                        }
+                    }
                 }
 
                 __instance.noteTransform.position = cutPoint;
@@ -81,13 +111,21 @@ namespace XC.Gamepad.Patches
 
                 NoteCutDirection dir = ____noteCutInfo.noteData.cutDirection;
                 bool isAnyDir = dir == NoteCutDirection.Any || dir == NoteCutDirection.None;
-                float rating = GamepadMath.ComputeTimingSwingRating(
+                float idealCutZ = Mathf.Max(0.25f, DefaultSaberZ + runtime.Config.SaberZOffset + BladeMidLength);
+                float adjustedDev = GamepadMath.CompensateCutTimeDeviation(
                     ____noteCutInfo.timeDeviation,
+                    idealCutZ,
+                    _lastNoteSpeedZ);
+                float timingRating = GamepadMath.ComputeTimingSwingRating(
+                    adjustedDev,
                     isAnyDirectionNote: isAnyDir,
                     triggersEnabled: runtime.Config.MovePlayerWithTriggers);
 
-                BeforeCutRatingField?.SetValue(____saberSwingRatingCounter, rating);
-                AfterCutRatingField?.SetValue(____saberSwingRatingCounter, rating);
+                // Never downgrade a player's real physical 100°/60° swing rating; boost with fair timing only when higher.
+                float mergedBefore = Mathf.Clamp01(Mathf.Max(____saberSwingRatingCounter.beforeCutRating, timingRating));
+                float mergedAfter = Mathf.Clamp01(Mathf.Max(____saberSwingRatingCounter.afterCutRating, timingRating));
+                BeforeCutRatingField?.SetValue(____saberSwingRatingCounter, mergedBefore);
+                AfterCutRatingField?.SetValue(____saberSwingRatingCounter, mergedAfter);
             }
         }
     }

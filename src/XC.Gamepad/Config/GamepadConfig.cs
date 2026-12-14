@@ -12,7 +12,7 @@ namespace XC.Gamepad.Config
         public const float DefaultLookSpeed = 1.0f;
         public const float DefaultRumbleStrength = 0.75f;
         public const float DefaultSaberMovementSpeed = 1.0f;
-        public const float DefaultSaberRotationSpeed = 20f;
+        public const float DefaultSaberRotationSpeed = 14f;
         public const float DefaultAddedSaberMovement = 0.34f;
         public const float DefaultAddedSaberSwing = 15f;
         public const float DefaultNoteAimOffset = 0.05f;
@@ -22,7 +22,7 @@ namespace XC.Gamepad.Config
         public const float DefaultCameraFov = 90f;
 
         /// <summary>Schema revision used for one-time tuning migrations without overwriting user edits.</summary>
-        public int TuningVersion { get; set; } = 4;
+        public int TuningVersion { get; set; } = 5;
 
         /// <summary>1-based XInput controller slot (1..4).</summary>
         public int ControllerIndex { get; set; } = DefaultControllerIndex;
