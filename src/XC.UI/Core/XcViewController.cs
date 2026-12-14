@@ -1,0 +1,106 @@
+#nullable enable
+using System;
+using HMUI;
+using UnityEngine;
+using UnityEngine.UI;
+using XC.UI.Components;
+using XC.UI.Layout;
+using XC.UI.Overlays;
+
+namespace XC.UI.Core
+{
+    /// <summary>
+    /// Base <see cref="HMUI.ViewController"/> for all XC.UI screens — 100% BSML-free.
+    /// Automatically builds a top-anchored root <see cref="XcVStack"/> on first activation and
+    /// provides one-line helpers for modals, confirm dialogs, VR keyboard, and toast banners.
+    /// </summary>
+    public abstract class XcViewController : ViewController
+    {
+        private XcVStack? _root;
+        private XcToastHost? _toastHost;
+
+        /// <summary>Top-anchored root stack filling this view controller's screen.</summary>
+        protected XcVStack Root => _root!;
+
+        /// <summary>Override to declaratively build this screen's UI once on first activation.</summary>
+        protected abstract void BuildUi(XcVStack root);
+
+        /// <summary>Optional hook called every time the screen activates (after <see cref="BuildUi"/>).</summary>
+        protected virtual void OnActivated(bool firstActivation)
+        {
+        }
+
+        /// <summary>Optional hook called when the screen deactivates.</summary>
+        protected virtual void OnDeactivated()
+        {
+        }
+
+        /// <inheritdoc />
+        protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
+        {
+            base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
+            if (firstActivation)
+            {
+                _root = new XcVStack(rectTransform, "XcPageRoot")
+                    .Spacing(2f)
+                    .Padding(0, 0, 2, 0)
+                    .Align(TextAnchor.UpperCenter)
+                    .ExpandChildren(width: false, height: false);
+                _root.FillParent();
+
+                _toastHost = gameObject.AddComponent<XcToastHost>();
+                BuildUi(_root);
+                RebuildAllLayouts();
+            }
+
+            StartCoroutine(RebuildNextFrame());
+            OnActivated(firstActivation);
+        }
+
+        /// <summary>Forces TMP mesh updates and full bottom-up layout recalculation for this screen.</summary>
+        public void RebuildAllLayouts()
+        {
+            if (_root == null)
+            {
+                return;
+            }
+
+            foreach (TMPro.TMP_Text tmp in _root.GameObject.GetComponentsInChildren<TMPro.TMP_Text>(includeInactive: false))
+            {
+                tmp.ForceMeshUpdate(ignoreActiveState: false, forceTextReparsing: false);
+            }
+
+            Canvas.ForceUpdateCanvases();
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_root.Rect);
+        }
+
+        private System.Collections.IEnumerator RebuildNextFrame()
+        {
+            yield return null;
+            RebuildAllLayouts();
+        }
+
+        /// <inheritdoc />
+        protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
+        {
+            OnDeactivated();
+            base.DidDeactivate(removedFromHierarchy, screenSystemDisabling);
+        }
+
+        /// <summary>Opens a custom floating modal anchored to this screen.</summary>
+        public XcModal ShowModal(string title, float width = 76f, Assets.XcIconId icon = Assets.XcIconId.None, bool closeOnBackdropClick = true) =>
+            new XcModal(rectTransform, title, width, icon, closeOnBackdropClick);
+
+        /// <summary>Opens a styled confirmation modal anchored to this screen.</summary>
+        public XcModal ShowConfirm(string title, string message, string confirmLabel, Action onConfirm, bool destructive = false) =>
+            XcConfirmDialog.Show(rectTransform, title, message, confirmLabel, onConfirm, destructive);
+
+        /// <summary>Opens XC.UI's built-in VR QWERTY keyboard modal anchored to this screen.</summary>
+        public XcModal ShowKeyboard(string title, string initialValue, int maxLength, Action<string> onSubmit) =>
+            XcKeyboardModal.Show(rectTransform, title, initialValue, maxLength, onSubmit);
+
+        /// <summary>Displays a non-blocking floating toast notification at the bottom of this screen.</summary>
+        public void ShowToast(string message, XcBadgeVariant variant = XcBadgeVariant.Info, float durationSeconds = 2.6f) =>
+            _toastHost?.Show(message, variant, durationSeconds);
+    }
+}

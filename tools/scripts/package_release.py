@@ -20,6 +20,7 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 PLUGINS = ["XC.Core", "XC.Multiplayer", "XC.Voice", "XC.Gamepad"]
 LIBS = [
     ("XC.Core", "XC.Protocol"),
+    ("XC.Core", "XC.UI"),
     ("XC.Voice", "Concentus"),
     ("XC.Voice", "System.Memory"),
     ("XC.Voice", "System.Buffers"),

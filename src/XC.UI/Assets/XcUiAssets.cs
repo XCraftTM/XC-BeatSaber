@@ -1,0 +1,615 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using HMUI;
+using TMPro;
+using UnityEngine;
+using XC.UI.Theme;
+
+namespace XC.UI.Assets
+{
+    /// <summary>Built-in crisp vector-rendered SDF icons for XC.UI (zero external image files).</summary>
+    public enum XcIconId
+    {
+        /// <summary>No icon.</summary>
+        None = 0,
+
+        /// <summary>Checkmark.</summary>
+        Check,
+
+        /// <summary>Close / clear cross.</summary>
+        Close,
+
+        /// <summary>Left chevron arrow.</summary>
+        ChevronLeft,
+
+        /// <summary>Right chevron arrow.</summary>
+        ChevronRight,
+
+        /// <summary>Up chevron arrow.</summary>
+        ChevronUp,
+
+        /// <summary>Down chevron arrow.</summary>
+        ChevronDown,
+
+        /// <summary>Plus sign.</summary>
+        Plus,
+
+        /// <summary>Minus sign.</summary>
+        Minus,
+
+        /// <summary>Settings gear.</summary>
+        Gear,
+
+        /// <summary>Play triangle.</summary>
+        Play,
+
+        /// <summary>Search magnifying glass.</summary>
+        Search,
+
+        /// <summary>Padlock (locked / host-only).</summary>
+        Lock,
+
+        /// <summary>Host crown.</summary>
+        Crown,
+
+        /// <summary>Single user silhouette.</summary>
+        User,
+
+        /// <summary>Microphone active.</summary>
+        Mic,
+
+        /// <summary>Microphone muted.</summary>
+        MicOff,
+
+        /// <summary>Info circle.</summary>
+        Info,
+
+        /// <summary>Warning triangle.</summary>
+        Warning,
+
+        /// <summary>Gamepad controller.</summary>
+        Gamepad,
+
+        /// <summary>Theme palette / sparkles.</summary>
+        Palette,
+
+        /// <summary>Keyboard icon.</summary>
+        Keyboard,
+
+        /// <summary>Trash / delete.</summary>
+        Trash,
+
+        /// <summary>Copy / duplicate.</summary>
+        Copy,
+
+        /// <summary>Sliders / tuning.</summary>
+        Sliders,
+
+        /// <summary>Shield / moderation.</summary>
+        Shield,
+    }
+
+    /// <summary>
+    /// Cached Beat Saber native font/material handles plus procedurally generated crisp 9-slice SDF
+    /// panel, border, pill, circle, and icon sprites. Completely independent of BSML.
+    /// </summary>
+    public static class XcUiAssets
+    {
+        private static TMP_FontAsset? _mainFont;
+        private static Material? _mainFontMaterial;
+        private static Material? _noGlowMat;
+        private static HoverHintController? _hoverHintController;
+
+        private static readonly Dictionary<XcRadius, Sprite> _filledRects = new Dictionary<XcRadius, Sprite>();
+        private static readonly Dictionary<XcRadius, Sprite> _outlineRects = new Dictionary<XcRadius, Sprite>();
+        private static readonly Dictionary<XcIconId, Sprite> _icons = new Dictionary<XcIconId, Sprite>();
+        private static Sprite? _circleSprite;
+        private static Sprite? _ringSprite;
+        private static Sprite? _whiteSquareSprite;
+
+        /// <summary>Beat Saber's native curved Teko-Medium TMP font.</summary>
+        public static TMP_FontAsset? MainFont
+        {
+            get
+            {
+                EnsureFontResources();
+                return _mainFont;
+            }
+        }
+
+        /// <summary>Beat Saber's native curved TMP font material (reads UV3 curve radius so text bends with the VR canvas).</summary>
+        public static Material? MainFontMaterial
+        {
+            get
+            {
+                EnsureFontResources();
+                return _mainFontMaterial;
+            }
+        }
+
+        private static void EnsureFontResources()
+        {
+            if (_mainFont != null && _mainFontMaterial != null)
+            {
+                return;
+            }
+
+            CurvedTextMeshPro? template = Resources.FindObjectsOfTypeAll<CurvedTextMeshPro>()
+                .FirstOrDefault(t => t != null && t.font != null && t.fontSharedMaterial != null
+                    && t.font.name.StartsWith("Teko-Medium", StringComparison.Ordinal)
+                    && t.fontSharedMaterial.name.IndexOf("Curved", StringComparison.OrdinalIgnoreCase) >= 0)
+                ?? Resources.FindObjectsOfTypeAll<CurvedTextMeshPro>()
+                    .FirstOrDefault(t => t != null && t.font != null && t.fontSharedMaterial != null
+                        && t.font.name.StartsWith("Teko-Medium", StringComparison.Ordinal));
+
+            if (template != null)
+            {
+                _mainFont = template.font;
+                _mainFontMaterial = template.fontSharedMaterial;
+                return;
+            }
+
+            TMP_FontAsset[] fonts = Resources.FindObjectsOfTypeAll<TMP_FontAsset>();
+            _mainFont = fonts.FirstOrDefault(f => f != null && f.name.StartsWith("Teko-Medium SDF", StringComparison.Ordinal))
+                ?? fonts.FirstOrDefault(f => f != null && f.name.IndexOf("Teko", StringComparison.OrdinalIgnoreCase) >= 0)
+                ?? fonts.FirstOrDefault(f => f != null);
+            _mainFontMaterial = Resources.FindObjectsOfTypeAll<Material>()
+                .FirstOrDefault(m => m != null && m.name.IndexOf("Teko-Medium SDF Curved", StringComparison.OrdinalIgnoreCase) >= 0)
+                ?? _mainFont?.material;
+        }
+
+        /// <summary>Beat Saber's curved <c>UINoGlow</c> material so custom images curve smoothly in VR.</summary>
+        public static Material? NoGlowMaterial
+        {
+            get
+            {
+                if (_noGlowMat == null)
+                {
+                    Material[] mats = Resources.FindObjectsOfTypeAll<Material>();
+                    _noGlowMat = mats.FirstOrDefault(m => m != null && m.name == "UINoGlow")
+                        ?? mats.FirstOrDefault(m => m != null && m.name == "UINoGlowClear");
+                }
+
+                return _noGlowMat;
+            }
+        }
+
+        /// <summary>Beat Saber's global <see cref="HoverHintController"/> for tooltips.</summary>
+        public static HoverHintController? HoverHintController
+        {
+            get
+            {
+                if (_hoverHintController == null)
+                {
+                    _hoverHintController = Resources.FindObjectsOfTypeAll<HoverHintController>().FirstOrDefault();
+                }
+
+                return _hoverHintController;
+            }
+        }
+
+        /// <summary>Solid white 4×4 sprite for crisp dividers and bars.</summary>
+        public static Sprite WhiteSquare
+        {
+            get
+            {
+                if (_whiteSquareSprite == null)
+                {
+                    var tex = new Texture2D(4, 4, TextureFormat.RGBA32, false)
+                    {
+                        name = "XC_UI_WhiteSquare",
+                        wrapMode = TextureWrapMode.Clamp,
+                    };
+                    var pixels = new Color32[16];
+                    for (int i = 0; i < pixels.Length; i++)
+                    {
+                        pixels[i] = new Color32(255, 255, 255, 255);
+                    }
+
+                    tex.SetPixels32(pixels);
+                    tex.Apply(false, true);
+                    _whiteSquareSprite = Sprite.Create(tex, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f), 100f);
+                }
+
+                return _whiteSquareSprite;
+            }
+        }
+
+        /// <summary>Crisp anti-aliased solid circle sprite (64×64).</summary>
+        public static Sprite Circle
+        {
+            get
+            {
+                if (_circleSprite == null)
+                {
+                    _circleSprite = CreateSdfSprite("XC_UI_Circle", 64, (x, y) =>
+                    {
+                        float d = Mathf.Sqrt(x * x + y * y) - 0.88f;
+                        return SmoothAlpha(d, 0.04f);
+                    });
+                }
+
+                return _circleSprite;
+            }
+        }
+
+        /// <summary>Crisp anti-aliased hollow ring sprite (64×64).</summary>
+        public static Sprite Ring
+        {
+            get
+            {
+                if (_ringSprite == null)
+                {
+                    _ringSprite = CreateSdfSprite("XC_UI_Ring", 64, (x, y) =>
+                    {
+                        float d = Mathf.Abs(Mathf.Sqrt(x * x + y * y) - 0.78f) - 0.10f;
+                        return SmoothAlpha(d, 0.04f);
+                    });
+                }
+
+                return _ringSprite;
+            }
+        }
+
+        /// <summary>9-sliced filled rounded rectangle sprite for <paramref name="radius"/>.</summary>
+        public static Sprite GetRoundedRect(XcRadius radius)
+        {
+            if (_filledRects.TryGetValue(radius, out Sprite? existing) && existing != null)
+            {
+                return existing;
+            }
+
+            (float rPx, float borderPx) = RadiusSpec(radius);
+            Sprite sprite = CreateNineSliceRoundedBox($"XC_UI_Fill_{radius}", 64, rPx, borderPx, outlineThicknessPx: 0f);
+            _filledRects[radius] = sprite;
+            return sprite;
+        }
+
+        /// <summary>9-sliced crisp border outline sprite for <paramref name="radius"/>.</summary>
+        public static Sprite GetRoundedOutline(XcRadius radius)
+        {
+            if (_outlineRects.TryGetValue(radius, out Sprite? existing) && existing != null)
+            {
+                return existing;
+            }
+
+            (float rPx, float borderPx) = RadiusSpec(radius);
+            Sprite sprite = CreateNineSliceRoundedBox($"XC_UI_Outline_{radius}", 64, rPx, borderPx, outlineThicknessPx: 2.8f);
+            _outlineRects[radius] = sprite;
+            return sprite;
+        }
+
+        /// <summary>Crisp procedural white 64×64 icon sprite for <paramref name="id"/>.</summary>
+        public static Sprite? GetIcon(XcIconId id)
+        {
+            if (id == XcIconId.None)
+            {
+                return null;
+            }
+
+            if (_icons.TryGetValue(id, out Sprite? cached) && cached != null)
+            {
+                return cached;
+            }
+
+            Sprite sprite = CreateSdfSprite($"XC_UI_Icon_{id}", 64, (x, y) => SampleIconAlpha(id, x, y));
+            _icons[id] = sprite;
+            return sprite;
+        }
+
+        private static (float RadiusPx, float BorderPx) RadiusSpec(XcRadius radius) => radius switch
+        {
+            XcRadius.Sm => (9f, 14f),
+            XcRadius.Md => (15f, 20f),
+            XcRadius.Lg => (22f, 26f),
+            XcRadius.Pill => (30f, 30f),
+            _ => (15f, 20f),
+        };
+
+        private static Sprite CreateNineSliceRoundedBox(string name, int size, float radiusPx, float borderPx, float outlineThicknessPx)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = name,
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+            };
+
+            float half = size * 0.5f;
+            float boxHalf = half - 1.2f;
+            var pixels = new Color32[size * size];
+
+            for (int y = 0; y < size; y++)
+            {
+                float py = y + 0.5f - half;
+                for (int x = 0; x < size; x++)
+                {
+                    float px = x + 0.5f - half;
+                    float sd = SdRoundedBox(px, py, boxHalf, boxHalf, radiusPx);
+                    float alpha;
+                    if (outlineThicknessPx > 0f)
+                    {
+                        float inner = sd + outlineThicknessPx;
+                        float band = Mathf.Max(sd, -inner);
+                        alpha = 1f - Mathf.Clamp01((band + 0.9f) / 1.8f);
+                    }
+                    else
+                    {
+                        alpha = 1f - Mathf.Clamp01((sd + 0.9f) / 1.8f);
+                    }
+
+                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(alpha * 255f));
+                }
+            }
+
+            tex.SetPixels32(pixels);
+            tex.Apply(false, true);
+            var border = new Vector4(borderPx, borderPx, borderPx, borderPx);
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, border);
+        }
+
+        private static Sprite CreateSdfSprite(string name, int size, Func<float, float, float> sampler)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = name,
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+            };
+
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                float ny = (y + 0.5f) / size * 2f - 1f;
+                for (int x = 0; x < size; x++)
+                {
+                    float nx = (x + 0.5f) / size * 2f - 1f;
+                    float a = Mathf.Clamp01(sampler(nx, ny));
+                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(a * 255f));
+                }
+            }
+
+            tex.SetPixels32(pixels);
+            tex.Apply(false, true);
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+        }
+
+        private static float SampleIconAlpha(XcIconId id, float x, float y)
+        {
+            float d = 1f;
+            switch (id)
+            {
+                case XcIconId.Check:
+                    d = Mathf.Min(
+                        SdSegment(x, y, -0.58f, -0.02f, -0.16f, -0.44f, 0.13f),
+                        SdSegment(x, y, -0.16f, -0.44f, 0.62f, 0.44f, 0.13f));
+                    break;
+                case XcIconId.Close:
+                    d = Mathf.Min(
+                        SdSegment(x, y, -0.50f, -0.50f, 0.50f, 0.50f, 0.12f),
+                        SdSegment(x, y, -0.50f, 0.50f, 0.50f, -0.50f, 0.12f));
+                    break;
+                case XcIconId.ChevronLeft:
+                    d = Mathf.Min(
+                        SdSegment(x, y, 0.25f, 0.55f, -0.32f, 0f, 0.12f),
+                        SdSegment(x, y, -0.32f, 0f, 0.25f, -0.55f, 0.12f));
+                    break;
+                case XcIconId.ChevronRight:
+                    d = Mathf.Min(
+                        SdSegment(x, y, -0.25f, 0.55f, 0.32f, 0f, 0.12f),
+                        SdSegment(x, y, 0.32f, 0f, -0.25f, -0.55f, 0.12f));
+                    break;
+                case XcIconId.ChevronUp:
+                    d = Mathf.Min(
+                        SdSegment(x, y, -0.52f, -0.20f, 0f, 0.34f, 0.12f),
+                        SdSegment(x, y, 0f, 0.34f, 0.52f, -0.20f, 0.12f));
+                    break;
+                case XcIconId.ChevronDown:
+                    d = Mathf.Min(
+                        SdSegment(x, y, -0.52f, 0.20f, 0f, -0.34f, 0.12f),
+                        SdSegment(x, y, 0f, -0.34f, 0.52f, 0.20f, 0.12f));
+                    break;
+                case XcIconId.Plus:
+                    d = Mathf.Min(
+                        SdSegment(x, y, -0.52f, 0f, 0.52f, 0f, 0.12f),
+                        SdSegment(x, y, 0f, -0.52f, 0f, 0.52f, 0.12f));
+                    break;
+                case XcIconId.Minus:
+                    d = SdSegment(x, y, -0.52f, 0f, 0.52f, 0f, 0.12f);
+                    break;
+                case XcIconId.Gear:
+                {
+                    float r = Mathf.Sqrt(x * x + y * y);
+                    float a = Mathf.Atan2(y, x);
+                    float teeth = 0.62f + 0.15f * Mathf.Cos(a * 8f);
+                    float outer = r - teeth;
+                    float hole = 0.26f - r;
+                    d = Mathf.Max(outer, hole);
+                    break;
+                }
+                case XcIconId.Play:
+                {
+                    // Right-pointing rounded triangle
+                    float e1 = -x - 0.38f;
+                    float e2 = (y - 0.52f * (0.55f - x)) / 1.13f;
+                    float e3 = (-y - 0.52f * (0.55f - x)) / 1.13f;
+                    d = Mathf.Max(e1, Mathf.Max(e2, e3)) - 0.06f;
+                    break;
+                }
+                case XcIconId.Search:
+                {
+                    float ring = Mathf.Abs(Mathf.Sqrt((x + 0.14f) * (x + 0.14f) + (y - 0.14f) * (y - 0.14f)) - 0.38f) - 0.10f;
+                    float handle = SdSegment(x, y, 0.16f, -0.16f, 0.62f, -0.62f, 0.11f);
+                    d = Mathf.Min(ring, handle);
+                    break;
+                }
+                case XcIconId.Lock:
+                {
+                    float body = SdRoundedBox(x, y + 0.24f, 0.46f, 0.36f, 0.10f);
+                    float shackle = Mathf.Abs(Mathf.Sqrt(x * x + (y - 0.22f) * (y - 0.22f)) - 0.28f) - 0.09f;
+                    shackle = Mathf.Max(shackle, -(y - 0.12f));
+                    d = Mathf.Min(body, shackle);
+                    break;
+                }
+                case XcIconId.Crown:
+                {
+                    float baseBar = SdRoundedBox(x, y + 0.38f, 0.60f, 0.16f, 0.06f);
+                    float left = SdSegment(x, y, -0.56f, -0.28f, -0.62f, 0.36f, 0.10f);
+                    float right = SdSegment(x, y, 0.56f, -0.28f, 0.62f, 0.36f, 0.10f);
+                    float midL = SdSegment(x, y, -0.62f, 0.36f, -0.22f, -0.02f, 0.10f);
+                    float midR = SdSegment(x, y, 0.62f, 0.36f, 0.22f, -0.02f, 0.10f);
+                    float peakL = SdSegment(x, y, -0.22f, -0.02f, 0f, 0.48f, 0.10f);
+                    float peakR = SdSegment(x, y, 0.22f, -0.02f, 0f, 0.48f, 0.10f);
+                    d = Mathf.Min(baseBar, Mathf.Min(Mathf.Min(left, right), Mathf.Min(Mathf.Min(midL, midR), Mathf.Min(peakL, peakR))));
+                    break;
+                }
+                case XcIconId.User:
+                {
+                    float head = Mathf.Sqrt(x * x + (y - 0.36f) * (y - 0.36f)) - 0.26f;
+                    float shoulders = SdRoundedBox(x, y + 0.38f, 0.54f, 0.30f, 0.26f);
+                    d = Mathf.Min(head, shoulders);
+                    break;
+                }
+                case XcIconId.Mic:
+                case XcIconId.MicOff:
+                {
+                    float capsule = SdRoundedBox(x, y - 0.18f, 0.22f, 0.40f, 0.20f);
+                    float cup = Mathf.Abs(Mathf.Sqrt(x * x + (y - 0.02f) * (y - 0.02f)) - 0.38f) - 0.07f;
+                    cup = Mathf.Max(cup, y - 0.06f);
+                    float stem = SdSegment(x, y, 0f, -0.38f, 0f, -0.66f, 0.07f);
+                    float foot = SdSegment(x, y, -0.26f, -0.66f, 0.26f, -0.66f, 0.07f);
+                    d = Mathf.Min(Mathf.Min(capsule, cup), Mathf.Min(stem, foot));
+                    if (id == XcIconId.MicOff)
+                    {
+                        d = Mathf.Min(d, SdSegment(x, y, -0.62f, -0.58f, 0.62f, 0.58f, 0.09f));
+                    }
+
+                    break;
+                }
+                case XcIconId.Info:
+                {
+                    float ring = Mathf.Abs(Mathf.Sqrt(x * x + y * y) - 0.68f) - 0.09f;
+                    float dot = Mathf.Sqrt(x * x + (y - 0.30f) * (y - 0.30f)) - 0.10f;
+                    float bar = SdSegment(x, y, 0f, 0.06f, 0f, -0.36f, 0.09f);
+                    d = Mathf.Min(ring, Mathf.Min(dot, bar));
+                    break;
+                }
+                case XcIconId.Warning:
+                {
+                    float e1 = -y - 0.56f;
+                    float e2 = (x * 0.87f + y * 0.5f) - 0.35f;
+                    float e3 = (-x * 0.87f + y * 0.5f) - 0.35f;
+                    float tri = Mathf.Max(e1, Mathf.Max(e2, e3)) - 0.08f;
+                    float excl = Mathf.Min(
+                        SdSegment(x, y, 0f, 0.24f, 0f, -0.10f, 0.08f),
+                        Mathf.Sqrt(x * x + (y + 0.32f) * (y + 0.32f)) - 0.08f);
+                    d = Mathf.Max(tri, -excl);
+                    break;
+                }
+                case XcIconId.Gamepad:
+                {
+                    float bridge = SdRoundedBox(x, y - 0.08f, 0.50f, 0.28f, 0.16f);
+                    float leftG = SdSegment(x, y, -0.44f, 0.06f, -0.60f, -0.44f, 0.21f);
+                    float rightG = SdSegment(x, y, 0.44f, 0.06f, 0.60f, -0.44f, 0.21f);
+                    float body = Mathf.Min(bridge, Mathf.Min(leftG, rightG));
+                    float dpad = Mathf.Min(
+                        SdRoundedBox(x + 0.34f, y - 0.08f, 0.14f, 0.045f, 0.02f),
+                        SdRoundedBox(x + 0.34f, y - 0.08f, 0.045f, 0.14f, 0.02f));
+                    float btns = Mathf.Min(
+                        Mathf.Sqrt((x - 0.34f) * (x - 0.34f) + (y - 0.18f) * (y - 0.18f)) - 0.06f,
+                        Mathf.Sqrt((x - 0.34f) * (x - 0.34f) + (y + 0.02f) * (y + 0.02f)) - 0.06f);
+                    d = Mathf.Max(body, -Mathf.Min(dpad, btns));
+                    break;
+                }
+                case XcIconId.Palette:
+                {
+                    float disc = Mathf.Sqrt(x * x + y * y) - 0.68f;
+                    float bite = Mathf.Sqrt((x - 0.38f) * (x - 0.38f) + (y + 0.34f) * (y + 0.34f)) - 0.30f;
+                    float body = Mathf.Max(disc, -bite);
+                    float dots = Mathf.Min(
+                        Mathf.Min(
+                            Mathf.Sqrt((x + 0.26f) * (x + 0.26f) + (y - 0.22f) * (y - 0.22f)) - 0.10f,
+                            Mathf.Sqrt((x - 0.08f) * (x - 0.08f) + (y - 0.34f) * (y - 0.34f)) - 0.10f),
+                        Mathf.Min(
+                            Mathf.Sqrt((x + 0.30f) * (x + 0.30f) + (y + 0.14f) * (y + 0.14f)) - 0.10f,
+                            Mathf.Sqrt((x - 0.30f) * (x - 0.30f) + (y - 0.14f) * (y - 0.14f)) - 0.10f));
+                    d = Mathf.Max(body, -dots);
+                    break;
+                }
+                case XcIconId.Keyboard:
+                {
+                    float frame = Mathf.Abs(SdRoundedBox(x, y, 0.72f, 0.44f, 0.10f)) - 0.07f;
+                    float space = SdRoundedBox(x, y + 0.22f, 0.36f, 0.06f, 0.02f);
+                    float row = Mathf.Min(
+                        SdRoundedBox(x + 0.36f, y - 0.14f, 0.10f, 0.08f, 0.02f),
+                        Mathf.Min(
+                            SdRoundedBox(x, y - 0.14f, 0.10f, 0.08f, 0.02f),
+                            SdRoundedBox(x - 0.36f, y - 0.14f, 0.10f, 0.08f, 0.02f)));
+                    d = Mathf.Min(frame, Mathf.Min(space, row));
+                    break;
+                }
+                case XcIconId.Trash:
+                {
+                    float lid = SdSegment(x, y, -0.52f, 0.44f, 0.52f, 0.44f, 0.08f);
+                    float knob = SdSegment(x, y, -0.18f, 0.60f, 0.18f, 0.60f, 0.07f);
+                    float bin = Mathf.Abs(SdRoundedBox(x, y + 0.12f, 0.38f, 0.44f, 0.06f)) - 0.07f;
+                    d = Mathf.Min(bin, Mathf.Min(lid, knob));
+                    break;
+                }
+                case XcIconId.Copy:
+                {
+                    float front = Mathf.Abs(SdRoundedBox(x - 0.12f, y + 0.12f, 0.38f, 0.44f, 0.08f)) - 0.07f;
+                    float back = Mathf.Abs(SdRoundedBox(x + 0.16f, y - 0.16f, 0.38f, 0.44f, 0.08f)) - 0.07f;
+                    d = Mathf.Min(front, back);
+                    break;
+                }
+                case XcIconId.Sliders:
+                {
+                    float l1 = SdSegment(x, y, -0.58f, 0.42f, 0.58f, 0.42f, 0.06f);
+                    float l2 = SdSegment(x, y, -0.58f, 0f, 0.58f, 0f, 0.06f);
+                    float l3 = SdSegment(x, y, -0.58f, -0.42f, 0.58f, -0.42f, 0.06f);
+                    float k1 = Mathf.Sqrt((x + 0.22f) * (x + 0.22f) + (y - 0.42f) * (y - 0.42f)) - 0.15f;
+                    float k2 = Mathf.Sqrt((x - 0.26f) * (x - 0.26f) + y * y) - 0.15f;
+                    float k3 = Mathf.Sqrt((x + 0.04f) * (x + 0.04f) + (y + 0.42f) * (y + 0.42f)) - 0.15f;
+                    d = Mathf.Min(Mathf.Min(l1, Mathf.Min(l2, l3)), Mathf.Min(k1, Mathf.Min(k2, k3)));
+                    break;
+                }
+                case XcIconId.Shield:
+                {
+                    float top = SdRoundedBox(x, y - 0.16f, 0.52f, 0.42f, 0.12f);
+                    float tip = Mathf.Sqrt(x * x + (y + 0.14f) * (y + 0.14f)) - 0.52f;
+                    d = Mathf.Min(top, tip);
+                    break;
+                }
+            }
+
+            return SmoothAlpha(d, 0.045f);
+        }
+
+        private static float SmoothAlpha(float sd, float edge) => 1f - Mathf.Clamp01((sd + edge) / (2f * edge));
+
+        private static float SdRoundedBox(float x, float y, float bx, float by, float r)
+        {
+            float qx = Mathf.Abs(x) - (bx - r);
+            float qy = Mathf.Abs(y) - (by - r);
+            float ox = Mathf.Max(qx, 0f);
+            float oy = Mathf.Max(qy, 0f);
+            return Mathf.Sqrt(ox * ox + oy * oy) + Mathf.Min(Mathf.Max(qx, qy), 0f) - r;
+        }
+
+        private static float SdSegment(float px, float py, float ax, float ay, float bx, float by, float r)
+        {
+            float pax = px - ax;
+            float pay = py - ay;
+            float bax = bx - ax;
+            float bay = by - ay;
+            float denom = bax * bax + bay * bay;
+            float h = denom > 1e-6f ? Mathf.Clamp01((pax * bax + pay * bay) / denom) : 0f;
+            float dx = pax - bax * h;
+            float dy = pay - bay * h;
+            return Mathf.Sqrt(dx * dx + dy * dy) - r;
+        }
+    }
+}

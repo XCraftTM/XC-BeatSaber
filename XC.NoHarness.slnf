@@ -3,6 +3,7 @@
     "path": "XC.sln",
     "projects": [
       "src/XC.Protocol/XC.Protocol.csproj",
+      "src/XC.UI/XC.UI.csproj",
       "src/XC.Core/XC.Core.csproj",
       "src/XC.Multiplayer/XC.Multiplayer.csproj",
       "src/XC.Voice/XC.Voice.csproj",
@@ -12,6 +13,7 @@
       "tests/XC.Protocol.Tests/XC.Protocol.Tests.csproj",
       "tests/XC.Server.Tests/XC.Server.Tests.csproj",
       "tests/XC.Gamepad.Tests/XC.Gamepad.Tests.csproj",
+      "tests/XC.UI.Tests/XC.UI.Tests.csproj",
       "tools/XC.FakeClient/XC.FakeClient.csproj"
     ]
   }

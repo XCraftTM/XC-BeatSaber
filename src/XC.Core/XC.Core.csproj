@@ -25,6 +25,7 @@
     <Compile Include="../../third_party/enet/ENet.cs" Link="ThirdParty/ENet.cs" />
     <None Include="$(PkgENet-CSharp)/runtimes/win/native/enet.dll" Link="xc_enet.dll" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../XC.Protocol/XC.Protocol.csproj" />
+    <ProjectReference Include="../XC.UI/XC.UI.csproj" />
   </ItemGroup>
 
   <ItemGroup>

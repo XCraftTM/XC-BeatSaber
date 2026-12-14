@@ -1,0 +1,535 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using HMUI;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+using XC.UI.Assets;
+using XC.UI.Core;
+using XC.UI.Theme;
+
+namespace XC.UI.Components
+{
+    /// <summary>Visual style variants for <see cref="XcButton"/>.</summary>
+    public enum XcButtonVariant
+    {
+        /// <summary>Gradient brand accent button for primary call-to-action.</summary>
+        Primary,
+
+        /// <summary>Elevated slate surface with crisp border.</summary>
+        Secondary,
+
+        /// <summary>Transparent fill with luminous accent outline.</summary>
+        Outline,
+
+        /// <summary>Minimal borderless button that highlights on hover.</summary>
+        Ghost,
+
+        /// <summary>Destructive crimson button (Kick / Ban / Delete).</summary>
+        Danger,
+
+        /// <summary>Positive emerald button (Ready / Confirm / Save).</summary>
+        Success,
+    }
+
+    /// <summary>Standardized height &amp; typography sizes for <see cref="XcButton"/>.</summary>
+    public enum XcButtonSize
+    {
+        /// <summary>Compact button (5.8 units high).</summary>
+        Sm,
+
+        /// <summary>Standard button (7.4 units high).</summary>
+        Md,
+
+        /// <summary>Prominent action button (9.2 units high).</summary>
+        Lg,
+    }
+
+    /// <summary>Visual style variants for <see cref="XcSegmentedTabs"/>.</summary>
+    public enum XcTabVariant
+    {
+        /// <summary>Segmented pill bar with solid accent active pill.</summary>
+        Pill,
+
+        /// <summary>Clean underline indicator beneath the active tab.</summary>
+        Underline,
+    }
+
+    /// <summary>
+    /// Full-featured XC.UI button with 6 visual variants, 3 sizes, optional icon, crisp hover/press/disabled
+    /// transitions, and full compatibility with Beat Saber VR laser pointers and <c>XC.TestHarness</c>.
+    /// </summary>
+    public sealed class XcButton : XcElement
+    {
+        private readonly NoTransitionsButton _button;
+        private readonly ImageView _bg;
+        private readonly ImageView _border;
+        private readonly XcIcon? _icon;
+        private readonly XcText? _label;
+
+        private XcButtonVariant _variant;
+        private XcRadius _radius;
+        private NoTransitionsButton.SelectionState _state = NoTransitionsButton.SelectionState.Normal;
+        private Action? _onClick;
+
+        /// <summary>Creates a styled XC button.</summary>
+        public XcButton(
+            string text,
+            XcButtonVariant variant = XcButtonVariant.Secondary,
+            XcButtonSize size = XcButtonSize.Md,
+            XcIconId icon = XcIconId.None,
+            Transform? parent = null)
+            : base(string.IsNullOrEmpty(text) ? $"XcIconButton_{icon}" : $"XcButton_{text}", parent)
+        {
+            _variant = variant;
+            _radius = size == XcButtonSize.Sm ? XcRadius.Sm : XcRadius.Md;
+
+            _bg = CreateImageView(GameObject, XcUiAssets.GetRoundedRect(_radius), Color.white, Image.Type.Sliced);
+            _bg.raycastTarget = true;
+
+            var borderGo = new GameObject("Border", typeof(RectTransform));
+            borderGo.layer = 5;
+            borderGo.transform.SetParent(Rect, false);
+            var brt = (RectTransform)borderGo.transform;
+            brt.anchorMin = Vector2.zero;
+            brt.anchorMax = Vector2.one;
+            brt.offsetMin = Vector2.zero;
+            brt.offsetMax = Vector2.zero;
+            borderGo.AddComponent<LayoutElement>().ignoreLayout = true;
+            _border = CreateImageView(borderGo, XcUiAssets.GetRoundedOutline(_radius), Color.white, Image.Type.Sliced);
+
+            _button = GameObject.AddComponent<NoTransitionsButton>();
+            _button.targetGraphic = _bg;
+            _button.onClick.AddListener(HandleClick);
+            _button.selectionStateDidChangeEvent += HandleStateChanged;
+
+            HorizontalLayoutGroup hlg = GameObject.AddComponent<HorizontalLayoutGroup>();
+            bool iconOnly = string.IsNullOrEmpty(text);
+            int padH = iconOnly ? 1 : (size == XcButtonSize.Sm ? 2 : 3);
+            hlg.padding = new RectOffset(padH, padH, 0, 0);
+            hlg.spacing = 1.6f;
+            hlg.childAlignment = TextAnchor.MiddleCenter;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = true;
+
+            float height = size switch
+            {
+                XcButtonSize.Sm => 5.8f,
+                XcButtonSize.Lg => 9.2f,
+                _ => 7.4f,
+            };
+            float fontSize = size switch
+            {
+                XcButtonSize.Sm => 2.85f,
+                XcButtonSize.Lg => 3.9f,
+                _ => 3.35f,
+            };
+            float iconSize = size switch
+            {
+                XcButtonSize.Sm => 3.1f,
+                XcButtonSize.Lg => 4.4f,
+                _ => 3.6f,
+            };
+
+            if (icon != XcIconId.None)
+            {
+                _icon = new XcIcon(icon, iconSize, Rect);
+            }
+
+            if (!iconOnly)
+            {
+                _label = new XcText(text, XcTextStyle.Label, Rect)
+                    .FontSize(fontSize)
+                    .Bold()
+                    .Align(TextAlignmentOptions.Midline);
+            }
+
+            Height(height);
+            Layout.minHeight = height;
+            Layout.flexibleHeight = 0f;
+            if (iconOnly)
+            {
+                Width(height);
+                Layout.minWidth = height;
+            }
+
+            RegisterTheme(ApplyVisualState);
+        }
+
+        /// <summary>Underlying Unity <see cref="Button"/> component.</summary>
+        public Button UnityButton => _button;
+
+        /// <summary>Registers a click callback.</summary>
+        public XcButton OnClick(Action onClick)
+        {
+            _onClick = onClick;
+            return this;
+        }
+
+        /// <summary>Updates the button label text.</summary>
+        public XcButton SetText(string text)
+        {
+            if (_label != null)
+            {
+                _label.Text = text;
+            }
+
+            return this;
+        }
+
+        /// <summary>Changes the button visual variant.</summary>
+        public XcButton Variant(XcButtonVariant variant)
+        {
+            _variant = variant;
+            ApplyVisualState(XcThemeManager.Current);
+            return this;
+        }
+
+        /// <summary>Changes the button corner radius (e.g. <see cref="XcRadius.Pill"/>).</summary>
+        public XcButton Radius(XcRadius radius)
+        {
+            _radius = radius;
+            _bg.sprite = XcUiAssets.GetRoundedRect(radius);
+            _border.sprite = XcUiAssets.GetRoundedOutline(radius);
+            return this;
+        }
+
+        /// <summary>Enables or disables interaction on this button.</summary>
+        public XcButton Interactable(bool interactable)
+        {
+            _button.interactable = interactable;
+            ApplyVisualState(XcThemeManager.Current);
+            return this;
+        }
+
+        /// <summary>Binds interactable state reactively to an <see cref="XcState{T}"/>.</summary>
+        public XcButton BindInteractable(XcState<bool> state)
+        {
+            void Apply(bool v) => Interactable(v);
+            state.Changed += Apply;
+            RegisterCleanup(() => state.Changed -= Apply);
+            Apply(state.Value);
+            return this;
+        }
+
+        private void HandleClick() => _onClick?.Invoke();
+
+        private void HandleStateChanged(NoTransitionsButton.SelectionState state)
+        {
+            _state = state;
+            ApplyVisualState(XcThemeManager.Current);
+        }
+
+        private void ApplyVisualState(XcPalette p)
+        {
+            bool disabled = !_button.interactable || _state == NoTransitionsButton.SelectionState.Disabled;
+            bool hovered = !disabled && _state == NoTransitionsButton.SelectionState.Highlighted;
+            bool pressed = !disabled && _state == NoTransitionsButton.SelectionState.Pressed;
+
+            float fgAlpha = disabled ? 0.42f : 1f;
+            Color fg = XcPalette.WithAlpha(p.TextPrimary, fgAlpha);
+
+            switch (_variant)
+            {
+                case XcButtonVariant.Primary:
+                    if (disabled)
+                    {
+                        ClearGradient(_bg, XcPalette.WithAlpha(p.AccentPrimary, 0.25f));
+                        _border.color = XcPalette.WithAlpha(p.Border, 0.4f);
+                    }
+                    else
+                    {
+                        float mult = pressed ? 0.80f : (hovered ? 1.15f : 1f);
+                        ApplyGradient(_bg, ScaleRgb(p.AccentPrimary, mult), ScaleRgb(p.AccentSecondary, mult), horizontal: true);
+                        _border.color = XcPalette.WithAlpha(Color.white, hovered ? 0.65f : 0.28f);
+                    }
+
+                    break;
+
+                case XcButtonVariant.Danger:
+                    ApplySolidVariant(p.Danger, hovered, pressed, disabled, p);
+                    break;
+
+                case XcButtonVariant.Success:
+                    ApplySolidVariant(p.Success, hovered, pressed, disabled, p);
+                    break;
+
+                case XcButtonVariant.Outline:
+                    ClearGradient(_bg, disabled
+                        ? XcPalette.WithAlpha(p.Surface, 0.2f)
+                        : (pressed ? XcPalette.WithAlpha(p.AccentPrimary, 0.34f)
+                            : (hovered ? XcPalette.WithAlpha(p.AccentPrimary, 0.22f) : XcPalette.WithAlpha(p.Surface, 0.35f))));
+                    _border.color = disabled
+                        ? XcPalette.WithAlpha(p.Border, 0.4f)
+                        : (hovered ? p.AccentSecondary : p.BorderHighlight);
+                    fg = XcPalette.WithAlpha(hovered ? p.TextPrimary : p.AccentSecondary, fgAlpha);
+                    break;
+
+                case XcButtonVariant.Ghost:
+                    ClearGradient(_bg, disabled
+                        ? Color.clear
+                        : (pressed ? p.ControlPressed : (hovered ? XcPalette.WithAlpha(p.ControlHover, 0.85f) : XcPalette.WithAlpha(p.ControlBg, 0.25f))));
+                    _border.color = hovered ? XcPalette.WithAlpha(p.Border, 0.85f) : Color.clear;
+                    fg = XcPalette.WithAlpha(hovered ? p.TextPrimary : p.TextSecondary, fgAlpha);
+                    break;
+
+                default: // Secondary
+                    ClearGradient(_bg, disabled
+                        ? XcPalette.WithAlpha(p.ControlBg, 0.45f)
+                        : (pressed ? p.ControlPressed : (hovered ? p.ControlHover : p.ControlBg)));
+                    _border.color = disabled
+                        ? XcPalette.WithAlpha(p.Border, 0.35f)
+                        : (hovered ? p.BorderHighlight : p.Border);
+                    break;
+            }
+
+            if (_label != null)
+            {
+                _label.Color(fg);
+            }
+
+            if (_icon != null)
+            {
+                _icon.Color(fg);
+            }
+        }
+
+        private void ApplySolidVariant(Color baseColor, bool hovered, bool pressed, bool disabled, XcPalette p)
+        {
+            if (disabled)
+            {
+                ClearGradient(_bg, XcPalette.WithAlpha(baseColor, 0.22f));
+                _border.color = XcPalette.WithAlpha(p.Border, 0.4f);
+                return;
+            }
+
+            float mult = pressed ? 0.78f : (hovered ? 1.15f : 0.92f);
+            ClearGradient(_bg, ScaleRgb(baseColor, mult));
+            _border.color = XcPalette.WithAlpha(Color.white, hovered ? 0.55f : 0.22f);
+        }
+
+        private static Color ScaleRgb(Color c, float factor) =>
+            new Color(Mathf.Clamp01(c.r * factor), Mathf.Clamp01(c.g * factor), Mathf.Clamp01(c.b * factor), c.a);
+    }
+
+    /// <summary>
+    /// Modern segmented tab bar with Pill or Underline styles, optional icons per tab, and reactive index state.
+    /// </summary>
+    public sealed class XcSegmentedTabs : XcElement
+    {
+        private readonly ImageView _bg;
+        private readonly ImageView _border;
+        private readonly List<TabSlot> _slots = new List<TabSlot>();
+        private readonly XcTabVariant _variant;
+
+        private int _selectedIndex;
+        private Action<int>? _onSelected;
+
+        /// <summary>Creates a segmented tab bar.</summary>
+        public XcSegmentedTabs(
+            IReadOnlyList<string> labels,
+            int initialIndex = 0,
+            XcTabVariant variant = XcTabVariant.Pill,
+            IReadOnlyList<XcIconId>? icons = null,
+            Transform? parent = null)
+            : base("XcSegmentedTabs", parent)
+        {
+            _variant = variant;
+            _selectedIndex = labels.Count > 0 ? Mathf.Clamp(initialIndex, 0, labels.Count - 1) : 0;
+
+            XcRadius radius = variant == XcTabVariant.Pill ? XcRadius.Pill : XcRadius.Md;
+            _bg = CreateImageView(GameObject, XcUiAssets.GetRoundedRect(radius), Color.white, Image.Type.Sliced);
+
+            var borderGo = new GameObject("Border", typeof(RectTransform));
+            borderGo.layer = 5;
+            borderGo.transform.SetParent(Rect, false);
+            var brt = (RectTransform)borderGo.transform;
+            brt.anchorMin = Vector2.zero;
+            brt.anchorMax = Vector2.one;
+            brt.offsetMin = Vector2.zero;
+            brt.offsetMax = Vector2.zero;
+            borderGo.AddComponent<LayoutElement>().ignoreLayout = true;
+            _border = CreateImageView(borderGo, XcUiAssets.GetRoundedOutline(radius), Color.white, Image.Type.Sliced);
+
+            HorizontalLayoutGroup hlg = GameObject.AddComponent<HorizontalLayoutGroup>();
+            hlg.padding = new RectOffset(1, 1, 1, 1);
+            hlg.spacing = 1f;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = true;
+            hlg.childForceExpandHeight = true;
+
+            for (int i = 0; i < labels.Count; i++)
+            {
+                int idx = i;
+                XcIconId icon = (icons != null && i < icons.Count) ? icons[i] : XcIconId.None;
+                _slots.Add(CreateSlot(labels[i], icon, () => Select(idx)));
+            }
+
+            Height(7.2f);
+            Layout.minHeight = 7.2f;
+            Layout.flexibleHeight = 0f;
+            ExpandWidth();
+            RegisterTheme(ApplyTheme);
+        }
+
+        /// <summary>Currently active tab index.</summary>
+        public int SelectedIndex => _selectedIndex;
+
+        /// <summary>Registers a callback invoked when the active tab changes.</summary>
+        public XcSegmentedTabs OnSelect(Action<int> callback)
+        {
+            _onSelected = callback;
+            return this;
+        }
+
+        /// <summary>Binds active tab index two-way to an <see cref="XcState{T}"/>.</summary>
+        public XcSegmentedTabs Bind(XcState<int> state)
+        {
+            void FromState(int idx) => SelectInternal(idx, notify: false);
+            state.Changed += FromState;
+            RegisterCleanup(() => state.Changed -= FromState);
+            _onSelected = idx => state.Value = idx;
+            SelectInternal(state.Value, notify: false);
+            return this;
+        }
+
+        /// <summary>Selects a tab by index.</summary>
+        public void Select(int index) => SelectInternal(index, notify: true);
+
+        private void SelectInternal(int index, bool notify)
+        {
+            if (_slots.Count == 0)
+            {
+                return;
+            }
+
+            int clamped = Mathf.Clamp(index, 0, _slots.Count - 1);
+            if (_selectedIndex == clamped)
+            {
+                return;
+            }
+
+            _selectedIndex = clamped;
+            ApplyTheme(XcThemeManager.Current);
+            if (notify)
+            {
+                _onSelected?.Invoke(_selectedIndex);
+            }
+        }
+
+        private TabSlot CreateSlot(string text, XcIconId icon, Action onClick)
+        {
+            var go = new GameObject($"Tab_{text}", typeof(RectTransform));
+            go.layer = 5;
+            go.transform.SetParent(Rect, false);
+
+            XcRadius radius = _variant == XcTabVariant.Pill ? XcRadius.Pill : XcRadius.Sm;
+            ImageView bg = CreateImageView(go, XcUiAssets.GetRoundedRect(radius), Color.clear, Image.Type.Sliced);
+            bg.raycastTarget = true;
+
+            NoTransitionsButton btn = go.AddComponent<NoTransitionsButton>();
+            btn.targetGraphic = bg;
+            btn.onClick.AddListener(() => onClick());
+
+            HorizontalLayoutGroup hlg = go.AddComponent<HorizontalLayoutGroup>();
+            hlg.padding = new RectOffset(2, 2, 0, 0);
+            hlg.spacing = 1.4f;
+            hlg.childAlignment = TextAnchor.MiddleCenter;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = true;
+
+            XcIcon? iconEl = icon != XcIconId.None ? new XcIcon(icon, 3.2f, go.transform) : null;
+            XcText label = new XcText(text, XcTextStyle.Label, go.transform)
+                .FontSize(3.15f)
+                .Bold()
+                .Align(TextAlignmentOptions.Midline);
+
+            ImageView? underline = null;
+            if (_variant == XcTabVariant.Underline)
+            {
+                var lineGo = new GameObject("Underline", typeof(RectTransform));
+                lineGo.layer = 5;
+                lineGo.transform.SetParent(go.transform, false);
+                var lrt = (RectTransform)lineGo.transform;
+                lrt.anchorMin = new Vector2(0.12f, 0f);
+                lrt.anchorMax = new Vector2(0.88f, 0f);
+                lrt.pivot = new Vector2(0.5f, 0f);
+                lrt.anchoredPosition = Vector2.zero;
+                lrt.sizeDelta = new Vector2(0f, 0.7f);
+                lineGo.AddComponent<LayoutElement>().ignoreLayout = true;
+                underline = CreateImageView(lineGo, XcUiAssets.WhiteSquare, Color.clear, Image.Type.Simple);
+            }
+
+            var slot = new TabSlot(bg, iconEl, label, underline);
+            btn.selectionStateDidChangeEvent += s =>
+            {
+                slot.Hovered = s == NoTransitionsButton.SelectionState.Highlighted;
+                ApplyTheme(XcThemeManager.Current);
+            };
+            return slot;
+        }
+
+        private void ApplyTheme(XcPalette p)
+        {
+            _bg.color = XcPalette.WithAlpha(p.Canvas, 0.90f);
+            _border.color = p.Border;
+
+            for (int i = 0; i < _slots.Count; i++)
+            {
+                TabSlot slot = _slots[i];
+                bool active = i == _selectedIndex;
+
+                if (_variant == XcTabVariant.Pill)
+                {
+                    if (active)
+                    {
+                        ApplyGradient(slot.Bg, p.AccentPrimary, p.AccentSecondary, horizontal: true);
+                        slot.Label.Color(p.TextPrimary);
+                        slot.Icon?.Color(p.TextPrimary);
+                    }
+                    else
+                    {
+                        ClearGradient(slot.Bg, slot.Hovered ? XcPalette.WithAlpha(p.ControlHover, 0.70f) : Color.clear);
+                        Color fg = slot.Hovered ? p.TextPrimary : p.TextSecondary;
+                        slot.Label.Color(fg);
+                        slot.Icon?.Color(fg);
+                    }
+                }
+                else
+                {
+                    ClearGradient(slot.Bg, slot.Hovered && !active ? XcPalette.WithAlpha(p.ControlHover, 0.45f) : Color.clear);
+                    Color fg = active ? p.AccentSecondary : (slot.Hovered ? p.TextPrimary : p.TextSecondary);
+                    slot.Label.Color(fg);
+                    slot.Icon?.Color(fg);
+                    if (slot.Underline != null)
+                    {
+                        slot.Underline.color = active ? p.AccentSecondary : Color.clear;
+                    }
+                }
+            }
+        }
+
+        private sealed class TabSlot
+        {
+            public TabSlot(ImageView bg, XcIcon? icon, XcText label, ImageView? underline)
+            {
+                Bg = bg;
+                Icon = icon;
+                Label = label;
+                Underline = underline;
+            }
+
+            public ImageView Bg { get; }
+            public XcIcon? Icon { get; }
+            public XcText Label { get; }
+            public ImageView? Underline { get; }
+            public bool Hovered { get; set; }
+        }
+    }
+}

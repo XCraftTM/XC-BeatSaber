@@ -75,5 +75,9 @@ namespace XC.Core.UI
 
         [UIValue("footer")]
         public string Footer => XcTheme.Colored("Switching a module on or off applies immediately.", XcTheme.MutedHex);
+
+        [UIAction("open-showcase")]
+        private void OpenShowcase() =>
+            SettingsRequested?.Invoke("XC.UI · Showcase", typeof(XC.UI.Showcase.XcUiShowcaseViewController));
     }
 }

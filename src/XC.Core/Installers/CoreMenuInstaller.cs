@@ -1,5 +1,6 @@
 #nullable enable
 using XC.Core.UI;
+using XC.UI.Showcase;
 using Zenject;
 
 namespace XC.Core.Installers
@@ -10,6 +11,7 @@ namespace XC.Core.Installers
         public override void InstallBindings()
         {
             Container.Bind<ModuleListViewController>().FromNewComponentAsViewController().AsSingle();
+            Container.Bind<XcUiShowcaseViewController>().FromNewComponentAsViewController().AsSingle();
             Container.BindInterfacesAndSelfTo<XcPageNavigator>().AsSingle();
             Container.Bind<XcFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();
             Container.BindInterfacesTo<XcMenuButton>().AsSingle();

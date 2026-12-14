@@ -1,0 +1,614 @@
+#nullable enable
+using System;
+using HMUI;
+using UnityEngine;
+using UnityEngine.UI;
+using XC.UI.Assets;
+using XC.UI.Components;
+using XC.UI.Core;
+using XC.UI.Theme;
+
+namespace XC.UI.Layout
+{
+    /// <summary>Visual style variants for <see cref="XcCard"/>.</summary>
+    public enum XcCardVariant
+    {
+        /// <summary>Standard dark surface with subtle border.</summary>
+        Default,
+
+        /// <summary>Elevated slightly brighter surface (nested cards, popovers).</summary>
+        Elevated,
+
+        /// <summary>Transparent fill with crisp outline border.</summary>
+        Outlined,
+
+        /// <summary>Brand accent glow surface with luminous border.</summary>
+        Accent,
+
+        /// <summary>Translucent dark glass surface.</summary>
+        Glass,
+
+        /// <summary>Positive green-tinted highlight card.</summary>
+        Success,
+
+        /// <summary>Destructive crimson-tinted alert card.</summary>
+        Danger,
+    }
+
+    /// <summary>Base container for vertical and horizontal auto-layout stacks.</summary>
+    public abstract class XcStackBase<TSelf> : XcElement where TSelf : XcStackBase<TSelf>
+    {
+        /// <summary>Underlying Unity <see cref="HorizontalOrVerticalLayoutGroup"/>.</summary>
+        protected HorizontalOrVerticalLayoutGroup GroupLayout { get; }
+
+        /// <summary>Creates a stack container and attaches its layout group.</summary>
+        protected XcStackBase(string name, bool vertical, Transform? parent)
+            : base(name, parent)
+        {
+            GroupLayout = vertical
+                ? (HorizontalOrVerticalLayoutGroup)GameObject.AddComponent<VerticalLayoutGroup>()
+                : GameObject.AddComponent<HorizontalLayoutGroup>();
+            GroupLayout.childControlWidth = true;
+            GroupLayout.childControlHeight = true;
+            GroupLayout.childForceExpandWidth = false;
+            GroupLayout.childForceExpandHeight = false;
+            GroupLayout.spacing = XcSpacing.Sm;
+        }
+
+        /// <summary>Sets spacing between children in UI units.</summary>
+        public TSelf Spacing(float spacing)
+        {
+            GroupLayout.spacing = spacing;
+            return (TSelf)this;
+        }
+
+        /// <summary>Sets uniform padding on all four sides.</summary>
+        public TSelf Padding(int all) => Padding(all, all, all, all);
+
+        /// <summary>Sets horizontal and vertical padding.</summary>
+        public TSelf Padding(int horizontal, int vertical) => Padding(horizontal, horizontal, vertical, vertical);
+
+        /// <summary>Sets explicit padding for left, right, top, and bottom.</summary>
+        public TSelf Padding(int left, int right, int top, int bottom)
+        {
+            GroupLayout.padding = new RectOffset(left, right, top, bottom);
+            return (TSelf)this;
+        }
+
+        /// <summary>Sets child alignment inside the stack.</summary>
+        public TSelf Align(TextAnchor alignment)
+        {
+            GroupLayout.childAlignment = alignment;
+            return (TSelf)this;
+        }
+
+        /// <summary>Controls whether children are forced to expand along width/height.</summary>
+        public TSelf ExpandChildren(bool width = false, bool height = false)
+        {
+            GroupLayout.childForceExpandWidth = width;
+            GroupLayout.childForceExpandHeight = height;
+            return (TSelf)this;
+        }
+
+        /// <summary>Configures a <see cref="ContentSizeFitter"/> on this stack.</summary>
+        public TSelf FitContent(bool horizontal = false, bool vertical = true)
+        {
+            ContentSizeFitter fitter = GameObject.GetComponent<ContentSizeFitter>() ?? GameObject.AddComponent<ContentSizeFitter>();
+            fitter.horizontalFit = horizontal ? ContentSizeFitter.FitMode.PreferredSize : ContentSizeFitter.FitMode.Unconstrained;
+            fitter.verticalFit = vertical ? ContentSizeFitter.FitMode.PreferredSize : ContentSizeFitter.FitMode.Unconstrained;
+            return (TSelf)this;
+        }
+
+        /// <summary>Parents one or more <see cref="XcElement"/> children into this stack.</summary>
+        public TSelf Add(params XcElement?[] children)
+        {
+            foreach (XcElement? child in children)
+            {
+                if (child != null)
+                {
+                    child.Rect.SetParent(Rect, worldPositionStays: false);
+                }
+            }
+
+            return (TSelf)this;
+        }
+
+        /// <summary>Destroys all children inside this stack.</summary>
+        public TSelf ClearChildren()
+        {
+            for (int i = Rect.childCount - 1; i >= 0; i--)
+            {
+                UnityEngine.Object.Destroy(Rect.GetChild(i).gameObject);
+            }
+
+            return (TSelf)this;
+        }
+    }
+
+    /// <summary>Vertical auto-layout container (stacks children top-to-bottom).</summary>
+    public sealed class XcVStack : XcStackBase<XcVStack>
+    {
+        /// <summary>Creates a vertical stack.</summary>
+        public XcVStack(Transform? parent = null, string name = "XcVStack")
+            : base(name, vertical: true, parent)
+        {
+            GroupLayout.childAlignment = TextAnchor.UpperCenter;
+        }
+    }
+
+    /// <summary>Horizontal auto-layout container (arranges children left-to-right).</summary>
+    public sealed class XcHStack : XcStackBase<XcHStack>
+    {
+        /// <summary>Creates a horizontal stack.</summary>
+        public XcHStack(Transform? parent = null, string name = "XcHStack")
+            : base(name, vertical: false, parent)
+        {
+            GroupLayout.childAlignment = TextAnchor.MiddleLeft;
+        }
+    }
+
+    /// <summary>Fixed-column responsive grid layout container.</summary>
+    public sealed class XcGrid : XcElement
+    {
+        private readonly GridLayoutGroup _grid;
+
+        /// <summary>Creates a grid layout container.</summary>
+        public XcGrid(int columns = 2, float cellWidth = 44f, float cellHeight = 12f, Transform? parent = null)
+            : base("XcGrid", parent)
+        {
+            _grid = GameObject.AddComponent<GridLayoutGroup>();
+            _grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+            _grid.constraintCount = System.Math.Max(1, columns);
+            _grid.cellSize = new Vector2(cellWidth, cellHeight);
+            _grid.spacing = new Vector2(XcSpacing.Sm, XcSpacing.Sm);
+            _grid.childAlignment = TextAnchor.UpperCenter;
+        }
+
+        /// <summary>Sets column count and cell dimensions.</summary>
+        public XcGrid Columns(int count, float cellWidth, float cellHeight)
+        {
+            _grid.constraintCount = System.Math.Max(1, count);
+            _grid.cellSize = new Vector2(cellWidth, cellHeight);
+            return this;
+        }
+
+        /// <summary>Sets inter-cell spacing.</summary>
+        public XcGrid Spacing(float x, float y)
+        {
+            _grid.spacing = new Vector2(x, y);
+            return this;
+        }
+
+        /// <summary>Sets grid padding.</summary>
+        public XcGrid Padding(int horizontal, int vertical)
+        {
+            _grid.padding = new RectOffset(horizontal, horizontal, vertical, vertical);
+            return this;
+        }
+
+        /// <summary>Enables vertical content fitting so the grid grows to hug its rows.</summary>
+        public XcGrid FitVertical()
+        {
+            ContentSizeFitter fitter = GameObject.GetComponent<ContentSizeFitter>() ?? GameObject.AddComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            return this;
+        }
+
+        /// <summary>Adds child elements into the grid.</summary>
+        public XcGrid Add(params XcElement?[] children)
+        {
+            foreach (XcElement? child in children)
+            {
+                if (child != null)
+                {
+                    child.Rect.SetParent(Rect, worldPositionStays: false);
+                }
+            }
+
+            return this;
+        }
+    }
+
+    /// <summary>
+    /// Styled rounded container card with luminous border, 7 visual variants, optional header row,
+    /// and built-in vertical auto-layout for its children.
+    /// </summary>
+    public sealed class XcCard : XcElement
+    {
+        private readonly ImageView _bg;
+        private readonly ImageView _border;
+        private readonly VerticalLayoutGroup _vlg;
+        private XcCardVariant _variant;
+        private XcRadius _radius;
+
+        /// <summary>Creates a styled XC card container.</summary>
+        public XcCard(
+            XcCardVariant variant = XcCardVariant.Default,
+            XcRadius radius = XcRadius.Md,
+            Transform? parent = null,
+            string name = "XcCard")
+            : base(name, parent)
+        {
+            _variant = variant;
+            _radius = radius;
+
+            _bg = CreateImageView(GameObject, XcUiAssets.GetRoundedRect(radius), Color.white, Image.Type.Sliced);
+
+            var borderGo = new GameObject("Border", typeof(RectTransform));
+            borderGo.layer = 5;
+            borderGo.transform.SetParent(Rect, false);
+            var borderRt = (RectTransform)borderGo.transform;
+            borderRt.anchorMin = Vector2.zero;
+            borderRt.anchorMax = Vector2.one;
+            borderRt.offsetMin = Vector2.zero;
+            borderRt.offsetMax = Vector2.zero;
+            borderGo.AddComponent<LayoutElement>().ignoreLayout = true;
+            _border = CreateImageView(borderGo, XcUiAssets.GetRoundedOutline(radius), Color.white, Image.Type.Sliced);
+
+            _vlg = GameObject.AddComponent<VerticalLayoutGroup>();
+            _vlg.padding = new RectOffset(3, 3, 2, 2);
+            _vlg.spacing = XcSpacing.Sm;
+            _vlg.childAlignment = TextAnchor.UpperCenter;
+            _vlg.childControlWidth = true;
+            _vlg.childControlHeight = true;
+            _vlg.childForceExpandWidth = true;
+            _vlg.childForceExpandHeight = false;
+
+            RegisterTheme(ApplyTheme);
+        }
+
+        /// <summary>Changes the card visual variant.</summary>
+        public XcCard Variant(XcCardVariant variant)
+        {
+            _variant = variant;
+            ApplyTheme(XcThemeManager.Current);
+            return this;
+        }
+
+        /// <summary>Changes the card corner radius.</summary>
+        public XcCard Radius(XcRadius radius)
+        {
+            _radius = radius;
+            _bg.sprite = XcUiAssets.GetRoundedRect(radius);
+            _border.sprite = XcUiAssets.GetRoundedOutline(radius);
+            return this;
+        }
+
+        /// <summary>Sets internal spacing between card children.</summary>
+        public XcCard Spacing(float spacing)
+        {
+            _vlg.spacing = spacing;
+            return this;
+        }
+
+        /// <summary>Sets uniform card padding.</summary>
+        public XcCard Padding(int all) => Padding(all, all, all, all);
+
+        /// <summary>Sets horizontal and vertical card padding.</summary>
+        public XcCard Padding(int horizontal, int vertical) => Padding(horizontal, horizontal, vertical, vertical);
+
+        /// <summary>Sets explicit card padding.</summary>
+        public XcCard Padding(int left, int right, int top, int bottom)
+        {
+            _vlg.padding = new RectOffset(left, right, top, bottom);
+            return this;
+        }
+
+        /// <summary>Sets child alignment inside the card.</summary>
+        public XcCard Align(TextAnchor alignment)
+        {
+            _vlg.childAlignment = alignment;
+            return this;
+        }
+
+        /// <summary>Controls child width/height force-expansion inside the card.</summary>
+        public XcCard ExpandChildren(bool width = true, bool height = false)
+        {
+            _vlg.childForceExpandWidth = width;
+            _vlg.childForceExpandHeight = height;
+            return this;
+        }
+
+        /// <summary>Makes the card hug its children vertically.</summary>
+        public XcCard FitVertical()
+        {
+            ContentSizeFitter fitter = GameObject.GetComponent<ContentSizeFitter>() ?? GameObject.AddComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            return this;
+        }
+
+        /// <summary>Adds a standardized card header row (optional icon, title, and trailing element).</summary>
+        public XcCard Header(string title, XcIconId icon = XcIconId.None, XcElement? trailing = null)
+        {
+            var row = new XcHStack(Rect, "CardHeader")
+                .Spacing(2f)
+                .Align(TextAnchor.MiddleLeft);
+            row.Height(4.8f);
+            row.Layout.minHeight = 4.8f;
+            row.Layout.flexibleHeight = 0f;
+            row.ExpandWidth();
+
+            if (icon != XcIconId.None)
+            {
+                row.Add(new XcIcon(icon, 3.8f).Color(p => p.AccentSecondary));
+            }
+
+            row.Add(new XcText(title, XcTextStyle.Subtitle).ExpandWidth());
+            if (trailing != null)
+            {
+                row.Add(trailing);
+            }
+
+            return this;
+        }
+
+        /// <summary>Adds child elements inside this card.</summary>
+        public XcCard Add(params XcElement?[] children)
+        {
+            foreach (XcElement? child in children)
+            {
+                if (child != null)
+                {
+                    child.Rect.SetParent(Rect, worldPositionStays: false);
+                }
+            }
+
+            return this;
+        }
+
+        /// <summary>Destroys all content children (preserving the border overlay).</summary>
+        public XcCard ClearChildren()
+        {
+            for (int i = Rect.childCount - 1; i >= 0; i--)
+            {
+                Transform child = Rect.GetChild(i);
+                if (child.gameObject != _border.gameObject)
+                {
+                    UnityEngine.Object.Destroy(child.gameObject);
+                }
+            }
+
+            return this;
+        }
+
+        private void ApplyTheme(XcPalette p)
+        {
+            switch (_variant)
+            {
+                case XcCardVariant.Elevated:
+                    ClearGradient(_bg, p.SurfaceElevated);
+                    _border.color = XcPalette.WithAlpha(p.Border, 0.85f);
+                    break;
+                case XcCardVariant.Outlined:
+                    ClearGradient(_bg, XcPalette.WithAlpha(p.Surface, 0.25f));
+                    _border.color = p.Border;
+                    break;
+                case XcCardVariant.Accent:
+                    ApplyGradient(_bg, XcPalette.WithAlpha(p.AccentPrimary, 0.28f), XcPalette.WithAlpha(p.AccentSecondary, 0.22f), horizontal: true);
+                    _border.color = XcPalette.WithAlpha(p.BorderHighlight, 0.85f);
+                    break;
+                case XcCardVariant.Glass:
+                    ClearGradient(_bg, XcPalette.WithAlpha(p.Canvas, 0.72f));
+                    _border.color = XcPalette.WithAlpha(p.Border, 0.55f);
+                    break;
+                case XcCardVariant.Success:
+                    ClearGradient(_bg, XcPalette.WithAlpha(p.Success, 0.16f));
+                    _border.color = XcPalette.WithAlpha(p.Success, 0.65f);
+                    break;
+                case XcCardVariant.Danger:
+                    ClearGradient(_bg, XcPalette.WithAlpha(p.Danger, 0.18f));
+                    _border.color = XcPalette.WithAlpha(p.Danger, 0.70f);
+                    break;
+                default:
+                    ClearGradient(_bg, p.Surface);
+                    _border.color = p.Border;
+                    break;
+            }
+        }
+    }
+
+    /// <summary>Fixed or flexible spacer element for stack layouts.</summary>
+    public sealed class XcSpacer : XcElement
+    {
+        /// <summary>Creates a flexible spacer (fills remaining space) when <paramref name="size"/> is 0, or a fixed gap otherwise.</summary>
+        public XcSpacer(float size = 0f, Transform? parent = null)
+            : base("XcSpacer", parent)
+        {
+            if (size > 0f)
+            {
+                Size(size, size);
+            }
+            else
+            {
+                Flexible(1f, 1f);
+            }
+        }
+    }
+
+    /// <summary>Subtle 1-unit horizontal separator line with optional centered section caption.</summary>
+    public sealed class XcDivider : XcElement
+    {
+        private readonly ImageView _leftLine;
+        private readonly ImageView? _rightLine;
+
+        /// <summary>Creates a horizontal divider line, optionally with centered text.</summary>
+        public XcDivider(string? label = null, Transform? parent = null)
+            : base("XcDivider", parent)
+        {
+            HorizontalLayoutGroup hlg = GameObject.AddComponent<HorizontalLayoutGroup>();
+            hlg.spacing = 2f;
+            hlg.childAlignment = TextAnchor.MiddleCenter;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = false;
+
+            _leftLine = CreateLine(Rect);
+
+            if (!string.IsNullOrWhiteSpace(label))
+            {
+                new XcText(label!, XcTextStyle.Caption, Rect).Color(p => p.TextMuted);
+                _rightLine = CreateLine(Rect);
+                Height(3.6f);
+            }
+            else
+            {
+                Height(1.2f);
+            }
+
+            ExpandWidth();
+            RegisterTheme(ApplyTheme);
+        }
+
+        private static ImageView CreateLine(RectTransform parent)
+        {
+            var go = new GameObject("Line", typeof(RectTransform));
+            go.layer = 5;
+            go.transform.SetParent(parent, false);
+            LayoutElement le = go.AddComponent<LayoutElement>();
+            le.flexibleWidth = 1f;
+            le.preferredHeight = 0.35f;
+            le.minHeight = 0.35f;
+            return CreateImageView(go, XcUiAssets.WhiteSquare, Color.white, Image.Type.Simple);
+        }
+
+        private void ApplyTheme(XcPalette p)
+        {
+            Color c = XcPalette.WithAlpha(p.Border, 0.70f);
+            _leftLine.color = c;
+            if (_rightLine != null)
+            {
+                _rightLine.color = c;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Smooth masked vertical scroll container with built-in up/down step controls and calm wheel/drag scrolling.
+    /// Zero BSML dependency and never clips horizontal content.
+    /// </summary>
+    public sealed class XcScrollArea : XcElement
+    {
+        private readonly ScrollRect _scrollRect;
+        private readonly XcVStack _content;
+        private readonly ImageView _bg;
+        private readonly ImageView _border;
+        private readonly XcButton _upButton;
+        private readonly XcButton _downButton;
+
+        /// <summary>Inner vertical stack where scrollable children are added.</summary>
+        public XcVStack Content => _content;
+
+        /// <summary>Creates a bounded scrollable area.</summary>
+        public XcScrollArea(float height = 42f, bool showBackground = true, Transform? parent = null)
+            : base("XcScrollArea", parent)
+        {
+            _bg = CreateImageView(GameObject, XcUiAssets.GetRoundedRect(XcRadius.Md), Color.clear, Image.Type.Sliced);
+            _bg.enabled = showBackground;
+
+            var borderGo = new GameObject("Border", typeof(RectTransform));
+            borderGo.layer = 5;
+            borderGo.transform.SetParent(Rect, false);
+            var borderRt = (RectTransform)borderGo.transform;
+            borderRt.anchorMin = Vector2.zero;
+            borderRt.anchorMax = Vector2.one;
+            borderRt.offsetMin = Vector2.zero;
+            borderRt.offsetMax = Vector2.zero;
+            borderGo.AddComponent<LayoutElement>().ignoreLayout = true;
+            _border = CreateImageView(borderGo, XcUiAssets.GetRoundedOutline(XcRadius.Md), Color.clear, Image.Type.Sliced);
+            _border.enabled = showBackground;
+
+            HorizontalLayoutGroup rootHlg = GameObject.AddComponent<HorizontalLayoutGroup>();
+            rootHlg.padding = new RectOffset(2, 2, 2, 2);
+            rootHlg.spacing = 1.5f;
+            rootHlg.childControlWidth = true;
+            rootHlg.childControlHeight = true;
+            rootHlg.childForceExpandWidth = false;
+            rootHlg.childForceExpandHeight = true;
+
+            // Masked viewport
+            var vpGo = new GameObject("Viewport", typeof(RectTransform));
+            vpGo.layer = 5;
+            vpGo.transform.SetParent(Rect, false);
+            var vpRt = (RectTransform)vpGo.transform;
+            LayoutElement vpLe = vpGo.AddComponent<LayoutElement>();
+            vpLe.flexibleWidth = 1f;
+            vpLe.flexibleHeight = 1f;
+            vpGo.AddComponent<RectMask2D>();
+            ImageView vpRay = CreateImageView(vpGo, XcUiAssets.WhiteSquare, Color.clear, Image.Type.Simple);
+            vpRay.raycastTarget = true;
+
+            // Content stack anchored to top, stretched horizontally to match viewport width
+            _content = new XcVStack(vpRt, "ScrollContent")
+                .Spacing(XcSpacing.Sm)
+                .Padding(1, 1)
+                .ExpandChildren(width: true, height: false)
+                .FitContent(horizontal: false, vertical: true);
+            _content.Rect.anchorMin = new Vector2(0f, 1f);
+            _content.Rect.anchorMax = new Vector2(1f, 1f);
+            _content.Rect.pivot = new Vector2(0.5f, 1f);
+            _content.Rect.anchoredPosition = Vector2.zero;
+            _content.Rect.sizeDelta = Vector2.zero;
+
+            _scrollRect = GameObject.AddComponent<ScrollRect>();
+            _scrollRect.viewport = vpRt;
+            _scrollRect.content = _content.Rect;
+            _scrollRect.horizontal = false;
+            _scrollRect.vertical = true;
+            _scrollRect.movementType = ScrollRect.MovementType.Clamped;
+            _scrollRect.scrollSensitivity = 14f;
+            _scrollRect.inertia = true;
+            _scrollRect.decelerationRate = 0.08f;
+
+            // Compact right-hand scroll rail with calm up/down step buttons (ideal for VR laser pointers)
+            var rail = new XcVStack(Rect, "ScrollRail")
+                .Spacing(1f)
+                .Align(TextAnchor.MiddleCenter);
+            rail.Width(5.5f);
+            rail.Layout.minWidth = 5.5f;
+            rail.Layout.flexibleWidth = 0f;
+
+            _upButton = new XcButton(string.Empty, XcButtonVariant.Ghost, XcButtonSize.Sm, XcIconId.ChevronUp)
+                .OnClick(() => StepScroll(0.28f));
+            _upButton.Size(5.5f, 6.5f);
+
+            _downButton = new XcButton(string.Empty, XcButtonVariant.Ghost, XcButtonSize.Sm, XcIconId.ChevronDown)
+                .OnClick(() => StepScroll(-0.28f));
+            _downButton.Size(5.5f, 6.5f);
+
+            var vSpacer = new XcSpacer();
+            vSpacer.Flexible(0f, 1f);
+            rail.Add(_upButton, vSpacer, _downButton);
+
+            Height(height);
+            ExpandWidth();
+            RegisterTheme(ApplyTheme);
+        }
+
+        /// <summary>Adds children directly into the scrollable content stack.</summary>
+        public XcScrollArea Add(params XcElement?[] children)
+        {
+            _content.Add(children);
+            return this;
+        }
+
+        /// <summary>Scrolls cleanly back to the top.</summary>
+        public void ScrollToTop() => _scrollRect.verticalNormalizedPosition = 1f;
+
+        private void StepScroll(float deltaNormalized)
+        {
+            _scrollRect.verticalNormalizedPosition = Mathf.Clamp01(_scrollRect.verticalNormalizedPosition + deltaNormalized);
+        }
+
+        private void ApplyTheme(XcPalette p)
+        {
+            if (_bg.enabled)
+            {
+                _bg.color = XcPalette.WithAlpha(p.Canvas, 0.70f);
+                _border.color = XcPalette.WithAlpha(p.Border, 0.65f);
+            }
+        }
+    }
+}

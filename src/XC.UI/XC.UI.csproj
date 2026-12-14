@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- XC.UI: 100% BSML-free, code-first VR UI kit built on Unity UI + Beat Saber HMUI/TMP primitives.
+       Shipped as Libs/XC.UI.dll alongside XC.Protocol.dll; designed for 1:1 Quest C++ parity (quest/xc-ui). -->
+  <Import Project="../Client.Build.props" />
+
+  <PropertyGroup>
+    <AssemblyName>XC.UI</AssemblyName>
+    <RootNamespace>XC.UI</RootNamespace>
+    <!-- Library shipped in Libs/ by XC.Core; never copied into Plugins/ on its own. -->
+    <CopyToPlugins>false</CopyToPlugins>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="HMUI" HintPath="$(BeatSaberManaged)/HMUI.dll" Private="false" />
+    <Reference Include="BeatSaber.ViewSystem" HintPath="$(BeatSaberManaged)/BeatSaber.ViewSystem.dll" Private="false" />
+    <Reference Include="VRUI" HintPath="$(BeatSaberManaged)/VRUI.dll" Private="false" />
+    <Reference Include="Zenject" HintPath="$(BeatSaberManaged)/Zenject.dll" Private="false" />
+    <Reference Include="UnityEngine" HintPath="$(BeatSaberManaged)/UnityEngine.dll" Private="false" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(BeatSaberManaged)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine.UI" HintPath="$(BeatSaberManaged)/UnityEngine.UI.dll" Private="false" />
+    <Reference Include="UnityEngine.UIModule" HintPath="$(BeatSaberManaged)/UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(BeatSaberManaged)/UnityEngine.TextRenderingModule.dll" Private="false" />
+    <Reference Include="Unity.TextMeshPro" HintPath="$(BeatSaberManaged)/Unity.TextMeshPro.dll" Private="false" />
+  </ItemGroup>
+</Project>
