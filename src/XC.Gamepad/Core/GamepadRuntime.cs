@@ -136,6 +136,7 @@ namespace XC.Gamepad.Core
             {
                 _harmony = new Harmony(HarmonyId);
                 _harmony.PatchAll(Assembly.GetExecutingAssembly());
+                OpenXrStartupBypassPatch.TryApply(_harmony, _logger);
                 BeatLeaderCompatPatch.TryApply(_harmony, _logger);
                 _logger.Info($"XC.Gamepad initialized (vrPlatformSDK={_vrPlatformHelper.vrPlatformSDK}, active={IsActive}).");
             }

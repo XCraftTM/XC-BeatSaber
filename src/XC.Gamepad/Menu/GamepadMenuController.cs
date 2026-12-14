@@ -70,15 +70,9 @@ namespace XC.Gamepad.Menu
                 return;
             }
 
-            if (fpfcActive && shouldTakeOverFpfc)
-            {
-                _cameraBridge.SuspendFpfcAndEnableControllers(_mainCamera);
-            }
-            else if (!shouldTakeOverFpfc && _drivingMenu)
-            {
-                ReleaseMenuControl();
-                return;
-            }
+            // Always ensure FPFC camera scripts are suspended (if present) and VRController laser pointers are active,
+            // both when launched with fpfc AND when launched directly without a VR headset.
+            _cameraBridge.SuspendFpfcAndEnableControllers(_mainCamera);
 
             _drivingMenu = true;
             _runtime.OverridePoses = true;
