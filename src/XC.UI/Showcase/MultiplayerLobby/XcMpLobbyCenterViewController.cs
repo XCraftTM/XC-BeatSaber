@@ -51,7 +51,12 @@ namespace XC.UI.Showcase.MultiplayerLobby
         private XcCard? _suggestionBox;
         private XcText? _suggestionLabel;
         private XcText? _guestBanner;
-        private XcText? _inlineStatsText;
+        private XcText? _statLengthVal;
+        private XcText? _statBpmVal;
+        private XcText? _statNpsVal;
+        private XcText? _statNotesVal;
+        private XcText? _statBombsVal;
+        private XcText? _statWallsVal;
 
         // Full room settings controls
         private XcToggle? _rsPublic;
@@ -173,22 +178,24 @@ namespace XC.UI.Showcase.MultiplayerLobby
                 new XcText("Spectate", XcTextStyle.Label).Bold().Color(p => p.TextPrimary),
                 spectateToggle);
 
-            // Both song pickers right beside each other on the right!
-            var selectLevelBtn = new XcButton("Select Level", XcButtonVariant.Primary, XcButtonSize.Md, XcIconId.Search)
-                .OnClick(() => ShowToast("Opens native SongCore Song Selector", XcBadgeVariant.Info, 1.8f));
-            selectLevelBtn.Size(24.5f, 8.8f);
-            selectLevelBtn.Layout.minWidth = 24.5f;
-            selectLevelBtn.Layout.minHeight = 8.8f;
-            selectLevelBtn.Layout.flexibleWidth = 0f;
-
-            var bssTopBtn = new XcButton("Song Search", XcButtonVariant.Secondary, XcButtonSize.Md, XcIconId.Download)
+            // Swapped & shortened per Erik's feedback: Search (BSS) then Select (SongCore) on the right!
+            var searchBtn = new XcButton("Search", XcButtonVariant.Secondary, XcButtonSize.Md, XcIconId.Download)
                 .OnClick(() => ShowToast("Opens BetterSongSearch directly", XcBadgeVariant.Info, 1.8f));
-            bssTopBtn.Size(24.5f, 8.8f);
-            bssTopBtn.Layout.minWidth = 24.5f;
-            bssTopBtn.Layout.minHeight = 8.8f;
-            bssTopBtn.Layout.flexibleWidth = 0f;
+            searchBtn.Size(21.5f, 8.8f);
+            searchBtn.Layout.minWidth = 21.5f;
+            searchBtn.Layout.minHeight = 8.8f;
+            searchBtn.Layout.flexibleWidth = 0f;
+            searchBtn.Tooltip("Search & download maps via BetterSongSearch");
 
-            actionRow.Add(_primaryActionBtn, spectateBox, selectLevelBtn, bssTopBtn);
+            var selectBtn = new XcButton("Select", XcButtonVariant.Primary, XcButtonSize.Md, XcIconId.Search)
+                .OnClick(() => ShowToast("Opens native SongCore Song Selector", XcBadgeVariant.Info, 1.8f));
+            selectBtn.Size(21.5f, 8.8f);
+            selectBtn.Layout.minWidth = 21.5f;
+            selectBtn.Layout.minHeight = 8.8f;
+            selectBtn.Layout.flexibleWidth = 0f;
+            selectBtn.Tooltip("Choose an installed song (SongCore)");
+
+            actionRow.Add(_primaryActionBtn, spectateBox, searchBtn, selectBtn);
             actionBar.Add(actionRow);
 
             // 3. QUICK ROOM CONTROLS CARD (distributed across full width BELOW the Action Bar & ABOVE Song Info!)
@@ -339,12 +346,22 @@ namespace XC.UI.Showcase.MultiplayerLobby
                 .Bind(_state.SongAuthor);
             authorText.ExpandWidth();
 
-            _inlineStatsText = new XcText(FormatInlineStats(), XcTextStyle.Body)
-                .Bold()
-                .Color(p => p.AccentSecondary);
-            _inlineStatsText.ExpandWidth();
+            var statsRow = new XcHStack()
+                .Spacing(2.6f)
+                .Align(TextAnchor.MiddleLeft)
+                .ExpandChildren(width: false, height: false);
+            statsRow.Height(4.8f);
+            statsRow.ExpandWidth();
 
-            infoCol.Add(titleRow, authorText, _inlineStatsText);
+            statsRow.Add(
+                BuildStatItem(XcIconId.StatDuration, _state.SongLength.Value, "Song Length", out _statLengthVal),
+                BuildStatItem(XcIconId.StatBpm, _state.SongBpm.Value, "Beats Per Minute (BPM)", out _statBpmVal),
+                BuildStatItem(XcIconId.StatNps, _state.SongNps.Value, "Notes Per Second (NPS)", out _statNpsVal),
+                BuildStatItem(XcIconId.StatNotes, _state.SongNotes.Value, "Total Notes", out _statNotesVal),
+                BuildStatItem(XcIconId.StatBombs, _state.SongBombs.Value, "Bombs", out _statBombsVal),
+                BuildStatItem(XcIconId.StatObstacles, _state.SongWalls.Value, "Obstacles / Walls", out _statWallsVal));
+
+            infoCol.Add(titleRow, authorText, statsRow);
             songRow.Add(cover, infoCol);
 
             // Full-width Difficulty Picker Bar
@@ -449,8 +466,20 @@ namespace XC.UI.Showcase.MultiplayerLobby
             return card;
         }
 
-        private string FormatInlineStats() =>
-            $"{_state.SongBpm.Value} BPM   -   {_state.SongLength.Value}   -   {_state.SongNps.Value} NPS   -   {_state.SongNotes.Value} Notes";
+        private static XcHStack BuildStatItem(XcIconId icon, string value, string tooltip, out XcText valueLabel)
+        {
+            var item = new XcHStack()
+                .Spacing(0.9f)
+                .Align(TextAnchor.MiddleLeft)
+                .ExpandChildren(width: false, height: false);
+            item.Height(4.6f);
+            item.Tooltip(tooltip);
+
+            var ic = new XcIcon(icon, 3.1f).Color(p => p.AccentSecondary);
+            valueLabel = new XcText(value, XcTextStyle.Body).Bold().Color(p => p.TextPrimary);
+            item.Add(ic, valueLabel);
+            return item;
+        }
 
         private void OnRoleOrRoomChanged(bool _) => SyncAllVisuals();
         private void OnCodeHiddenChanged(bool _) => SyncAllVisuals();
@@ -462,9 +491,34 @@ namespace XC.UI.Showcase.MultiplayerLobby
 
         private void OnStatsChanged(string _)
         {
-            if (_inlineStatsText != null)
+            if (_statLengthVal != null)
             {
-                _inlineStatsText.Text = FormatInlineStats();
+                _statLengthVal.Text = _state.SongLength.Value;
+            }
+
+            if (_statBpmVal != null)
+            {
+                _statBpmVal.Text = _state.SongBpm.Value;
+            }
+
+            if (_statNpsVal != null)
+            {
+                _statNpsVal.Text = _state.SongNps.Value;
+            }
+
+            if (_statNotesVal != null)
+            {
+                _statNotesVal.Text = _state.SongNotes.Value;
+            }
+
+            if (_statBombsVal != null)
+            {
+                _statBombsVal.Text = _state.SongBombs.Value;
+            }
+
+            if (_statWallsVal != null)
+            {
+                _statWallsVal.Text = _state.SongWalls.Value;
             }
         }
 

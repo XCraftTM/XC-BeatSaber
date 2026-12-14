@@ -150,6 +150,24 @@ namespace XC.UI.Assets
 
         /// <summary>Modifier icon: Zen Mode (native game icon).</summary>
         ModZenMode,
+
+        /// <summary>Song stat icon: Duration / Length (native game Clock icon).</summary>
+        StatDuration,
+
+        /// <summary>Song stat icon: Beats Per Minute (native game Metronome icon).</summary>
+        StatBpm,
+
+        /// <summary>Song stat icon: Notes Per Second (native game NPS icon).</summary>
+        StatNps,
+
+        /// <summary>Song stat icon: Total Notes (native game Notes icon).</summary>
+        StatNotes,
+
+        /// <summary>Song stat icon: Bombs (native game Bombs icon).</summary>
+        StatBombs,
+
+        /// <summary>Song stat icon: Obstacles / Walls (native game Obstacles icon).</summary>
+        StatObstacles,
     }
 
     /// <summary>
@@ -167,7 +185,9 @@ namespace XC.UI.Assets
         private static readonly Dictionary<XcRadius, Sprite> _outlineRects = new Dictionary<XcRadius, Sprite>();
         private static readonly Dictionary<XcIconId, Sprite> _icons = new Dictionary<XcIconId, Sprite>();
         private static readonly Dictionary<XcIconId, Sprite> _nativeModifierIcons = new Dictionary<XcIconId, Sprite>();
+        private static readonly Dictionary<XcIconId, Sprite> _nativeStatIcons = new Dictionary<XcIconId, Sprite>();
         private static bool _nativeModifiersScanned;
+        private static bool _nativeStatsScanned;
         private static Sprite? _circleSprite;
         private static Sprite? _ringSprite;
         private static Sprite? _whiteSquareSprite;
@@ -363,6 +383,14 @@ namespace XC.UI.Assets
                     return native;
                 }
             }
+            else if (IsStatIcon(id))
+            {
+                Sprite? nativeStat = TryGetNativeStatIcon(id);
+                if (nativeStat != null)
+                {
+                    return nativeStat;
+                }
+            }
 
             if (_icons.TryGetValue(id, out Sprite? cached) && cached != null)
             {
@@ -372,6 +400,129 @@ namespace XC.UI.Assets
             Sprite sprite = CreateSdfSprite($"XC_UI_Icon_{id}", 64, (x, y) => SampleIconAlpha(id, x, y));
             _icons[id] = sprite;
             return sprite;
+        }
+
+        private static bool IsStatIcon(XcIconId id) => id switch
+        {
+            XcIconId.StatDuration => true,
+            XcIconId.StatBpm => true,
+            XcIconId.StatNps => true,
+            XcIconId.StatNotes => true,
+            XcIconId.StatBombs => true,
+            XcIconId.StatObstacles => true,
+            _ => false,
+        };
+
+        private static Sprite? TryGetNativeStatIcon(XcIconId id)
+        {
+            if (_nativeStatIcons.TryGetValue(id, out Sprite? found) && found != null)
+            {
+                return found;
+            }
+
+            if (_nativeStatsScanned && _nativeStatIcons.Count >= 6)
+            {
+                return null;
+            }
+
+            ScanNativeStatIcons();
+            return _nativeStatIcons.TryGetValue(id, out found) && found != null ? found : null;
+        }
+
+        private static void ScanNativeStatIcons()
+        {
+            // 1. Inspect Beat Saber's own LevelParamsPanel / BasicLevelParamsPanel siblings for exact 1:1 sprites.
+            foreach (MonoBehaviour mb in Resources.FindObjectsOfTypeAll<MonoBehaviour>())
+            {
+                if (mb == null)
+                {
+                    continue;
+                }
+
+                string typeName = mb.GetType().Name;
+                if (string.Equals(typeName, "BasicLevelParamsPanel", StringComparison.Ordinal))
+                {
+                    ExtractSiblingIcon(mb, "_durationText", XcIconId.StatDuration);
+                    ExtractSiblingIcon(mb, "_bpmText", XcIconId.StatBpm);
+                }
+                else if (string.Equals(typeName, "LevelParamsPanel", StringComparison.Ordinal))
+                {
+                    ExtractSiblingIcon(mb, "_notesPerSecondText", XcIconId.StatNps);
+                    ExtractSiblingIcon(mb, "_notesCountText", XcIconId.StatNotes);
+                    ExtractSiblingIcon(mb, "_bombsCountText", XcIconId.StatBombs);
+                    ExtractSiblingIcon(mb, "_obstaclesCountText", XcIconId.StatObstacles);
+                }
+            }
+
+            // 2. Fallback: match loaded sprite assets by Beat Saber's standard icon names.
+            if (_nativeStatIcons.Count < 6)
+            {
+                foreach (Sprite sp in Resources.FindObjectsOfTypeAll<Sprite>())
+                {
+                    if (sp == null || string.IsNullOrEmpty(sp.name))
+                    {
+                        continue;
+                    }
+
+                    string n = sp.name.ToUpperInvariant();
+                    if (!_nativeStatIcons.ContainsKey(XcIconId.StatDuration) && (n == "CLOCKICON" || n.Contains("DURATIONICON")))
+                    {
+                        _nativeStatIcons[XcIconId.StatDuration] = sp;
+                    }
+                    else if (!_nativeStatIcons.ContainsKey(XcIconId.StatBpm) && (n == "METRONOMEICON" || n == "BPMICON"))
+                    {
+                        _nativeStatIcons[XcIconId.StatBpm] = sp;
+                    }
+                    else if (!_nativeStatIcons.ContainsKey(XcIconId.StatNps) && (n.Contains("NOTESPERSECOND") || n == "NPSICON"))
+                    {
+                        _nativeStatIcons[XcIconId.StatNps] = sp;
+                    }
+                    else if (!_nativeStatIcons.ContainsKey(XcIconId.StatNotes) && (n == "NOTESICON" || n == "NOTEICON" || n == "NOTESCOUNTICON"))
+                    {
+                        _nativeStatIcons[XcIconId.StatNotes] = sp;
+                    }
+                    else if (!_nativeStatIcons.ContainsKey(XcIconId.StatBombs) && (n == "BOMBSICON" || n == "BOMBICON" || n == "BOMBSCOUNTICON"))
+                    {
+                        _nativeStatIcons[XcIconId.StatBombs] = sp;
+                    }
+                    else if (!_nativeStatIcons.ContainsKey(XcIconId.StatObstacles) && (n == "OBSTACLESICON" || n == "OBSTACLEICON" || n == "WALLSICON"))
+                    {
+                        _nativeStatIcons[XcIconId.StatObstacles] = sp;
+                    }
+                }
+            }
+
+            if (_nativeStatIcons.Count > 0)
+            {
+                _nativeStatsScanned = true;
+            }
+        }
+
+        private static void ExtractSiblingIcon(MonoBehaviour panel, string textFieldName, XcIconId targetId)
+        {
+            if (_nativeStatIcons.ContainsKey(targetId))
+            {
+                return;
+            }
+
+            FieldInfo? field = panel.GetType().GetField(textFieldName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            if (!(field?.GetValue(panel) is Component textComp) || textComp == null)
+            {
+                return;
+            }
+
+            Transform? container = textComp.transform.parent;
+            if (container == null)
+            {
+                return;
+            }
+
+            UnityEngine.UI.Image? img = container.GetComponentsInChildren<UnityEngine.UI.Image>(true)
+                .FirstOrDefault(i => i != null && i.sprite != null && i.gameObject != textComp.gameObject);
+            if (img?.sprite != null)
+            {
+                _nativeStatIcons[targetId] = img.sprite;
+            }
         }
 
         private static bool IsModifierIcon(XcIconId id) => id switch
@@ -969,6 +1120,56 @@ namespace XC.UI.Assets
                     float wall = Mathf.Abs(SdRoundedBox(x, y, 0.44f, 0.56f, 0.08f)) - 0.085f;
                     float slash = SdSegment(x, y, -0.60f, -0.58f, 0.60f, 0.58f, 0.095f);
                     d = Mathf.Min(wall, slash);
+                    break;
+                }
+                case XcIconId.StatDuration:
+                {
+                    float ring = Mathf.Abs(Mathf.Sqrt(x * x + y * y) - 0.62f) - 0.09f;
+                    float hand1 = SdSegment(x, y, 0f, 0f, 0f, 0.38f, 0.08f);
+                    float hand2 = SdSegment(x, y, 0f, 0f, 0.28f, -0.14f, 0.08f);
+                    d = Mathf.Min(ring, Mathf.Min(hand1, hand2));
+                    break;
+                }
+                case XcIconId.StatBpm:
+                {
+                    // Metronome triangle + pendulum
+                    float e1 = -y - 0.56f;
+                    float e2 = (x * 0.90f + y * 0.44f) - 0.34f;
+                    float e3 = (-x * 0.90f + y * 0.44f) - 0.34f;
+                    float body = Mathf.Abs(Mathf.Max(e1, Mathf.Max(e2, e3))) - 0.08f;
+                    float arm = SdSegment(x, y, 0f, -0.44f, 0.36f, 0.46f, 0.08f);
+                    d = Mathf.Min(body, arm);
+                    break;
+                }
+                case XcIconId.StatNps:
+                {
+                    // Speed bolt / arrows
+                    float b1 = SdSegment(x, y, 0.16f, 0.60f, -0.26f, 0.02f, 0.10f);
+                    float b2 = SdSegment(x, y, -0.26f, 0.02f, 0.26f, -0.02f, 0.10f);
+                    float b3 = SdSegment(x, y, 0.26f, -0.02f, -0.16f, -0.60f, 0.10f);
+                    d = Mathf.Min(b1, Mathf.Min(b2, b3));
+                    break;
+                }
+                case XcIconId.StatNotes:
+                {
+                    // Beat Saber note cube + center arrow
+                    float cube = SdRoundedBox(x, y, 0.56f, 0.56f, 0.14f);
+                    float cut = Mathf.Min(
+                        SdSegment(x, y, -0.24f, 0.06f, 0f, -0.20f, 0.085f),
+                        SdSegment(x, y, 0f, -0.20f, 0.24f, 0.06f, 0.085f));
+                    d = Mathf.Max(cube, -cut);
+                    break;
+                }
+                case XcIconId.StatBombs:
+                {
+                    float sphere = Mathf.Sqrt(x * x + (y + 0.10f) * (y + 0.10f)) - 0.44f;
+                    float fuse = SdSegment(x, y, 0.14f, 0.32f, 0.38f, 0.56f, 0.08f);
+                    d = Mathf.Min(sphere, fuse);
+                    break;
+                }
+                case XcIconId.StatObstacles:
+                {
+                    d = Mathf.Abs(SdRoundedBox(x, y, 0.46f, 0.58f, 0.08f)) - 0.095f;
                     break;
                 }
             }

@@ -79,6 +79,12 @@ namespace XC.UI.Showcase.MultiplayerLobby
         /// <summary>Active selected beatmap note count display.</summary>
         public XcState<string> SongNotes { get; } = new XcState<string>("1,482");
 
+        /// <summary>Active selected beatmap bomb count display.</summary>
+        public XcState<string> SongBombs { get; } = new XcState<string>("24");
+
+        /// <summary>Active selected beatmap obstacle/wall count display.</summary>
+        public XcState<string> SongWalls { get; } = new XcState<string>("18");
+
         /// <summary>Selected difficulty tab index (0..4).</summary>
         public XcState<int> SelectedDiffIndex { get; } = new XcState<int>(4);
 

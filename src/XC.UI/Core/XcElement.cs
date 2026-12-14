@@ -269,6 +269,18 @@ namespace XC.UI.Core
                 return this;
             }
 
+            // Unity only dispatches IPointerEnter/Exit to HoverHint when a raycastTarget Graphic is present.
+            Graphic? existingGraphic = GameObject.GetComponent<Graphic>();
+            if (existingGraphic != null)
+            {
+                existingGraphic.raycastTarget = true;
+            }
+            else
+            {
+                ImageView hit = CreateImageView(GameObject, XcUiAssets.WhiteSquare, Color.clear, Image.Type.Simple);
+                hit.raycastTarget = true;
+            }
+
             HoverHint hint = GameObject.GetComponent<HoverHint>() ?? GameObject.AddComponent<HoverHint>();
             hint.text = text;
             HoverHintController? controller = XcUiAssets.HoverHintController;

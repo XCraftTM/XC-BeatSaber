@@ -111,6 +111,26 @@ namespace XC.UI.Showcase.MultiplayerLobby
             base.OnDestroy();
         }
 
+        private static string ModifierTooltip(XcIconId icon) => icon switch
+        {
+            XcIconId.ModNoFail => "No Fail",
+            XcIconId.ModFasterSong => "Faster Song",
+            XcIconId.ModSlowerSong => "Slower Song",
+            XcIconId.ModSuperFastSong => "Super Fast Song",
+            XcIconId.ModDisappearingArrows => "Disappearing Arrows",
+            XcIconId.ModGhostNotes => "Ghost Notes",
+            XcIconId.ModNoBombs => "No Bombs",
+            XcIconId.ModNoWalls => "No Walls",
+            XcIconId.ModStrictAngles => "Strict Angles",
+            XcIconId.ModSmallNotes => "Small Notes",
+            XcIconId.ModProMode => "Pro Mode",
+            XcIconId.ModOneLife => "1 Life",
+            XcIconId.ModFourLives => "4 Lives",
+            XcIconId.ModNoArrows => "No Arrows",
+            XcIconId.ModZenMode => "Zen Mode",
+            _ => string.Empty,
+        };
+
         private void ApplyMode(int mode)
         {
             _rosterTable?.Visible(mode == 0);
@@ -225,7 +245,9 @@ namespace XC.UI.Showcase.MultiplayerLobby
                 {
                     foreach (XcIconId modIcon in r.ModIcons)
                     {
-                        modsCell.Add(new XcIcon(modIcon, 3.3f).Color(p => p.AccentSecondary));
+                        var ic = new XcIcon(modIcon, 3.3f).Color(p => p.AccentSecondary);
+                        ic.Tooltip(ModifierTooltip(modIcon));
+                        modsCell.Add(ic);
                     }
                 }
 
