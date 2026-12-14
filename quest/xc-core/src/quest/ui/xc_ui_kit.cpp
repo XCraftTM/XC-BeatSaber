@@ -301,15 +301,16 @@ UnityEngine::Sprite* buildSpriteFromAlpha(int size,
 
 UnityEngine::Sprite* buildRoundedRectSprite(XcRadius radius, bool outlineOnly) noexcept {
     constexpr int kSize = 64;
-    float r = 10.0f;
+    float r = 15.0f;
+    float borderPx = 20.0f;
     switch (radius) {
-        case XcRadius::Sm: r = 8.0f; break;
-        case XcRadius::Md: r = 13.0f; break;
-        case XcRadius::Lg: r = 18.0f; break;
-        case XcRadius::Pill: r = 30.0f; break;
+        case XcRadius::Sm: r = 9.0f; borderPx = 14.0f; break;
+        case XcRadius::Md: r = 15.0f; borderPx = 20.0f; break;
+        case XcRadius::Lg: r = 22.0f; borderPx = 26.0f; break;
+        case XcRadius::Pill: r = 30.0f; borderPx = 30.0f; break;
     }
-    float half = static_cast<float>(kSize) * 0.5f - 1.5f;
-    float stroke = 2.2f;
+    float half = static_cast<float>(kSize) * 0.5f - 1.2f;
+    float stroke = 2.8f;
     std::vector<uint8_t> alphas(kSize * kSize, 0);
     for (int y = 0; y < kSize; ++y) {
         for (int x = 0; x < kSize; ++x) {
@@ -318,17 +319,17 @@ UnityEngine::Sprite* buildRoundedRectSprite(XcRadius radius, bool outlineOnly) n
             float d = sdfRoundedBox(px, py, half, half, r);
             float a = 0.0f;
             if (outlineOnly) {
-                float outer = clamp01(0.5f - d);
-                float inner = clamp01(0.5f - (d + stroke));
-                a = clamp01(outer - inner);
+                float inner = d + stroke;
+                float band = std::max(d, -inner);
+                a = 1.0f - clamp01((band + 0.9f) / 1.8f);
             } else {
-                a = clamp01(0.5f - d);
+                a = 1.0f - clamp01((d + 0.9f) / 1.8f);
             }
             alphas[static_cast<size_t>(y * kSize + x)] = static_cast<uint8_t>(std::lround(a * 255.0f));
         }
     }
-    float b = std::min(r + 2.0f, 30.0f);
-    return buildSpriteFromAlpha(kSize, alphas, 4.0f, UnityEngine::Vector4(b, b, b, b));
+    // 100 PPU matches PC XcUiAssets.CreateNineSliceRoundedBox & Beat Saber's HMUI Canvas referencePixelsPerUnit!
+    return buildSpriteFromAlpha(kSize, alphas, 100.0f, UnityEngine::Vector4(borderPx, borderPx, borderPx, borderPx));
 }
 
 float evalIconSdf(XcIconId id, float x, float y) noexcept {
@@ -553,7 +554,7 @@ UnityEngine::Sprite* buildProceduralIcon(XcIconId id) noexcept {
             alphas[static_cast<size_t>(y * kSize + x)] = static_cast<uint8_t>(std::lround(a * 255.0f));
         }
     }
-    return buildSpriteFromAlpha(kSize, alphas, 48.0f, UnityEngine::Vector4(0, 0, 0, 0));
+    return buildSpriteFromAlpha(kSize, alphas, 100.0f, UnityEngine::Vector4(0, 0, 0, 0));
 }
 
 void scanNativeIconsOnce() noexcept {
@@ -660,7 +661,7 @@ UnityEngine::Material* noGlowMaterial() noexcept {
 UnityEngine::Sprite* whiteSquare() noexcept {
     if (gWhiteSquare.isAlive()) return gWhiteSquare.ptr();
     std::vector<uint8_t> a(16, 255);
-    auto* sp = buildSpriteFromAlpha(4, a, 4.0f, UnityEngine::Vector4(0, 0, 0, 0));
+    auto* sp = buildSpriteFromAlpha(4, a, 100.0f, UnityEngine::Vector4(0, 0, 0, 0));
     gWhiteSquare = sp;
     return sp;
 }
@@ -677,7 +678,7 @@ UnityEngine::Sprite* circleSprite() noexcept {
             alphas[static_cast<size_t>(y * kSize + x)] = static_cast<uint8_t>(std::lround(clamp01(0.5f - d) * 255.0f));
         }
     }
-    auto* sp = buildSpriteFromAlpha(kSize, alphas, 32.0f, UnityEngine::Vector4(0, 0, 0, 0));
+    auto* sp = buildSpriteFromAlpha(kSize, alphas, 100.0f, UnityEngine::Vector4(0, 0, 0, 0));
     gCircleSprite = sp;
     return sp;
 }
@@ -776,6 +777,17 @@ void setLayoutSize(UnityEngine::GameObject* go,
     auto* le = go->GetComponent<UnityEngine::UI::LayoutElement*>();
     if (!le) le = go->AddComponent<UnityEngine::UI::LayoutElement*>();
     if (!le) return;
+    // Never shrink a single-line TMP_Text below Teko-Medium's ~1.48x line height,
+    // otherwise TextOverflowModes::Ellipsis silently drops the entire line.
+    if (minH >= 0.0f || prefH >= 0.0f) {
+        if (auto* tmp = go->GetComponent<TMPro::TMP_Text*>()) {
+            if (!tmp->get_enableWordWrapping()) {
+                float minTextH = std::max(3.2f, tmp->get_fontSize() * 1.50f);
+                if (minH >= 0.0f) minH = std::max(minH, minTextH);
+                if (prefH >= 0.0f) prefH = std::max(prefH, minTextH);
+            }
+        }
+    }
     if (minW >= 0.0f) le->set_minWidth(minW);
     if (prefW >= 0.0f) le->set_preferredWidth(prefW);
     if (flexW >= 0.0f) le->set_flexibleWidth(flexW);
@@ -981,7 +993,8 @@ HMUI::CurvedTextMeshPro* createText(UnityEngine::Transform* parent,
                                     bool wrap,
                                     bool bold) noexcept {
     try {
-        auto* t = BSML::Lite::CreateText(parent, StringW(sanitizeTekoText(text)), fontSizeFor(style));
+        float fSize = fontSizeFor(style);
+        auto* t = BSML::Lite::CreateText(parent, StringW(sanitizeTekoText(text)), fSize);
         if (!t) return nullptr;
         t->set_alignment(align);
         t->set_enableWordWrapping(wrap);
@@ -989,6 +1002,15 @@ HMUI::CurvedTextMeshPro* createText(UnityEngine::Transform* parent,
         t->set_raycastTarget(false);
         if (bold) {
             t->set_fontStyle(TMPro::FontStyles::Bold);
+        }
+        // Teko-Medium SDF has ~1.45 line-height ratio; guarantee >= 1.48x height on single-line labels
+        // so TextOverflowModes::Ellipsis never collapses a line to empty inside Vertical/HorizontalLayoutGroup.
+        float lineHeight = std::max(3.2f, fSize * 1.48f);
+        if (auto* rt = safePtr(t->get_rectTransform())) {
+            rt->set_sizeDelta(UnityEngine::Vector2(40.0f, wrap ? lineHeight * 2.0f : lineHeight));
+        }
+        if (!wrap) {
+            setLayoutSize(t->get_gameObject().ptr(), -1.0f, -1.0f, -1.0f, lineHeight, lineHeight, 0.0f);
         }
         auto sel = colorSel ? std::move(colorSel) : XcColorSelector([](const XcPalette& p) { return p.textPrimary; });
         SafePtrUnity<HMUI::CurvedTextMeshPro> tSafe(t);
@@ -1087,7 +1109,7 @@ std::shared_ptr<XcBadgeHandle> createBadge(UnityEngine::Transform* parent,
                              UnityEngine::UI::Image_Type::Sliced, false);
 
     auto* hlg = go->AddComponent<UnityEngine::UI::HorizontalLayoutGroup*>();
-    hlg->set_padding(UnityEngine::RectOffset::New_ctor(2, 2, 1, 1));
+    hlg->set_padding(UnityEngine::RectOffset::New_ctor(2, 2, 0, 0));
     hlg->set_spacing(1.1f);
     hlg->set_childAlignment(UnityEngine::TextAnchor::MiddleCenter);
     hlg->set_childControlWidth(true);
@@ -1098,7 +1120,7 @@ std::shared_ptr<XcBadgeHandle> createBadge(UnityEngine::Transform* parent,
     auto* csf = go->AddComponent<UnityEngine::UI::ContentSizeFitter*>();
     csf->set_horizontalFit(UnityEngine::UI::ContentSizeFitter_FitMode::PreferredSize);
     csf->set_verticalFit(UnityEngine::UI::ContentSizeFitter_FitMode::Unconstrained);
-    setLayoutSize(go, -1.0f, -1.0f, 0.0f, 4.6f, 4.6f, 0.0f);
+    setLayoutSize(go, -1.0f, -1.0f, 0.0f, 5.0f, 5.0f, 0.0f);
 
     if (showDot) {
         auto* dotGo = UnityEngine::GameObject::New_ctor(StringW("Dot"));
@@ -1110,6 +1132,9 @@ std::shared_ptr<XcBadgeHandle> createBadge(UnityEngine::Transform* parent,
     }
 
     h->label = createText(rt, text, XcTextStyle::Caption, TMPro::TextAlignmentOptions::Center, nullptr, false, true);
+    if (h->label.isAlive()) {
+        h->label->set_overflowMode(TMPro::TextOverflowModes::Overflow);
+    }
     h->set(text, variant);
 
     std::weak_ptr<XcBadgeHandle> weak(h);

@@ -1867,12 +1867,23 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
             flow->_providedBottomScreenViewController = nullptr;
             flow->_providedTopScreenViewController = nullptr;
         } else {
-            flow->SetLeftScreenViewController(left, HMUI::ViewController_AnimationType::None);
-            flow->SetRightScreenViewController(right, HMUI::ViewController_AnimationType::None);
+            // Detach any side screen that holds the incoming center VC first, then replace the center
+            // screen BEFORE assigning side screens so a VC (e.g. gMpSettingsVc moving from Center -> Left)
+            // is NEVER reparented to a side screen while still active as currentTop!
+            auto* curLeft = safePtr(flow->_leftScreenViewController);
+            auto* curRight = safePtr(flow->_rightScreenViewController);
+            if (curLeft == center) {
+                flow->SetLeftScreenViewController(nullptr, HMUI::ViewController_AnimationType::None);
+            }
+            if (curRight == center) {
+                flow->SetRightScreenViewController(nullptr, HMUI::ViewController_AnimationType::None);
+            }
             if (currentTop != center) {
                 flow->ReplaceTopViewController(center, nullptr, HMUI::ViewController_AnimationType::None,
                                                HMUI::ViewController_AnimationDirection::Horizontal);
             }
+            flow->SetLeftScreenViewController(left, HMUI::ViewController_AnimationType::None);
+            flow->SetRightScreenViewController(right, HMUI::ViewController_AnimationType::None);
         }
 
         if (page == XcPage::MpLobby && useNativeLobby) {
@@ -2024,8 +2035,13 @@ void presentXcFlow() noexcept {
         if (gFlow.isAlive() && gFlowActive) {
             return;
         }
-        auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator();
-        if (!mainFlow) return;
+        // Never call BSML::Helpers::GetMainFlowCoordinator() during initial boot/splash;
+        // Quest-BSML crashes inside GetMainFlowCoordinator if GetDiContainer() is not ready yet.
+        auto* mainFlow = UnityEngine::Object::FindObjectOfType<GlobalNamespace::MainFlowCoordinator*>();
+        if (!mainFlow || !BSML::Helpers::GetDiContainer()) {
+            UiLog.warn("presentXcFlow skipped: MainFlowCoordinator / DiContainer not ready yet");
+            return;
+        }
         if (mainFlow->get_isInTransition()) return;
         if (!gFlow.isAlive()) {
             gFlow = BSML::Helpers::CreateFlowCoordinator<XCQuestUI::XcMainFlowCoordinator*>();
@@ -3135,10 +3151,10 @@ void addModeActionCard(UnityEngine::Transform* parent,
                        XcButtonVariant btnVar,
                        std::function<void()> onClick) noexcept {
     auto card = createCard(parent, XcCardVariant::Surface, XcRadius::Md, 3, 2, 1.4f, "ModeCard");
-    setLayoutSize(card.go.ptr(), 0.0f, 0.0f, 1.0f, 20.0f, 20.0f, 0.0f);
+    setLayoutSize(card.go.ptr(), 0.0f, 0.0f, 1.0f, 21.0f, 21.0f, 0.0f);
 
     auto* top = createHStack(card.rect.ptr(), "CardTop", 1.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
-    setLayoutSize(top->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 4.8f, 4.8f, 0.0f);
+    setLayoutSize(top->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.8f, 5.8f, 0.0f);
     createIcon(top, icon, 3.8f, [](const XcPalette& p) { return p.accentSecondary; });
     createText(top, title, XcTextStyle::Subtitle, TMPro::TextAlignmentOptions::MidlineLeft,
                [](const XcPalette& p) { return p.textPrimary; }, false, true);
@@ -3300,14 +3316,14 @@ void XCQuestUI::XcVoiceSettingsViewController::DidActivate(bool firstActivation,
 
             // Top status banner + live Server Health Strip + Quick Mute / Grant Mic
             auto banner = createCard(gVoiceRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 3, 2, 0.8f, "VoiceBanner");
-            setLayoutSize(banner.go.ptr(), 0.0f, -1.0f, 1.0f, 11.4f, 11.4f, 0.0f);
+            setLayoutSize(banner.go.ptr(), 0.0f, -1.0f, 1.0f, 13.4f, 13.4f, 0.0f);
 
             auto* bTop = createHStack(banner.rect.ptr(), "BannerTop", 1.6f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
-            setLayoutSize(bTop->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.4f, 5.4f, 0.0f);
+            setLayoutSize(bTop->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.6f, 6.6f, 0.0f);
             createIcon(bTop, XcIconId::Mic, 3.6f, [](const XcPalette& p) { return p.accentSecondary; });
             gVoiceStatusLine = createText(bTop, "Voice Chat", XcTextStyle::Subtitle, TMPro::TextAlignmentOptions::MidlineLeft,
                                           [](const XcPalette& p) { return p.textPrimary; }, false, true);
-            if (gVoiceStatusLine.isAlive()) setLayoutSize(gVoiceStatusLine->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.0f, 5.0f, 0.0f);
+            if (gVoiceStatusLine.isAlive()) setLayoutSize(gVoiceStatusLine->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, -1.0f, -1.0f, 0.0f);
             gVoiceHealth = createServerHealthStrip(bTop);
 
             auto* bBot = createHStack(banner.rect.ptr(), "BannerBot", 1.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);

@@ -846,11 +846,11 @@ void XCQuestUI::XcServerBrowserViewController::DidActivate(bool firstActivation,
                                                gBrowserSignature.clear();
                                                triggerBrowserFetch();
                                            });
-            setLayoutSize(refreshBtn->go.ptr(), 16.0f, 16.0f, 0.0f, 6.0f, 6.0f, 0.0f);
+            setLayoutSize(refreshBtn->go.ptr(), 19.0f, 19.0f, 0.0f, 6.0f, 6.0f, 0.0f);
 
             auto createBtn = createButton(hdrRow, "Create Server", XcButtonVariant::Primary, XcButtonSize::Sm, XcIconId::Plus,
                                           []() { xc::quest::MultiplayerBridge::instance().createRoom(); });
-            setLayoutSize(createBtn->go.ptr(), 22.0f, 22.0f, 0.0f, 6.0f, 6.0f, 0.0f);
+            setLayoutSize(createBtn->go.ptr(), 27.0f, 27.0f, 0.0f, 6.0f, 6.0f, 0.0f);
 
             gBrowserTable = createTable(
                 gBrowserRoot.ptr(),
@@ -961,7 +961,7 @@ void XCQuestUI::XcLobbyCenterViewController::DidActivate(bool firstActivation, b
                                                      gLobbyShowingRoomSettings = !gLobbyShowingRoomSettings;
                                                      applyRoomSettingsStageVisibility();
                                                  });
-            setLayoutSize(gLobbyRoomSettingsBtn->go.ptr(), 14.0f, 14.0f, 0.0f, 5.8f, 5.8f, 0.0f);
+            setLayoutSize(gLobbyRoomSettingsBtn->go.ptr(), 18.0f, 18.0f, 0.0f, 5.8f, 5.8f, 0.0f);
 
             // --- 2. Action Bar (START/READY + Spectate on Left + Search + Select) ---
             auto* actRow = createHStack(gLobbyRoot.ptr(), "ActionBar", 1.6f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
@@ -993,9 +993,9 @@ void XCQuestUI::XcLobbyCenterViewController::DidActivate(bool firstActivation, b
 
             // Spectate toggle positioned cleanly on the LEFT next to START/READY (matches Erik's layout!)
             auto specCard = createCard(actRow, XcCardVariant::Surface, XcRadius::Sm, 2, 1, 0.0f, "SpectatePill");
-            setLayoutSize(specCard.go.ptr(), 25.0f, 25.0f, 0.0f, 8.0f, 8.0f, 0.0f);
+            setLayoutSize(specCard.go.ptr(), 31.0f, 31.0f, 0.0f, 8.0f, 8.0f, 0.0f);
             auto* specRow = createHStack(specCard.rect.ptr(), "SpecRow", 1.2f, 0, 0, UnityEngine::TextAnchor::MiddleCenter, false, false);
-            setLayoutSize(specRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.8f, 5.8f, 0.0f);
+            setLayoutSize(specRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.0f, 6.0f, 0.0f);
             createText(specRow, "Spectate", XcTextStyle::Label, TMPro::TextAlignmentOptions::MidlineLeft,
                        [](const XcPalette& p) { return p.textSecondary; }, false, true);
             gLobbySpectateToggle = createToggle(specRow, false, [](bool v) {
@@ -1007,7 +1007,7 @@ void XCQuestUI::XcLobbyCenterViewController::DidActivate(bool firstActivation, b
 
             gLobbySearchBtn = createButton(actRow, "Search", XcButtonVariant::Secondary, XcButtonSize::Md, XcIconId::Search,
                                            []() { openBetterSongSearchOrSelector(); });
-            setLayoutSize(gLobbySearchBtn->go.ptr(), 18.0f, 19.0f, 0.0f, 8.0f, 8.0f, 0.0f);
+            setLayoutSize(gLobbySearchBtn->go.ptr(), 21.0f, 22.0f, 0.0f, 8.0f, 8.0f, 0.0f);
 
             gLobbySelectBtn = createButton(actRow, "Select", XcButtonVariant::Primary, XcButtonSize::Md, XcIconId::Play,
                                            []() { openNativeSongSelector(); });
@@ -1619,7 +1619,7 @@ void XCQuestUI::XcPlayerListViewController::RefreshContent() {
                                                    return pal.textPrimary;
                                                },
                                                false, isSelf || isRoomHost);
-                    if (nameTxt) setLayoutSize(nameTxt->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.2f, 5.2f, 0.0f);
+                    if (nameTxt) setLayoutSize(nameTxt->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, -1.0f, -1.0f, 0.0f);
 
                     if (auto pit = snap.playerPingsMs.find(p.info.playerId); pit != snap.playerPingsMs.end()) {
                         int ms = static_cast<int>(pit->second);
