@@ -3,6 +3,7 @@ using BeatSaberMarkupLanguage;
 using HMUI;
 using XC.Core.Api;
 using XC.UI.Showcase;
+using XC.UI.Showcase.MultiplayerLobby;
 using Zenject;
 
 namespace XC.Core.UI
@@ -15,17 +16,25 @@ namespace XC.Core.UI
         private ModuleListViewController _moduleList = null!;
         private XcPageNavigator _navigator = null!;
         private XcUiShowcaseFlowCoordinator _showcaseFlow = null!;
+        private XcMpLobbyPreviewFlowCoordinator _mpPreviewFlow = null!;
 
         [Inject]
-        public void Construct(ModuleListViewController moduleList, XcPageNavigator navigator, XcUiShowcaseFlowCoordinator showcaseFlow)
+        public void Construct(
+            ModuleListViewController moduleList,
+            XcPageNavigator navigator,
+            XcUiShowcaseFlowCoordinator showcaseFlow,
+            XcMpLobbyPreviewFlowCoordinator mpPreviewFlow)
         {
             _moduleList = moduleList;
             _navigator = navigator;
             _showcaseFlow = showcaseFlow;
+            _mpPreviewFlow = mpPreviewFlow;
             _moduleList.PageRequested += OpenPage;
             _moduleList.SettingsRequested += OpenSettings;
             _moduleList.ShowcaseRequested += OpenShowcase;
+            _moduleList.MpLobbyPreviewRequested += OpenMpPreview;
             _showcaseFlow.DismissRequested += CloseShowcase;
+            _mpPreviewFlow.DismissRequested += CloseMpPreview;
         }
 
         private void OpenShowcase()
@@ -41,6 +50,22 @@ namespace XC.Core.UI
             if (!isInTransition)
             {
                 DismissFlowCoordinator(_showcaseFlow);
+            }
+        }
+
+        private void OpenMpPreview()
+        {
+            if (!isInTransition)
+            {
+                PresentFlowCoordinator(_mpPreviewFlow);
+            }
+        }
+
+        private void CloseMpPreview()
+        {
+            if (!isInTransition)
+            {
+                DismissFlowCoordinator(_mpPreviewFlow);
             }
         }
 
@@ -126,11 +151,17 @@ namespace XC.Core.UI
                 _moduleList.PageRequested -= OpenPage;
                 _moduleList.SettingsRequested -= OpenSettings;
                 _moduleList.ShowcaseRequested -= OpenShowcase;
+                _moduleList.MpLobbyPreviewRequested -= OpenMpPreview;
             }
 
             if (_showcaseFlow != null)
             {
                 _showcaseFlow.DismissRequested -= CloseShowcase;
+            }
+
+            if (_mpPreviewFlow != null)
+            {
+                _mpPreviewFlow.DismissRequested -= CloseMpPreview;
             }
         }
     }

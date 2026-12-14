@@ -534,6 +534,7 @@ namespace XC.UI.Components
 
         private string _value;
         private bool _hovered;
+        private bool _interactable = true;
         private Action<string>? _onChanged;
         private Action<string, string, int, Action<string>>? _openKeyboard;
 
@@ -651,21 +652,38 @@ namespace XC.UI.Components
             return this;
         }
 
-        private void TriggerKeyboard() =>
-            _openKeyboard?.Invoke(_keyboardTitle, _value, _maxLength, submitted => SetValue(submitted, notify: true));
+        /// <summary>Enables or disables user interaction.</summary>
+        public XcTextInput Interactable(bool interactable)
+        {
+            _interactable = interactable;
+            _button.interactable = interactable;
+            _clearBtn.Interactable(interactable);
+            ApplyTheme(XcThemeManager.Current);
+            return this;
+        }
+
+        private void TriggerKeyboard()
+        {
+            if (_interactable)
+            {
+                _openKeyboard?.Invoke(_keyboardTitle, _value, _maxLength, submitted => SetValue(submitted, notify: true));
+            }
+        }
 
         private void RefreshText(XcPalette p)
         {
             bool empty = string.IsNullOrEmpty(_value);
+            float alpha = _interactable ? 1f : 0.45f;
             _text.Text = empty ? _placeholder : XcUiMath.EscapeRichText(_value);
-            _text.Color(empty ? p.TextMuted : p.TextPrimary);
-            _clearBtn.Visible(!empty);
+            _text.Color(XcPalette.WithAlpha(empty ? p.TextMuted : p.TextPrimary, alpha));
+            _clearBtn.Visible(!empty && _interactable);
         }
 
         private void ApplyTheme(XcPalette p)
         {
-            _bg.color = _hovered ? p.ControlHover : p.ControlBg;
-            _border.color = _hovered ? p.BorderHighlight : p.Border;
+            float alpha = _interactable ? 1f : 0.45f;
+            _bg.color = XcPalette.WithAlpha(_hovered && _interactable ? p.ControlHover : p.ControlBg, alpha);
+            _border.color = XcPalette.WithAlpha(_hovered && _interactable ? p.BorderHighlight : p.Border, (_hovered && _interactable ? p.BorderHighlight.a : p.Border.a) * alpha);
             RefreshText(p);
         }
     }

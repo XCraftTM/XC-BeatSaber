@@ -25,6 +25,9 @@ namespace XC.Core.UI
         /// <summary>Raised when the user clicks "UI Kit Showcase" to open the 3-screen XC.UI playground.</summary>
         public event System.Action? ShowcaseRequested;
 
+        /// <summary>Raised when the user clicks "MP Lobby UI" to preview the redesigned 3-screen Multiplayer Lobby.</summary>
+        public event System.Action? MpLobbyPreviewRequested;
+
         [Inject]
         public void Construct(ModuleRegistry registry, DiContainer container)
         {
@@ -82,5 +85,9 @@ namespace XC.Core.UI
         [UIAction("open-showcase")]
         private void OpenShowcase() =>
             ShowcaseRequested?.Invoke();
+
+        [UIAction("open-mp-preview")]
+        private void OpenMpPreview() =>
+            MpLobbyPreviewRequested?.Invoke();
     }
 }

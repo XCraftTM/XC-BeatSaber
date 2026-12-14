@@ -95,6 +95,12 @@ namespace XC.UI.Assets
 
         /// <summary>Steam piston-and-wheel symbol (PCVR / Steam).</summary>
         Steam,
+
+        /// <summary>Eye icon (show/hide room code).</summary>
+        Eye,
+
+        /// <summary>Open padlock (public room).</summary>
+        Unlock,
     }
 
     /// <summary>
@@ -643,6 +649,26 @@ namespace XC.UI.Assets
                     mech = Mathf.Max(mech, -(dLower - 0.08f));
 
                     d = Mathf.Min(outerRing, mech);
+                    break;
+                }
+                case XcIconId.Eye:
+                {
+                    // Almond eye outline + center pupil
+                    float upperArc = Mathf.Sqrt(x * x + (y + 0.52f) * (y + 0.52f)) - 0.90f;
+                    float lowerArc = Mathf.Sqrt(x * x + (y - 0.52f) * (y - 0.52f)) - 0.90f;
+                    float almond = Mathf.Max(upperArc, lowerArc);
+                    float outline = Mathf.Abs(almond) - 0.085f;
+                    float pupil = Mathf.Sqrt(x * x + y * y) - 0.21f;
+                    d = Mathf.Min(outline, pupil);
+                    break;
+                }
+                case XcIconId.Unlock:
+                {
+                    float body = SdRoundedBox(x, y + 0.20f, 0.48f, 0.36f, 0.10f);
+                    float shackleOuter = Mathf.Sqrt((x - 0.18f) * (x - 0.18f) + (y - 0.22f) * (y - 0.22f)) - 0.34f;
+                    float shackleInner = Mathf.Sqrt((x - 0.18f) * (x - 0.18f) + (y - 0.22f) * (y - 0.22f)) - 0.18f;
+                    float shackle = Mathf.Max(Mathf.Max(shackleOuter, -shackleInner), -(y - 0.12f));
+                    d = Mathf.Min(body, shackle);
                     break;
                 }
             }

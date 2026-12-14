@@ -27,6 +27,7 @@
 
   <horizontal child-align='MiddleCenter' spacing='3' pref-height='8' flexible-height='0'>
     <text text='~footer' font-size='2.8' color='#9AA5AD' align='Center' word-wrapping='false' overflow-mode='Ellipsis' />
-    <button text='UI Kit Showcase' on-click='open-showcase' pref-width='26' pref-height='6.5' hover-hint='Preview and test all XC.UI components live' />
+    <button text='MP Lobby UI' on-click='open-mp-preview' pref-width='22' pref-height='6.5' hover-hint='Preview the new 3-screen XC Multiplayer Lobby UI' />
+    <button text='UI Kit Showcase' on-click='open-showcase' pref-width='25' pref-height='6.5' hover-hint='Preview and test all XC.UI components live' />
   </horizontal>
 </vertical>
