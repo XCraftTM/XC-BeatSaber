@@ -13,16 +13,16 @@ namespace XC.Gamepad.Config
         public const float DefaultRumbleStrength = 0.75f;
         public const float DefaultSaberMovementSpeed = 1.0f;
         public const float DefaultSaberRotationSpeed = 18f;
-        public const float DefaultAddedSaberMovement = 0.24f;
+        public const float DefaultAddedSaberMovement = 0.22f;
         public const float DefaultAddedSaberSwing = 15f;
-        public const float DefaultNoteAimOffset = 0.48f;
+        public const float DefaultNoteAimOffset = 0.30f;
         public const float DefaultSaberZOffset = 0.10f;
         public const float DefaultCameraHeight = 1.65f;
         public const float DefaultCameraZOffset = -0.55f;
         public const float DefaultCameraFov = 90f;
 
         /// <summary>Schema revision used for one-time tuning migrations without overwriting user edits.</summary>
-        public int TuningVersion { get; set; } = 2;
+        public int TuningVersion { get; set; } = 3;
 
         /// <summary>1-based XInput controller slot (1..4).</summary>
         public int ControllerIndex { get; set; } = DefaultControllerIndex;
@@ -114,7 +114,7 @@ namespace XC.Gamepad.Config
             SaberRotationSpeed = ClampFloat(SaberRotationSpeed, 5f, 45f);
             AddedSaberMovement = ClampFloat(AddedSaberMovement, 0.05f, 0.55f);
             AddedSaberSwing = ClampFloat(AddedSaberSwing, 0f, 45f);
-            NoteAimOffset = ClampFloat(NoteAimOffset, 0.0f, 0.70f);
+            NoteAimOffset = ClampFloat(NoteAimOffset, 0.0f, 0.60f);
             SaberZOffset = ClampFloat(SaberZOffset, -0.40f, 0.40f);
             CameraHeight = ClampFloat(CameraHeight, 1.20f, 2.10f);
             CameraZOffset = ClampFloat(CameraZOffset, -1.50f, 0.40f);

@@ -128,9 +128,9 @@ namespace XC.Gamepad.Tests
             float near = GamepadMath.ComputeNoteApproachWeight(2f);
             float hit = GamepadMath.ComputeNoteApproachWeight(0f);
 
-            Assert.True(far < 0.12f);
+            Assert.True(far < 0.05f);
             Assert.True(far < mid && mid < near && near < hit);
-            Assert.InRange(hit, 1.85f, 1.95f);
+            Assert.InRange(hit, 1.15f, 1.25f);
 
             Assert.Equal(0f, GamepadMath.SmoothLerpFactor(0f, 0.016f));
             Assert.Equal(0f, GamepadMath.SmoothLerpFactor(10f, 0f));

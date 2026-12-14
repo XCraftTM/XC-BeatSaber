@@ -26,7 +26,7 @@ namespace XC.Gamepad.Gameplay
     {
         private const string SubmissionSource = "XC.Gamepad";
         private const float DefaultSaberZ = 0.22f;
-        private const float RestOffsetX = 0.35f;
+        private const float RestOffsetX = 0.42f;
         private const float RestHeightY = 1.15f;
         private const float ControllableBaseMoveSpeed = 7.5f;
 
@@ -334,16 +334,16 @@ namespace XC.Gamepad.Gameplay
             float ownNoteDt = nextNote != null ? (nextNote.noteTime - songTime) : float.PositiveInfinity;
             float otherNoteDt = otherNextNote != null ? (otherNextNote.noteTime - songTime) : float.PositiveInfinity;
 
-            // Default staging entry vector (points away from the note toward the side we swing FROM).
+            // Compute a SINGLE unified target position + single smooth glide rate so AutoPos always moves
+            // fluidly without ever fighting a second high-speed dodge lerp.
             Vector2 entrySideDir = Vector2.zero;
+            Vector3 desiredAutoPos = hand.AutoPos;
+            float glideRate = baseMoveSpeed * 0.70f;
 
             if (nextNote != null && nextNote.noteTransform != null && nextNote.noteData != null)
             {
                 if (_runtime.Config.AutoMoveSabers)
                 {
-                    // Compute the TRUE cut-plane position from NoteJump (including vertical jump apex height)
-                    // and stage the handle cleanly outside the block's hitbox on the arrow's entry side so the
-                    // waiting blade never prematurely touches the block before the player flicks the stick.
                     Vector3 noteLocal = nextNote.inverseWorldRotation * nextNote.noteTransform.position;
                     Vector2 targetXY = ResolveNoteCutPlaneXY(nextNote, noteLocal);
                     NoteData data = nextNote.noteData;
@@ -355,7 +355,7 @@ namespace XC.Gamepad.Gameplay
                         {
                             if (!data.cutDirection.IsMainDirection())
                             {
-                                approachOffset *= 0.85f;
+                                approachOffset *= 0.80f;
                             }
 
                             entrySideDir = -data.cutDirection.Direction();
@@ -363,140 +363,136 @@ namespace XC.Gamepad.Gameplay
                         }
                         else
                         {
-                            // Dot notes have no required arrow: stage slightly to the hand's natural outer side.
                             entrySideDir = new Vector2(isLeft ? -1f : 1f, 0f);
-                            targetXY += entrySideDir * (approachOffset * 0.82f);
+                            targetXY += entrySideDir * (approachOffset * 0.75f);
                         }
                     }
 
-                    targetXY.x = Mathf.Clamp(targetXY.x, -1.55f, 1.55f);
-                    targetXY.y = Mathf.Clamp(targetXY.y, 0.35f, 2.38f);
+                    desiredAutoPos = new Vector3(targetXY.x, targetXY.y, 0f);
 
-                    // Smooth distance-weighted glide: starts gently far away and arrives cleanly before impact.
                     float distanceWeight = GamepadMath.ComputeNoteApproachWeight(noteLocal.z);
-
                     float patternBoost = 1f;
                     if (Mathf.Abs(nextNote.noteTime - _noteTracker.GetLastCutNoteTime(color)) < 0.005f)
                     {
-                        patternBoost = 4.5f;
+                        patternBoost = 3.5f;
                     }
                     else if (data.gameplayType == NoteData.GameplayType.BurstSliderElement)
                     {
-                        patternBoost = 1.5f;
+                        patternBoost = 1.4f;
                     }
 
                     float inputScale = _runtime.Config.OnlyMoveOnInput
                         ? Mathf.Clamp01(stickMag * 2f)
                         : 1f;
 
-                    float autoLerp = GamepadMath.SmoothLerpFactor(
-                        baseMoveSpeed * distanceWeight * patternBoost * inputScale,
-                        dt);
-                    hand.AutoPos = Vector3.Lerp(hand.AutoPos, new Vector3(targetXY.x, targetXY.y, 0f), autoLerp);
+                    glideRate = baseMoveSpeed * distanceWeight * patternBoost * inputScale;
                 }
                 else
                 {
-                    // Manual mode: stick moves the saber handle smoothly across all 4 lanes and 3 rows.
-                    Vector3 manualTarget = new Vector3(
+                    desiredAutoPos = new Vector3(
                         Mathf.Clamp(baseX + stick.x * 0.85f, -1.20f, 1.20f),
                         Mathf.Clamp(1.30f + stick.y * 0.72f, 0.60f, 2.10f),
                         0f);
-                    float manualLerp = GamepadMath.SmoothLerpFactor(baseMoveSpeed, dt);
-                    hand.AutoPos = Vector3.Lerp(hand.AutoPos, manualTarget, manualLerp);
+                    glideRate = baseMoveSpeed;
                 }
             }
             else if (!_runtime.Config.OnlyMoveOnInput || stickMag > 0.1f)
             {
-                // No upcoming note in range: glide calmly back toward neutral rest position.
-                float restLerp = GamepadMath.SmoothLerpFactor(baseMoveSpeed * 0.75f, dt);
-                hand.AutoPos = Vector3.Lerp(hand.AutoPos, restAutoPos, restLerp);
+                desiredAutoPos = restAutoPos;
+                glideRate = baseMoveSpeed * 0.65f;
+            }
+            else
+            {
+                glideRate = 0f;
             }
 
-            // Active hazard & crowding avoidance: dodge bombs, step aside from wrong-color notes,
-            // and separate an idle saber if it overlaps the other hand's active swing lane.
+            // Blend bomb avoidance, wrong-color clearance, and natural left/right shoulder spacing smoothly
+            // into the SAME desired target so movement stays 100% silky and never snaps.
             float targetRetractZ = 0f;
-            Vector2 hazardDodgeXY = Vector2.zero;
+            Vector2 dodgeOffset = Vector2.zero;
             if (_runtime.Config.AvoidHazards)
             {
                 (Vector2 bombXY, float bombRetract) = _noteTracker.ComputeBombAvoidance(hand.AutoPos, songTime, preferLeft: isLeft);
                 if (bombXY.sqrMagnitude > 1e-5f || bombRetract > 1e-4f)
                 {
-                    // Never allow an imminent bomb to sit on the blade; prioritize dodging unless an own-color note is right on beat.
                     float bombAuthority = ownNoteDt < 0.08f ? 0.45f : 1f;
-                    hazardDodgeXY += bombXY * bombAuthority;
-                    targetRetractZ = Mathf.Max(targetRetractZ, bombRetract * 0.42f * bombAuthority);
+                    dodgeOffset += bombXY * bombAuthority;
+                    targetRetractZ = Mathf.Max(targetRetractZ, bombRetract * 0.40f * bombAuthority);
+                    glideRate = Mathf.Max(glideRate, baseMoveSpeed * 1.65f);
                 }
 
-                // Step out of the way of imminent opposite-color notes whenever this hand isn't cutting its own note right now.
-                if (ownNoteDt > 0.20f)
+                if (ownNoteDt > 0.22f)
                 {
                     (Vector2 wrongXY, float wrongRetract) = _noteTracker.ComputeWrongColorAvoidance(color, hand.AutoPos, songTime, preferLeft: isLeft);
                     if (wrongXY.sqrMagnitude > 1e-5f || wrongRetract > 1e-4f)
                     {
-                        hazardDodgeXY += wrongXY;
-                        targetRetractZ = Mathf.Max(targetRetractZ, wrongRetract * 0.30f);
+                        dodgeOffset += wrongXY * 0.85f;
+                        targetRetractZ = Mathf.Max(targetRetractZ, wrongRetract * 0.26f);
+                        glideRate = Mathf.Max(glideRate, baseMoveSpeed * 1.25f);
                     }
                 }
 
-                // Saber-to-saber separation: if the other hand has an active imminent note and this hand is idle
-                // inside its personal space, yield cleanly toward our natural side so Red and Blue don't collide.
-                if (otherNoteDt < 0.50f && ownNoteDt > otherNoteDt + 0.12f)
+                // Keep natural shoulder separation so Red and Blue never collapse onto the exact same X axis.
+                const float MinHorizontalGap = 0.36f;
+                float otherRefX = otherHand.AutoPos.x;
+                float dx = desiredAutoPos.x - otherRefX;
+                bool tooCloseY = Mathf.Abs(desiredAutoPos.y - otherHand.AutoPos.y) < 0.65f;
+                bool otherIsMoreUrgent = otherNoteDt + 0.10f < ownNoteDt;
+                if (tooCloseY && Mathf.Abs(dx) < MinHorizontalGap)
                 {
-                    Vector2 sep = new Vector2(hand.AutoPos.x - otherHand.AutoPos.x, hand.AutoPos.y - otherHand.AutoPos.y);
-                    float sepDist = sep.magnitude;
-                    const float MinSaberClearance = 0.52f;
-                    if (sepDist < MinSaberClearance)
+                    float pushShare = otherIsMoreUrgent ? 1.0f : 0.5f;
+                    float homeSign = isLeft ? -1f : 1f;
+                    float needed = (MinHorizontalGap - Mathf.Abs(dx)) * pushShare;
+                    dodgeOffset.x += homeSign * needed;
+                    if (otherIsMoreUrgent)
                     {
-                        Vector2 pushDir = sepDist > 0.06f
-                            ? (sep / sepDist + new Vector2(isLeft ? -0.70f : 0.70f, -0.15f)).normalized
-                            : new Vector2(isLeft ? -1f : 1f, -0.20f).normalized;
-                        hazardDodgeXY += pushDir * (MinSaberClearance - sepDist) * 1.15f;
-                        targetRetractZ = Mathf.Max(targetRetractZ, 0.24f * (1f - sepDist / MinSaberClearance));
+                        targetRetractZ = Mathf.Max(targetRetractZ, 0.20f);
                     }
-                }
 
-                if (hazardDodgeXY.sqrMagnitude > 1e-5f)
-                {
-                    Vector3 safePos = new Vector3(
-                        Mathf.Clamp(hand.AutoPos.x + hazardDodgeXY.x, -1.65f, 1.65f),
-                        Mathf.Clamp(hand.AutoPos.y + hazardDodgeXY.y, 0.30f, 2.38f),
-                        0f);
-                    float dodgeLerp = GamepadMath.SmoothLerpFactor(baseMoveSpeed * 3.0f, dt);
-                    hand.AutoPos = Vector3.Lerp(hand.AutoPos, safePos, dodgeLerp);
+                    glideRate = Mathf.Max(glideRate, baseMoveSpeed * 0.95f);
                 }
             }
 
-            float retractRate = targetRetractZ > hand.HazardRetractZ ? baseMoveSpeed * 3.2f : baseMoveSpeed * 1.4f;
+            Vector3 finalTarget = new Vector3(
+                Mathf.Clamp(desiredAutoPos.x + dodgeOffset.x, -1.55f, 1.55f),
+                Mathf.Clamp(desiredAutoPos.y + dodgeOffset.y, 0.40f, 2.32f),
+                0f);
+
+            if (glideRate > 1e-4f)
+            {
+                hand.AutoPos = Vector3.Lerp(hand.AutoPos, finalTarget, GamepadMath.SmoothLerpFactor(glideRate, dt));
+            }
+
+            float retractRate = targetRetractZ > hand.HazardRetractZ ? baseMoveSpeed * 1.8f : baseMoveSpeed * 1.1f;
             hand.HazardRetractZ = Mathf.Lerp(hand.HazardRetractZ, targetRetractZ, GamepadMath.SmoothLerpFactor(retractRate, dt));
 
-            // 3D hemisphere aim vector:
-            // - While deflected: blade swings cleanly in stick direction.
-            // - While neutral beside an upcoming note: subtle pre-windup tilt toward entrySideDir keeps the
-            //   waiting blade clear of the block until the player initiates the cut!
-            Vector3 aimDir = new Vector3(stick.x, stick.y, forwardZ);
-            if (stickMag < 0.08f && entrySideDir.sqrMagnitude > 0.1f && ownNoteDt < 1.2f)
+            // Gimbal-lock-free ergonomic wrist rotation:
+            // Pure Euler pitch/yaw/roll avoids Quaternion.LookRotation's vertical pole singularity so
+            // swinging straight up/down never flips 180° or twists sideways, and both sabers keep
+            // natural independent left/right arm orientation.
+            float pitchDeg;
+            float yawDeg;
+            float rollDeg;
+            if (stickMag >= 0.05f)
             {
-                float neutralBlend = 1f - stickMag / 0.08f;
-                aimDir = new Vector3(
-                    entrySideDir.x * 0.30f * neutralBlend,
-                    entrySideDir.y * 0.30f * neutralBlend,
-                    1f).normalized;
+                pitchDeg = -stick.y * 76f;
+                yawDeg = stick.x * 76f;
+                rollDeg = -stick.x * 16f;
             }
-            else if (stickMag < 0.08f && hazardDodgeXY.sqrMagnitude > 0.02f)
+            else
             {
-                Vector2 dodgeDir = hazardDodgeXY.normalized;
-                aimDir = new Vector3(dodgeDir.x * 0.38f, dodgeDir.y * 0.38f, 1f).normalized;
+                // Calm ergonomic rest pose + gentle pre-windup lean toward entry side when a note is approaching.
+                float preTilt = (entrySideDir.sqrMagnitude > 0.1f && ownNoteDt < 1.2f) ? 14f : 0f;
+                pitchDeg = 6f - entrySideDir.y * preTilt;
+                yawDeg = (isLeft ? 4f : -4f) + entrySideDir.x * preTilt;
+                rollDeg = 0f;
             }
 
-            Quaternion targetRot = aimDir.sqrMagnitude > 1e-4f
-                ? Quaternion.LookRotation(aimDir, Vector3.up)
-                : Quaternion.identity;
+            Quaternion targetRot = Quaternion.Euler(pitchDeg, yawDeg, rollDeg);
 
-            // Keep neutral pivot slight so staging stays clean; pull decisively into the cut when stick is pushed.
+            // Smooth stick pivot & wrist rotation.
             Vector3 targetPivot = new Vector3(stick.x, stick.y, forwardZ * 0.65f) * _runtime.Config.AddedSaberMovement;
-
-            // Smooth stick pivot & wrist rotation (separately tunable so cuts look fluid and never teleport).
-            float pivotLerp = GamepadMath.SmoothLerpFactor(baseMoveSpeed * 2.4f, dt);
+            float pivotLerp = GamepadMath.SmoothLerpFactor(baseMoveSpeed * 2.0f, dt);
             hand.PivotPos = Vector3.Lerp(hand.PivotPos, targetPivot, pivotLerp);
 
             float rotLerp = GamepadMath.SmoothLerpFactor(_runtime.Config.SaberRotationSpeed, dt);
