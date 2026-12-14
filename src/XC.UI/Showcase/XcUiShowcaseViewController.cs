@@ -20,7 +20,7 @@ namespace XC.UI.Showcase
     /// </summary>
     public sealed class XcUiShowcaseViewController : XcViewController
     {
-        private const float PageWidth = 108f;
+        private const float PageWidth = 104f;
 
         private readonly XcState<int> _activeTab = new XcState<int>(0);
         private readonly XcState<bool> _leaderboardUpload = new XcState<bool>(true);
@@ -197,10 +197,10 @@ namespace XC.UI.Showcase
             var split = new XcHStack().Spacing(2f).ExpandChildren(width: false, height: false);
 
             var leftCard = new XcCard(XcCardVariant.Default, XcRadius.Md).Padding(3, 1).Spacing(1.0f).FitVertical();
-            leftCard.Width(53f);
+            leftCard.Width(51f);
             leftCard.Header("Typography & Status", XcIconId.Info);
 
-            var badgeRow = new XcHStack().Spacing(1.2f).Align(TextAnchor.MiddleLeft);
+            var badgeRow = new XcHStack().Spacing(0.9f).Align(TextAnchor.MiddleLeft);
             badgeRow.Height(4.6f);
             badgeRow.Add(
                 new XcBadge("READY", XcBadgeVariant.Success, showDot: true),
@@ -217,7 +217,7 @@ namespace XC.UI.Showcase
                 badgeRow);
 
             var rightCard = new XcCard(XcCardVariant.Default, XcRadius.Md).Padding(3, 1).Spacing(1.2f).FitVertical();
-            rightCard.Width(53f);
+            rightCard.Width(51f);
             rightCard.Header("Metrics & Progress", XcIconId.Sliders);
 
             var tiles = new XcHStack().Spacing(1.4f).ExpandChildren(width: true, height: false);
@@ -302,7 +302,7 @@ namespace XC.UI.Showcase
             var cardSection = new XcCard(XcCardVariant.Default, XcRadius.Md).Padding(3, 2).Spacing(1.2f).FitVertical();
             cardSection.Header("Surface Hierarchy", XcIconId.Palette);
 
-            var grid = new XcGrid(columns: 3, cellWidth: 32.5f, cellHeight: 9.0f).Spacing(1.6f, 1.2f).FitVertical();
+            var grid = new XcGrid(columns: 3, cellWidth: 31.2f, cellHeight: 9.0f).Spacing(1.6f, 1.2f).FitVertical();
             (string Name, XcCardVariant Variant, string Desc)[] cardSamples =
             {
                 ("Default", XcCardVariant.Default, "Main panel"),
@@ -377,7 +377,7 @@ namespace XC.UI.Showcase
                 .Padding(3, 2)
                 .Spacing(1.6f)
                 .FitVertical();
-            centerCard.Width(64f);
+            centerCard.Width(62f);
 
             // Clean header row: Code + Ping on left, Lobby / Room Settings toggle on right
             var lobbyHeader = new XcHStack().Spacing(1.4f).Align(TextAnchor.MiddleLeft);
@@ -477,7 +477,7 @@ namespace XC.UI.Showcase
                 .Padding(2, 2)
                 .Spacing(1.0f)
                 .FitVertical();
-            rosterCard.Width(42f);
+            rosterCard.Width(40f);
             rosterCard.Header("Players (5)", XcIconId.User);
 
             var scroll = new XcScrollArea(height: 36f, showBackground: false);

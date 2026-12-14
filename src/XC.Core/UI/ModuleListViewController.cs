@@ -22,6 +22,9 @@ namespace XC.Core.UI
         /// <summary>Raised when a module's settings (gear) button was pressed (title, view controller type).</summary>
         public event System.Action<string, System.Type>? SettingsRequested;
 
+        /// <summary>Raised when the user clicks "UI Kit Showcase" to open the 3-screen XC.UI playground.</summary>
+        public event System.Action? ShowcaseRequested;
+
         [Inject]
         public void Construct(ModuleRegistry registry, DiContainer container)
         {
@@ -78,6 +81,6 @@ namespace XC.Core.UI
 
         [UIAction("open-showcase")]
         private void OpenShowcase() =>
-            SettingsRequested?.Invoke("XC.UI · Showcase", typeof(XC.UI.Showcase.XcUiShowcaseViewController));
+            ShowcaseRequested?.Invoke();
     }
 }

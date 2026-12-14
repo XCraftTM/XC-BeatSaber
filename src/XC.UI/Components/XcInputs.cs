@@ -513,7 +513,7 @@ namespace XC.UI.Components
         {
             float alpha = _interactable ? 1f : 0.42f;
             _bg.color = XcPalette.WithAlpha(p.ControlBg, alpha);
-            _border.color = XcPalette.WithAlpha(p.Border, alpha);
+            _border.color = XcPalette.WithAlpha(p.Border, p.Border.a * alpha);
             _valueText.Color(XcPalette.WithAlpha(p.TextPrimary, alpha));
         }
     }

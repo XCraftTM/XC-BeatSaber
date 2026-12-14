@@ -170,9 +170,22 @@ namespace XC.UI.Components
 
         private void SyncMetrics()
         {
-            float lineHeight = Mathf.Max(2.8f, _tmp.fontSize * 1.25f);
-            float w = Rect.sizeDelta.x > 1f && Rect.sizeDelta.x < 190f ? Rect.sizeDelta.x : 40f;
-            Rect.sizeDelta = new Vector2(w, _tmp.enableWordWrapping ? lineHeight * 2f : lineHeight);
+            // Beat Saber's Teko-Medium SDF has ~1.45 line-height ratio; giving 1.48 ensures
+            // single-line TextOverflowModes.Ellipsis never drops a line due to tight rect height.
+            float lineHeight = Mathf.Max(3.2f, _tmp.fontSize * 1.48f);
+            bool stretchedX = Mathf.Abs(Rect.anchorMax.x - Rect.anchorMin.x) > 0.01f;
+            bool stretchedY = Mathf.Abs(Rect.anchorMax.y - Rect.anchorMin.y) > 0.01f;
+            if (!stretchedX || !stretchedY)
+            {
+                float w = stretchedX
+                    ? Rect.sizeDelta.x
+                    : (Rect.sizeDelta.x > 1f && Rect.sizeDelta.x < 190f ? Rect.sizeDelta.x : 40f);
+                float h = stretchedY
+                    ? Rect.sizeDelta.y
+                    : (_tmp.enableWordWrapping ? lineHeight * 2f : lineHeight);
+                Rect.sizeDelta = new Vector2(w, h);
+            }
+
             // Only constrain LayoutElement height if a LayoutElement was already attached (e.g. ExpandWidth/Width),
             // otherwise let CurvedTextMeshPro's own ILayoutElement report exact glyph width and height.
             if (GameObject.TryGetComponent(out LayoutElement le))

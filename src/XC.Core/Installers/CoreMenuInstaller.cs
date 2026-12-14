@@ -12,6 +12,9 @@ namespace XC.Core.Installers
         {
             Container.Bind<ModuleListViewController>().FromNewComponentAsViewController().AsSingle();
             Container.Bind<XcUiShowcaseViewController>().FromNewComponentAsViewController().AsSingle();
+            Container.Bind<XcUiShowcaseLeftViewController>().FromNewComponentAsViewController().AsSingle();
+            Container.Bind<XcUiShowcaseRightViewController>().FromNewComponentAsViewController().AsSingle();
+            Container.Bind<XcUiShowcaseFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();
             Container.BindInterfacesAndSelfTo<XcPageNavigator>().AsSingle();
             Container.Bind<XcFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();
             Container.BindInterfacesTo<XcMenuButton>().AsSingle();

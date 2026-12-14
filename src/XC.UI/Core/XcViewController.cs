@@ -22,6 +22,35 @@ namespace XC.UI.Core
         /// <summary>Top-anchored root stack filling this view controller's screen.</summary>
         protected XcVStack Root => _root!;
 
+        /// <summary>
+        /// Automatic horizontal gutter (in UI units) added on the inner edge of Beat Saber's
+        /// Left and Right curved screens so side panels have comfortable breathing room away
+        /// from the Center screen. Override to customize (0 = edge-to-edge).
+        /// </summary>
+        protected virtual float SideScreenGutter => 18f;
+
+        /// <summary>True when this view controller is mounted on Beat Saber's Left screen.</summary>
+        protected bool IsLeftScreen =>
+            screen != null && screen.name.IndexOf("Left", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        /// <summary>True when this view controller is mounted on Beat Saber's Right screen.</summary>
+        protected bool IsRightScreen =>
+            screen != null && screen.name.IndexOf("Right", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        /// <summary>
+        /// Safe inner content width for whichever Beat Saber screen (Left, Center, or Right)
+        /// this view controller is currently mounted on, accounting for <see cref="SideScreenGutter"/>.
+        /// </summary>
+        protected float SafeContentWidth
+        {
+            get
+            {
+                float w = rectTransform != null ? rectTransform.rect.width : 0f;
+                float gutter = (IsLeftScreen || IsRightScreen) ? SideScreenGutter : 0f;
+                return w > 20f ? Mathf.Max(56f, w - gutter - 6f) : 104f;
+            }
+        }
+
         /// <summary>Override to declaratively build this screen's UI once on first activation.</summary>
         protected abstract void BuildUi(XcVStack root);
 
@@ -47,14 +76,29 @@ namespace XC.UI.Core
                     .Align(TextAnchor.UpperCenter)
                     .ExpandChildren(width: false, height: false);
                 _root.FillParent();
+                ApplySideScreenGutter();
 
                 _toastHost = gameObject.AddComponent<XcToastHost>();
                 BuildUi(_root);
                 RebuildAllLayouts();
             }
 
+            ApplySideScreenGutter();
             StartCoroutine(RebuildNextFrame());
             OnActivated(firstActivation);
+        }
+
+        private void ApplySideScreenGutter()
+        {
+            if (_root == null)
+            {
+                return;
+            }
+
+            float leftInset = IsRightScreen ? SideScreenGutter : 0f;
+            float rightInset = IsLeftScreen ? SideScreenGutter : 0f;
+            _root.Rect.offsetMin = new Vector2(leftInset, 0f);
+            _root.Rect.offsetMax = new Vector2(-rightInset, 0f);
         }
 
         /// <summary>Forces TMP mesh updates and full bottom-up layout recalculation for this screen.</summary>

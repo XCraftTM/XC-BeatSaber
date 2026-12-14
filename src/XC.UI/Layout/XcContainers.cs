@@ -391,7 +391,7 @@ namespace XC.UI.Layout
                     break;
                 case XcCardVariant.Glass:
                     ClearGradient(_bg, XcPalette.WithAlpha(p.Canvas, 0.82f));
-                    _border.color = XcPalette.WithAlpha(p.Border, 0.70f);
+                    _border.color = XcPalette.WithAlpha(p.Border, p.Border.a * 1.1f);
                     break;
                 case XcCardVariant.Success:
                     ClearGradient(_bg, XcPalette.WithAlpha(p.Success, 0.14f));
@@ -476,7 +476,7 @@ namespace XC.UI.Layout
 
         private void ApplyTheme(XcPalette p)
         {
-            Color c = XcPalette.WithAlpha(p.Border, 0.70f);
+            Color c = XcPalette.WithAlpha(p.Border, p.Border.a * 0.85f);
             _leftLine.color = c;
             if (_rightLine != null)
             {
@@ -607,7 +607,7 @@ namespace XC.UI.Layout
             if (_bg.enabled)
             {
                 _bg.color = XcPalette.WithAlpha(p.Canvas, 0.70f);
-                _border.color = XcPalette.WithAlpha(p.Border, 0.65f);
+                _border.color = p.Border;
             }
         }
     }

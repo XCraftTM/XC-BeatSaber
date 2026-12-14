@@ -2,6 +2,7 @@
 using BeatSaberMarkupLanguage;
 using HMUI;
 using XC.Core.Api;
+using XC.UI.Showcase;
 using Zenject;
 
 namespace XC.Core.UI
@@ -13,14 +14,34 @@ namespace XC.Core.UI
 
         private ModuleListViewController _moduleList = null!;
         private XcPageNavigator _navigator = null!;
+        private XcUiShowcaseFlowCoordinator _showcaseFlow = null!;
 
         [Inject]
-        public void Construct(ModuleListViewController moduleList, XcPageNavigator navigator)
+        public void Construct(ModuleListViewController moduleList, XcPageNavigator navigator, XcUiShowcaseFlowCoordinator showcaseFlow)
         {
             _moduleList = moduleList;
             _navigator = navigator;
+            _showcaseFlow = showcaseFlow;
             _moduleList.PageRequested += OpenPage;
             _moduleList.SettingsRequested += OpenSettings;
+            _moduleList.ShowcaseRequested += OpenShowcase;
+            _showcaseFlow.DismissRequested += CloseShowcase;
+        }
+
+        private void OpenShowcase()
+        {
+            if (!isInTransition)
+            {
+                PresentFlowCoordinator(_showcaseFlow);
+            }
+        }
+
+        private void CloseShowcase()
+        {
+            if (!isInTransition)
+            {
+                DismissFlowCoordinator(_showcaseFlow);
+            }
         }
 
         private void OpenPage(System.Type flowCoordinatorType)
@@ -104,6 +125,12 @@ namespace XC.Core.UI
             {
                 _moduleList.PageRequested -= OpenPage;
                 _moduleList.SettingsRequested -= OpenSettings;
+                _moduleList.ShowcaseRequested -= OpenShowcase;
+            }
+
+            if (_showcaseFlow != null)
+            {
+                _showcaseFlow.DismissRequested -= CloseShowcase;
             }
         }
     }
