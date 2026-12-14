@@ -846,7 +846,7 @@ namespace XC.UI.Components
 
         private void ApplyTheme(XcPalette p)
         {
-            _bg.color = XcPalette.WithAlpha(p.SurfaceElevated, 0.45f);
+            _bg.color = XcPalette.WithAlpha(p.SurfaceElevated, 0.26f);
             _lockIcon?.Color(p.Warning);
         }
     }

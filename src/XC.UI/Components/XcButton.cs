@@ -540,7 +540,7 @@ namespace XC.UI.Components
 
         private void ApplyTheme(XcPalette p)
         {
-            _bg.color = XcPalette.WithAlpha(p.Canvas, 0.90f);
+            _bg.color = p.Canvas;
             _border.color = p.Border;
 
             for (int i = 0; i < _slots.Count; i++)

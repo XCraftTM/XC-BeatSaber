@@ -256,7 +256,7 @@ namespace XC.UI.Components
         {
             ClearGradient(_bg, p.Surface);
             _border.color = p.Border;
-            _headerBg.color = XcPalette.WithAlpha(p.ControlBg, 0.90f);
+            _headerBg.color = XcPalette.WithAlpha(p.ControlBg, 0.55f);
 
             foreach (RowVisual row in _rows)
             {
@@ -273,17 +273,17 @@ namespace XC.UI.Components
 
             if (row.Index == _selectedRow || row.Highlighted)
             {
-                row.RowBg.color = XcPalette.WithAlpha(p.AccentPrimary, row.Hovered ? 0.28f : 0.18f);
+                row.RowBg.color = XcPalette.WithAlpha(p.AccentPrimary, row.Hovered ? 0.30f : 0.20f);
             }
             else if (row.Hovered)
             {
-                row.RowBg.color = XcPalette.WithAlpha(p.ControlHover, 0.80f);
+                row.RowBg.color = XcPalette.WithAlpha(p.ControlHover, 0.55f);
             }
             else
             {
                 row.RowBg.color = (row.Index % 2 == 0)
-                    ? XcPalette.WithAlpha(p.SurfaceElevated, 0.42f)
-                    : XcPalette.WithAlpha(p.Canvas, 0.25f);
+                    ? XcPalette.WithAlpha(p.SurfaceElevated, 0.22f)
+                    : XcPalette.WithAlpha(p.Canvas, 0.12f);
             }
         }
 

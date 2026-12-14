@@ -211,24 +211,24 @@ namespace XC.UI.Theme
             new XcPalette(
                 id: id,
                 name: name,
-                canvas: XcPalette.Hex("#0B0D12F2"),
-                surface: XcPalette.Hex("#12151EF5"),
-                surfaceElevated: XcPalette.Hex("#191D28FF"),
-                controlBg: XcPalette.Hex("#212634F5"),
-                controlHover: XcPalette.Hex("#2C3346FF"),
-                controlPressed: XcPalette.Hex("#171B26FF"),
-                border: XcPalette.Hex("#FFFFFF1E"),
-                borderHighlight: XcPalette.Hex("#FFFFFF52"),
+                canvas: XcPalette.Hex("#0B0D1258"),
+                surface: XcPalette.Hex("#10141E6B"),
+                surfaceElevated: XcPalette.Hex("#161B26FF"),
+                controlBg: XcPalette.Hex("#1E2434C8"),
+                controlHover: XcPalette.Hex("#2C3346E8"),
+                controlPressed: XcPalette.Hex("#171B26E8"),
+                border: XcPalette.Hex("#FFFFFF28"),
+                borderHighlight: XcPalette.Hex("#FFFFFF58"),
                 accentPrimary: XcPalette.Hex(accentHex),
                 accentSecondary: XcPalette.Hex(accentBrightHex),
                 textPrimary: XcPalette.Hex("#F5F7FAFF"),
                 textSecondary: XcPalette.Hex("#B8C0CEFF"),
-                textMuted: XcPalette.Hex("#7D8698FF"),
+                textMuted: XcPalette.Hex("#8892A6FF"),
                 success: XcPalette.Hex("#28C77BFF"),
                 warning: XcPalette.Hex("#EAB338FF"),
                 danger: XcPalette.Hex("#E54858FF"),
                 info: XcPalette.Hex("#38BDF8FF"),
-                overlayDim: XcPalette.Hex("#05070BF6"));
+                overlayDim: XcPalette.Hex("#05070BE8"));
 
         /// <summary>Default Beat Saber Blue: blends seamlessly with Beat Saber's own UI and SongCore.</summary>
         public static XcPalette BeatSaberBlue { get; } =
