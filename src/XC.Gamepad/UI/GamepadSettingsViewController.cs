@@ -53,6 +53,7 @@ namespace XC.Gamepad.UI
         private XcToggle? _onlyMoveOnInput;
         private XcToggle? _moveWithTriggers;
         private XcToggle? _avoidHazards;
+        private XcToggle? _holdSwingDirection;
         private XcSlider? _saberSpeed;
         private XcSlider? _saberRotationSpeed;
         private XcSlider? _addedSaberMovement;
@@ -202,6 +203,12 @@ namespace XC.Gamepad.UI
                 _runtime.Config.AvoidHazards = v;
                 _runtime.SaveConfig();
             });
+            _holdSwingDirection = new XcToggle(true).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                _runtime.Config.HoldSwingDirection = v;
+                _runtime.SaveConfig();
+            });
             _saberSpeed = new XcSlider(0.2f, 2.5f, GamepadConfig.DefaultSaberMovementSpeed, step: 0.1f, integerOnly: false, v => $"{v.ToString("0.0", CultureInfo.InvariantCulture)}x")
                 .OnChange(v =>
                 {
@@ -216,7 +223,7 @@ namespace XC.Gamepad.UI
                     _runtime.Config.SaberRotationSpeed = v;
                     _runtime.SaveConfig();
                 });
-            _addedSaberMovement = new XcSlider(0.05f, 0.55f, GamepadConfig.DefaultAddedSaberMovement, step: 0.05f, integerOnly: false, v => $"{v.ToString("0.00", CultureInfo.InvariantCulture)} m")
+            _addedSaberMovement = new XcSlider(0.12f, 0.55f, GamepadConfig.DefaultAddedSaberMovement, step: 0.02f, integerOnly: false, v => $"{v.ToString("0.00", CultureInfo.InvariantCulture)} m")
                 .OnChange(v =>
                 {
                     if (_suppressCallbacks) return;
@@ -244,6 +251,7 @@ namespace XC.Gamepad.UI
                     _runtime.Config.AutoMoveSabers = true;
                     _runtime.Config.OnlyMoveOnInput = false;
                     _runtime.Config.AvoidHazards = true;
+                    _runtime.Config.HoldSwingDirection = true;
                     _runtime.Config.SaberMovementSpeed = GamepadConfig.DefaultSaberMovementSpeed;
                     _runtime.Config.SaberRotationSpeed = GamepadConfig.DefaultSaberRotationSpeed;
                     _runtime.Config.AddedSaberMovement = GamepadConfig.DefaultAddedSaberMovement;
@@ -260,10 +268,11 @@ namespace XC.Gamepad.UI
                 new XcSettingRow("Aim only on stick input", _onlyMoveOnInput, "Glide toward notes only while a stick is deflected"),
                 new XcSettingRow("Dodge walls with triggers", _moveWithTriggers, "LT/RT lean, both crouch (off disables head-wall hits)"),
                 new XcSettingRow("Dodge bombs & wrong notes", _avoidHazards, "Actively evade bombs, wrong-color notes, and idle saber overlap"),
-                new XcSettingRow("Saber glide speed", _saberSpeed, "Smooth approach & pivot speed (lower = calmer, 1.0x = Controllable default)"),
-                new XcSettingRow("Saber rotation speed", _saberRotationSpeed, "Blade turn smoothness (lower = silkier, higher = snappier)"),
-                new XcSettingRow("Stick swing reach", _addedSaberMovement, "3D stick pivot sweep distance around the note"),
-                new XcSettingRow("Pre-cut note offset", _noteAimOffset, "Offset opposite the cut arrow so swings slice cleanly through"),
+                new XcSettingRow("Hold swing angle", _holdSwingDirection, "Keep saber at its rim angle after a swing instead of snapping back to center"),
+                new XcSettingRow("Saber glide speed", _saberSpeed, "Smooth approach speed toward upcoming notes"),
+                new XcSettingRow("Saber rotation speed", _saberRotationSpeed, "Arc swing speed around the arm pivot (lower = silkier, higher = snappier)"),
+                new XcSettingRow("Arm pivot radius", _addedSaberMovement, "Pendulum circle radius behind the handle (0.34 m default)"),
+                new XcSettingRow("Pre-cut note offset", _noteAimOffset, "Optional extra offset opposite the cut arrow"),
                 new XcSettingRow("Saber Z offset", _saberZOffset),
                 new XcSettingRow("Movement defaults", resetMovementBtn));
 
@@ -444,6 +453,7 @@ namespace XC.Gamepad.UI
                 _onlyMoveOnInput?.SetValue(_runtime.Config.OnlyMoveOnInput, notify: false);
                 _moveWithTriggers?.SetValue(_runtime.Config.MovePlayerWithTriggers, notify: false);
                 _avoidHazards?.SetValue(_runtime.Config.AvoidHazards, notify: false);
+                _holdSwingDirection?.SetValue(_runtime.Config.HoldSwingDirection, notify: false);
                 _saberSpeed?.SetValue(_runtime.Config.SaberMovementSpeed, notify: false);
                 _saberRotationSpeed?.SetValue(Mathf.Round(_runtime.Config.SaberRotationSpeed), notify: false);
                 _addedSaberMovement?.SetValue(_runtime.Config.AddedSaberMovement, notify: false);

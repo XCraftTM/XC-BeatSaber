@@ -51,12 +51,15 @@ namespace XC.Gamepad.Core
             _logger = logger;
 
             Config = _store.Load<GamepadConfig>(ConfigName);
-            if (Config.TuningVersion < 3)
+            if (Config.TuningVersion < 4)
             {
                 Config.NoteAimOffset = GamepadConfig.DefaultNoteAimOffset;
                 Config.AddedSaberMovement = GamepadConfig.DefaultAddedSaberMovement;
+                Config.SaberRotationSpeed = GamepadConfig.DefaultSaberRotationSpeed;
+                Config.SaberZOffset = GamepadConfig.DefaultSaberZOffset;
                 Config.AvoidHazards = true;
-                Config.TuningVersion = 3;
+                Config.HoldSwingDirection = true;
+                Config.TuningVersion = 4;
                 Config.Clamp();
                 _store.Save(ConfigName, Config);
             }

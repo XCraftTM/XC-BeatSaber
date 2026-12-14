@@ -25,10 +25,11 @@ namespace XC.Gamepad.Gameplay
     internal sealed class GamepadGameplayController : IInitializable, ITickable, IDisposable
     {
         private const string SubmissionSource = "XC.Gamepad";
-        private const float DefaultSaberZ = 0.22f;
+        private const float DefaultSaberZ = 0.30f;
         private const float RestOffsetX = 0.42f;
         private const float RestHeightY = 1.15f;
         private const float ControllableBaseMoveSpeed = 7.5f;
+        private const float MaxSwingAngleDeg = 74f;
 
         private static readonly FieldInfo? NoteJumpStartPosField = AccessTools.Field(typeof(NoteJump), "_startPos");
         private static readonly FieldInfo? NoteJumpEndPosField = AccessTools.Field(typeof(NoteJump), "_endPos");
@@ -38,18 +39,27 @@ namespace XC.Gamepad.Gameplay
         private sealed class HandMotionState
         {
             public Vector3 AutoPos;
-            public Vector3 PivotPos;
+            public Vector2 HeldAim;
+            public float CurrentPitch;
+            public float CurrentYaw;
+            public float CurrentRoll;
             public Vector3 Position;
             public Quaternion Rotation = Quaternion.identity;
             public float HazardRetractZ;
 
-            public void Reset(Vector3 restPos, float saberZ, float pivotReach)
+            public void Reset(bool isLeft, Vector3 restPos, float saberZ, float armRadius)
             {
                 AutoPos = new Vector3(restPos.x, restPos.y, 0f);
-                PivotPos = new Vector3(0f, 0f, pivotReach);
-                Position = new Vector3(restPos.x, restPos.y, saberZ + pivotReach);
-                Rotation = Quaternion.identity;
+                // Relaxed natural downward ready stance (like real VR players waiting for the first note).
+                HeldAim = new Vector2(isLeft ? -0.18f : 0.18f, -0.60f);
+                CurrentPitch = -HeldAim.y * MaxSwingAngleDeg;
+                CurrentYaw = HeldAim.x * MaxSwingAngleDeg;
+                CurrentRoll = -HeldAim.x * 16f;
+                Rotation = Quaternion.Euler(CurrentPitch, CurrentYaw, CurrentRoll);
                 HazardRetractZ = 0f;
+
+                Vector3 pivot = new Vector3(AutoPos.x, AutoPos.y, saberZ - armRadius);
+                Position = pivot + (Rotation * new Vector3(0f, 0f, armRadius));
             }
         }
 
@@ -119,9 +129,9 @@ namespace XC.Gamepad.Gameplay
             _cameraBridge.SuspendFpfcAndEnableControllers(_mainCamera);
 
             float z = DefaultSaberZ + _runtime.Config.SaberZOffset;
-            float pivotReach = _runtime.Config.AddedSaberMovement;
-            _leftHand.Reset(new Vector3(-RestOffsetX, RestHeightY, 0f), z, pivotReach);
-            _rightHand.Reset(new Vector3(RestOffsetX, RestHeightY, 0f), z, pivotReach);
+            float armRadius = _runtime.Config.AddedSaberMovement;
+            _leftHand.Reset(isLeft: true, new Vector3(-RestOffsetX, RestHeightY, 0f), z, armRadius);
+            _rightHand.Reset(isLeft: false, new Vector3(RestOffsetX, RestHeightY, 0f), z, armRadius);
             _headOffset = Vector3.zero;
             _pauseYaw = 0f;
             _pausePitch = 0f;
@@ -329,14 +339,45 @@ namespace XC.Gamepad.Gameplay
             Vector3 restAutoPos = new Vector3(baseX, RestHeightY, 0f);
             float baseMoveSpeed = ControllableBaseMoveSpeed * _runtime.Config.SaberMovementSpeed;
             float stickMag = Mathf.Clamp01(stick.magnitude);
-            float forwardZ = 1f - stickMag;
 
             float ownNoteDt = nextNote != null ? (nextNote.noteTime - songTime) : float.PositiveInfinity;
             float otherNoteDt = otherNextNote != null ? (otherNextNote.noteTime - songTime) : float.PositiveInfinity;
 
-            // Compute a SINGLE unified target position + single smooth glide rate so AutoPos always moves
+            // Update circular rim aim vector:
+            // When HoldSwingDirection is ON, releasing the stick relaxes gently on the outer rim (~85%)
+            // instead of snapping back to the awkward dead center (0, 0), so consecutive swings sweep
+            // cleanly in full arcs directly from the previous follow-through angle.
+            Vector2 targetAim;
+            if (_runtime.Config.HoldSwingDirection)
+            {
+                if (stickMag > 0.08f)
+                {
+                    hand.HeldAim = stick;
+                }
+                else
+                {
+                    float heldMag = hand.HeldAim.magnitude;
+                    if (heldMag > 0.85f)
+                    {
+                        hand.HeldAim = hand.HeldAim.normalized * Mathf.Lerp(heldMag, 0.85f, GamepadMath.SmoothLerpFactor(6f, dt));
+                    }
+                    else if (heldMag < 0.45f)
+                    {
+                        Vector2 dir = heldMag > 0.02f ? hand.HeldAim / heldMag : new Vector2(isLeft ? -0.25f : 0.25f, -0.96f);
+                        hand.HeldAim = dir * 0.60f;
+                    }
+                }
+
+                targetAim = hand.HeldAim;
+            }
+            else
+            {
+                hand.HeldAim = stick;
+                targetAim = stick;
+            }
+
+            // Compute a SINGLE unified AutoPos target + single smooth glide rate so AutoPos always moves
             // fluidly without ever fighting a second high-speed dodge lerp.
-            Vector2 entrySideDir = Vector2.zero;
             Vector3 desiredAutoPos = hand.AutoPos;
             float glideRate = baseMoveSpeed * 0.70f;
 
@@ -348,24 +389,18 @@ namespace XC.Gamepad.Gameplay
                     Vector2 targetXY = ResolveNoteCutPlaneXY(nextNote, noteLocal);
                     NoteData data = nextNote.noteData;
 
-                    if (data.gameplayType != NoteData.GameplayType.BurstSliderElement)
+                    if (data.gameplayType != NoteData.GameplayType.BurstSliderElement
+                        && data.cutDirection != NoteCutDirection.Any
+                        && data.cutDirection != NoteCutDirection.None
+                        && _runtime.Config.NoteAimOffset > 0.001f)
                     {
                         float approachOffset = _runtime.Config.NoteAimOffset;
-                        if (data.cutDirection != NoteCutDirection.Any && data.cutDirection != NoteCutDirection.None)
+                        if (!data.cutDirection.IsMainDirection())
                         {
-                            if (!data.cutDirection.IsMainDirection())
-                            {
-                                approachOffset *= 0.80f;
-                            }
+                            approachOffset *= 0.80f;
+                        }
 
-                            entrySideDir = -data.cutDirection.Direction();
-                            targetXY += entrySideDir * approachOffset;
-                        }
-                        else
-                        {
-                            entrySideDir = new Vector2(isLeft ? -1f : 1f, 0f);
-                            targetXY += entrySideDir * (approachOffset * 0.75f);
-                        }
+                        targetXY -= data.cutDirection.Direction() * approachOffset;
                     }
 
                     desiredAutoPos = new Vector3(targetXY.x, targetXY.y, 0f);
@@ -390,8 +425,8 @@ namespace XC.Gamepad.Gameplay
                 else
                 {
                     desiredAutoPos = new Vector3(
-                        Mathf.Clamp(baseX + stick.x * 0.85f, -1.20f, 1.20f),
-                        Mathf.Clamp(1.30f + stick.y * 0.72f, 0.60f, 2.10f),
+                        Mathf.Clamp(baseX + targetAim.x * 0.75f, -1.20f, 1.20f),
+                        Mathf.Clamp(1.30f + targetAim.y * 0.62f, 0.65f, 2.05f),
                         0f);
                     glideRate = baseMoveSpeed;
                 }
@@ -454,8 +489,8 @@ namespace XC.Gamepad.Gameplay
             }
 
             Vector3 finalTarget = new Vector3(
-                Mathf.Clamp(desiredAutoPos.x + dodgeOffset.x, -1.55f, 1.55f),
-                Mathf.Clamp(desiredAutoPos.y + dodgeOffset.y, 0.40f, 2.32f),
+                Mathf.Clamp(desiredAutoPos.x + dodgeOffset.x, -1.50f, 1.50f),
+                Mathf.Clamp(desiredAutoPos.y + dodgeOffset.y, 0.50f, 2.25f),
                 0f);
 
             if (glideRate > 1e-4f)
@@ -466,40 +501,26 @@ namespace XC.Gamepad.Gameplay
             float retractRate = targetRetractZ > hand.HazardRetractZ ? baseMoveSpeed * 1.8f : baseMoveSpeed * 1.1f;
             hand.HazardRetractZ = Mathf.Lerp(hand.HazardRetractZ, targetRetractZ, GamepadMath.SmoothLerpFactor(retractRate, dt));
 
-            // Gimbal-lock-free ergonomic wrist rotation:
-            // Pure Euler pitch/yaw/roll avoids Quaternion.LookRotation's vertical pole singularity so
-            // swinging straight up/down never flips 180° or twists sideways, and both sabers keep
-            // natural independent left/right arm orientation.
-            float pitchDeg;
-            float yawDeg;
-            float rollDeg;
-            if (stickMag >= 0.05f)
-            {
-                pitchDeg = -stick.y * 76f;
-                yawDeg = stick.x * 76f;
-                rollDeg = -stick.x * 16f;
-            }
-            else
-            {
-                // Calm ergonomic rest pose + gentle pre-windup lean toward entry side when a note is approaching.
-                float preTilt = (entrySideDir.sqrMagnitude > 0.1f && ownNoteDt < 1.2f) ? 14f : 0f;
-                pitchDeg = 6f - entrySideDir.y * preTilt;
-                yawDeg = (isLeft ? 4f : -4f) + entrySideDir.x * preTilt;
-                rollDeg = 0f;
-            }
-
-            Quaternion targetRot = Quaternion.Euler(pitchDeg, yawDeg, rollDeg);
-
-            // Smooth stick pivot & wrist rotation.
-            Vector3 targetPivot = new Vector3(stick.x, stick.y, forwardZ * 0.65f) * _runtime.Config.AddedSaberMovement;
-            float pivotLerp = GamepadMath.SmoothLerpFactor(baseMoveSpeed * 2.0f, dt);
-            hand.PivotPos = Vector3.Lerp(hand.PivotPos, targetPivot, pivotLerp);
+            // Smooth angle-space interpolation guarantees every swing arcs cleanly across the forward
+            // hemisphere (never wrapping behind the player's back and never hitting gimbal lock).
+            float targetPitch = -targetAim.y * MaxSwingAngleDeg;
+            float targetYaw = targetAim.x * MaxSwingAngleDeg;
+            float targetRoll = -targetAim.x * 16f;
 
             float rotLerp = GamepadMath.SmoothLerpFactor(_runtime.Config.SaberRotationSpeed, dt);
-            hand.Rotation = Quaternion.Slerp(hand.Rotation, targetRot, rotLerp);
+            hand.CurrentPitch = Mathf.Lerp(hand.CurrentPitch, targetPitch, rotLerp);
+            hand.CurrentYaw = Mathf.Lerp(hand.CurrentYaw, targetYaw, rotLerp);
+            hand.CurrentRoll = Mathf.Lerp(hand.CurrentRoll, targetRoll, rotLerp);
+            hand.Rotation = Quaternion.Euler(hand.CurrentPitch, hand.CurrentYaw, hand.CurrentRoll);
 
-            float saberZ = DefaultSaberZ + _runtime.Config.SaberZOffset - hand.HazardRetractZ;
-            hand.Position = hand.AutoPos + hand.PivotPos + new Vector3(0f, 0f, saberZ);
+            // True ball-joint / pendulum arm arc:
+            // Pivot sits behind the handle by armRadius along -Z, so the handle orbits smoothly on a
+            // spherical dome (extending forward through the cut plane mid-swing and arcing naturally back
+            // at the perimeter during wind-up & follow-through).
+            float armRadius = _runtime.Config.AddedSaberMovement;
+            float saberMidZ = DefaultSaberZ + _runtime.Config.SaberZOffset - hand.HazardRetractZ;
+            Vector3 pivotCenter = new Vector3(hand.AutoPos.x, hand.AutoPos.y, saberMidZ - armRadius);
+            hand.Position = pivotCenter + (hand.Rotation * new Vector3(0f, 0f, armRadius));
         }
 
         private static Vector2 ResolveNoteCutPlaneXY(NoteController note, Vector3 noteLocal)
