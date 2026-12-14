@@ -724,7 +724,7 @@ namespace XC.UI.Layout
         {
             private const float VerticalChrome = 4f; // Root HLG top + bottom padding (2 + 2)
             private const float SmoothRate = 10f;
-            private const float JoystickScrollSpeed = 26f;
+            private const float JoystickScrollSpeed = 22f;
             private const float SingleRowStepUnits = 10.5f;
             private const float MouseWheelStepUnits = 8.5f;
 
