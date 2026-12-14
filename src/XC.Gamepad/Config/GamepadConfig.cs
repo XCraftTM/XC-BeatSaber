@@ -13,13 +13,16 @@ namespace XC.Gamepad.Config
         public const float DefaultRumbleStrength = 0.75f;
         public const float DefaultSaberMovementSpeed = 1.0f;
         public const float DefaultSaberRotationSpeed = 18f;
-        public const float DefaultAddedSaberMovement = 0.18f;
+        public const float DefaultAddedSaberMovement = 0.24f;
         public const float DefaultAddedSaberSwing = 15f;
-        public const float DefaultNoteAimOffset = 0.28f;
+        public const float DefaultNoteAimOffset = 0.48f;
         public const float DefaultSaberZOffset = 0.10f;
         public const float DefaultCameraHeight = 1.65f;
         public const float DefaultCameraZOffset = -0.55f;
         public const float DefaultCameraFov = 90f;
+
+        /// <summary>Schema revision used for one-time tuning migrations without overwriting user edits.</summary>
+        public int TuningVersion { get; set; } = 2;
 
         /// <summary>1-based XInput controller slot (1..4).</summary>
         public int ControllerIndex { get; set; } = DefaultControllerIndex;
@@ -50,6 +53,9 @@ namespace XC.Gamepad.Config
 
         /// <summary>Use LT/RT to lean left/right and both triggers to crouch; disabling turns off head-wall collision.</summary>
         public bool MovePlayerWithTriggers { get; set; } = true;
+
+        /// <summary>Actively dodge bombs, wrong-color notes, and clear idle saber overlap.</summary>
+        public bool AvoidHazards { get; set; } = true;
 
         /// <summary>Saber auto-glide &amp; pivot interpolation speed multiplier (0.2..2.5; 1.0x = Controllable 7.5 base).</summary>
         public float SaberMovementSpeed { get; set; } = DefaultSaberMovementSpeed;
@@ -108,7 +114,7 @@ namespace XC.Gamepad.Config
             SaberRotationSpeed = ClampFloat(SaberRotationSpeed, 5f, 45f);
             AddedSaberMovement = ClampFloat(AddedSaberMovement, 0.05f, 0.55f);
             AddedSaberSwing = ClampFloat(AddedSaberSwing, 0f, 45f);
-            NoteAimOffset = ClampFloat(NoteAimOffset, 0.0f, 0.45f);
+            NoteAimOffset = ClampFloat(NoteAimOffset, 0.0f, 0.70f);
             SaberZOffset = ClampFloat(SaberZOffset, -0.40f, 0.40f);
             CameraHeight = ClampFloat(CameraHeight, 1.20f, 2.10f);
             CameraZOffset = ClampFloat(CameraZOffset, -1.50f, 0.40f);
