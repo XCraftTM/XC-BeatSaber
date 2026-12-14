@@ -66,9 +66,11 @@ namespace XC.UI.Overlays
 
             _dialog = new XcCard(XcCardVariant.Elevated, XcRadius.Lg, Rect, "XcModalDialog")
                 .Padding(4, 3)
-                .Spacing(2.5f)
+                .Spacing(2.0f)
                 .FitVertical();
             _dialog.Width(width);
+            _dialog.Layout.minWidth = width;
+            _dialog.Layout.flexibleWidth = 0f;
 
             // Prevent clicks inside the card from passing through to the backdrop
             ImageView cardRay = _dialog.GameObject.GetComponent<ImageView>();
@@ -188,19 +190,22 @@ namespace XC.UI.Overlays
     /// </summary>
     public static class XcKeyboardModal
     {
-        private const float KeySize = 6.8f;
-        private const float KeyFontSize = 4.5f;
+        private const float KeySize = 6.4f;
+        private const float KeyGap = 0.8f;
+        private const float KeyFontSize = 4.1f;
 
         private static readonly string[] RowNumbers = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "ß" };
         private static readonly string[] RowQwertzTop = { "q", "w", "e", "r", "t", "z", "u", "i", "o", "p", "ü" };
-        private static readonly string[] RowQwertyTop = { "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "ü" };
-        private static readonly string[] RowAlphaMid = { "a", "s", "d", "f", "g", "h", "j", "k", "l", "ö", "ä" };
+        private static readonly string[] RowQwertyTop = { "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "-" };
+        private static readonly string[] RowQwertzMid = { "a", "s", "d", "f", "g", "h", "j", "k", "l", "ö", "ä" };
+        private static readonly string[] RowQwertyMid = { "a", "s", "d", "f", "g", "h", "j", "k", "l", ":", "'" };
         private static readonly string[] RowQwertzBot = { "y", "x", "c", "v", "b", "n", "m", ".", "-", "_", "/" };
-        private static readonly string[] RowQwertyBot = { "z", "x", "c", "v", "b", "n", "m", ".", "-", "_", "/" };
+        private static readonly string[] RowQwertyBot = { "z", "x", "c", "v", "b", "n", "m", ",", ".", "_", "/" };
 
-        private static readonly string[] RowSymTop = { "!", "@", "#", "$", "%", "^", "&", "*", "(", ")", "=" };
-        private static readonly string[] RowSymMid = { "+", "-", "_", ":", ";", "/", "\\", "?", "~", "|", "'" };
-        private static readonly string[] RowSymBot = { "\"", "[", "]", "{", "}", "<", ">", ",", ".", "€", "§" };
+        private static readonly string[] RowSymNum = { "!", "@", "#", "$", "%", "^", "&", "*", "(", ")", "=" };
+        private static readonly string[] RowSymTop = { "+", "-", "_", ":", ";", "/", "\\", "?", "~", "|", "'" };
+        private static readonly string[] RowSymMid = { "\"", "[", "]", "{", "}", "<", ">", ",", ".", "€", "§" };
+        private static readonly string[] RowSymBot = { "`", "´", "°", "²", "³", "µ", "ä", "ö", "ü", "ß", "/" };
 
         /// <summary>Opens the built-in VR keyboard modal over <paramref name="hostRoot"/>.</summary>
         public static XcModal Show(
@@ -215,24 +220,37 @@ namespace XC.UI.Overlays
             bool symbols = false;
             bool qwertz = true;
 
-            // 11 square keys * 6.8 + 10 * 1.0 spacing + 8 padding = 92.8 units wide
-            XcModal modal = new XcModal(hostRoot, title, width: 94f, icon: XcIconId.Keyboard, closeOnBackdropClick: false);
+            // Inner width = 96.0 units (104 - 8 horizontal padding), matching Beat Saber's native UIKeyboard proportions.
+            XcModal modal = new XcModal(hostRoot, title, width: 104f, icon: XcIconId.Keyboard, closeOnBackdropClick: false);
+            modal.Footer.Visible(false);
 
             var previewCard = new XcCard(XcCardVariant.Default, XcRadius.Sm)
                 .Padding(3, 1);
-            previewCard.Height(7.4f);
+            previewCard.Height(7.2f);
             previewCard.ExpandWidth();
 
-            var previewText = new XcText(string.Empty, XcTextStyle.Title).Align(TextAlignmentOptions.MidlineLeft);
+            var previewRow = new XcHStack().Spacing(2f).Align(TextAnchor.MiddleLeft);
+            previewRow.ExpandWidth();
+
+            var previewText = new XcText(string.Empty, XcTextStyle.Subtitle).Align(TextAlignmentOptions.MidlineLeft);
             previewText.ExpandWidth();
-            previewCard.Add(previewText);
+
+            var countText = new XcText(string.Empty, XcTextStyle.Caption)
+                .Align(TextAlignmentOptions.MidlineRight)
+                .Color(p => p.TextMuted);
+            countText.Width(12f);
+
+            previewRow.Add(previewText, countText);
+            previewCard.Add(previewRow);
 
             void RefreshPreview()
             {
                 string safe = XcUiMath.EscapeRichText(buffer);
+                string accentHex = ColorUtility.ToHtmlStringRGB(XcThemeManager.Current.AccentSecondary);
                 previewText.Text = string.IsNullOrEmpty(safe)
-                    ? "<color=#7D8698>Eingabe...</color>"
-                    : safe + "<color=#38C0FF>|</color>";
+                    ? "<color=#7D8698>Type here...</color>"
+                    : $"{safe}<color=#{accentHex}>|</color>";
+                countText.Text = maxLength > 0 ? $"{buffer.Length}/{maxLength}" : string.Empty;
             }
 
             void Append(string ch)
@@ -246,55 +264,71 @@ namespace XC.UI.Overlays
                 RefreshPreview();
             }
 
-            var dynamicRows = new System.Collections.Generic.List<XcButton[]>();
-
-            XcHStack BuildSquareRow(string[] initialKeys, bool trackDynamic)
+            void Backspace()
             {
-                var row = new XcHStack()
-                    .Spacing(1.0f)
-                    .Align(TextAnchor.MiddleCenter)
-                    .ExpandChildren(width: false, height: false);
-                row.Height(KeySize);
-                row.ExpandWidth();
-
-                var btns = new XcButton[initialKeys.Length];
-                for (int i = 0; i < initialKeys.Length; i++)
+                if (buffer.Length > 0)
                 {
-                    int col = i;
-                    int rowIndex = dynamicRows.Count;
-                    var btn = new XcButton(initialKeys[i], XcButtonVariant.Secondary, XcButtonSize.Sm)
-                        .FontSize(KeyFontSize)
-                        .Radius(XcRadius.Sm);
-                    btn.Size(KeySize, KeySize);
-                    btn.Layout.minWidth = KeySize;
-                    btn.Layout.minHeight = KeySize;
-                    btn.OnClick(() =>
-                    {
-                        string ch = trackDynamic ? CurrentChar(rowIndex, col) : initialKeys[col];
-                        Append(ch);
-                    });
-                    btns[i] = btn;
-                    row.Add(btn);
+                    buffer = buffer.Substring(0, buffer.Length - 1);
+                    RefreshPreview();
                 }
-
-                if (trackDynamic)
-                {
-                    dynamicRows.Add(btns);
-                }
-
-                return row;
             }
+
+            void Submit()
+            {
+                string result = buffer;
+                modal.Close();
+                onSubmit(result);
+            }
+
+            var dynamicRows = new System.Collections.Generic.List<XcButton[]>();
 
             string CurrentChar(int rowIndex, int col)
             {
                 string[] src = symbols
-                    ? (rowIndex == 0 ? RowSymTop : (rowIndex == 1 ? RowSymMid : RowSymBot))
-                    : (rowIndex == 0
-                        ? (qwertz ? RowQwertzTop : RowQwertyTop)
-                        : (rowIndex == 1 ? RowAlphaMid : (qwertz ? RowQwertzBot : RowQwertyBot)));
+                    ? rowIndex switch
+                    {
+                        0 => RowSymNum,
+                        1 => RowSymTop,
+                        2 => RowSymMid,
+                        _ => RowSymBot,
+                    }
+                    : rowIndex switch
+                    {
+                        0 => RowNumbers,
+                        1 => qwertz ? RowQwertzTop : RowQwertyTop,
+                        2 => qwertz ? RowQwertzMid : RowQwertyMid,
+                        _ => qwertz ? RowQwertzBot : RowQwertyBot,
+                    };
 
                 string raw = src[col];
                 return (!symbols && upper) ? raw.ToUpperInvariant() : raw;
+            }
+
+            XcButton MakeKey(string label, float width, XcButtonVariant variant, float fontSize, XcIconId icon = XcIconId.None)
+            {
+                var btn = new XcButton(label, variant, XcButtonSize.Sm, icon)
+                    .FontSize(fontSize)
+                    .Radius(XcRadius.Sm);
+                btn.Size(width, KeySize);
+                btn.Layout.minWidth = width;
+                btn.Layout.minHeight = KeySize;
+                btn.Layout.flexibleWidth = 0f;
+                return btn;
+            }
+
+            XcButton[] BuildCharButtons(int rowIndex, string[] initialKeys)
+            {
+                var btns = new XcButton[initialKeys.Length];
+                for (int i = 0; i < initialKeys.Length; i++)
+                {
+                    int col = i;
+                    var btn = MakeKey(initialKeys[i], KeySize, XcButtonVariant.Secondary, KeyFontSize);
+                    btn.OnClick(() => Append(CurrentChar(rowIndex, col)));
+                    btns[i] = btn;
+                }
+
+                dynamicRows.Add(btns);
+                return btns;
             }
 
             void RefreshKeycaps()
@@ -308,22 +342,83 @@ namespace XC.UI.Overlays
                 }
             }
 
-            XcHStack numRow = BuildSquareRow(RowNumbers, trackDynamic: false);
-            XcHStack topRow = BuildSquareRow(RowQwertzTop, trackDynamic: true);
-            XcHStack midRow = BuildSquareRow(RowAlphaMid, trackDynamic: true);
-            XcHStack botRow = BuildSquareRow(RowQwertzBot, trackDynamic: true);
+            XcHStack MakeKeyRow()
+            {
+                var row = new XcHStack()
+                    .Spacing(KeyGap)
+                    .Align(TextAnchor.MiddleLeft)
+                    .ExpandChildren(width: false, height: false);
+                row.Height(KeySize);
+                row.ExpandWidth();
+                return row;
+            }
 
-            var shiftBtn = new XcButton("SHIFT", XcButtonVariant.Secondary, XcButtonSize.Sm).FontSize(3.1f);
-            shiftBtn.Size(12.5f, KeySize);
+            XcSpacer Stagger(float width)
+            {
+                var sp = new XcSpacer(width);
+                sp.Size(width, KeySize);
+                sp.Layout.minWidth = width;
+                sp.Layout.flexibleWidth = 0f;
+                return sp;
+            }
+
+            // Row 1 (96.0): [1..ß] (11 * 6.4 + 11 * 0.8 = 79.2) + [DEL] (16.8)
+            XcHStack row1 = MakeKeyRow();
+            foreach (XcButton k in BuildCharButtons(0, RowNumbers))
+            {
+                row1.Add(k);
+            }
+
+            var bkspBtn = MakeKey("DEL", 16.8f, XcButtonVariant.Secondary, 3.1f, XcIconId.ChevronLeft)
+                .OnClick(Backspace);
+            row1.Add(bkspBtn);
+
+            // Row 2 (96.0): Stagger (2.6) + [q..ü] (11 * 6.4) + 12 gaps (9.6) + [CLR] (13.4)
+            XcHStack row2 = MakeKeyRow();
+            row2.Add(Stagger(2.6f));
+            foreach (XcButton k in BuildCharButtons(1, RowQwertzTop))
+            {
+                row2.Add(k);
+            }
+
+            var clearBtn = MakeKey("CLR", 13.4f, XcButtonVariant.Danger, 3.0f)
+                .OnClick(() =>
+                {
+                    buffer = string.Empty;
+                    RefreshPreview();
+                });
+            row2.Add(clearBtn);
+
+            // Row 3 (96.0): Stagger (4.6) + [a..ä] (11 * 6.4) + 12 gaps (9.6) + [OK] (11.4, Beat Saber Home-Row Enter!)
+            XcHStack row3 = MakeKeyRow();
+            row3.Add(Stagger(4.6f));
+            foreach (XcButton k in BuildCharButtons(2, RowQwertzMid))
+            {
+                row3.Add(k);
+            }
+
+            var okBtn = MakeKey("OK", 11.4f, XcButtonVariant.Primary, 3.2f, XcIconId.Check)
+                .OnClick(Submit);
+            row3.Add(okBtn);
+
+            // Row 4 (96.0): [SHIFT] (13.2) + [y.._] (11 * 6.4) + 11 gaps (8.8) + tail fill (3.6)
+            XcHStack row4 = MakeKeyRow();
+            var shiftBtn = MakeKey("SHIFT", 13.2f, XcButtonVariant.Secondary, 3.0f);
             shiftBtn.OnClick(() =>
             {
                 upper = !upper;
                 shiftBtn.Variant(upper ? XcButtonVariant.Primary : XcButtonVariant.Secondary);
                 RefreshKeycaps();
             });
+            row4.Add(shiftBtn);
+            foreach (XcButton k in BuildCharButtons(3, RowQwertzBot))
+            {
+                row4.Add(k);
+            }
 
-            var symBtn = new XcButton("!?#", XcButtonVariant.Secondary, XcButtonSize.Sm).FontSize(3.4f);
-            symBtn.Size(10.5f, KeySize);
+            // Row 5 (96.0): [!?#] (12.0) + [QWERTZ] (14.8) + [SPACE] (flex) + [Cancel] (17.6)
+            XcHStack row5 = MakeKeyRow();
+            var symBtn = MakeKey("!?#", 12.0f, XcButtonVariant.Secondary, 3.3f);
             symBtn.OnClick(() =>
             {
                 symbols = !symbols;
@@ -332,8 +427,7 @@ namespace XC.UI.Overlays
                 RefreshKeycaps();
             });
 
-            var layoutBtn = new XcButton("QWERTZ", XcButtonVariant.Ghost, XcButtonSize.Sm).FontSize(2.9f);
-            layoutBtn.Size(12.5f, KeySize);
+            var layoutBtn = MakeKey("QWERTZ", 14.8f, XcButtonVariant.Outline, 2.85f);
             layoutBtn.OnClick(() =>
             {
                 qwertz = !qwertz;
@@ -341,49 +435,21 @@ namespace XC.UI.Overlays
                 RefreshKeycaps();
             });
 
-            var spaceBtn = new XcButton("SPACE", XcButtonVariant.Secondary, XcButtonSize.Sm).FontSize(3.1f)
+            var spaceBtn = new XcButton("SPACE", XcButtonVariant.Secondary, XcButtonSize.Sm)
+                .FontSize(3.1f)
+                .Radius(XcRadius.Sm)
                 .OnClick(() => Append(" "));
             spaceBtn.Height(KeySize);
+            spaceBtn.Layout.minHeight = KeySize;
             spaceBtn.ExpandWidth();
 
-            var bkspBtn = new XcButton("DEL", XcButtonVariant.Secondary, XcButtonSize.Sm, XcIconId.ChevronLeft).FontSize(3.1f)
-                .OnClick(() =>
-                {
-                    if (buffer.Length > 0)
-                    {
-                        buffer = buffer.Substring(0, buffer.Length - 1);
-                        RefreshPreview();
-                    }
-                });
-            bkspBtn.Size(12.5f, KeySize);
+            var cancelBtn = MakeKey("Cancel", 17.6f, XcButtonVariant.Ghost, 3.1f)
+                .OnClick(modal.Close);
 
-            var clearBtn = new XcButton("CLR", XcButtonVariant.Danger, XcButtonSize.Sm).FontSize(3.1f)
-                .OnClick(() =>
-                {
-                    buffer = string.Empty;
-                    RefreshPreview();
-                });
-            clearBtn.Size(9.5f, KeySize);
+            row5.Add(symBtn, layoutBtn, spaceBtn, cancelBtn);
 
-            var actionRow = new XcHStack().Spacing(1.0f).Align(TextAnchor.MiddleCenter);
-            actionRow.Height(KeySize);
-            actionRow.ExpandWidth();
-            actionRow.Add(shiftBtn, symBtn, layoutBtn, spaceBtn, bkspBtn, clearBtn);
-
-            modal.AddBody(previewCard, numRow, topRow, midRow, botRow, actionRow);
-
-            var cancelBtn = new XcButton("Cancel", XcButtonVariant.Secondary, XcButtonSize.Md).OnClick(modal.Close);
-            cancelBtn.Width(20f);
-            var okBtn = new XcButton("Apply", XcButtonVariant.Primary, XcButtonSize.Md, XcIconId.Check)
-                .OnClick(() =>
-                {
-                    string result = buffer;
-                    modal.Close();
-                    onSubmit(result);
-                });
-            okBtn.Width(22f);
-
-            modal.AddFooter(new XcSpacer(), cancelBtn, okBtn);
+            modal.Body.Spacing(1.2f);
+            modal.AddBody(previewCard, row1, row2, row3, row4, row5);
             RefreshPreview();
             return modal;
         }
