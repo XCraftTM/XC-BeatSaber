@@ -63,6 +63,76 @@ namespace XC.Gamepad.Patches
             }
         }
 
+        [HarmonyPatch(
+            typeof(BeatmapCharacteristicSegmentedControlController),
+            nameof(BeatmapCharacteristicSegmentedControlController.SetData))]
+        private static class CharacteristicSegmentedControlPatch
+        {
+            private static void Prefix(
+                ref IEnumerable<BeatmapCharacteristicSO>? beatmapCharacteristics,
+                ref BeatmapCharacteristicSO? selectedBeatmapCharacteristic,
+                HashSet<BeatmapCharacteristicSO>? notAllowedCharacteristics)
+            {
+                if (beatmapCharacteristics == null)
+                {
+                    return;
+                }
+
+                List<BeatmapCharacteristicSO> all = beatmapCharacteristics.Where(c => c != null).ToList();
+                if (all.Count == 0)
+                {
+                    return;
+                }
+
+                bool hasGamepadChars = all.Any(c =>
+                    GamepadMath.IsGamepadCharacteristicName(c.serializedName)
+                    && (notAllowedCharacteristics == null || !notAllowedCharacteristics.Contains(c)));
+                if (!hasGamepadChars)
+                {
+                    // OST / DLC songs (no -XC_Gamepad variants) stay completely untouched.
+                    return;
+                }
+
+                GamepadRuntime? runtime = GamepadRuntime.Current;
+                bool showGamepadOnly = runtime != null && runtime.IsActive && runtime.Config.UseCustomCharacteristic;
+
+                List<BeatmapCharacteristicSO> filtered = all
+                    .Where(c => showGamepadOnly
+                        ? GamepadMath.IsGamepadCharacteristicName(c.serializedName)
+                        : !GamepadMath.IsGamepadCharacteristicName(c.serializedName))
+                    .Where(c => notAllowedCharacteristics == null || !notAllowedCharacteristics.Contains(c))
+                    .ToList();
+
+                if (filtered.Count == 0)
+                {
+                    return;
+                }
+
+                beatmapCharacteristics = filtered;
+
+                if (selectedBeatmapCharacteristic == null || !filtered.Contains(selectedBeatmapCharacteristic))
+                {
+                    GamepadCharacteristicRegistry? registry = GamepadCharacteristicRegistry.Current;
+                    BeatmapCharacteristicSO? remapped = null;
+                    if (selectedBeatmapCharacteristic != null && registry != null)
+                    {
+                        if (showGamepadOnly)
+                        {
+                            remapped = registry.GetOrCreateGamepadCharacteristic(selectedBeatmapCharacteristic);
+                        }
+                        else if (registry.TryGetOriginalCharacteristic(selectedBeatmapCharacteristic, out BeatmapCharacteristicSO? orig))
+                        {
+                            remapped = orig;
+                        }
+                    }
+
+                    selectedBeatmapCharacteristic = (remapped != null && filtered.Contains(remapped))
+                        ? remapped
+                        : filtered[0];
+                }
+            }
+        }
+
         [HarmonyPatch(typeof(FileSystemBeatmapLevelData), "GetDifficultyBeatmap")]
         private static class FileSystemBeatmapLevelDataPatch
         {
