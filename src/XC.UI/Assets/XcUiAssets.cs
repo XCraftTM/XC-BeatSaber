@@ -168,6 +168,12 @@ namespace XC.UI.Assets
 
         /// <summary>Song stat icon: Obstacles / Walls (native game Obstacles icon).</summary>
         StatObstacles,
+
+        /// <summary>Song stat icon: Note Jump Speed (NJS).</summary>
+        StatNjs,
+
+        /// <summary>Star icon for BeatLeader / ScoreSaber ranked ratings.</summary>
+        Star,
     }
 
     /// <summary>
@@ -400,6 +406,29 @@ namespace XC.UI.Assets
             Sprite sprite = CreateSdfSprite($"XC_UI_Icon_{id}", 64, (x, y) => SampleIconAlpha(id, x, y));
             _icons[id] = sprite;
             return sprite;
+        }
+
+        /// <summary>Finds a loaded Beat Saber album cover sprite for offline UI previews (null if unavailable).</summary>
+        public static Sprite? TryGetSampleCoverSprite()
+        {
+            foreach (Sprite sp in Resources.FindObjectsOfTypeAll<Sprite>())
+            {
+                if (sp == null || sp.texture == null || string.IsNullOrEmpty(sp.name))
+                {
+                    continue;
+                }
+
+                string n = sp.name;
+                if ((n.IndexOf("Cover", StringComparison.OrdinalIgnoreCase) >= 0
+                        || n.IndexOf("BeatSaber", StringComparison.OrdinalIgnoreCase) >= 0)
+                    && sp.rect.width >= 128f
+                    && Mathf.Abs(sp.rect.width - sp.rect.height) <= 4f)
+                {
+                    return sp;
+                }
+            }
+
+            return null;
         }
 
         private static bool IsStatIcon(XcIconId id) => id switch
@@ -1170,6 +1199,31 @@ namespace XC.UI.Assets
                 case XcIconId.StatObstacles:
                 {
                     d = Mathf.Abs(SdRoundedBox(x, y, 0.46f, 0.58f, 0.08f)) - 0.095f;
+                    break;
+                }
+                case XcIconId.StatNjs:
+                {
+                    // Jump-speed arrow hitting a vertical arrival line (NJS)
+                    float line = SdSegment(x, y, 0.48f, -0.52f, 0.48f, 0.52f, 0.09f);
+                    float shaft = SdSegment(x, y, -0.58f, 0f, 0.20f, 0f, 0.095f);
+                    float topW = SdSegment(x, y, -0.06f, 0.34f, 0.24f, 0f, 0.095f);
+                    float botW = SdSegment(x, y, -0.06f, -0.34f, 0.24f, 0f, 0.095f);
+                    d = Mathf.Min(Mathf.Min(line, shaft), Mathf.Min(topW, botW));
+                    break;
+                }
+                case XcIconId.Star:
+                {
+                    // Crisp 5-point star (ranked rating icon)
+                    float angle = Mathf.Atan2(y, x);
+                    float rad = Mathf.Sqrt(x * x + y * y);
+                    // Rotate so point #1 faces straight up (+Y)
+                    float a = angle - Mathf.PI * 0.5f;
+                    float sector = (Mathf.PI * 2f) / 5f;
+                    float local = Mathf.Abs(((a % sector) + sector) % sector - sector * 0.5f);
+                    // Linear interpolation between outer radius (0.72) and inner radius (0.31)
+                    float t = local / (sector * 0.5f);
+                    float targetR = Mathf.Lerp(0.31f, 0.72f, t);
+                    d = rad - targetR;
                     break;
                 }
             }

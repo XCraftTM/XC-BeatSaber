@@ -28,7 +28,7 @@ namespace XC.UI.Showcase.MultiplayerLobby
         /// <summary>Leaderboard upload enabled (ON by default).</summary>
         public XcState<bool> LeaderboardUpload { get; } = new XcState<bool>(true);
 
-        /// <summary>In-song player layout (0 = Lanes, 1 = Front, 2 = Gallery).</summary>
+        /// <summary>Personal arena view preference (0 = Front [default], 1 = Lanes, 2 = Gallery). Editable by every player.</summary>
         public XcState<int> LayoutIndex { get; } = new XcState<int>(0);
 
         /// <summary>Song choice mode (0 = Host, 1 = Vote, 2 = Queue, 3 = Random).</summary>
@@ -85,6 +85,18 @@ namespace XC.UI.Showcase.MultiplayerLobby
         /// <summary>Active selected beatmap obstacle/wall count display.</summary>
         public XcState<string> SongWalls { get; } = new XcState<string>("18");
 
+        /// <summary>Active selected beatmap Note Jump Speed (NJS).</summary>
+        public XcState<string> SongNjs { get; } = new XcState<string>("20");
+
+        /// <summary>BeatLeader ranked star rating (empty = unranked on BL).</summary>
+        public XcState<string> BlStars { get; } = new XcState<string>("9.42");
+
+        /// <summary>ScoreSaber ranked star rating (empty = unranked on SS).</summary>
+        public XcState<string> SsStars { get; } = new XcState<string>("8.85");
+
+        /// <summary>Optional requirement warning (e.g. missing NoodleExtensions / Chroma).</summary>
+        public XcState<string> RequirementWarning { get; } = new XcState<string>(string.Empty);
+
         /// <summary>Selected difficulty tab index (0..4).</summary>
         public XcState<int> SelectedDiffIndex { get; } = new XcState<int>(4);
 
@@ -101,7 +113,18 @@ namespace XC.UI.Showcase.MultiplayerLobby
         public XcState<string> StatusMessage { get; } = new XcState<string>("All 7 players ready - Press START");
 
         /// <summary>Applies a picked song from the Right Screen player list or SongCore selector.</summary>
-        public void SelectSong(string title, string author, string bpm, string length, string nps, string notes, int diffIndex)
+        public void SelectSong(
+            string title,
+            string author,
+            string bpm,
+            string length,
+            string nps,
+            string notes,
+            int diffIndex,
+            string njs = "20",
+            string blStars = "",
+            string ssStars = "",
+            string reqWarning = "")
         {
             SongTitle.Value = title;
             SongAuthor.Value = author;
@@ -109,11 +132,17 @@ namespace XC.UI.Showcase.MultiplayerLobby
             SongLength.Value = length;
             SongNps.Value = nps;
             SongNotes.Value = notes;
+            SongNjs.Value = njs;
+            BlStars.Value = blStars;
+            SsStars.Value = ssStars;
+            RequirementWarning.Value = reqWarning;
             SelectedDiffIndex.Value = diffIndex;
             ShowRoomSettings.Value = false;
-            StatusMessage.Value = IsHost.Value
-                ? $"Selected {title} - Ready to start"
-                : $"Suggested {title} to lobby";
+            StatusMessage.Value = !string.IsNullOrEmpty(reqWarning)
+                ? $"Warning: {reqWarning}"
+                : (IsHost.Value
+                    ? $"Selected {title} - Ready to start"
+                    : $"Suggested {title} to lobby");
         }
     }
 }

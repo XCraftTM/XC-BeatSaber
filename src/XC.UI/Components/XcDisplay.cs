@@ -251,10 +251,12 @@ namespace XC.UI.Components
         private readonly ImageView _border;
         private readonly XcText _label;
         private readonly ImageView? _dot;
+        private readonly XcIcon? _icon;
         private XcBadgeVariant _variant;
+        private Color? _customAccent;
 
         /// <summary>Creates a pill status badge.</summary>
-        public XcBadge(string text, XcBadgeVariant variant = XcBadgeVariant.Neutral, bool showDot = false, Transform? parent = null)
+        public XcBadge(string text, XcBadgeVariant variant = XcBadgeVariant.Neutral, bool showDot = false, Transform? parent = null, XcIconId icon = XcIconId.None)
             : base("XcBadge", parent)
         {
             _variant = variant;
@@ -295,6 +297,11 @@ namespace XC.UI.Components
                 _dot = CreateImageView(dotGo, XcUiAssets.Circle, UnityEngine.Color.white, Image.Type.Simple);
             }
 
+            if (icon != XcIconId.None)
+            {
+                _icon = new XcIcon(icon, 2.5f, Rect);
+            }
+
             _label = new XcText(text, XcTextStyle.Caption, Rect)
                 .Bold()
                 .Align(TextAlignmentOptions.Midline);
@@ -318,9 +325,17 @@ namespace XC.UI.Components
             return this;
         }
 
+        /// <summary>Overrides the badge color with an explicit custom accent (e.g. BeatLeader magenta / ScoreSaber gold).</summary>
+        public XcBadge CustomColor(Color accent)
+        {
+            _customAccent = accent;
+            ApplyTheme(XcThemeManager.Current);
+            return this;
+        }
+
         private void ApplyTheme(XcPalette p)
         {
-            Color accent = _variant switch
+            Color accent = _customAccent ?? (_variant switch
             {
                 XcBadgeVariant.Accent => p.AccentSecondary,
                 XcBadgeVariant.Success => p.Success,
@@ -328,16 +343,77 @@ namespace XC.UI.Components
                 XcBadgeVariant.Danger => p.Danger,
                 XcBadgeVariant.Info => p.Info,
                 _ => p.TextSecondary,
-            };
+            });
 
-            _bg.color = XcPalette.WithAlpha(accent, _variant == XcBadgeVariant.Neutral ? 0.14f : 0.18f);
-            _border.color = Color.clear;
-            _label.Color(accent);
+            _bg.color = XcPalette.WithAlpha(accent, _customAccent.HasValue ? 0.22f : (_variant == XcBadgeVariant.Neutral ? 0.14f : 0.18f));
+            _border.color = _customAccent.HasValue ? XcPalette.WithAlpha(accent, 0.45f) : Color.clear;
+            _label.Color(_customAccent.HasValue ? Color.Lerp(accent, Color.white, 0.35f) : accent);
             if (_dot != null)
             {
                 _dot.color = accent;
             }
+
+            if (_icon != null)
+            {
+                _icon.Color(_customAccent.HasValue ? Color.Lerp(accent, Color.white, 0.35f) : accent);
+            }
         }
+    }
+
+    /// <summary>
+    /// Rounded artwork container (e.g. SongCore / BeatSaver album cover) with automatic fallback icon
+    /// when no sprite is loaded yet.
+    /// </summary>
+    public sealed class XcImage : XcElement
+    {
+        private readonly ImageView _bg;
+        private readonly ImageView _image;
+        private readonly XcIcon _fallback;
+
+        /// <summary>Creates a square or rectangular artwork container.</summary>
+        public XcImage(float width, float height, Sprite? initialSprite = null, XcIconId fallbackIcon = XcIconId.Play, Transform? parent = null)
+            : base("XcImage", parent)
+        {
+            _bg = CreateImageView(GameObject, XcUiAssets.GetRoundedRect(XcRadius.Sm), Color.white, Image.Type.Sliced);
+
+            var imgGo = new GameObject("Artwork", typeof(RectTransform));
+            imgGo.layer = 5;
+            imgGo.transform.SetParent(Rect, false);
+            var irt = (RectTransform)imgGo.transform;
+            irt.anchorMin = Vector2.zero;
+            irt.anchorMax = Vector2.one;
+            irt.offsetMin = new Vector2(0.4f, 0.4f);
+            irt.offsetMax = new Vector2(-0.4f, -0.4f);
+            _image = CreateImageView(imgGo, initialSprite, Color.white, Image.Type.Simple);
+            _image.preserveAspect = true;
+
+            _fallback = new XcIcon(fallbackIcon, Mathf.Min(width, height) * 0.42f, Rect)
+                .Color(p => p.AccentSecondary);
+            _fallback.Rect.anchorMin = new Vector2(0.5f, 0.5f);
+            _fallback.Rect.anchorMax = new Vector2(0.5f, 0.5f);
+            _fallback.Rect.anchoredPosition = Vector2.zero;
+
+            Size(width, height);
+            Layout.minWidth = width;
+            Layout.minHeight = height;
+            Layout.flexibleWidth = 0f;
+            Layout.flexibleHeight = 0f;
+
+            SetSprite(initialSprite);
+            RegisterTheme(ApplyTheme);
+        }
+
+        /// <summary>Updates the displayed sprite (null shows the fallback emblem).</summary>
+        public XcImage SetSprite(Sprite? sprite)
+        {
+            bool has = sprite != null;
+            _image.sprite = sprite;
+            _image.enabled = has;
+            _fallback.Visible(!has);
+            return this;
+        }
+
+        private void ApplyTheme(XcPalette p) => _bg.color = p.SurfaceElevated;
     }
 
     /// <summary>Smooth horizontal gradient progress bar with optional caption label.</summary>

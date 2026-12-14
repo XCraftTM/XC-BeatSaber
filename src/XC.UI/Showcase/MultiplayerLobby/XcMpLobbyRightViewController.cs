@@ -144,12 +144,12 @@ namespace XC.UI.Showcase.MultiplayerLobby
             {
                 ("XCraftTM", "Steam PCVR", XcIconId.Steam, "As The World Caves In", "Matt Maltese - Mawntee & Fatalution", "Expert+ - 184 BPM", "184", "3:28", "7.4", "1,482", 4, new[] { XcIconId.ModNoFail }, PlayerStatusKind.HostReady, "Host", "18ms"),
                 ("NovaVR", "Quest 3", XcIconId.Meta, "Ghost (Camellia)", "Camellia - Official OST", "Expert+ - 110 BPM", "110", "5:31", "8.9", "2,410", 4, Array.Empty<XcIconId>(), PlayerStatusKind.Ready, string.Empty, "24ms"),
-                ("Lumi", "Gamepad", XcIconId.Gamepad, "Final Boss-Chan", "Camellia - OST 5", "Expert - 212 BPM", "212", "4:12", "6.8", "1,690", 3, new[] { XcIconId.ModNoFail, XcIconId.ModFasterSong }, PlayerStatusKind.Downloading, "DL 64%", "31ms"),
+                ("Lumi", "Gamepad", XcIconId.Gamepad, "Final Boss-Chan", "Camellia - OST 5", "Expert - 212 BPM", "212", "4:12", "6.8", "1,690", 3, new[] { XcIconId.ModNoFail, XcIconId.ModFasterSong }, PlayerStatusKind.Downloading, "Share 64%", "31ms"),
                 ("Kairo", "Quest 3", XcIconId.Meta, "—", string.Empty, "Spectating", "120", "0:00", "0.0", "0", 3, Array.Empty<XcIconId>(), PlayerStatusKind.Spectating, "Spectate", "29ms"),
                 ("Mira", "Steam PCVR", XcIconId.Steam, "Reality Check Through The Skull", "DM DOKURO - Community", "Expert+ - 160 BPM", "160", "3:05", "7.1", "1,280", 4, new[] { XcIconId.ModGhostNotes }, PlayerStatusKind.Ready, string.Empty, "22ms"),
                 ("SoraBeat", "Quest 2", XcIconId.Meta, "Light It Up", "Camellia - Extras", "Expert - 172 BPM", "172", "5:58", "6.2", "2,010", 3, new[] { XcIconId.ModNoFail, XcIconId.ModNoWalls }, PlayerStatusKind.Ready, string.Empty, "35ms"),
                 ("Vex", "Gamepad", XcIconId.Gamepad, "Spin Eternally", "Camellia - OST 4", "Hard - 190 BPM", "190", "4:19", "4.8", "1,120", 2, new[] { XcIconId.ModDisappearingArrows }, PlayerStatusKind.NotReady, string.Empty, "19ms"),
-                ("Taku", "Quest 3", XcIconId.Meta, "Crystalized", "Camellia - Extras", "Expert+ - 185 BPM", "185", "4:24", "7.6", "1,840", 4, new[] { XcIconId.ModNoBombs }, PlayerStatusKind.MissingMap, "No Map", "27ms"),
+                ("Taku", "Quest 3", XcIconId.Meta, "Crystalized", "Camellia - Extras", "Expert+ - 185 BPM", "185", "4:24", "7.6", "1,840", 4, new[] { XcIconId.ModNoBombs }, PlayerStatusKind.MissingMap, "Req: Noodle", "27ms"),
             };
 
             foreach (var r in rows)
@@ -214,7 +214,17 @@ namespace XC.UI.Showcase.MultiplayerLobby
                 subText.ExpandWidth();
 
                 nameStack.Add(nameRow, subText);
-                playerCell.Add(new XcIcon(statusIconId, 3.3f).Color(statusColor), nameStack);
+                var statusIconEl = new XcIcon(statusIconId, 3.3f).Color(statusColor);
+                statusIconEl.Tooltip(r.Status switch
+                {
+                    PlayerStatusKind.HostReady => "Room Host - Ready",
+                    PlayerStatusKind.Ready => "Ready",
+                    PlayerStatusKind.Downloading => "Receiving map via BeatSaver / XC Map Share (SHA1 verified)",
+                    PlayerStatusKind.Spectating => "Spectating",
+                    PlayerStatusKind.MissingMap => "Missing map or required mods (stays in lobby, spectate disabled)",
+                    _ => "Not Ready",
+                });
+                playerCell.Add(statusIconEl, nameStack);
 
                 // Column 2: Extra-wide Suggested Map (full song name visible!)
                 var mapCell = new XcVStack()

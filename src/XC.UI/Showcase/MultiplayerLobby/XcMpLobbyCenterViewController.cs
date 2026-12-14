@@ -50,9 +50,14 @@ namespace XC.UI.Showcase.MultiplayerLobby
         private XcCard? _downloadBox;
         private XcCard? _suggestionBox;
         private XcText? _suggestionLabel;
+        private XcCard? _reqWarningBox;
+        private XcText? _reqWarningLabel;
         private XcText? _guestBanner;
+        private XcBadge? _blBadge;
+        private XcBadge? _ssBadge;
         private XcText? _statLengthVal;
         private XcText? _statBpmVal;
+        private XcText? _statNjsVal;
         private XcText? _statNpsVal;
         private XcText? _statNotesVal;
         private XcText? _statBombsVal;
@@ -209,16 +214,17 @@ namespace XC.UI.Showcase.MultiplayerLobby
             quickGridRow1.Height(6.0f);
             quickGridRow1.ExpandWidth();
 
-            _quickLayout = new XcChoice(new[] { "Lanes", "Front", "Gallery" }, _state.LayoutIndex.Value)
+            _quickLayout = new XcChoice(new[] { "Front", "Lanes", "Gallery" }, _state.LayoutIndex.Value)
                 .BindIndex(_state.LayoutIndex);
             _quickLayout.Size(22f, 5.6f);
+            _quickLayout.Tooltip("Your personal arena view (Front = default, Lanes, or Gallery)");
 
             _quickSongPick = new XcChoice(new[] { "Host picks", "Vote", "Round robin", "Random" }, _state.SongPickIndex.Value)
                 .BindIndex(_state.SongPickIndex);
             _quickSongPick.Size(24f, 5.6f);
 
             quickGridRow1.Add(
-                BuildQuickRow("Players in Song", _quickLayout),
+                BuildQuickRow("My Arena", _quickLayout),
                 BuildQuickRow("Song Choice", _quickSongPick));
 
             var quickGridRow2 = new XcHStack().Spacing(4.0f).ExpandChildren(width: true, height: false);
@@ -277,8 +283,12 @@ namespace XC.UI.Showcase.MultiplayerLobby
             _state.OwnSuggestion.Changed += OnSuggestionChanged;
             _state.SongBpm.Changed += OnStatsChanged;
             _state.SongLength.Changed += OnStatsChanged;
+            _state.SongNjs.Changed += OnStatsChanged;
             _state.SongNps.Changed += OnStatsChanged;
             _state.SongNotes.Changed += OnStatsChanged;
+            _state.BlStars.Changed += OnRankedOrReqChanged;
+            _state.SsStars.Changed += OnRankedOrReqChanged;
+            _state.RequirementWarning.Changed += OnRankedOrReqChanged;
 
             SyncAllVisuals();
         }
@@ -296,8 +306,12 @@ namespace XC.UI.Showcase.MultiplayerLobby
             _state.OwnSuggestion.Changed -= OnSuggestionChanged;
             _state.SongBpm.Changed -= OnStatsChanged;
             _state.SongLength.Changed -= OnStatsChanged;
+            _state.SongNjs.Changed -= OnStatsChanged;
             _state.SongNps.Changed -= OnStatsChanged;
             _state.SongNotes.Changed -= OnStatsChanged;
+            _state.BlStars.Changed -= OnRankedOrReqChanged;
+            _state.SsStars.Changed -= OnRankedOrReqChanged;
+            _state.RequirementWarning.Changed -= OnRankedOrReqChanged;
             base.OnDestroy();
         }
 
@@ -324,22 +338,23 @@ namespace XC.UI.Showcase.MultiplayerLobby
             var songRow = new XcHStack().Spacing(2.5f).Align(TextAnchor.MiddleLeft);
             songRow.ExpandWidth();
 
-            var cover = new XcCard(XcCardVariant.Elevated, XcRadius.Sm).Align(TextAnchor.MiddleCenter);
-            cover.Size(13.5f, 13.5f);
-            cover.Layout.minWidth = 13.5f;
-            cover.Layout.minHeight = 13.5f;
-            cover.Layout.flexibleWidth = 0f;
-            cover.Add(new XcIcon(XcIconId.Play, 5.5f).Color(p => p.AccentSecondary));
+            var cover = new XcImage(15f, 15f, XcUiAssets.TryGetSampleCoverSprite(), XcIconId.Play);
 
             var infoCol = new XcVStack().Spacing(0.4f).Align(TextAnchor.MiddleLeft).ExpandChildren(width: true, height: false);
             infoCol.ExpandWidth();
 
-            var titleRow = new XcHStack().Spacing(1.6f).Align(TextAnchor.MiddleLeft);
+            var titleRow = new XcHStack().Spacing(1.2f).Align(TextAnchor.MiddleLeft);
             titleRow.ExpandWidth();
-            var titleText = new XcText(string.Empty, XcTextStyle.Title).Bold().Bind(_state.SongTitle);
+            var titleText = new XcText(string.Empty, XcTextStyle.Title).Bold().Wrap(false).Bind(_state.SongTitle);
             titleText.ExpandWidth();
             var charBadge = new XcBadge("STANDARD", XcBadgeVariant.Accent);
-            titleRow.Add(titleText, charBadge);
+            _blBadge = new XcBadge("BL 9.42", XcBadgeVariant.Accent, icon: XcIconId.Star)
+                .CustomColor(XcPalette.Hex("#D946EFFF"));
+            _blBadge.Tooltip("BeatLeader Ranked");
+            _ssBadge = new XcBadge("SS 8.85", XcBadgeVariant.Warning, icon: XcIconId.Star)
+                .CustomColor(XcPalette.Hex("#F5B700FF"));
+            _ssBadge.Tooltip("ScoreSaber Ranked");
+            titleRow.Add(titleText, _blBadge, _ssBadge, charBadge);
 
             var authorText = new XcText(string.Empty, XcTextStyle.Body)
                 .Color(p => p.TextSecondary)
@@ -347,7 +362,7 @@ namespace XC.UI.Showcase.MultiplayerLobby
             authorText.ExpandWidth();
 
             var statsRow = new XcHStack()
-                .Spacing(2.6f)
+                .Spacing(2.2f)
                 .Align(TextAnchor.MiddleLeft)
                 .ExpandChildren(width: false, height: false);
             statsRow.Height(4.8f);
@@ -356,6 +371,7 @@ namespace XC.UI.Showcase.MultiplayerLobby
             statsRow.Add(
                 BuildStatItem(XcIconId.StatDuration, _state.SongLength.Value, "Song Length", out _statLengthVal),
                 BuildStatItem(XcIconId.StatBpm, _state.SongBpm.Value, "Beats Per Minute (BPM)", out _statBpmVal),
+                BuildStatItem(XcIconId.StatNjs, _state.SongNjs.Value, "Note Jump Speed (NJS)", out _statNjsVal),
                 BuildStatItem(XcIconId.StatNps, _state.SongNps.Value, "Notes Per Second (NPS)", out _statNpsVal),
                 BuildStatItem(XcIconId.StatNotes, _state.SongNotes.Value, "Total Notes", out _statNotesVal),
                 BuildStatItem(XcIconId.StatBombs, _state.SongBombs.Value, "Bombs", out _statBombsVal),
@@ -403,7 +419,18 @@ namespace XC.UI.Showcase.MultiplayerLobby
             sugRow.Add(new XcBadge("YOUR SUGGESTION", XcBadgeVariant.Info), _suggestionLabel, clearSugBtn);
             _suggestionBox.Add(sugRow);
 
-            card.Add(songRow, new XcDivider(), diffTabs, _downloadBox, _suggestionBox);
+            // Optional Requirement Warning Strip (if missing NoodleExtensions / Chroma / ME etc.)
+            _reqWarningBox = new XcCard(XcCardVariant.Danger, XcRadius.Sm).Padding(2, 1).FitVertical();
+            _reqWarningBox.ExpandWidth();
+            var reqRow = new XcHStack().Spacing(1.5f).Align(TextAnchor.MiddleLeft);
+            reqRow.Height(4.8f);
+            reqRow.ExpandWidth();
+            _reqWarningLabel = new XcText(string.Empty, XcTextStyle.Caption).Bold().Color(p => p.Danger);
+            _reqWarningLabel.ExpandWidth();
+            reqRow.Add(new XcIcon(XcIconId.Warning, 3.2f).Color(p => p.Danger), _reqWarningLabel);
+            _reqWarningBox.Add(reqRow);
+
+            card.Add(songRow, new XcDivider(), diffTabs, _reqWarningBox, _downloadBox, _suggestionBox);
             return card;
         }
 
@@ -434,7 +461,7 @@ namespace XC.UI.Showcase.MultiplayerLobby
             var scroll = new XcScrollArea(height: 39f, showBackground: false);
 
             _rsPublic = new XcToggle(_state.IsPublic.Value).Bind(_state.IsPublic);
-            _rsLayout = new XcChoice(new[] { "Lanes", "Front", "Gallery" }, _state.LayoutIndex.Value).BindIndex(_state.LayoutIndex);
+            _rsLayout = new XcChoice(new[] { "Front", "Lanes", "Gallery" }, _state.LayoutIndex.Value).BindIndex(_state.LayoutIndex);
             _rsLayout.Width(30f);
             _rsSongPick = new XcChoice(new[] { "Host picks", "Vote", "Round robin", "Random" }, _state.SongPickIndex.Value).BindIndex(_state.SongPickIndex);
             _rsSongPick.Width(30f);
@@ -453,7 +480,7 @@ namespace XC.UI.Showcase.MultiplayerLobby
             scroll.Add(
                 new XcSettingRow("Leaderboard upload", _rsScoreSub, "On by default - submits normal rounds to BeatLeader / ScoreSaber"),
                 new XcSettingRow("Public room", _rsPublic, "Listed in the server browser"),
-                new XcSettingRow("Players in the song", _rsLayout, "Lanes, Front (50:50), or Gallery"),
+                new XcSettingRow("My arena view", _rsLayout, "Personal preference: Front (default), Lanes, or Gallery"),
                 new XcSettingRow("Song choice", _rsSongPick, "Who decides the next beatmap"),
                 new XcSettingRow("Own difficulty per player", _rsFreeDiff, "Everyone can pick their own difficulty"),
                 new XcSettingRow("Own modifiers per player", _rsFreeMods, "Personal modifiers (song speed stays synced)"),
@@ -489,6 +516,8 @@ namespace XC.UI.Showcase.MultiplayerLobby
         private void OnDownloadVisibleChanged(bool _) => SyncAllVisuals();
         private void OnSuggestionChanged(string _) => SyncAllVisuals();
 
+        private void OnRankedOrReqChanged(string _) => SyncAllVisuals();
+
         private void OnStatsChanged(string _)
         {
             if (_statLengthVal != null)
@@ -499,6 +528,11 @@ namespace XC.UI.Showcase.MultiplayerLobby
             if (_statBpmVal != null)
             {
                 _statBpmVal.Text = _state.SongBpm.Value;
+            }
+
+            if (_statNjsVal != null)
+            {
+                _statNjsVal.Text = _state.SongNjs.Value;
             }
 
             if (_statNpsVal != null)
@@ -545,14 +579,14 @@ namespace XC.UI.Showcase.MultiplayerLobby
                     : (_state.IsReady.Value ? XcButtonVariant.Success : XcButtonVariant.Secondary));
             }
 
-            // Lock host-only controls cleanly when viewing as Guest
-            _quickLayout?.Interactable(host);
+            // Lock host-only controls cleanly when viewing as Guest (My Arena stays editable for EVERY player!)
+            _quickLayout?.Interactable(true);
             _quickSongPick?.Interactable(host);
             _quickFreeDiff?.Interactable(host);
             _quickFreeMods?.Interactable(host);
 
             _rsPublic?.Interactable(host);
-            _rsLayout?.Interactable(host);
+            _rsLayout?.Interactable(true);
             _rsSongPick?.Interactable(host);
             _rsFreeDiff?.Interactable(host);
             _rsFreeMods?.Interactable(host);
@@ -562,6 +596,30 @@ namespace XC.UI.Showcase.MultiplayerLobby
             _rsResultsWait?.Interactable(host);
             _rsBlockedMods?.Interactable(host);
             _guestBanner?.Visible(!host);
+
+            // Ranked badges (BL / SS / Both, SongRankedBadge style)
+            bool hasBl = !string.IsNullOrEmpty(_state.BlStars.Value);
+            bool hasSs = !string.IsNullOrEmpty(_state.SsStars.Value);
+            _blBadge?.Visible(hasBl);
+            if (hasBl && _blBadge != null)
+            {
+                _blBadge.Set($"BL {_state.BlStars.Value}");
+                _blBadge.Tooltip($"BeatLeader Ranked ({_state.BlStars.Value} Stars)");
+            }
+
+            _ssBadge?.Visible(hasSs);
+            if (hasSs && _ssBadge != null)
+            {
+                _ssBadge.Set($"SS {_state.SsStars.Value}");
+                _ssBadge.Tooltip($"ScoreSaber Ranked ({_state.SsStars.Value} Stars)");
+            }
+
+            bool hasReqWarn = !string.IsNullOrEmpty(_state.RequirementWarning.Value);
+            _reqWarningBox?.Visible(hasReqWarn);
+            if (_reqWarningLabel != null)
+            {
+                _reqWarningLabel.Text = _state.RequirementWarning.Value;
+            }
 
             _quickRoomCard?.Visible(!showSettings);
             _beatmapStage?.Visible(!showSettings);
