@@ -26,14 +26,25 @@ namespace XC.Gamepad.Characteristics
         private static readonly FieldInfo? BeatmapKeysCacheField =
             AccessTools.Field(typeof(BeatmapLevel), "_beatmapKeysCache");
 
+        private static readonly (string BaseName, string CompoundPart, bool Requires360, bool ContainsRotation, int SortingOrder)[] StandardCharacteristics =
+        {
+            ("Standard", "", false, false, 1),
+            ("OneSaber", "OneSaber", false, false, 2),
+            ("NoArrows", "NoArrows", false, false, 3),
+            ("90Degree", "90Degree", true, true, 4),
+            ("360Degree", "360Degree", true, true, 5),
+            ("Lightshow", "Lightshow", false, false, 100),
+            ("Lawless", "Lawless", false, false, 101),
+        };
+
+        private static Sprite? _sharedGamepadIcon;
+        private static Texture2D? _sharedGamepadTexture;
+
         private readonly IPALogger _logger;
         private readonly Dictionary<string, BeatmapCharacteristicSO> _gamepadByBaseName =
             new Dictionary<string, BeatmapCharacteristicSO>(StringComparer.Ordinal);
         private readonly Dictionary<BeatmapCharacteristicSO, BeatmapCharacteristicSO> _originalByGamepad =
             new Dictionary<BeatmapCharacteristicSO, BeatmapCharacteristicSO>();
-
-        private Sprite? _gamepadIcon;
-        private Texture2D? _gamepadTexture;
 
         /// <summary>Static accessor for Harmony patches (cleared on Dispose).</summary>
         public static GamepadCharacteristicRegistry? Current { get; private set; }
@@ -42,6 +53,60 @@ namespace XC.Gamepad.Characteristics
         {
             _logger = logger;
             Current = this;
+        }
+
+        /// <summary>
+        /// Pre-registers the standard <c>-XC_Gamepad</c> custom characteristics with SongCore during
+        /// BSIPA <c>[OnStart]</c>, BEFORE Beat Saber's <c>PlayerDataFileModel.LoadFromJSONString</c> runs.
+        /// Without early registration, SongCore resolves saved <c>-XC_Gamepad</c> entries in <c>PlayerData.dat</c>
+        /// to <c>MissingCharacteristic</c>, losing local scores and risking duplicate-key crashes on 1.40.8.
+        /// </summary>
+        public static void PreRegisterStandardCharacteristics(IPALogger logger)
+        {
+            try
+            {
+                Sprite icon = GetOrCreateSharedGamepadIcon();
+                int registered = 0;
+
+                foreach (var spec in StandardCharacteristics)
+                {
+                    string gpSerialized = GamepadMath.BuildGamepadSerializedName(spec.BaseName);
+                    if (FindRegisteredInSongCore(gpSerialized) != null)
+                    {
+                        continue;
+                    }
+
+                    string displayName = $"{spec.BaseName} (XC Gamepad)";
+                    string hintText = $"XC Gamepad mode ({spec.BaseName})";
+                    string compoundPart = string.IsNullOrEmpty(spec.CompoundPart)
+                        ? gpSerialized
+                        : spec.CompoundPart + "XCGamepad";
+
+                    BeatmapCharacteristicSO? created = Collections.RegisterCustomCharacteristic(
+                        icon,
+                        displayName,
+                        hintText,
+                        gpSerialized,
+                        compoundPart,
+                        spec.Requires360,
+                        spec.ContainsRotation,
+                        sortingOrder: 120 + spec.SortingOrder);
+
+                    if (created != null)
+                    {
+                        registered++;
+                    }
+                }
+
+                if (registered > 0)
+                {
+                    logger.Info($"XC.Gamepad: Pre-registered {registered} SongCore -XC_Gamepad characteristic(s).");
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Warn($"XC.Gamepad: Pre-registering SongCore characteristics failed: {ex.Message}");
+            }
         }
 
         /// <summary>
@@ -126,37 +191,40 @@ namespace XC.Gamepad.Characteristics
             }
 
             string gpSerialized = GamepadMath.BuildGamepadSerializedName(original.serializedName);
-            string displayName = $"{original.serializedName} (XC Gamepad)";
-            string hintText = $"XC Gamepad mode ({original.serializedName})";
-            string compoundPart = string.IsNullOrEmpty(original.compoundIdPartName)
-                ? gpSerialized
-                : original.compoundIdPartName + "XCGamepad";
 
-            Sprite icon = GetOrCreateGamepadIcon();
-
-            BeatmapCharacteristicSO? created = null;
-            try
-            {
-                created = Collections.RegisterCustomCharacteristic(
-                    icon,
-                    displayName,
-                    hintText,
-                    gpSerialized,
-                    compoundPart,
-                    original.requires360Movement,
-                    original.containsRotationEvents,
-                    sortingOrder: 120 + original.sortingOrder);
-            }
-            catch (Exception ex)
-            {
-                _logger.Warn($"SongCore RegisterCustomCharacteristic failed for '{gpSerialized}': {ex.Message}");
-            }
-
+            // Reuse any characteristic already pre-registered in SongCore (e.g. during [OnStart]).
+            BeatmapCharacteristicSO? created = FindRegisteredInSongCore(gpSerialized);
             if (created == null)
             {
-                // Fallback if SongCore already had it registered from an earlier session.
-                created = Collections.customCharacteristics.FirstOrDefault(c =>
-                    c != null && string.Equals(c.serializedName, gpSerialized, StringComparison.Ordinal));
+                string displayName = $"{original.serializedName} (XC Gamepad)";
+                string hintText = $"XC Gamepad mode ({original.serializedName})";
+                string compoundPart = string.IsNullOrEmpty(original.compoundIdPartName)
+                    ? gpSerialized
+                    : original.compoundIdPartName + "XCGamepad";
+
+                Sprite icon = GetOrCreateSharedGamepadIcon();
+
+                try
+                {
+                    created = Collections.RegisterCustomCharacteristic(
+                        icon,
+                        displayName,
+                        hintText,
+                        gpSerialized,
+                        compoundPart,
+                        original.requires360Movement,
+                        original.containsRotationEvents,
+                        sortingOrder: 120 + original.sortingOrder);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warn($"SongCore RegisterCustomCharacteristic failed for '{gpSerialized}': {ex.Message}");
+                }
+
+                if (created == null)
+                {
+                    created = FindRegisteredInSongCore(gpSerialized);
+                }
             }
 
             if (created == null)
@@ -193,28 +261,26 @@ namespace XC.Gamepad.Characteristics
             {
                 Current = null;
             }
+            // Note: do NOT destroy _sharedGamepadIcon / _sharedGamepadTexture here — SongCore holds
+            // persistent references to them inside its process-lifetime customCharacteristics list.
+        }
 
-            if (_gamepadIcon != null)
-            {
-                UnityEngine.Object.Destroy(_gamepadIcon);
-                _gamepadIcon = null;
-            }
-
-            if (_gamepadTexture != null)
-            {
-                UnityEngine.Object.Destroy(_gamepadTexture);
-                _gamepadTexture = null;
-            }
+        private static BeatmapCharacteristicSO? FindRegisteredInSongCore(string serializedName)
+        {
+            return Collections.customCharacteristics.FirstOrDefault(c =>
+                c != null && string.Equals(c.serializedName, serializedName, StringComparison.Ordinal));
         }
 
         /// <summary>
         /// Procedurally renders a clean white-on-transparent gamepad icon (128x128) with zero external assets.
+        /// Cached process-wide so SongCore's persistent characteristic entries never lose their sprite across
+        /// menu reloads.
         /// </summary>
-        private Sprite GetOrCreateGamepadIcon()
+        private static Sprite GetOrCreateSharedGamepadIcon()
         {
-            if (_gamepadIcon != null)
+            if (_sharedGamepadIcon != null)
             {
-                return _gamepadIcon;
+                return _sharedGamepadIcon;
             }
 
             const int Size = 128;
@@ -223,6 +289,7 @@ namespace XC.Gamepad.Characteristics
                 name = "XC_Gamepad_CharacteristicIcon",
                 wrapMode = TextureWrapMode.Clamp,
                 filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.DontUnloadUnusedAsset,
             };
 
             var pixels = new Color32[Size * Size];
@@ -241,10 +308,11 @@ namespace XC.Gamepad.Characteristics
 
             tex.SetPixels32(pixels);
             tex.Apply(updateMipmaps: false, makeNoLongerReadable: false);
-            _gamepadTexture = tex;
-            _gamepadIcon = Sprite.Create(tex, new Rect(0, 0, Size, Size), new Vector2(0.5f, 0.5f), 100f);
-            _gamepadIcon.name = "XC_Gamepad_CharacteristicSprite";
-            return _gamepadIcon;
+            _sharedGamepadTexture = tex;
+            _sharedGamepadIcon = Sprite.Create(tex, new Rect(0, 0, Size, Size), new Vector2(0.5f, 0.5f), 100f);
+            _sharedGamepadIcon.name = "XC_Gamepad_CharacteristicSprite";
+            _sharedGamepadIcon.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            return _sharedGamepadIcon;
         }
 
         private static float SampleControllerIconAlpha(float x, float y)
