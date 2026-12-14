@@ -13,12 +13,25 @@ namespace XC.UI.Showcase.MultiplayerLobby
 {
     /// <summary>
     /// Right screen of the redesigned XC Multiplayer Lobby UI:
-    /// full-size <see cref="XcTable"/> Player List &amp; Last Results switcher with Steam / Meta / Gamepad
-    /// platform icons, clickable Suggested Map (picks map straight into Center Stage), and clickable Player row
-    /// opening the Player Info, local Voice Volume/Mute, and Host Moderation modal.
+    /// full-size 3-column <see cref="XcTable"/> Player List &amp; Last Results switcher:
+    /// - Status (Host / Ready / Downloading / Spectating / Missing Map / Not Ready) shown purely via
+    ///   color-coded leading icons (no wasted text Status column)
+    /// - Compact ping tucked subtly under the player name next to the Steam / Meta / Gamepad platform icon
+    /// - Wide Suggested Map column so full song titles remain completely legible without truncation
+    /// - Real Beat Saber Modifier icons (No Fail, Faster Song, Disappearing Arrows, Ghost Notes, etc.)
     /// </summary>
     public sealed class XcMpLobbyRightViewController : XcViewController
     {
+        private enum PlayerStatusKind
+        {
+            HostReady,
+            Ready,
+            NotReady,
+            Downloading,
+            Spectating,
+            MissingMap,
+        }
+
         private XcMpLobbyPreviewState _state = new XcMpLobbyPreviewState();
         private XcTable? _rosterTable;
         private XcTable? _resultsTable;
@@ -35,29 +48,28 @@ namespace XC.UI.Showcase.MultiplayerLobby
             var header = new XcHStack(name: "MpRightHeader")
                 .Spacing(1.6f)
                 .Align(TextAnchor.MiddleLeft);
-            header.Size(contentWidth, 6.0f);
-            header.Layout.minHeight = 6.0f;
+            header.Size(contentWidth, 6.2f);
+            header.Layout.minHeight = 6.2f;
             header.Layout.flexibleHeight = 0f;
 
             var modeTabs = new XcSegmentedTabs(new[] { "Players", "Last Results" }, _state.RightTableTab.Value, XcTabVariant.Pill)
                 .Bind(_state.RightTableTab);
-            modeTabs.Size(36f, 5.4f);
+            modeTabs.Size(38f, 5.6f);
 
             header.Add(
-                new XcIcon(XcIconId.Crown, 3.8f).Color(p => p.AccentSecondary),
+                new XcIcon(XcIconId.Crown, 4.0f).Color(p => p.AccentSecondary),
                 new XcText("Lobby Players", XcTextStyle.Subtitle).Bold(),
                 new XcText("8 / 12", XcTextStyle.Caption).Color(p => p.TextMuted),
                 new XcSpacer(),
                 modeTabs);
 
+            // 3 ultra-clean columns: Player (status icon + platform icon + tiny ping) | WIDE Suggested Map | Modifier Icons
             _rosterTable = new XcTable(
                 new[]
                 {
-                    new XcTableColumn("Player", flex: 2.2f, alignment: TextAlignmentOptions.MidlineLeft),
-                    new XcTableColumn("Suggested Map", flex: 2.5f, alignment: TextAlignmentOptions.MidlineLeft),
-                    new XcTableColumn("Mods", width: 10.5f, alignment: TextAlignmentOptions.Midline),
-                    new XcTableColumn("Status", width: 14.5f, alignment: TextAlignmentOptions.Midline),
-                    new XcTableColumn("Ping", width: 9.5f, alignment: TextAlignmentOptions.MidlineRight),
+                    new XcTableColumn("Player", flex: 2.0f, alignment: TextAlignmentOptions.MidlineLeft),
+                    new XcTableColumn("Suggested Map", flex: 3.5f, alignment: TextAlignmentOptions.MidlineLeft),
+                    new XcTableColumn("Mods", width: 12.5f, alignment: TextAlignmentOptions.Midline),
                 },
                 bodyHeight: 54f,
                 rowHeight: 9.0f,
@@ -69,19 +81,19 @@ namespace XC.UI.Showcase.MultiplayerLobby
                 new[]
                 {
                     new XcTableColumn("#", width: 6f, alignment: TextAlignmentOptions.Midline),
-                    new XcTableColumn("Player", flex: 2.4f, alignment: TextAlignmentOptions.MidlineLeft),
-                    new XcTableColumn("Score", width: 15f, alignment: TextAlignmentOptions.MidlineRight),
-                    new XcTableColumn("Acc", width: 12f, alignment: TextAlignmentOptions.MidlineRight),
-                    new XcTableColumn("Combo", width: 10f, alignment: TextAlignmentOptions.MidlineRight),
-                    new XcTableColumn("Misses", width: 9f, alignment: TextAlignmentOptions.MidlineRight),
+                    new XcTableColumn("Player", flex: 2.5f, alignment: TextAlignmentOptions.MidlineLeft),
+                    new XcTableColumn("Score", width: 15.5f, alignment: TextAlignmentOptions.MidlineRight),
+                    new XcTableColumn("Acc", width: 12.5f, alignment: TextAlignmentOptions.MidlineRight),
+                    new XcTableColumn("Combo", width: 10.5f, alignment: TextAlignmentOptions.MidlineRight),
+                    new XcTableColumn("Miss", width: 8.5f, alignment: TextAlignmentOptions.MidlineRight),
                 },
                 bodyHeight: 54f,
-                rowHeight: 6.6f,
+                rowHeight: 6.8f,
                 emptyMessage: "No scores recorded yet.");
             _resultsTable.Width(contentWidth);
             PopulateResults(_resultsTable);
 
-            var footer = new XcText("Click player for info / voice / moderation - Click map to pick", XcTextStyle.Caption)
+            var footer = new XcText("Click player for map pick, voice volume & moderation", XcTextStyle.Caption)
                 .Align(TextAlignmentOptions.Midline)
                 .Color(p => p.TextMuted);
             footer.Width(contentWidth);
@@ -108,26 +120,50 @@ namespace XC.UI.Showcase.MultiplayerLobby
 
         private void PopulateRoster(XcTable table)
         {
-            (string Name, string Platform, XcIconId Icon, string Song, string Author, string Diff, string Bpm, string Len, string Nps, string Notes, int DiffIdx, string Mods, string Status, string Ping, bool Host, bool Ready, bool Dl)[] rows =
+            (string Name, string Platform, XcIconId PlatformIcon, string Song, string Author, string Diff, string Bpm, string Len, string Nps, string Notes, int DiffIdx, XcIconId[] ModIcons, PlayerStatusKind Status, string StatusNote, string Ping)[] rows =
             {
-                ("XCraftTM", "Steam PCVR - Host", XcIconId.Steam, "As The World Caves In", "Matt Maltese - Mawntee & Fatalution", "Expert+ - 184 BPM", "184", "3:28", "7.4", "1,482", 4, "NF", "Ready", "18 ms", true, true, false),
-                ("NovaVR", "Quest 3", XcIconId.Meta, "Ghost (Camellia)", "Camellia - Official OST", "Expert+ - 110 BPM", "110", "5:31", "8.9", "2,410", 4, "—", "Ready", "24 ms", false, true, false),
-                ("Lumi", "Gamepad", XcIconId.Gamepad, "Final Boss-Chan", "Camellia - OST 5", "Expert - 212 BPM", "212", "4:12", "6.8", "1,690", 3, "NF, FS", "DL 64%", "31 ms", false, false, true),
-                ("Kairo", "Quest 3", XcIconId.Meta, "—", string.Empty, "Spectating", "120", "0:00", "0.0", "0", 3, "—", "Spectate", "29 ms", false, true, false),
-                ("Mira", "Steam PCVR", XcIconId.Steam, "Reality Check", "DM DOKURO - Community", "Expert+ - 160 BPM", "160", "3:05", "7.1", "1,280", 4, "—", "Ready", "22 ms", false, true, false),
-                ("SoraBeat", "Quest 2", XcIconId.Meta, "Light It Up", "Camellia - Extras", "Expert - 172 BPM", "172", "5:58", "6.2", "2,010", 3, "NF", "Ready", "35 ms", false, true, false),
-                ("Vex", "Gamepad", XcIconId.Gamepad, "Spin Eternally", "Camellia - OST 4", "Hard - 190 BPM", "190", "4:19", "4.8", "1,120", 2, "DA", "Not Ready", "19 ms", false, false, false),
-                ("Taku", "Quest 3", XcIconId.Meta, "Crystalized", "Camellia - Extras", "Expert+ - 185 BPM", "185", "4:24", "7.6", "1,840", 4, "—", "Ready", "27 ms", false, true, false),
+                ("XCraftTM", "Steam PCVR", XcIconId.Steam, "As The World Caves In", "Matt Maltese - Mawntee & Fatalution", "Expert+ - 184 BPM", "184", "3:28", "7.4", "1,482", 4, new[] { XcIconId.ModNoFail }, PlayerStatusKind.HostReady, "Host", "18ms"),
+                ("NovaVR", "Quest 3", XcIconId.Meta, "Ghost (Camellia)", "Camellia - Official OST", "Expert+ - 110 BPM", "110", "5:31", "8.9", "2,410", 4, Array.Empty<XcIconId>(), PlayerStatusKind.Ready, string.Empty, "24ms"),
+                ("Lumi", "Gamepad", XcIconId.Gamepad, "Final Boss-Chan", "Camellia - OST 5", "Expert - 212 BPM", "212", "4:12", "6.8", "1,690", 3, new[] { XcIconId.ModNoFail, XcIconId.ModFasterSong }, PlayerStatusKind.Downloading, "DL 64%", "31ms"),
+                ("Kairo", "Quest 3", XcIconId.Meta, "—", string.Empty, "Spectating", "120", "0:00", "0.0", "0", 3, Array.Empty<XcIconId>(), PlayerStatusKind.Spectating, "Spectate", "29ms"),
+                ("Mira", "Steam PCVR", XcIconId.Steam, "Reality Check Through The Skull", "DM DOKURO - Community", "Expert+ - 160 BPM", "160", "3:05", "7.1", "1,280", 4, new[] { XcIconId.ModGhostNotes }, PlayerStatusKind.Ready, string.Empty, "22ms"),
+                ("SoraBeat", "Quest 2", XcIconId.Meta, "Light It Up", "Camellia - Extras", "Expert - 172 BPM", "172", "5:58", "6.2", "2,010", 3, new[] { XcIconId.ModNoFail, XcIconId.ModNoWalls }, PlayerStatusKind.Ready, string.Empty, "35ms"),
+                ("Vex", "Gamepad", XcIconId.Gamepad, "Spin Eternally", "Camellia - OST 4", "Hard - 190 BPM", "190", "4:19", "4.8", "1,120", 2, new[] { XcIconId.ModDisappearingArrows }, PlayerStatusKind.NotReady, string.Empty, "19ms"),
+                ("Taku", "Quest 3", XcIconId.Meta, "Crystalized", "Camellia - Extras", "Expert+ - 185 BPM", "185", "4:24", "7.6", "1,840", 4, new[] { XcIconId.ModNoBombs }, PlayerStatusKind.MissingMap, "No Map", "27ms"),
             };
 
             foreach (var r in rows)
             {
                 var captured = r;
+                bool isHost = r.Status == PlayerStatusKind.HostReady;
 
+                // Leading status icon (signals Host / Ready / DL / Spectate / Missing / NotReady with zero text bloat)
+                XcIconId statusIconId = r.Status switch
+                {
+                    PlayerStatusKind.HostReady => XcIconId.Crown,
+                    PlayerStatusKind.Ready => XcIconId.Check,
+                    PlayerStatusKind.Downloading => XcIconId.Download,
+                    PlayerStatusKind.Spectating => XcIconId.Eye,
+                    PlayerStatusKind.MissingMap => XcIconId.Warning,
+                    _ => XcIconId.Minus,
+                };
+
+                Func<XcPalette, Color> statusColor = r.Status switch
+                {
+                    PlayerStatusKind.HostReady => p => p.Warning,
+                    PlayerStatusKind.Ready => p => p.Success,
+                    PlayerStatusKind.Downloading => p => p.Warning,
+                    PlayerStatusKind.Spectating => p => p.Info,
+                    PlayerStatusKind.MissingMap => p => p.Danger,
+                    _ => p => p.TextMuted,
+                };
+
+                // Column 1: Status icon + Platform icon + Name + subtle compact ping/status subtitle
                 var playerCell = new XcHStack()
-                    .Spacing(1.3f)
+                    .Spacing(1.5f)
                     .Align(TextAnchor.MiddleLeft)
                     .ExpandChildren(width: false, height: true);
+
                 var nameStack = new XcVStack()
                     .Spacing(0.0f)
                     .Align(TextAnchor.MiddleLeft)
@@ -140,40 +176,76 @@ namespace XC.UI.Showcase.MultiplayerLobby
                     .ExpandChildren(width: false, height: false);
                 nameRow.Height(4.8f);
                 nameRow.ExpandWidth();
-                var platIcon = new XcIcon(r.Icon, 3.0f)
-                    .Color(p => r.Icon == XcIconId.Meta ? p.AccentSecondary : p.TextSecondary);
+                var platIcon = new XcIcon(r.PlatformIcon, 3.0f)
+                    .Color(p => r.PlatformIcon == XcIconId.Meta ? p.AccentSecondary : p.TextSecondary);
                 var nameText = new XcText(r.Name, XcTextStyle.Body).Bold().Wrap(false).Color(p => p.TextPrimary);
                 nameText.ExpandWidth();
                 nameRow.Add(platIcon, nameText);
 
-                var platText = new XcText(r.Platform, XcTextStyle.Caption).FontSize(2.65f).Wrap(false).Color(p => r.Host ? p.Warning : p.TextMuted);
-                platText.ExpandWidth();
-                nameStack.Add(nameRow, platText);
-                playerCell.Add(
-                    new XcIcon(r.Host ? XcIconId.Crown : (r.Ready ? XcIconId.Check : XcIconId.User), 3.1f)
-                        .Color(p => r.Host ? p.Warning : (r.Ready ? p.Success : p.TextMuted)),
-                    nameStack);
+                string subLine = string.IsNullOrEmpty(r.StatusNote)
+                    ? r.Ping
+                    : $"{r.StatusNote} - {r.Ping}";
+                var subText = new XcText(subLine, XcTextStyle.Caption)
+                    .FontSize(2.45f)
+                    .Wrap(false)
+                    .Color(p => r.Status == PlayerStatusKind.Downloading || r.Status == PlayerStatusKind.HostReady
+                        ? p.Warning
+                        : (r.Status == PlayerStatusKind.MissingMap ? p.Danger : p.TextMuted));
+                subText.ExpandWidth();
 
+                nameStack.Add(nameRow, subText);
+                playerCell.Add(new XcIcon(statusIconId, 3.3f).Color(statusColor), nameStack);
+
+                // Column 2: Extra-wide Suggested Map (full song name visible!)
                 var mapCell = new XcVStack()
                     .Spacing(0.0f)
                     .Align(TextAnchor.MiddleLeft)
                     .ExpandChildren(width: true, height: false);
-                var songText = new XcText(r.Song, XcTextStyle.Body).Wrap(false).Color(p => r.Song == "—" ? p.TextMuted : p.TextPrimary);
+                var songText = new XcText(r.Song, XcTextStyle.Body)
+                    .Wrap(false)
+                    .Color(p => r.Song == "—" ? p.TextMuted : p.TextPrimary);
                 songText.ExpandWidth();
-                var diffText = new XcText(r.Diff, XcTextStyle.Caption).FontSize(2.65f).Wrap(false).Color(p => p.TextMuted);
+                var diffText = new XcText(r.Diff, XcTextStyle.Caption)
+                    .FontSize(2.55f)
+                    .Wrap(false)
+                    .Color(p => p.TextMuted);
                 diffText.ExpandWidth();
                 mapCell.Add(songText, diffText);
 
-                var statusCell = new XcText(r.Status, XcTextStyle.Caption)
-                    .Bold()
-                    .Align(TextAlignmentOptions.Midline)
-                    .Wrap(false)
-                    .Color(p => r.Dl ? p.Warning : (r.Ready ? p.Success : p.TextMuted));
+                // Column 3: Beat Saber Modifier icons (NoFail, FasterSong, DisappearingArrows, GhostNotes, etc.)
+                var modsCell = new XcHStack()
+                    .Spacing(1.1f)
+                    .Align(TextAnchor.MiddleCenter)
+                    .ExpandChildren(width: false, height: false);
+                if (r.ModIcons.Length == 0)
+                {
+                    modsCell.Add(new XcText("—", XcTextStyle.Caption).Color(p => p.TextMuted));
+                }
+                else
+                {
+                    foreach (XcIconId modIcon in r.ModIcons)
+                    {
+                        modsCell.Add(new XcIcon(modIcon, 3.3f).Color(p => p.AccentSecondary));
+                    }
+                }
 
+                string modalStatus = string.IsNullOrEmpty(r.StatusNote) ? r.Status.ToString() : r.StatusNote;
                 table.AddRow(
-                    new object?[] { playerCell, mapCell, r.Mods, statusCell, r.Ping },
-                    onClick: () => OpenPlayerModal(captured.Name, captured.Platform, captured.Icon, captured.Song, captured.Author, captured.Bpm, captured.Len, captured.Nps, captured.Notes, captured.DiffIdx, captured.Status, captured.Ping),
-                    highlighted: r.Host);
+                    new object?[] { playerCell, mapCell, modsCell },
+                    onClick: () => OpenPlayerModal(
+                        captured.Name,
+                        captured.Platform,
+                        captured.PlatformIcon,
+                        captured.Song,
+                        captured.Author,
+                        captured.Bpm,
+                        captured.Len,
+                        captured.Nps,
+                        captured.Notes,
+                        captured.DiffIdx,
+                        modalStatus,
+                        captured.Ping),
+                    highlighted: isHost);
             }
         }
 
@@ -199,7 +271,7 @@ namespace XC.UI.Showcase.MultiplayerLobby
                     .Spacing(1.2f)
                     .Align(TextAnchor.MiddleLeft)
                     .ExpandChildren(width: false, height: false);
-                var pIcon = new XcIcon(res.Icon, 2.8f)
+                var pIcon = new XcIcon(res.Icon, 3.0f)
                     .Color(p => res.Icon == XcIconId.Meta ? p.AccentSecondary : p.TextSecondary);
                 var pName = new XcText(res.Player, XcTextStyle.Body).Bold().Wrap(false).Color(p => p.TextPrimary);
                 pName.ExpandWidth();
@@ -238,7 +310,7 @@ namespace XC.UI.Showcase.MultiplayerLobby
             string status,
             string ping)
         {
-            XcModal modal = ShowModal(playerName, width: 72f, icon: platformIcon);
+            XcModal modal = ShowModal(playerName, width: 74f, icon: platformIcon);
 
             modal.AddBody(
                 new XcText($"{platform}  -  {status}  -  {ping}", XcTextStyle.Body).Color(p => p.TextSecondary));

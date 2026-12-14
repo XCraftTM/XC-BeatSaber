@@ -101,6 +101,30 @@ namespace XC.UI.Assets
 
         /// <summary>Open padlock (public room).</summary>
         Unlock,
+
+        /// <summary>Download arrow into tray (map downloading status).</summary>
+        Download,
+
+        /// <summary>Modifier icon: No Fail (shield).</summary>
+        ModNoFail,
+
+        /// <summary>Modifier icon: Faster Song (double fast-forward arrows).</summary>
+        ModFasterSong,
+
+        /// <summary>Modifier icon: Slower Song (double rewind arrows).</summary>
+        ModSlowerSong,
+
+        /// <summary>Modifier icon: Disappearing Arrows (faded/outlined arrow).</summary>
+        ModDisappearingArrows,
+
+        /// <summary>Modifier icon: Ghost Notes (ghost silhouette).</summary>
+        ModGhostNotes,
+
+        /// <summary>Modifier icon: No Bombs (crossed bomb).</summary>
+        ModNoBombs,
+
+        /// <summary>Modifier icon: No Walls (crossed barrier).</summary>
+        ModNoWalls,
     }
 
     /// <summary>
@@ -669,6 +693,93 @@ namespace XC.UI.Assets
                     float shackleInner = Mathf.Sqrt((x - 0.18f) * (x - 0.18f) + (y - 0.22f) * (y - 0.22f)) - 0.18f;
                     float shackle = Mathf.Max(Mathf.Max(shackleOuter, -shackleInner), -(y - 0.12f));
                     d = Mathf.Min(body, shackle);
+                    break;
+                }
+                case XcIconId.Download:
+                {
+                    float shaft = SdSegment(x, y, 0f, 0.56f, 0f, -0.14f, 0.10f);
+                    float leftWing = SdSegment(x, y, -0.34f, 0.14f, 0f, -0.20f, 0.10f);
+                    float rightWing = SdSegment(x, y, 0.34f, 0.14f, 0f, -0.20f, 0.10f);
+                    float tray = Mathf.Min(
+                        SdSegment(x, y, -0.56f, -0.52f, 0.56f, -0.52f, 0.09f),
+                        Mathf.Min(
+                            SdSegment(x, y, -0.56f, -0.26f, -0.56f, -0.52f, 0.09f),
+                            SdSegment(x, y, 0.56f, -0.26f, 0.56f, -0.52f, 0.09f)));
+                    d = Mathf.Min(Mathf.Min(shaft, tray), Mathf.Min(leftWing, rightWing));
+                    break;
+                }
+                case XcIconId.ModNoFail:
+                {
+                    // Hollow shield (Beat Saber No Fail emblem)
+                    float top = SdRoundedBox(x, y - 0.14f, 0.54f, 0.44f, 0.12f);
+                    float tip = Mathf.Sqrt(x * x + (y + 0.14f) * (y + 0.14f)) - 0.54f;
+                    float shield = Mathf.Min(top, tip);
+                    float outline = Mathf.Abs(shield) - 0.095f;
+                    float core = SdSegment(x, y, -0.20f, -0.02f, 0.22f, 0.18f, 0.075f);
+                    float core2 = SdSegment(x, y, -0.20f, -0.02f, -0.04f, -0.22f, 0.075f);
+                    d = Mathf.Min(outline, Mathf.Min(core, core2));
+                    break;
+                }
+                case XcIconId.ModFasterSong:
+                {
+                    // Crisp double chevron >> (Faster Song)
+                    float c1 = Mathf.Min(
+                        SdSegment(x, y, -0.52f, 0.44f, -0.08f, 0f, 0.105f),
+                        SdSegment(x, y, -0.08f, 0f, -0.52f, -0.44f, 0.105f));
+                    float c2 = Mathf.Min(
+                        SdSegment(x, y, 0.04f, 0.44f, 0.48f, 0f, 0.105f),
+                        SdSegment(x, y, 0.48f, 0f, 0.04f, -0.44f, 0.105f));
+                    d = Mathf.Min(c1, c2);
+                    break;
+                }
+                case XcIconId.ModSlowerSong:
+                {
+                    // Crisp double chevron << (Slower Song)
+                    float c1 = Mathf.Min(
+                        SdSegment(x, y, 0.52f, 0.44f, 0.08f, 0f, 0.105f),
+                        SdSegment(x, y, 0.08f, 0f, 0.52f, -0.44f, 0.105f));
+                    float c2 = Mathf.Min(
+                        SdSegment(x, y, -0.04f, 0.44f, -0.48f, 0f, 0.105f),
+                        SdSegment(x, y, -0.48f, 0f, -0.04f, -0.44f, 0.105f));
+                    d = Mathf.Min(c1, c2);
+                    break;
+                }
+                case XcIconId.ModDisappearingArrows:
+                {
+                    // Outlined Beat Saber note block with up-arrow cutout (Disappearing Arrows)
+                    float box = Mathf.Abs(SdRoundedBox(x, y, 0.58f, 0.58f, 0.14f)) - 0.085f;
+                    float arr = Mathf.Min(
+                        SdSegment(x, y, -0.26f, -0.08f, 0f, 0.24f, 0.085f),
+                        SdSegment(x, y, 0f, 0.24f, 0.26f, -0.08f, 0.085f));
+                    d = Mathf.Min(box, arr);
+                    break;
+                }
+                case XcIconId.ModGhostNotes:
+                {
+                    // Friendly ghost silhouette with two eye cutouts (Beat Saber Ghost Notes)
+                    float head = Mathf.Sqrt(x * x + (y - 0.16f) * (y - 0.16f)) - 0.46f;
+                    float body = SdRoundedBox(x, y + 0.16f, 0.46f, 0.34f, 0.08f);
+                    float ghost = Mathf.Min(head, body);
+                    float eyeL = Mathf.Sqrt((x + 0.17f) * (x + 0.17f) + (y - 0.16f) * (y - 0.16f)) - 0.10f;
+                    float eyeR = Mathf.Sqrt((x - 0.17f) * (x - 0.17f) + (y - 0.16f) * (y - 0.16f)) - 0.10f;
+                    d = Mathf.Max(ghost, -Mathf.Min(eyeL, eyeR));
+                    break;
+                }
+                case XcIconId.ModNoBombs:
+                {
+                    // Bomb sphere + diagonal slash (No Bombs)
+                    float bomb = Mathf.Sqrt(x * x + (y + 0.08f) * (y + 0.08f)) - 0.42f;
+                    float fuse = SdSegment(x, y, 0.12f, 0.34f, 0.34f, 0.54f, 0.07f);
+                    float slash = SdSegment(x, y, -0.60f, -0.58f, 0.60f, 0.58f, 0.095f);
+                    d = Mathf.Min(Mathf.Min(bomb, fuse), slash);
+                    break;
+                }
+                case XcIconId.ModNoWalls:
+                {
+                    // Wall rectangle + diagonal slash (No Walls)
+                    float wall = Mathf.Abs(SdRoundedBox(x, y, 0.44f, 0.56f, 0.08f)) - 0.085f;
+                    float slash = SdSegment(x, y, -0.60f, -0.58f, 0.60f, 0.58f, 0.095f);
+                    d = Mathf.Min(wall, slash);
                     break;
                 }
             }

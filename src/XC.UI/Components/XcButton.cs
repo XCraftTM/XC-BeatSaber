@@ -106,7 +106,7 @@ namespace XC.UI.Components
 
             HorizontalLayoutGroup hlg = GameObject.AddComponent<HorizontalLayoutGroup>();
             bool iconOnly = string.IsNullOrEmpty(text);
-            int padH = iconOnly ? 1 : (size == XcButtonSize.Sm ? 2 : 3);
+            int padH = iconOnly ? 1 : 3;
             hlg.padding = new RectOffset(padH, padH, 0, 0);
             hlg.spacing = 1.6f;
             hlg.childAlignment = TextAnchor.MiddleCenter;
@@ -117,9 +117,9 @@ namespace XC.UI.Components
 
             float height = size switch
             {
-                XcButtonSize.Sm => 5.8f,
-                XcButtonSize.Lg => 9.2f,
-                _ => 7.4f,
+                XcButtonSize.Sm => 6.2f,
+                XcButtonSize.Lg => 9.4f,
+                _ => 7.6f,
             };
             float fontSize = size switch
             {
@@ -129,9 +129,9 @@ namespace XC.UI.Components
             };
             float iconSize = size switch
             {
-                XcButtonSize.Sm => 3.1f,
+                XcButtonSize.Sm => 3.2f,
                 XcButtonSize.Lg => 4.4f,
-                _ => 3.6f,
+                _ => 3.7f,
             };
 
             if (icon != XcIconId.None)
@@ -145,6 +145,9 @@ namespace XC.UI.Components
                     .FontSize(fontSize)
                     .Bold()
                     .Align(TextAlignmentOptions.Midline);
+                _label.Tmp.enableAutoSizing = true;
+                _label.Tmp.fontSizeMax = fontSize;
+                _label.Tmp.fontSizeMin = Mathf.Max(2.2f, fontSize * 0.72f);
             }
 
             Height(height);
@@ -183,7 +186,13 @@ namespace XC.UI.Components
         /// <summary>Overrides the button label font size.</summary>
         public XcButton FontSize(float size)
         {
-            _label?.FontSize(size);
+            if (_label != null)
+            {
+                _label.FontSize(size);
+                _label.Tmp.fontSizeMax = size;
+                _label.Tmp.fontSizeMin = Mathf.Max(2.0f, size * 0.72f);
+            }
+
             return this;
         }
 
