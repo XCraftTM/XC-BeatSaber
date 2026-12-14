@@ -38,7 +38,7 @@ namespace XC.Gamepad.UI
         private XcScrollArea? _generalScroll;
         private XcScrollArea? _gameplayScroll;
         private XcScrollArea? _cameraScroll;
-        private XcCard? _leaderboardCard;
+        private XcScrollArea? _leaderboardCard;
 
         // General controls
         private XcSlider? _controllerIndex;
@@ -119,7 +119,7 @@ namespace XC.Gamepad.UI
             _tabs.Layout.flexibleHeight = 0f;
 
             // TAB 0: GENERAL
-            _generalScroll = new XcScrollArea(height: 50f, showBackground: true);
+            _generalScroll = new XcScrollArea(height: 50f, showBackground: true, autoHeight: true);
             _generalScroll.Width(PageWidth);
 
             _controllerIndex = new XcSlider(1f, 4f, 1f, step: 1f, integerOnly: true, v => $"Slot {v:0}")
@@ -172,7 +172,7 @@ namespace XC.Gamepad.UI
                 new XcSettingRow("Rumble strength", _rumbleStrength));
 
             // TAB 1: GAMEPLAY
-            _gameplayScroll = new XcScrollArea(height: 50f, showBackground: true);
+            _gameplayScroll = new XcScrollArea(height: 50f, showBackground: true, autoHeight: true);
             _gameplayScroll.Width(PageWidth);
 
             _autoMoveSabers = new XcToggle(true).OnChange(v =>
@@ -224,7 +224,7 @@ namespace XC.Gamepad.UI
                 new XcSettingRow("Saber Z offset", _saberZOffset));
 
             // TAB 2: CAMERA
-            _cameraScroll = new XcScrollArea(height: 50f, showBackground: true);
+            _cameraScroll = new XcScrollArea(height: 50f, showBackground: true, autoHeight: true);
             _cameraScroll.Width(PageWidth);
 
             _useSmoothCamera = new XcToggle(true).OnChange(v =>
@@ -284,10 +284,8 @@ namespace XC.Gamepad.UI
                 new XcSettingRow("Camera defaults", resetCamBtn));
 
             // TAB 3: LEADERBOARD
-            _leaderboardCard = new XcCard(XcCardVariant.Default, XcRadius.Md, name: "GamepadLeaderboardCard")
-                .Padding(3, 2)
-                .Spacing(1.4f)
-                .FitVertical();
+            _leaderboardCard = new XcScrollArea(height: 50f, showBackground: true, autoHeight: true);
+            _leaderboardCard.Content.Spacing(1.4f);
             _leaderboardCard.Width(PageWidth);
 
             _useCustomChar = new XcToggle(true).OnChange(v =>

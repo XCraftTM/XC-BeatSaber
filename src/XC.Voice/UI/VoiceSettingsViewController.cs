@@ -81,7 +81,7 @@ namespace XC.Voice.UI
         private XcScrollArea? _generalScroll;
         private XcScrollArea? _audioScroll;
         private XcScrollArea? _hudScroll;
-        private XcCard? _serverCard;
+        private XcScrollArea? _serverCard;
 
         // General controls
         private XcChoice? _modeChoice;
@@ -168,7 +168,7 @@ namespace XC.Voice.UI
             _tabs.Layout.flexibleHeight = 0f;
 
             // TAB 0: GENERAL (ScrollArea so showing keybind rows never overflows 80-unit height)
-            _generalScroll = new XcScrollArea(height: 50f, showBackground: true);
+            _generalScroll = new XcScrollArea(height: 50f, showBackground: true, autoHeight: true);
             _generalScroll.Width(PageWidth);
 
             _modeChoice = new XcChoice(ModeLabels, 0).OnChange((idx, _) =>
@@ -241,7 +241,7 @@ namespace XC.Voice.UI
                 _controllerRow);
 
             // TAB 1: AUDIO
-            _audioScroll = new XcScrollArea(height: 50f, showBackground: true);
+            _audioScroll = new XcScrollArea(height: 50f, showBackground: true, autoHeight: true);
             _audioScroll.Width(PageWidth);
 
             _deviceChoice = new XcChoice(_deviceOptions, 0).OnChange((_, val) =>
@@ -293,7 +293,7 @@ namespace XC.Voice.UI
                 new XcSettingRow("Voice gate (VAD)", _vadSlider, "Suppress quiet room noise below threshold"));
 
             // TAB 2: HUD
-            _hudScroll = new XcScrollArea(height: 50f, showBackground: true);
+            _hudScroll = new XcScrollArea(height: 50f, showBackground: true, autoHeight: true);
             _hudScroll.Width(PageWidth);
 
             _showHudToggle = new XcToggle(true).OnChange(v =>
@@ -353,10 +353,8 @@ namespace XC.Voice.UI
                 new XcSettingRow("Position defaults", resetHudBtn));
 
             // TAB 3: SERVER
-            _serverCard = new XcCard(XcCardVariant.Default, XcRadius.Md, name: "VoiceServerCard")
-                .Padding(3, 2)
-                .Spacing(1.4f)
-                .FitVertical();
+            _serverCard = new XcScrollArea(height: 50f, showBackground: true, autoHeight: true);
+            _serverCard.Content.Spacing(1.4f);
             _serverCard.Width(PageWidth);
 
             _protocolChoice = new XcChoice(ServerUrlParts.Protocols, 0).OnChange((idx, val) =>

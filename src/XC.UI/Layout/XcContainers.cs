@@ -487,6 +487,8 @@ namespace XC.UI.Layout
 
     /// <summary>
     /// Smooth masked vertical scroll container with built-in up/down step controls and calm wheel/drag scrolling.
+    /// Automatically hides its scroll rail when content fits, and optionally hugs content height up to a max
+    /// height before seamlessly becoming scrollable (<c>autoHeight: true</c>).
     /// Zero BSML dependency and never clips horizontal content.
     /// </summary>
     public sealed class XcScrollArea : XcElement
@@ -495,6 +497,7 @@ namespace XC.UI.Layout
         private readonly XcVStack _content;
         private readonly ImageView _bg;
         private readonly ImageView _border;
+        private readonly XcVStack _rail;
         private readonly XcButton _upButton;
         private readonly XcButton _downButton;
 
@@ -502,7 +505,12 @@ namespace XC.UI.Layout
         public XcVStack Content => _content;
 
         /// <summary>Creates a bounded scrollable area.</summary>
-        public XcScrollArea(float height = 42f, bool showBackground = true, Transform? parent = null)
+        public XcScrollArea(
+            float height = 42f,
+            bool showBackground = true,
+            Transform? parent = null,
+            bool autoHeight = false,
+            bool alwaysShowRail = false)
             : base("XcScrollArea", parent)
         {
             _bg = CreateImageView(GameObject, XcUiAssets.GetRoundedRect(XcRadius.Md), Color.clear, Image.Type.Sliced);
@@ -563,12 +571,12 @@ namespace XC.UI.Layout
             _scrollRect.decelerationRate = 0.08f;
 
             // Compact right-hand scroll rail with calm up/down step buttons (ideal for VR laser pointers)
-            var rail = new XcVStack(Rect, "ScrollRail")
+            _rail = new XcVStack(Rect, "ScrollRail")
                 .Spacing(1f)
                 .Align(TextAnchor.MiddleCenter);
-            rail.Width(5.5f);
-            rail.Layout.minWidth = 5.5f;
-            rail.Layout.flexibleWidth = 0f;
+            _rail.Width(5.5f);
+            _rail.Layout.minWidth = 5.5f;
+            _rail.Layout.flexibleWidth = 0f;
 
             _upButton = new XcButton(string.Empty, XcButtonVariant.Ghost, XcButtonSize.Sm, XcIconId.ChevronUp)
                 .OnClick(() => StepScroll(0.28f));
@@ -580,10 +588,22 @@ namespace XC.UI.Layout
 
             var vSpacer = new XcSpacer();
             vSpacer.Flexible(0f, 1f);
-            rail.Add(_upButton, vSpacer, _downButton);
+            _rail.Add(_upButton, vSpacer, _downButton);
 
             Height(height);
             ExpandWidth();
+
+            if (!alwaysShowRail || autoHeight)
+            {
+                if (!alwaysShowRail)
+                {
+                    _rail.GameObject.SetActive(false);
+                }
+
+                XcScrollAutoFitter fitter = GameObject.AddComponent<XcScrollAutoFitter>();
+                fitter.Init(_scrollRect, vpRt, _content.Rect, _rail.GameObject, Layout, height, autoHeight, alwaysShowRail);
+            }
+
             RegisterTheme(ApplyTheme);
         }
 
@@ -606,8 +626,119 @@ namespace XC.UI.Layout
         {
             if (_bg.enabled)
             {
-                _bg.color = XcPalette.WithAlpha(p.Canvas, 0.70f);
+                ClearGradient(_bg, p.Surface);
                 _border.color = p.Border;
+            }
+        }
+
+        private sealed class XcScrollAutoFitter : MonoBehaviour
+        {
+            private const float VerticalChrome = 4f; // Root HLG top + bottom padding (2 + 2)
+
+            private ScrollRect? _scrollRect;
+            private RectTransform? _viewport;
+            private RectTransform? _content;
+            private GameObject? _rail;
+            private LayoutElement? _layout;
+            private float _maxHeight;
+            private bool _autoHeight;
+            private bool _alwaysShowRail;
+            private float _lastContentH = -1f;
+            private float _lastViewportW = -1f;
+            private bool _railVisible;
+
+            public void Init(
+                ScrollRect scrollRect,
+                RectTransform viewport,
+                RectTransform content,
+                GameObject rail,
+                LayoutElement layout,
+                float maxHeight,
+                bool autoHeight,
+                bool alwaysShowRail)
+            {
+                _scrollRect = scrollRect;
+                _viewport = viewport;
+                _content = content;
+                _rail = rail;
+                _layout = layout;
+                _maxHeight = maxHeight;
+                _autoHeight = autoHeight;
+                _alwaysShowRail = alwaysShowRail;
+                _railVisible = rail.activeSelf;
+            }
+
+            private void OnEnable()
+            {
+                _lastContentH = -1f;
+                _lastViewportW = -1f;
+            }
+
+            private void LateUpdate()
+            {
+                if (_scrollRect == null || _viewport == null || _content == null || _rail == null || _layout == null)
+                {
+                    return;
+                }
+
+                float contentH = _content.rect.height;
+                float viewportW = _viewport.rect.width;
+                if (contentH <= 0.1f)
+                {
+                    return;
+                }
+
+                if (Mathf.Abs(contentH - _lastContentH) < 0.2f && Mathf.Abs(viewportW - _lastViewportW) < 0.2f)
+                {
+                    return;
+                }
+
+                _lastContentH = contentH;
+                _lastViewportW = viewportW;
+
+                float neededTotalH = contentH + VerticalChrome;
+                float effectiveLimit = _autoHeight ? _maxHeight : (_viewport.rect.height + VerticalChrome);
+
+                // Small hysteresis prevents rail toggle oscillation when narrowing wraps text onto one extra line.
+                bool wantScroll = _railVisible
+                    ? neededTotalH > effectiveLimit - 1.8f
+                    : neededTotalH > effectiveLimit + 0.5f;
+
+                bool changed = false;
+
+                if (!_alwaysShowRail && wantScroll != _railVisible)
+                {
+                    _railVisible = wantScroll;
+                    _rail.SetActive(wantScroll);
+                    _scrollRect.vertical = wantScroll;
+                    if (!wantScroll)
+                    {
+                        _scrollRect.verticalNormalizedPosition = 1f;
+                    }
+
+                    changed = true;
+                }
+                else if (_alwaysShowRail)
+                {
+                    _scrollRect.vertical = wantScroll;
+                }
+
+                if (_autoHeight)
+                {
+                    float targetH = wantScroll ? _maxHeight : Mathf.Clamp(neededTotalH, 10f, _maxHeight);
+                    if (Mathf.Abs(_layout.preferredHeight - targetH) > 0.25f)
+                    {
+                        _layout.preferredHeight = targetH;
+                        _layout.minHeight = targetH;
+                        changed = true;
+                    }
+                }
+
+                if (changed)
+                {
+                    RectTransform? parentRt = transform.parent as RectTransform;
+                    LayoutRebuilder.MarkLayoutForRebuild(parentRt != null ? parentRt : (RectTransform)transform);
+                }
             }
         }
     }

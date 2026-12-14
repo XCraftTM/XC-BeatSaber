@@ -43,9 +43,9 @@ namespace XC.Multiplayer.UI
 
         private XcHStack? _headingRow;
         private XcSegmentedTabs? _tabs;
-        private XcCard? _generalCard;
-        private XcCard? _gameplayCard;
-        private XcCard? _serverCard;
+        private XcScrollArea? _generalCard;
+        private XcScrollArea? _gameplayCard;
+        private XcScrollArea? _serverCard;
 
         // General controls
         private XcToggle? _compactMenus;
@@ -102,11 +102,9 @@ namespace XC.Multiplayer.UI
             _tabs.Layout.minHeight = 6.2f;
             _tabs.Layout.flexibleHeight = 0f;
 
-            // TAB 0: GENERAL
-            _generalCard = new XcCard(XcCardVariant.Default, XcRadius.Md, name: "MpGeneralCard")
-                .Padding(3, 2)
-                .Spacing(1.2f)
-                .FitVertical();
+            // TAB 0: GENERAL (auto-hugs content and becomes scrollable if wrapped descriptions exceed height)
+            _generalCard = new XcScrollArea(height: 55f, showBackground: true, autoHeight: true);
+            _generalCard.Content.Spacing(1.2f);
             _generalCard.Width(panelWidth);
 
             _compactMenus = new XcToggle(false).OnChange(v =>
@@ -145,10 +143,8 @@ namespace XC.Multiplayer.UI
                 new XcSettingRow("Lobby music", _musicVolume, "Play the running round's song while waiting in lobby"));
 
             // TAB 1: GAMEPLAY
-            _gameplayCard = new XcCard(XcCardVariant.Default, XcRadius.Md, name: "MpGameplayCard")
-                .Padding(3, 2)
-                .Spacing(1.2f)
-                .FitVertical();
+            _gameplayCard = new XcScrollArea(height: 55f, showBackground: true, autoHeight: true);
+            _gameplayCard.Content.Spacing(1.2f);
             _gameplayCard.Width(panelWidth);
 
             _arenaLayout = new XcChoice(ArenaLabels, 0).OnChange((idx, _) =>
@@ -192,10 +188,8 @@ namespace XC.Multiplayer.UI
                 new XcSettingRow("Hide avatars (spectate)", _hideSpectateAvatars, "Hide multiplayer avatars while spectating"));
 
             // TAB 2: SERVER
-            _serverCard = new XcCard(XcCardVariant.Default, XcRadius.Md, name: "MpServerCard")
-                .Padding(3, 2)
-                .Spacing(1.4f)
-                .FitVertical();
+            _serverCard = new XcScrollArea(height: 55f, showBackground: true, autoHeight: true);
+            _serverCard.Content.Spacing(1.4f);
             _serverCard.Width(panelWidth);
 
             _protocolChoice = new XcChoice(ServerUrlParts.Protocols.ToArray(), 0).OnChange((idx, val) =>

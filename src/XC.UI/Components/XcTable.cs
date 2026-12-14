@@ -122,7 +122,7 @@ namespace XC.UI.Components
                 ApplyColumnSizing(cell, col);
             }
 
-            _scroll = new XcScrollArea(height: bodyHeight, showBackground: false, parent: Rect);
+            _scroll = new XcScrollArea(height: bodyHeight, showBackground: false, parent: Rect, alwaysShowRail: true);
             _scroll.Content.Spacing(0.6f).Padding(0, 2);
 
             _emptyText = new XcText(emptyMessage, XcTextStyle.Body, _scroll.Content.Rect)

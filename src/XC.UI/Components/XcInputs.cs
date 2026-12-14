@@ -824,7 +824,7 @@ namespace XC.UI.Components
             _bg = CreateImageView(GameObject, XcUiAssets.GetRoundedRect(XcRadius.Sm), Color.clear, Image.Type.Sliced);
 
             HorizontalLayoutGroup hlg = GameObject.AddComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(2, 2, 0, 0);
+            hlg.padding = new RectOffset(2, 2, 1, 1);
             hlg.spacing = 2.4f;
             hlg.childAlignment = TextAnchor.MiddleLeft;
             hlg.childControlWidth = true;
@@ -832,10 +832,10 @@ namespace XC.UI.Components
             hlg.childForceExpandWidth = false;
             hlg.childForceExpandHeight = false;
 
-            // Strict 50:50 split: left half holds label + optional subtitle; right half holds the
-            // control at full width (or right-aligned for compact controls like XcToggle).
+            // Strict 50:50 split: left half holds label + multi-line wrapping description; right
+            // half holds the control at full width (or right-aligned for compact controls like XcToggle).
             var left = new XcVStack(Rect, "Labels")
-                .Spacing(-0.6f)
+                .Spacing(-0.2f)
                 .Align(TextAnchor.MiddleLeft)
                 .ExpandChildren(width: true, height: false);
             left.Layout.minWidth = 0f;
@@ -845,7 +845,7 @@ namespace XC.UI.Components
             var titleRow = new XcHStack(left.Rect, "TitleRow")
                 .Spacing(1.4f)
                 .Align(TextAnchor.MiddleLeft);
-            titleRow.Height(5.5f);
+            titleRow.Height(4.8f);
             titleRow.Layout.minWidth = 0f;
             titleRow.Layout.preferredWidth = 0f;
             titleRow.Layout.flexibleWidth = 1f;
@@ -866,12 +866,13 @@ namespace XC.UI.Components
             if (!string.IsNullOrWhiteSpace(subtitle))
             {
                 var subText = new XcText(subtitle!, XcTextStyle.Caption)
-                    .Wrap(false)
+                    .Wrap(true)
                     .Color(p => p.TextMuted);
                 subText.ExpandWidth();
-                subText.Height(4.6f);
                 subText.Layout.minWidth = 0f;
                 subText.Layout.preferredWidth = 0f;
+                subText.Layout.minHeight = 3.6f;
+                subText.Layout.preferredHeight = -1f;
                 left.Add(subText);
             }
 
@@ -892,9 +893,8 @@ namespace XC.UI.Components
                 control.Layout.flexibleWidth = 1f;
             }
 
-            float rowH = string.IsNullOrWhiteSpace(subtitle) ? 6.8f : 9.4f;
-            Height(rowH);
-            Layout.minHeight = rowH;
+            Layout.minHeight = 6.8f;
+            Layout.preferredHeight = -1f;
             Layout.flexibleHeight = 0f;
             ExpandWidth();
             RegisterTheme(ApplyTheme);
