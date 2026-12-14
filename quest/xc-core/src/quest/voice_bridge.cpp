@@ -238,11 +238,21 @@ void VoiceBridge::registerModule(const std::string& configDir) noexcept {
             : (configDir + "/XC.Voice.json");
 
         auto cfg = xc::voice::loadVoiceConfig(gConfigPath);
+        auto coreCfg = xc::core::Runtime::instance().configSnapshot();
+        if (coreCfg.syncVoiceServer && !coreCfg.serverUrl.empty()) {
+            cfg.serverUrl = coreCfg.serverUrl;
+        }
         (void)xc::voice::saveVoiceConfig(gConfigPath, cfg);
 
         gSession = std::make_unique<xc::voice::VoiceSession>(&xc::core::Runtime::instance().roomContext());
         gSession->setModVersion(VERSION);
         gSession->updateConfig(cfg);
+
+        xc::core::Runtime::instance().addServerConfigListener([](const std::string& newUrl, bool syncVoice) {
+            if (syncVoice && !newUrl.empty()) {
+                VoiceBridge::instance().updateServerUrl(newUrl);
+            }
+        });
 
         auto mod = std::make_shared<QuestVoiceModule>();
         xc::core::Runtime::instance().registerModule(mod);
@@ -327,6 +337,26 @@ void VoiceBridge::toggleMute() noexcept {
 
 void VoiceBridge::reconnect() noexcept {
     restartSessionIfAllowed("reconnect requested");
+}
+
+bool VoiceBridge::isVoiceConnected() const noexcept {
+    if (!gSession || !gModuleEnabled) return false;
+    auto snap = gSession->statusSnapshot();
+    return snap.connected || snap.inChannel;
+}
+
+float VoiceBridge::getUserVolume(const std::string& userId) const noexcept {
+    if (!gSession || userId.empty()) return 1.0f;
+    auto cfg = gSession->configSnapshot();
+    auto it = cfg.perUserVolume.find(userId);
+    return it != cfg.perUserVolume.end() ? std::clamp(it->second, 0.0f, 2.0f) : 1.0f;
+}
+
+void VoiceBridge::setUserVolume(const std::string& userId, float volume) noexcept {
+    if (!gSession || userId.empty()) return;
+    auto cfg = gSession->configSnapshot();
+    cfg.perUserVolume[userId] = std::clamp(volume, 0.0f, 2.0f);
+    saveCurrentConfig(cfg);
 }
 
 bool VoiceBridge::hasMicPermission() const noexcept {
@@ -642,11 +672,11 @@ std::string VoiceBridge::statusSummary() const noexcept {
     auto snap = gSession->statusSnapshot();
     if (snap.micPermissionDenied) return "Mic permission needed (tap Grant Mic)";
     if (snap.inChannel) {
-        std::string s = "Connected · " + snap.channelLabel + " · " +
-                        std::to_string(snap.peers.size()) + " user(s) · " +
+        std::string s = "Connected - " + snap.channelLabel + " - " +
+                        std::to_string(snap.peers.size()) + " user(s) - " +
                         std::to_string(snap.rttMs) + " ms";
-        if (snap.isMuted) s += " · MUTED";
-        else if (snap.isTransmitting) s += " · TALKING";
+        if (snap.isMuted) s += " - MUTED";
+        else if (snap.isTransmitting) s += " - TALKING";
         return s;
     }
     if (!snap.lastError.empty()) return "Voice: " + snap.lastError;

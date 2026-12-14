@@ -11,9 +11,11 @@
 
 #include "xc/core/config.hpp"
 #include "xc/core/enet_client.hpp"
+#include "xc/core/error_gate.hpp"
 #include "xc/core/hook_chain.hpp"
 #include "xc/core/main_thread_queue.hpp"
 #include "xc/core/module.hpp"
+#include "xc/core/runtime.hpp"
 #include "xc/protocol/serializer.hpp"
 
 namespace {
@@ -72,18 +74,30 @@ void testConfig() {
     // Missing file -> safe defaults
     auto defCfg = xc::core::loadCoreConfig(tmpPath);
     assert(defCfg.serverUrl == xc::core::kDefaultServerUrl);
+    assert(defCfg.uiTheme == xc::core::kDefaultUiTheme);
+    assert(defCfg.syncVoiceServer == true);
+    assert(defCfg.serverUrlMigrated == false);
     assert(defCfg.isModuleEnabled("xc-voice"));
 
     // Save + reload roundtrip
     defCfg.serverUrl = "https://xcbsmp.xcrafttm.dev";
+    defCfg.uiTheme = "saber-red";
+    defCfg.syncVoiceServer = false;
+    defCfg.serverUrlMigrated = true;
     defCfg.enabledModules["xc-voice"] = false;
     defCfg.enabledModules["xc-multiplayer"] = true;
     assert(xc::core::saveCoreConfig(tmpPath, defCfg));
 
     auto loaded = xc::core::loadCoreConfig(tmpPath);
     assert(loaded.serverUrl == "https://xcbsmp.xcrafttm.dev");
+    assert(loaded.uiTheme == "saber-red");
+    assert(loaded.syncVoiceServer == false);
+    assert(loaded.serverUrlMigrated == true);
     assert(!loaded.isModuleEnabled("xc-voice"));
     assert(loaded.isModuleEnabled("xc-multiplayer"));
+    assert(xc::core::normalizeUiTheme("EMERALD") == "emerald");
+    assert(xc::core::normalizeUiTheme("Steel Cyan") == "steel-cyan");
+    assert(xc::core::normalizeUiTheme("unknown") == "bs-blue");
 
     // Corrupt file -> safe fallback, never crashes
     {
@@ -171,6 +185,74 @@ void testInlineHookDetection() {
     std::cout << "inline hook detection ok\n";
 }
 
+void testErrorGateAndCatalog() {
+    xc::core::XcErrorGate gate(20.0, 8.0);
+    assert(gate.tryAcquire(xc::core::XcErrorCode::kConnectionLost, 100.0));
+    assert(gate.isModalOpen());
+    // Suppressed while active modal is open
+    assert(!gate.tryAcquire(xc::core::XcErrorCode::kRoomNotFound, 101.0, true));
+    assert(gate.suppressedWhileOpen() == 1);
+
+    gate.releaseModal();
+    assert(!gate.isModalOpen());
+    // Same code within 20s cooldown rejected
+    assert(!gate.tryAcquire(xc::core::XcErrorCode::kConnectionLost, 110.0));
+    // Non-critical different code within 8s global cooldown rejected
+    assert(!gate.tryAcquire(xc::core::XcErrorCode::kVoiceDisconnected, 104.0, false));
+    // Critical different code bypasses global cooldown
+    assert(gate.tryAcquire(xc::core::XcErrorCode::kKickedByHost, 104.0, true));
+    gate.releaseModal();
+    // Same code allowed after 20s cooldown
+    assert(gate.tryAcquire(xc::core::XcErrorCode::kConnectionLost, 121.0));
+    gate.reset();
+    assert(!gate.isModalOpen());
+    assert(gate.tryAcquire(xc::core::XcErrorCode::kConnectionLost, 122.0));
+
+    auto kicked = xc::core::XcErrorCatalog::fromServerError(xc::protocol::ErrorCode::Kicked, "Bye");
+    assert(kicked.code == xc::core::XcErrorCode::kKickedByHost);
+    assert(kicked.critical);
+    auto shutdown = xc::core::XcErrorCatalog::fromServerError(xc::protocol::ErrorCode::Unknown, "Server shutting down");
+    assert(shutdown.code == xc::core::XcErrorCode::kServerShutdown);
+    assert(shutdown.critical);
+    auto voiceLost = xc::core::XcErrorCatalog::connectionLost("peer closed", true);
+    assert(voiceLost.code == xc::core::XcErrorCode::kVoiceDisconnected);
+    assert(!voiceLost.critical);
+    std::cout << "error gate and catalog ok\n";
+}
+
+void testRuntimeMigrationAndSync() {
+    std::string tmpPath = "/tmp/xc_core_test_runtime.json";
+    std::error_code ec;
+    std::filesystem::remove(tmpPath, ec);
+
+    auto& rt = xc::core::Runtime::instance();
+    rt.initialize(tmpPath);
+
+    std::string notifiedUrl;
+    bool notifiedSync = false;
+    rt.addServerConfigListener([&](const std::string& url, bool sync) {
+        notifiedUrl = url;
+        notifiedSync = sync;
+    });
+    std::string notifiedTheme;
+    rt.addThemeListener([&](const std::string& t) { notifiedTheme = t; });
+
+    // One-time migration seeds legacy URL once and refuses subsequent overwrites
+    assert(rt.seedServerUrlIfUnmigrated("http://10.0.0.5:5180"));
+    assert(notifiedUrl == "http://10.0.0.5:5180");
+    assert(notifiedSync == true);
+    assert(!rt.seedServerUrlIfUnmigrated("https://other.example.com"));
+    assert(rt.configSnapshot().serverUrl == "http://10.0.0.5:5180");
+
+    assert(rt.setUiTheme("emerald"));
+    assert(notifiedTheme == "emerald");
+    assert(rt.setSyncVoiceServer(false));
+    assert(notifiedSync == false);
+
+    std::filesystem::remove(tmpPath, ec);
+    std::cout << "runtime migration and sync ok\n";
+}
+
 void testLiveEnetHandshake() {
     xc::core::EnetClient client;
     assert(client.connect("xcbsmp.xcrafttm.dev", 7650));
@@ -227,6 +309,8 @@ int main(int argc, char** argv) {
     testMainThreadQueue();
     testModuleIsolation();
     testInlineHookDetection();
+    testErrorGateAndCatalog();
+    testRuntimeMigrationAndSync();
     if (argc == 2 && std::string(argv[1]) == "--live") testLiveEnetHandshake();
     std::cout << "ALL XC.CORE NATIVE TESTS PASSED (ASan + UBSan)\n";
     return 0;

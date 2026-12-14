@@ -46,6 +46,9 @@ public:
     void requestMicPermission() noexcept;
     bool hasMicPermission() const noexcept;
     bool isEnabled() const noexcept;
+    bool isVoiceConnected() const noexcept;
+    float getUserVolume(const std::string& userId) const noexcept;
+    void setUserVolume(const std::string& userId, float volume) noexcept;
     void setHudPreviewActive(bool active) noexcept;
 
 private:

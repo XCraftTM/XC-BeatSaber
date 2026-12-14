@@ -31,8 +31,10 @@
 #include "quest/dev_harness.hpp"
 #include "quest/multiplayer_bridge.hpp"
 #include "quest/qounters_integration.hpp"
+#include "quest/server_health.hpp"
 #include "quest/ui/bsml_helpers.hpp"
 #include "quest/ui/xc_native_lobby.hpp"
+#include "quest/ui/xc_ui_kit.hpp"
 #include "quest/ui/xc_views.hpp"
 #include "quest/voice_bridge.hpp"
 #include "quest/web_utils_http.hpp"
@@ -446,6 +448,7 @@ void startPostBootSubsystems() noexcept {
                 []() -> bool {
                     try {
                         xc::core::Runtime::instance().mainThread().drain(32);
+                        xc::quest::ServerHealthMonitor::instance().tickMainThread();
                         xc::quest::VoiceBridge::instance().tickMainThread();
                         xc::quest::MultiplayerBridge::instance().tickMainThread();
                         xc::quest::ui::tickUiMainThread();
@@ -509,6 +512,16 @@ extern "C" __attribute__((visibility("default"))) void late_load() {
             });
         });
 
+        // Initialize XC.UI theme from persisted CoreConfig & keep it live-reactive.
+        auto initCfg = xc::core::Runtime::instance().configSnapshot();
+        xc::quest::ui::XcTheme::setTheme(initCfg.uiTheme);
+        xc::quest::ServerHealthMonitor::instance().setTargetUrl(initCfg.serverUrl);
+        xc::core::Runtime::instance().addThemeListener([](const std::string& themeKey) {
+            xc::core::Runtime::instance().postToMainThread([themeKey]() {
+                xc::quest::ui::XcTheme::setTheme(themeKey);
+            });
+        });
+
         // Register modules (NO threads or network I/O started here!).
         const std::string& cfgDir = xc::core::Runtime::instance().configDirectory();
         xc::quest::VoiceBridge::instance().registerModule(cfgDir);
@@ -530,7 +543,9 @@ extern "C" __attribute__((visibility("default"))) void late_load() {
             [](std::function<void(std::string)> cb) { runUdpEnetCheck(std::move(cb)); });
 
         BSML::Events::onGameDidRestart += []() {
+            xc::quest::ServerHealthMonitor::instance().reset();
             xc::quest::ui::resetAllUiHandles();
+            xc::quest::ui::resetXcUiKit();
             xc::quest::VoiceBridge::instance().onGameDidRestart();
             xc::quest::MultiplayerBridge::instance().onGameDidRestart();
         };

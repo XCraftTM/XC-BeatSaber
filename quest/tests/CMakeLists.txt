@@ -15,7 +15,8 @@ add_subdirectory(../xc-voice voice)
 set(core ../xc-core/src/core)
 add_executable(xc_core_tests ../xc-core/tests/test_core.cpp
     ${core}/config.cpp ${core}/enet_client.cpp ${core}/enet_impl.c
-    ${core}/main_thread_queue.cpp ${core}/module.cpp)
+    ${core}/main_thread_queue.cpp ${core}/module.cpp
+    ${core}/room_context.cpp ${core}/runtime.cpp)
 target_include_directories(xc_core_tests PRIVATE ../xc-core/shared ../../third_party/enet)
 target_link_libraries(xc_core_tests PRIVATE xc::protocol Threads::Threads)
 

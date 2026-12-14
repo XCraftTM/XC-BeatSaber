@@ -75,7 +75,17 @@ DECLARE_CLASS_CODEGEN(XCQuestUI, XcVoiceSettingsViewController, HMUI::ViewContro
 DECLARE_CLASS_CODEGEN(XCQuestUI, XcMpSettingsViewController, HMUI::ViewController) {
     DECLARE_OVERRIDE_METHOD_MATCH(void, DidActivate, &HMUI::ViewController::DidActivate,
                                   bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling);
+    DECLARE_OVERRIDE_METHOD_MATCH(void, DidDeactivate, &HMUI::ViewController::DidDeactivate,
+                                  bool removedFromHierarchy, bool screenSystemDisabling);
     DECLARE_INSTANCE_METHOD(void, RefreshStatus);
+};
+
+DECLARE_CLASS_CODEGEN(XCQuestUI, XcModeSelectionViewController, HMUI::ViewController) {
+    DECLARE_OVERRIDE_METHOD_MATCH(void, DidActivate, &HMUI::ViewController::DidActivate,
+                                  bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling);
+    DECLARE_OVERRIDE_METHOD_MATCH(void, DidDeactivate, &HMUI::ViewController::DidDeactivate,
+                                  bool removedFromHierarchy, bool screenSystemDisabling);
+    DECLARE_INSTANCE_METHOD(void, RefreshContent);
 };
 
 DECLARE_CLASS_CODEGEN(XCQuestUI, XcServerBrowserViewController, HMUI::ViewController) {
@@ -95,12 +105,16 @@ DECLARE_CLASS_CODEGEN(XCQuestUI, XcRoomSettingsViewController, HMUI::ViewControl
 DECLARE_CLASS_CODEGEN(XCQuestUI, XcLobbyCenterViewController, HMUI::ViewController) {
     DECLARE_OVERRIDE_METHOD_MATCH(void, DidActivate, &HMUI::ViewController::DidActivate,
                                   bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling);
+    DECLARE_OVERRIDE_METHOD_MATCH(void, DidDeactivate, &HMUI::ViewController::DidDeactivate,
+                                  bool removedFromHierarchy, bool screenSystemDisabling);
     DECLARE_INSTANCE_METHOD(void, RefreshContent);
 };
 
 DECLARE_CLASS_CODEGEN(XCQuestUI, XcPlayerListViewController, HMUI::ViewController) {
     DECLARE_OVERRIDE_METHOD_MATCH(void, DidActivate, &HMUI::ViewController::DidActivate,
                                   bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling);
+    DECLARE_OVERRIDE_METHOD_MATCH(void, DidDeactivate, &HMUI::ViewController::DidDeactivate,
+                                  bool removedFromHierarchy, bool screenSystemDisabling);
     DECLARE_INSTANCE_METHOD(void, RefreshContent);
 };
 
@@ -150,6 +164,9 @@ void navigateTo(XcPage page) noexcept;
 bool selectSettingsTab(int index) noexcept;
 XcPage currentPage() noexcept;
 void openNativeSongSelector() noexcept;
+void openBetterSongSearchOrSelector() noexcept;
+void openXcSettingsFromLobby() noexcept;
+void showLobbyLeaveConfirmModal() noexcept;
 void toggleLobbyRightLeaderboard() noexcept;
 bool isShowingLobbyLeaderboard() noexcept;
 void resetNativeLobbyCodeVisibility() noexcept;

@@ -11,9 +11,18 @@ namespace xc::core {
 /// Default public XC server REST base URL (matches PC CoreConfig.DefaultServerUrl).
 inline constexpr const char* kDefaultServerUrl = "https://xcbsmp.xcrafttm.dev";
 
+/// Default XC.UI accent theme key (matches PC XcThemePresets.DefaultKey).
+inline constexpr const char* kDefaultUiTheme = "bs-blue";
+
+/// Normalizes an accent theme key to one of the 5 supported presets ("bs-blue", "steel-cyan", "saber-red", "emerald", "graphite").
+XC_CORE_API std::string normalizeUiTheme(const std::string& rawTheme) noexcept;
+
 /// Persisted XC Core settings (JSON at ModData/com.beatgames.beatsaber/Configs/XC.Core.json).
 struct XC_CORE_API CoreConfig {
     std::string serverUrl = kDefaultServerUrl;
+    std::string uiTheme = kDefaultUiTheme;
+    bool syncVoiceServer = true;
+    bool serverUrlMigrated = false;
     std::unordered_map<std::string, bool> enabledModules;
 
     bool isModuleEnabled(const std::string& moduleId) const noexcept {

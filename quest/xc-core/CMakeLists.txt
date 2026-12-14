@@ -82,6 +82,7 @@ add_library(
     ${SOURCE_DIR}/core/room_context.cpp
     ${SOURCE_DIR}/core/runtime.cpp
     ${SOURCE_DIR}/quest/dev_harness.cpp
+    ${SOURCE_DIR}/quest/server_health.cpp
     ${SOURCE_DIR}/quest/web_utils_http.cpp
     ${SOURCE_DIR}/quest/voice_bridge.cpp
     ${SOURCE_DIR}/quest/xc_saber_models.cpp
@@ -89,6 +90,7 @@ add_library(
     ${SOURCE_DIR}/quest/xc_lobby_audio.cpp
     ${SOURCE_DIR}/quest/multiplayer_bridge.cpp
     ${SOURCE_DIR}/quest/qounters_integration.cpp
+    ${SOURCE_DIR}/quest/ui/xc_ui_kit.cpp
     ${SOURCE_DIR}/quest/ui/xc_hub_and_settings.cpp
     ${SOURCE_DIR}/quest/ui/xc_multiplayer_views.cpp
     ${SOURCE_DIR}/quest/ui/xc_native_browser.cpp

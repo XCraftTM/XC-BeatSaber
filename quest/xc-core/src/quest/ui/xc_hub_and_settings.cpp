@@ -76,10 +76,12 @@
 #include "songcore/shared/SongLoader/RuntimeSongLoader.hpp"
 
 #include "quest/multiplayer_bridge.hpp"
+#include "quest/server_health.hpp"
 #include "quest/ui/bsml_helpers.hpp"
 #include "quest/ui/xc_native_browser.hpp"
 #include "quest/ui/xc_native_lobby.hpp"
 #include "quest/ui/xc_native_results.hpp"
+#include "quest/ui/xc_ui_kit.hpp"
 #include "quest/voice_bridge.hpp"
 #include "xc/core/runtime.hpp"
 
@@ -87,6 +89,7 @@ DEFINE_TYPE(XCQuestUI, XcLevelSelectionFlowCoordinator);
 DEFINE_TYPE(XCQuestUI, XcModuleListViewController);
 DEFINE_TYPE(XCQuestUI, XcVoiceSettingsViewController);
 DEFINE_TYPE(XCQuestUI, XcMpSettingsViewController);
+DEFINE_TYPE(XCQuestUI, XcModeSelectionViewController);
 DEFINE_TYPE(XCQuestUI, XcConnectingViewController);
 DEFINE_TYPE(XCQuestUI, XcMainFlowCoordinator);
 
@@ -102,6 +105,7 @@ SafePtrUnity<XCQuestUI::XcLevelSelectionFlowCoordinator> gSongSelectFlow;
 SafePtrUnity<XCQuestUI::XcModuleListViewController> gHubVc;
 SafePtrUnity<XCQuestUI::XcVoiceSettingsViewController> gVoiceSettingsVc;
 SafePtrUnity<XCQuestUI::XcMpSettingsViewController> gMpSettingsVc;
+SafePtrUnity<XCQuestUI::XcModeSelectionViewController> gModeSelectionVc;
 SafePtrUnity<XCQuestUI::XcServerBrowserViewController> gServerBrowserVc;
 SafePtrUnity<XCQuestUI::XcRoomSettingsViewController> gRoomSettingsVc;
 SafePtrUnity<XCQuestUI::XcLobbyCenterViewController> gLobbyCenterVc;
@@ -173,76 +177,88 @@ std::function<void()> gRetryIdentityCb;
 std::function<void(std::function<void(std::string)>)> gRestProbeCb;
 std::function<void(std::function<void(std::string)>)> gEnetProbeCb;
 
-// --- Hub ViewController cached widgets ---
-SafePtrUnity<TMPro::TextMeshProUGUI> gHubMpStatus;
-SafePtrUnity<TMPro::TextMeshProUGUI> gHubVoiceStatus;
-SafePtrUnity<TMPro::TextMeshProUGUI> gHubFooter;
-SafePtrUnity<UnityEngine::UI::Button> gHubMpOpenBtn;
-SafePtrUnity<BSML::ToggleSetting> gHubMpToggle;
-SafePtrUnity<BSML::ToggleSetting> gHubVoiceToggle;
+// --- Mode Selection (XC.UI) cached widgets ---
+SafePtrUnity<UnityEngine::RectTransform> gModeSelectRoot;
+std::shared_ptr<XcServerHealthStripHandle> gModeSelectHealth;
+enum class PendingModeModal { None, QuickPlay, JoinCode };
+PendingModeModal gPendingModeModal = PendingModeModal::None;
+bool gLastSoloModsInit = false;
+xc::protocol::ModifierFlags gLastSoloModFlags = xc::protocol::ModifierFlags::None;
+xc::protocol::SongSpeed gLastSoloModSpeed = xc::protocol::SongSpeed::Normal;
+
+// --- Hub ViewController (XC.UI) cached widgets ---
+SafePtrUnity<UnityEngine::RectTransform> gHubRoot;
+SafePtrUnity<HMUI::CurvedTextMeshPro> gHubMpStatus;
+SafePtrUnity<HMUI::CurvedTextMeshPro> gHubVoiceStatus;
+SafePtrUnity<HMUI::CurvedTextMeshPro> gHubFooter;
+std::shared_ptr<XcButtonHandle> gHubMpOpenBtn;
+std::shared_ptr<XcToggleHandle> gHubMpToggle;
+std::shared_ptr<XcToggleHandle> gHubVoiceToggle;
+std::shared_ptr<XcChoiceHandle> gHubThemeChoice;
+std::shared_ptr<XcServerHealthStripHandle> gHubHealth;
 bool gHubSyncing = false;
 
-// --- Voice Settings cached widgets ---
-SafePtrUnity<TMPro::TextMeshProUGUI> gVoiceStatusLine;
-SafePtrUnity<TMPro::TextMeshProUGUI> gVoiceDetailLine;
-SafePtrUnity<HMUI::TextSegmentedControl> gVoiceTabBar;
-SafePtrUnity<UnityEngine::GameObject> gVoiceTabContent;
-SafePtrUnity<UnityEngine::GameObject> gVoiceTabGeneral;
-SafePtrUnity<UnityEngine::GameObject> gVoiceTabAudio;
-SafePtrUnity<UnityEngine::GameObject> gVoiceTabHud;
-SafePtrUnity<UnityEngine::GameObject> gVoiceTabServer;
+// --- Connecting ViewController (XC.UI) cached widgets ---
+SafePtrUnity<UnityEngine::RectTransform> gConnectingRoot;
+
+// --- Voice Settings (XC.UI) cached widgets ---
+SafePtrUnity<UnityEngine::RectTransform> gVoiceRoot;
+SafePtrUnity<HMUI::CurvedTextMeshPro> gVoiceStatusLine;
+SafePtrUnity<HMUI::CurvedTextMeshPro> gVoiceDetailLine;
+std::shared_ptr<XcServerHealthStripHandle> gVoiceHealth;
+std::shared_ptr<XcButtonHandle> gVoiceQuickMuteBtn;
+std::shared_ptr<XcButtonHandle> gVoicePermBtn;
+std::shared_ptr<XcSegmentedTabsHandle> gVoiceTabBar;
+std::array<std::shared_ptr<XcScrollAreaHandle>, 4> gVoiceTabScrolls;
 int gVoiceActiveTab = 0;
 bool gVoiceTabSyncing = false;
-SafePtrUnity<BSML::ToggleSetting> gVoiceMuteToggle;
-SafePtrUnity<UnityEngine::GameObject> gVoicePermBtnObj;
-SafePtrUnity<BSML::ToggleSetting> gVoiceCleanupToggle;
-SafePtrUnity<BSML::DropdownListSetting> gVoiceActivationDd;
-SafePtrUnity<BSML::DropdownListSetting> gVoiceKeybindDd;
-SafePtrUnity<BSML::DropdownListSetting> gVoiceControllerDd;
-SafePtrUnity<BSML::DropdownListSetting> gVoiceModeDd;
-SafePtrUnity<HMUI::InputFieldView> gVoiceCodeInput;
-SafePtrUnity<BSML::DropdownListSetting> gVoiceProtoDd;
-SafePtrUnity<HMUI::InputFieldView> gVoiceHostInput;
-SafePtrUnity<HMUI::InputFieldView> gVoicePortInput;
-SafePtrUnity<BSML::SliderSetting> gVoiceMasterVolSlider;
-SafePtrUnity<BSML::SliderSetting> gVoiceMicGainSlider;
-SafePtrUnity<BSML::SliderSetting> gVoiceVadSlider;
-SafePtrUnity<BSML::ToggleSetting> gVoiceStartMutedToggle;
-SafePtrUnity<BSML::ToggleSetting> gVoiceShowHudToggle;
-SafePtrUnity<BSML::SliderSetting> gVoiceHudOpacitySlider;
-SafePtrUnity<BSML::SliderSetting> gVoiceHudXSlider;
-SafePtrUnity<BSML::SliderSetting> gVoiceHudYSlider;
-SafePtrUnity<BSML::SliderSetting> gVoiceHudZSlider;
+std::shared_ptr<XcChoiceHandle> gVoiceModeChoice;
+std::shared_ptr<XcTextInputHandle> gVoiceCodeInput;
+std::shared_ptr<XcChoiceHandle> gVoiceActivationChoice;
+std::shared_ptr<XcChoiceHandle> gVoiceControllerChoice;
+std::shared_ptr<XcChoiceHandle> gVoiceKeybindChoice;
+std::shared_ptr<XcToggleHandle> gVoiceStartMutedToggle;
+std::shared_ptr<XcToggleHandle> gVoiceCleanupToggle;
+std::shared_ptr<XcSliderHandle> gVoiceMasterVolSlider;
+std::shared_ptr<XcSliderHandle> gVoiceMicGainSlider;
+std::shared_ptr<XcSliderHandle> gVoiceVadSlider;
+std::shared_ptr<XcToggleHandle> gVoiceShowHudToggle;
+std::shared_ptr<XcSliderHandle> gVoiceHudOpacitySlider;
+std::shared_ptr<XcSliderHandle> gVoiceHudXSlider;
+std::shared_ptr<XcSliderHandle> gVoiceHudYSlider;
+std::shared_ptr<XcSliderHandle> gVoiceHudZSlider;
+std::shared_ptr<XcToggleHandle> gVoiceSyncServerToggle;
+std::shared_ptr<XcChoiceHandle> gVoiceProtoChoice;
+std::shared_ptr<XcTextInputHandle> gVoiceHostInput;
+std::shared_ptr<XcTextInputHandle> gVoicePortInput;
+SafePtrUnity<HMUI::CurvedTextMeshPro> gVoiceSyncHintText;
 bool gVoiceUpdatingUi = false;
 
-// --- Shared XC settings page metrics (UI units, same values as the PC BSML views) ---
-constexpr float kSettingsPageWidth = 100.0f;
-constexpr float kSettingsTabBarHeight = 8.0f;
-constexpr float kSettingsRowWidth = 92.0f;
-constexpr float kSettingsRowHeight = 7.0f;
-
-// --- MP Settings cached widgets ---
-SafePtrUnity<UnityEngine::GameObject> gMpSettingsHeading;
-SafePtrUnity<TMPro::TextMeshProUGUI> gMpSettingsRestText;
-SafePtrUnity<TMPro::TextMeshProUGUI> gMpSettingsEnetText;
-SafePtrUnity<HMUI::TextSegmentedControl> gMpTabBar;
-SafePtrUnity<UnityEngine::GameObject> gMpTabContent;
-SafePtrUnity<UnityEngine::GameObject> gMpTabGeneral;
-SafePtrUnity<UnityEngine::GameObject> gMpTabGameplay;
-SafePtrUnity<UnityEngine::GameObject> gMpTabServer;
+// --- MP Settings (XC.UI) cached widgets ---
+SafePtrUnity<UnityEngine::RectTransform> gMpSettingsRoot;
+XcScreenSide gMpSettingsBuiltSide = XcScreenSide::Center;
+SafePtrUnity<HMUI::CurvedTextMeshPro> gMpSettingsRestText;
+SafePtrUnity<HMUI::CurvedTextMeshPro> gMpSettingsEnetText;
+SafePtrUnity<HMUI::CurvedTextMeshPro> gMpVoiceSyncInfoText;
+std::shared_ptr<XcServerHealthStripHandle> gMpHealth;
+std::shared_ptr<XcSegmentedTabsHandle> gMpTabBar;
+std::array<std::shared_ptr<XcScrollAreaHandle>, 3> gMpTabScrolls;
 int gMpActiveTab = 0;
 bool gMpTabSyncing = false;
-SafePtrUnity<BSML::ToggleSetting> gMpCompactToggle;
-SafePtrUnity<BSML::ToggleSetting> gMpOnlineBtnToggle;
-SafePtrUnity<BSML::ToggleSetting> gMpShowAvatarsToggle;
-SafePtrUnity<BSML::ToggleSetting> gMpShowNotesToggle;
-SafePtrUnity<BSML::SliderSetting> gMpLobbyMusicSlider;
-SafePtrUnity<BSML::DropdownListSetting> gMpLiveRankingDd;
-SafePtrUnity<BSML::DropdownListSetting> gMpSpectateViewDd;
-SafePtrUnity<BSML::ToggleSetting> gMpHideSpecAvatarsToggle;
-SafePtrUnity<BSML::DropdownListSetting> gMpProtoDd;
-SafePtrUnity<HMUI::InputFieldView> gMpHostInput;
-SafePtrUnity<HMUI::InputFieldView> gMpPortInput;
+std::shared_ptr<XcToggleHandle> gMpCompactToggle;
+std::shared_ptr<XcToggleHandle> gMpOnlineBtnToggle;
+std::shared_ptr<XcToggleHandle> gMpShowAvatarsToggle;
+std::shared_ptr<XcToggleHandle> gMpShowNotesToggle;
+std::shared_ptr<XcSliderHandle> gMpLobbyMusicSlider;
+std::shared_ptr<XcChoiceHandle> gMpArenaChoice;
+std::shared_ptr<XcChoiceHandle> gMpLiveRankingChoice;
+std::shared_ptr<XcChoiceHandle> gMpSpectateViewChoice;
+std::shared_ptr<XcToggleHandle> gMpHideSpecAvatarsToggle;
+std::shared_ptr<XcSliderHandle> gMpReplayDelaySlider;
+std::shared_ptr<XcSliderHandle> gMpJumpInBufferSlider;
+std::shared_ptr<XcChoiceHandle> gMpProtoChoice;
+std::shared_ptr<XcTextInputHandle> gMpHostInput;
+std::shared_ptr<XcTextInputHandle> gMpPortInput;
 bool gMpSettingsUpdatingUi = false;
 std::string gLastRestProbe = "REST /status: idle";
 std::string gLastEnetProbe = "ENet UDP: idle";
@@ -458,15 +474,11 @@ void syncRoomCodeVisibilityOnRoomChange(const xc::multiplayer::RoomSnapshot& sna
 
 void applyVoiceActiveTab() noexcept {
     try {
-        if (gVoiceTabGeneral.isAlive()) gVoiceTabGeneral->SetActive(gVoiceActiveTab == 0);
-        if (gVoiceTabAudio.isAlive()) gVoiceTabAudio->SetActive(gVoiceActiveTab == 1);
-        if (gVoiceTabHud.isAlive()) gVoiceTabHud->SetActive(gVoiceActiveTab == 2);
-        if (gVoiceTabServer.isAlive()) gVoiceTabServer->SetActive(gVoiceActiveTab == 3);
-        if (gVoiceTabContent.isAlive()) {
-            if (auto* rt = gVoiceTabContent->GetComponent<UnityEngine::RectTransform*>()) {
-                // The panel hugs the rows of the active tab: rebuild it now, then let Unity re-run the page layout.
-                UnityEngine::UI::LayoutRebuilder::ForceRebuildLayoutImmediate(rt);
-                UnityEngine::UI::LayoutRebuilder::MarkLayoutForRebuild(rt);
+        for (int i = 0; i < 4; ++i) {
+            if (gVoiceTabScrolls[static_cast<size_t>(i)] && gVoiceTabScrolls[static_cast<size_t>(i)]->go.isAlive()) {
+                bool on = (i == gVoiceActiveTab);
+                gVoiceTabScrolls[static_cast<size_t>(i)]->go->SetActive(on);
+                if (on) gVoiceTabScrolls[static_cast<size_t>(i)]->refreshLayout();
             }
         }
     } catch (...) {
@@ -475,68 +487,73 @@ void applyVoiceActiveTab() noexcept {
 
 void applyMpActiveTab() noexcept {
     try {
-        if (gMpTabGeneral.isAlive()) gMpTabGeneral->SetActive(gMpActiveTab == 0);
-        if (gMpTabGameplay.isAlive()) gMpTabGameplay->SetActive(gMpActiveTab == 1);
-        if (gMpTabServer.isAlive()) gMpTabServer->SetActive(gMpActiveTab == 2);
-        if (gMpTabContent.isAlive()) {
-            if (auto* rt = gMpTabContent->GetComponent<UnityEngine::RectTransform*>()) {
-                // The panel hugs the rows of the active tab: rebuild it now, then let Unity re-run the page layout.
-                UnityEngine::UI::LayoutRebuilder::ForceRebuildLayoutImmediate(rt);
-                UnityEngine::UI::LayoutRebuilder::MarkLayoutForRebuild(rt);
+        for (int i = 0; i < 3; ++i) {
+            if (gMpTabScrolls[static_cast<size_t>(i)] && gMpTabScrolls[static_cast<size_t>(i)]->go.isAlive()) {
+                bool on = (i == gMpActiveTab);
+                gMpTabScrolls[static_cast<size_t>(i)]->go->SetActive(on);
+                if (on) gMpTabScrolls[static_cast<size_t>(i)]->refreshLayout();
             }
         }
     } catch (...) {
     }
 }
 
-void refreshVoiceVisibility(const xc::voice::VoiceConfig& cfg) {
-    auto show = [](auto& widget, bool visible) {
-        if (!widget.isAlive()) return;
-        auto row = widget->get_transform();
-        if (gVoiceTabGeneral.isAlive()) {
-            auto* listContent = gVoiceTabGeneral->get_transform().ptr();
-            while (row && row->get_parent() && row->get_parent().ptr() != listContent) {
-                row = row->get_parent();
-            }
-        }
-        if (row) {
-            if (auto go = row->get_gameObject()) go->SetActive(visible);
-        }
-    };
-    bool binding = cfg.activationMode != xc::voice::VoiceActivationMode::VoiceActivity;
-    show(gVoiceKeybindDd, binding);
-    show(gVoiceControllerDd, binding);
-    show(gVoiceCodeInput, cfg.mode != xc::voice::VoiceMode::MultiplayerOnly);
-    applyVoiceActiveTab();
-}
-
 void syncVoiceSettingsWidgets() noexcept {
     try {
+        auto coreCfg = xc::core::Runtime::instance().configSnapshot();
         auto cfg = xc::quest::VoiceBridge::instance().configSnapshot();
-        auto snap = xc::quest::VoiceBridge::instance().statusSnapshot();
-        auto parts = splitServerUrl(cfg.serverUrl);
+        auto parts = splitServerUrl(coreCfg.syncVoiceServer ? coreCfg.serverUrl : cfg.serverUrl);
 
         gVoiceUpdatingUi = true;
-        refreshVoiceVisibility(cfg);
-        if (gVoiceMuteToggle.isAlive()) gVoiceMuteToggle->set_Value(snap.isMuted);
-        if (gVoiceCleanupToggle.isAlive()) gVoiceCleanupToggle->set_Value(cfg.voiceCleanup);
-        if (gVoiceActivationDd.isAlive()) setDropdownValueSafe(gVoiceActivationDd.ptr(), std::string(voiceActivationLabel(cfg.activationMode)));
-        if (gVoiceKeybindDd.isAlive()) setDropdownValueSafe(gVoiceKeybindDd.ptr(), std::string(voiceKeybindLabel(cfg.keybind)));
-        if (gVoiceControllerDd.isAlive()) setDropdownValueSafe(gVoiceControllerDd.ptr(), std::string(voiceControllerLabel(cfg.keybindController)));
-        if (gVoiceModeDd.isAlive()) setDropdownValueSafe(gVoiceModeDd.ptr(), std::string(voiceModeLabel(cfg.mode)));
-        if (gVoiceCodeInput.isAlive()) setInputTextSafe(gVoiceCodeInput.ptr(), cfg.channelCode);
-        if (gVoiceProtoDd.isAlive()) setDropdownValueSafe(gVoiceProtoDd.ptr(), parts.protocol);
-        if (gVoiceHostInput.isAlive()) setInputTextSafe(gVoiceHostInput.ptr(), parts.host);
-        if (gVoicePortInput.isAlive()) setInputTextSafe(gVoicePortInput.ptr(), parts.port);
-        if (gVoiceMasterVolSlider.isAlive()) setSliderValueSafe(gVoiceMasterVolSlider.ptr(), std::round(cfg.masterVolume * 100.0f));
-        if (gVoiceMicGainSlider.isAlive()) setSliderValueSafe(gVoiceMicGainSlider.ptr(), std::round(cfg.micGain * 100.0f));
-        if (gVoiceVadSlider.isAlive()) setSliderValueSafe(gVoiceVadSlider.ptr(), std::round(cfg.vadThreshold * kVoiceVadScale));
-        if (gVoiceStartMutedToggle.isAlive()) gVoiceStartMutedToggle->set_Value(cfg.startMuted);
-        if (gVoiceShowHudToggle.isAlive()) gVoiceShowHudToggle->set_Value(cfg.showHudIndicator);
-        if (gVoiceHudOpacitySlider.isAlive()) setSliderValueSafe(gVoiceHudOpacitySlider.ptr(), std::round(cfg.hudOpacity * 100.0f));
-        if (gVoiceHudXSlider.isAlive()) setSliderValueSafe(gVoiceHudXSlider.ptr(), cfg.hudOffsetCamX);
-        if (gVoiceHudYSlider.isAlive()) setSliderValueSafe(gVoiceHudYSlider.ptr(), cfg.hudOffsetCamY);
-        if (gVoiceHudZSlider.isAlive()) setSliderValueSafe(gVoiceHudZSlider.ptr(), cfg.hudOffsetCamZ);
+        if (gVoiceModeChoice) gVoiceModeChoice->setIndex(static_cast<int>(cfg.mode), false);
+        if (gVoiceCodeInput) {
+            gVoiceCodeInput->setValue(cfg.channelCode);
+            gVoiceCodeInput->setInteractable(cfg.mode != xc::voice::VoiceMode::MultiplayerOnly);
+        }
+        if (gVoiceActivationChoice) gVoiceActivationChoice->setIndex(static_cast<int>(cfg.activationMode), false);
+        bool useBind = (cfg.activationMode != xc::voice::VoiceActivationMode::VoiceActivity);
+        if (gVoiceControllerChoice) {
+            gVoiceControllerChoice->setIndex(static_cast<int>(cfg.keybindController), false);
+            gVoiceControllerChoice->setInteractable(useBind);
+        }
+        if (gVoiceKeybindChoice) {
+            int kbIdx = 0;
+            if (cfg.keybind == xc::voice::VoiceKeybind::SecondaryButton) kbIdx = 1;
+            else if (cfg.keybind == xc::voice::VoiceKeybind::Trigger) kbIdx = 2;
+            else if (cfg.keybind == xc::voice::VoiceKeybind::StickPress) kbIdx = 3;
+            gVoiceKeybindChoice->setIndex(kbIdx, false);
+            gVoiceKeybindChoice->setInteractable(useBind);
+        }
+        if (gVoiceStartMutedToggle) gVoiceStartMutedToggle->setValue(cfg.startMuted, false);
+        if (gVoiceCleanupToggle) gVoiceCleanupToggle->setValue(cfg.voiceCleanup, false);
+        if (gVoiceMasterVolSlider) gVoiceMasterVolSlider->setValue(cfg.masterVolume, false);
+        if (gVoiceMicGainSlider) gVoiceMicGainSlider->setValue(cfg.micGain, false);
+        if (gVoiceVadSlider) gVoiceVadSlider->setValue(cfg.vadThreshold * 100.0f, false);
+        if (gVoiceShowHudToggle) gVoiceShowHudToggle->setValue(cfg.showHudIndicator, false);
+        if (gVoiceHudOpacitySlider) gVoiceHudOpacitySlider->setValue(cfg.hudOpacity, false);
+        if (gVoiceHudXSlider) gVoiceHudXSlider->setValue(cfg.hudOffsetCamX, false);
+        if (gVoiceHudYSlider) gVoiceHudYSlider->setValue(cfg.hudOffsetCamY, false);
+        if (gVoiceHudZSlider) gVoiceHudZSlider->setValue(cfg.hudOffsetCamZ, false);
+
+        if (gVoiceSyncServerToggle) gVoiceSyncServerToggle->setValue(coreCfg.syncVoiceServer, false);
+        bool customServer = !coreCfg.syncVoiceServer;
+        if (gVoiceProtoChoice) {
+            gVoiceProtoChoice->setIndex(parts.protocol == "http" ? 1 : 0, false);
+            gVoiceProtoChoice->setInteractable(customServer);
+        }
+        if (gVoiceHostInput) {
+            gVoiceHostInput->setValue(parts.host);
+            gVoiceHostInput->setInteractable(customServer);
+        }
+        if (gVoicePortInput) {
+            gVoicePortInput->setValue(parts.port);
+            gVoicePortInput->setInteractable(customServer);
+        }
+        if (gVoiceSyncHintText.isAlive()) {
+            gVoiceSyncHintText->set_text(StringW(coreCfg.syncVoiceServer
+                                                     ? "Synced with Multiplayer server (" + coreCfg.serverUrl + ")"
+                                                     : "Using custom Voice server (" + cfg.serverUrl + ")"));
+        }
         gVoiceUpdatingUi = false;
     } catch (...) {
         gVoiceUpdatingUi = false;
@@ -601,17 +618,29 @@ void syncMpSettingsWidgets() noexcept {
         auto parts = splitServerUrl(coreCfg.serverUrl);
 
         gMpSettingsUpdatingUi = true;
-        if (gMpCompactToggle.isAlive()) gMpCompactToggle->set_Value(mpCfg.compactMenus);
-        if (gMpOnlineBtnToggle.isAlive()) gMpOnlineBtnToggle->set_Value(mpCfg.replaceOnlineButton);
-        if (gMpShowAvatarsToggle.isAlive()) gMpShowAvatarsToggle->set_Value(mpCfg.showAvatars);
-        if (gMpShowNotesToggle.isAlive()) gMpShowNotesToggle->set_Value(mpCfg.showOtherPlayersNotes);
-        if (gMpLobbyMusicSlider.isAlive()) setSliderValueSafe(gMpLobbyMusicSlider.ptr(), std::round(mpCfg.lobbyMusicVolume * 100.0f));
-        if (gMpLiveRankingDd.isAlive()) setDropdownValueSafe(gMpLiveRankingDd.ptr(), std::string(liveRankingLabel(mpCfg.liveRankingPosition)));
-        if (gMpSpectateViewDd.isAlive()) setDropdownValueSafe(gMpSpectateViewDd.ptr(), std::string(spectateViewLabel(mpCfg.spectateView)));
-        if (gMpHideSpecAvatarsToggle.isAlive()) gMpHideSpecAvatarsToggle->set_Value(mpCfg.hideSpectateAvatars);
-        if (gMpProtoDd.isAlive()) setDropdownValueSafe(gMpProtoDd.ptr(), parts.protocol);
-        if (gMpHostInput.isAlive()) setInputTextSafe(gMpHostInput.ptr(), parts.host);
-        if (gMpPortInput.isAlive()) setInputTextSafe(gMpPortInput.ptr(), parts.port);
+        if (gMpCompactToggle) gMpCompactToggle->setValue(mpCfg.compactMenus, false);
+        if (gMpOnlineBtnToggle) gMpOnlineBtnToggle->setValue(mpCfg.replaceOnlineButton, false);
+        if (gMpShowAvatarsToggle) gMpShowAvatarsToggle->setValue(mpCfg.showAvatars, false);
+        if (gMpShowNotesToggle) gMpShowNotesToggle->setValue(mpCfg.showOtherPlayersNotes, false);
+        if (gMpLobbyMusicSlider) gMpLobbyMusicSlider->setValue(mpCfg.lobbyMusicVolume, false);
+        if (gMpArenaChoice) {
+            int arenaIdx = mpCfg.arenaLayout == xc::protocol::PlayerLayout::Lanes ? 1
+                           : (mpCfg.arenaLayout == xc::protocol::PlayerLayout::Gallery ? 2 : 0);
+            gMpArenaChoice->setIndex(arenaIdx, false);
+        }
+        if (gMpLiveRankingChoice) gMpLiveRankingChoice->setIndex(static_cast<int>(mpCfg.liveRankingPosition), false);
+        if (gMpSpectateViewChoice) gMpSpectateViewChoice->setIndex(static_cast<int>(mpCfg.spectateView), false);
+        if (gMpHideSpecAvatarsToggle) gMpHideSpecAvatarsToggle->setValue(mpCfg.hideSpectateAvatars, false);
+        if (gMpReplayDelaySlider) gMpReplayDelaySlider->setValue(mpCfg.replayDelaySec, false);
+        if (gMpJumpInBufferSlider) gMpJumpInBufferSlider->setValue(mpCfg.jumpInLoadBufferSec, false);
+        if (gMpProtoChoice) gMpProtoChoice->setIndex(parts.protocol == "http" ? 1 : 0, false);
+        if (gMpHostInput) gMpHostInput->setValue(parts.host);
+        if (gMpPortInput) gMpPortInput->setValue(parts.port);
+        if (gMpVoiceSyncInfoText.isAlive()) {
+            gMpVoiceSyncInfoText->set_text(StringW(coreCfg.syncVoiceServer
+                                                       ? "Voice Chat shares this server automatically."
+                                                       : "Voice Chat is using its own custom server."));
+        }
         gMpSettingsUpdatingUi = false;
     } catch (...) {
         gMpSettingsUpdatingUi = false;
@@ -1441,6 +1470,7 @@ void ensureViewControllersCreated() noexcept {
         if (!gHubVc.isAlive()) gHubVc = BSML::Helpers::CreateViewController<XCQuestUI::XcModuleListViewController*>();
         if (!gVoiceSettingsVc.isAlive()) gVoiceSettingsVc = BSML::Helpers::CreateViewController<XCQuestUI::XcVoiceSettingsViewController*>();
         if (!gMpSettingsVc.isAlive()) gMpSettingsVc = BSML::Helpers::CreateViewController<XCQuestUI::XcMpSettingsViewController*>();
+        if (!gModeSelectionVc.isAlive()) gModeSelectionVc = BSML::Helpers::CreateViewController<XCQuestUI::XcModeSelectionViewController*>();
         if (!gServerBrowserVc.isAlive()) gServerBrowserVc = BSML::Helpers::CreateViewController<XCQuestUI::XcServerBrowserViewController*>();
         if (!gRoomSettingsVc.isAlive()) gRoomSettingsVc = BSML::Helpers::CreateViewController<XCQuestUI::XcRoomSettingsViewController*>();
         if (!gLobbyCenterVc.isAlive()) gLobbyCenterVc = BSML::Helpers::CreateViewController<XCQuestUI::XcLobbyCenterViewController*>();
@@ -1531,9 +1561,6 @@ std::string buildLobbyTitle(const xc::multiplayer::RoomSnapshot& snap) {
 }
 
 HMUI::ViewController* activeLobbyPlayersView() noexcept {
-    if (gNativePlayerList.isAlive()) {
-        return gNativePlayerList.ptr();
-    }
     return gPlayerListVc.isAlive() ? static_cast<HMUI::ViewController*>(gPlayerListVc.ptr()) : nullptr;
 }
 
@@ -1599,7 +1626,7 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
 
         auto snap = MultiplayerBridge::instance().roomSnapshot();
         syncRoomCodeVisibilityOnRoomChange(snap);
-        const bool useNativeLobby = gNativeLobbySetup.isAlive() && gNativeGameplaySetup.isAlive();
+        const bool useNativeLobby = false;
         bool wantLobbyLeaderboard = false;
         bool useNativeResults = false;
         bool useNativeBrowser = false;
@@ -1619,19 +1646,16 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
                 break;
             case XcPage::MpHome:
                 title = "<color=#00E5FF>XC</color> Multiplayer";
-                center = gNativeModeSelect.isAlive() ? static_cast<HMUI::ViewController*>(gNativeModeSelect.ptr())
-                                                     : (gServerBrowserVc.isAlive() ? static_cast<HMUI::ViewController*>(gServerBrowserVc.ptr()) : nullptr);
+                center = gModeSelectionVc.isAlive() ? static_cast<HMUI::ViewController*>(gModeSelectionVc.ptr())
+                                                    : (gServerBrowserVc.isAlive() ? static_cast<HMUI::ViewController*>(gServerBrowserVc.ptr()) : nullptr);
                 left = gMpSettingsVc.isAlive() ? gMpSettingsVc.ptr() : nullptr;
                 right = nullptr;
                 break;
             case XcPage::MpQuickPlay:
-                title = "Quick Play";
-                center = gNativeQuickPlay.isAlive()
-                             ? static_cast<HMUI::ViewController*>(gNativeQuickPlay.ptr())
-                             : (gNativeModeSelect.isAlive()
-                                    ? static_cast<HMUI::ViewController*>(gNativeModeSelect.ptr())
-                                    : nullptr);
-                left = nullptr;
+                title = "<color=#00E5FF>XC</color> Multiplayer";
+                gPendingModeModal = PendingModeModal::QuickPlay;
+                center = gModeSelectionVc.isAlive() ? static_cast<HMUI::ViewController*>(gModeSelectionVc.ptr()) : nullptr;
+                left = gMpSettingsVc.isAlive() ? gMpSettingsVc.ptr() : nullptr;
                 right = nullptr;
                 break;
             case XcPage::MpConnecting:
@@ -1641,30 +1665,23 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
                 right = nullptr;
                 break;
             case XcPage::MpCodeEntry:
-                title = "Join with code";
-                center = gNativeCodeEntry.isAlive() ? static_cast<HMUI::ViewController*>(gNativeCodeEntry.ptr())
-                                                    : (gNativeModeSelect.isAlive() ? static_cast<HMUI::ViewController*>(gNativeModeSelect.ptr()) : nullptr);
+                title = "<color=#00E5FF>XC</color> Multiplayer";
+                gPendingModeModal = PendingModeModal::JoinCode;
+                center = gModeSelectionVc.isAlive() ? static_cast<HMUI::ViewController*>(gModeSelectionVc.ptr()) : nullptr;
+                left = gMpSettingsVc.isAlive() ? gMpSettingsVc.ptr() : nullptr;
                 break;
             case XcPage::MpBrowser:
                 title = "Server Browser";
-                if (gNativeBrowser.isAlive()) {
-                    useNativeBrowser = true;
-                    center = gNativeBrowser.ptr();
-                } else {
-                    center = gServerBrowserVc.isAlive() ? gServerBrowserVc.ptr() : nullptr;
-                }
+                center = gServerBrowserVc.isAlive() ? gServerBrowserVc.ptr() : nullptr;
                 left = nullptr;
                 right = nullptr;
                 break;
             case XcPage::MpLobby:
                 title = buildLobbyTitle(snap);
-                if (useNativeLobby) {
-                    center = gNativeLobbySetup.ptr();
-                    left = gNativeGameplaySetup.ptr();
-                } else {
-                    center = gLobbyCenterVc.isAlive() ? gLobbyCenterVc.ptr() : nullptr;
-                    left = gRoomSettingsVc.isAlive() ? gRoomSettingsVc.ptr() : nullptr;
-                }
+                center = gLobbyCenterVc.isAlive() ? gLobbyCenterVc.ptr() : nullptr;
+                left = gNativeGameplaySetup.isAlive()
+                           ? static_cast<HMUI::ViewController*>(gNativeGameplaySetup.ptr())
+                           : nullptr;
                 if (gLobbyShowingLeaderboard && gNativeLeaderboard.isAlive() && snap.selection.has_value()) {
                     wantLobbyLeaderboard = true;
                     right = gNativeLeaderboard.ptr();
@@ -1784,12 +1801,17 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
                 if (!center) return;
             }
         } else if (page == XcPage::MpLobby) {
-            if (useNativeLobby) {
-                NativeLobbyUi::instance().setPlayerListGuard(true);
-                ensureNativeLobbyAttached(flow);
+            if (gNativeGameplaySetup.isAlive()) {
+                // Mount Beat Saber's native Solo Left Screen (Modifiers, Environments, Colors, Player Options) — 1:1 PC parity!
                 gNativeGameplaySetup->Setup(
-                    false, false, true, true,
-                    GlobalNamespace::PlayerSettingsPanelController_PlayerSettingsPanelLayout::Multiplayer);
+                    true, true, true, false,
+                    GlobalNamespace::PlayerSettingsPanelController_PlayerSettingsPanelLayout::Singleplayer);
+                if (auto* gm = gNativeGameplaySetup->get_gameplayModifiers()) {
+                    auto [fl, sp] = fromGameModifiers(gm);
+                    gLastSoloModFlags = fl;
+                    gLastSoloModSpeed = sp;
+                    gLastSoloModsInit = true;
+                }
             }
             if (wantLobbyLeaderboard) {
                 updateLeaderboardForSelection(snap);
@@ -2025,16 +2047,26 @@ void applyServerUrlEverywhere(const std::string& url) noexcept {
     try {
         if (url.empty()) return;
         xc::core::Runtime::instance().updateServerUrl(url);
-        VoiceBridge::instance().updateServerUrl(url);
+        ServerHealthMonitor::instance().setTargetUrl(url);
+        if (xc::core::Runtime::instance().configSnapshot().syncVoiceServer) {
+            VoiceBridge::instance().updateServerUrl(url);
+        }
         MultiplayerBridge::instance().updateServerUrl(url);
         syncVoiceSettingsWidgets();
         syncMpSettingsWidgets();
-        if (gCurrentPage == XcPage::MpHome) {
-            configureModeSelectionForXc(true);
-        }
         refreshActiveViews();
     } catch (...) {
     }
+}
+
+void openXcSettingsFromLobby() noexcept {
+    gMpSettingsReturnPage = XcPage::MpLobby;
+    navigateTo(XcPage::MpSettings);
+}
+
+void openBetterSongSearchOrSelector() noexcept {
+    // Open native SongCore selector (which includes SongCore search & BetterSongSearch when installed).
+    openNativeSongSelector();
 }
 
 void setRetryIdentityCallback(std::function<void()> cb) noexcept {
@@ -2168,25 +2200,19 @@ void toggleLobbyRightLeaderboard() noexcept {
 bool selectSettingsTab(int index) noexcept {
     try {
         if (index < 0) return false;
-        if (gCurrentPage == XcPage::VoiceSettings && gVoiceTabBar.isAlive() && index <= 3) {
+        if (gCurrentPage == XcPage::VoiceSettings && gVoiceTabBar && index <= 3) {
             gVoiceActiveTab = index;
-            gVoiceTabSyncing = true;
-            gVoiceTabBar->SelectCellWithNumber(index);
-            gVoiceTabSyncing = false;
+            gVoiceTabBar->select(index, false);
             applyVoiceActiveTab();
             return true;
         }
-        if ((gCurrentPage == XcPage::MpSettings || gCurrentPage == XcPage::MpHome) && gMpTabBar.isAlive() && index <= 2) {
+        if ((gCurrentPage == XcPage::MpSettings || gCurrentPage == XcPage::MpHome) && gMpTabBar && index <= 2) {
             gMpActiveTab = index;
-            gMpTabSyncing = true;
-            gMpTabBar->SelectCellWithNumber(index);
-            gMpTabSyncing = false;
+            gMpTabBar->select(index, false);
             applyMpActiveTab();
             return true;
         }
     } catch (...) {
-        gVoiceTabSyncing = false;
-        gMpTabSyncing = false;
     }
     return false;
 }
@@ -2327,10 +2353,50 @@ void tickUiMainThread() noexcept {
         maybeShowDisconnectNoticeModal();
     }
     if (gCurrentPage == XcPage::MpBrowser) {
-        if (NativeServerBrowser::instance().isActive()) {
-            NativeServerBrowser::instance().tickAutoRefresh();
-        } else {
-            tickServerBrowserAutoRefresh();
+        tickServerBrowserAutoRefresh();
+    }
+    // Live-sync native Solo Left Screen modifiers into XC Multiplayer (1:1 PC parity)
+    if (gCurrentPage == XcPage::MpLobby && gNativeGameplaySetup.isAlive()) {
+        try {
+            if (auto* gm = gNativeGameplaySetup->get_gameplayModifiers()) {
+                auto [flags, speed] = fromGameModifiers(gm);
+                if (!gLastSoloModsInit || flags != gLastSoloModFlags || speed != gLastSoloModSpeed) {
+                    gLastSoloModsInit = true;
+                    gLastSoloModFlags = flags;
+                    gLastSoloModSpeed = speed;
+                    auto snap = MultiplayerBridge::instance().roomSnapshot();
+                    if (snap.inRoom && snap.phase == xc::protocol::RoomPhase::Lobby &&
+                        snap.startStage == xc::protocol::StartStage::None) {
+                        if (snap.isHost()) {
+                            MultiplayerBridge::instance().setRememberedModifiers(flags, speed);
+                            if (snap.selection.has_value()) {
+                                auto updated = *snap.selection;
+                                updated.modifiers = flags;
+                                updated.songSpeed = speed;
+                                MultiplayerBridge::instance().selectLevel(updated);
+                            }
+                        } else if (snap.settings.perPlayerModifiers && snap.selection.has_value()) {
+                            xc::protocol::PlayerOptions opts;
+                            if (auto it = snap.playerOptions.find(snap.localPlayerId); it != snap.playerOptions.end()) {
+                                opts = it->second;
+                            }
+                            opts.hasModifiers = true;
+                            opts.modifiers = flags;
+                            MultiplayerBridge::instance().setPlayerOptions(opts);
+                        } else {
+                            xc::protocol::Suggestion sug;
+                            if (auto it = snap.suggestions.find(snap.localPlayerId); it != snap.suggestions.end()) {
+                                sug = it->second;
+                            }
+                            sug.hasModifiers = true;
+                            sug.modifiers = flags;
+                            sug.songSpeed = speed;
+                            MultiplayerBridge::instance().suggest(sug);
+                        }
+                    }
+                }
+            }
+        } catch (...) {
         }
     }
     auto now = std::chrono::steady_clock::now();
@@ -2373,12 +2439,14 @@ void resetAllUiHandles() noexcept {
     gHubVc = nullptr;
     gVoiceSettingsVc = nullptr;
     gMpSettingsVc = nullptr;
+    gModeSelectionVc = nullptr;
     gServerBrowserVc = nullptr;
     gRoomSettingsVc = nullptr;
     gLobbyCenterVc = nullptr;
     gPlayerListVc = nullptr;
     gResultsVc = nullptr;
     gConnectingVc = nullptr;
+    gConnectingRoot = nullptr;
     gConnectingTitleText = nullptr;
     gConnectingMessageText = nullptr;
     gConnectingSpinnerObj = nullptr;
@@ -2387,6 +2455,12 @@ void resetAllUiHandles() noexcept {
     gDisconnectModalTitle = nullptr;
     gDisconnectModalBody = nullptr;
     gDisconnectModalVisible = false;
+
+    gModeSelectRoot = nullptr;
+    if (gModeSelectHealth) gModeSelectHealth->unbindLive();
+    gModeSelectHealth.reset();
+    gPendingModeModal = PendingModeModal::None;
+    gLastSoloModsInit = false;
 
     gNativeModeSelect = nullptr;
     gNativeQuickPlay = nullptr;
@@ -2400,65 +2474,73 @@ void resetAllUiHandles() noexcept {
     gNativeBrowser = nullptr;
     gNativeDialog = nullptr;
 
+    gHubRoot = nullptr;
     gHubMpStatus = nullptr;
     gHubVoiceStatus = nullptr;
     gHubFooter = nullptr;
-    gHubMpOpenBtn = nullptr;
-    gHubMpToggle = nullptr;
-    gHubVoiceToggle = nullptr;
+    gHubMpOpenBtn.reset();
+    gHubMpToggle.reset();
+    gHubVoiceToggle.reset();
+    gHubThemeChoice.reset();
+    if (gHubHealth) gHubHealth->unbindLive();
+    gHubHealth.reset();
 
+    gVoiceRoot = nullptr;
     gVoiceStatusLine = nullptr;
     gVoiceDetailLine = nullptr;
-    gVoiceTabBar = nullptr;
-    gVoiceTabContent = nullptr;
-    gVoiceTabGeneral = nullptr;
-    gVoiceTabAudio = nullptr;
-    gVoiceTabHud = nullptr;
-    gVoiceTabServer = nullptr;
+    if (gVoiceHealth) gVoiceHealth->unbindLive();
+    gVoiceHealth.reset();
+    gVoiceQuickMuteBtn.reset();
+    gVoicePermBtn.reset();
+    gVoiceTabBar.reset();
+    for (auto& s : gVoiceTabScrolls) s.reset();
     gVoiceActiveTab = 0;
     gVoiceTabSyncing = false;
-    gVoiceMuteToggle = nullptr;
-    gVoicePermBtnObj = nullptr;
-    gVoiceCleanupToggle = nullptr;
-    gVoiceActivationDd = nullptr;
-    gVoiceKeybindDd = nullptr;
-    gVoiceControllerDd = nullptr;
-    gVoiceModeDd = nullptr;
-    gVoiceCodeInput = nullptr;
-    gVoiceProtoDd = nullptr;
-    gVoiceHostInput = nullptr;
-    gVoicePortInput = nullptr;
-    gVoiceMasterVolSlider = nullptr;
-    gVoiceMicGainSlider = nullptr;
-    gVoiceVadSlider = nullptr;
-    gVoiceStartMutedToggle = nullptr;
-    gVoiceShowHudToggle = nullptr;
-    gVoiceHudOpacitySlider = nullptr;
-    gVoiceHudXSlider = nullptr;
-    gVoiceHudYSlider = nullptr;
-    gVoiceHudZSlider = nullptr;
+    gVoiceModeChoice.reset();
+    gVoiceCodeInput.reset();
+    gVoiceActivationChoice.reset();
+    gVoiceControllerChoice.reset();
+    gVoiceKeybindChoice.reset();
+    gVoiceStartMutedToggle.reset();
+    gVoiceCleanupToggle.reset();
+    gVoiceMasterVolSlider.reset();
+    gVoiceMicGainSlider.reset();
+    gVoiceVadSlider.reset();
+    gVoiceShowHudToggle.reset();
+    gVoiceHudOpacitySlider.reset();
+    gVoiceHudXSlider.reset();
+    gVoiceHudYSlider.reset();
+    gVoiceHudZSlider.reset();
+    gVoiceSyncServerToggle.reset();
+    gVoiceProtoChoice.reset();
+    gVoiceHostInput.reset();
+    gVoicePortInput.reset();
+    gVoiceSyncHintText = nullptr;
 
+    gMpSettingsRoot = nullptr;
     gMpSettingsRestText = nullptr;
     gMpSettingsEnetText = nullptr;
-    gMpTabBar = nullptr;
-    gMpTabContent = nullptr;
-    gMpSettingsHeading = nullptr;
-    gMpTabGeneral = nullptr;
-    gMpTabGameplay = nullptr;
-    gMpTabServer = nullptr;
+    gMpVoiceSyncInfoText = nullptr;
+    if (gMpHealth) gMpHealth->unbindLive();
+    gMpHealth.reset();
+    gMpTabBar.reset();
+    for (auto& s : gMpTabScrolls) s.reset();
     gMpActiveTab = 0;
     gMpTabSyncing = false;
-    gMpOnlineBtnToggle = nullptr;
-    gMpCompactToggle = nullptr;
-    gMpShowAvatarsToggle = nullptr;
-    gMpShowNotesToggle = nullptr;
-    gMpLobbyMusicSlider = nullptr;
-    gMpLiveRankingDd = nullptr;
-    gMpSpectateViewDd = nullptr;
-    gMpHideSpecAvatarsToggle = nullptr;
-    gMpProtoDd = nullptr;
-    gMpHostInput = nullptr;
-    gMpPortInput = nullptr;
+    gMpCompactToggle.reset();
+    gMpOnlineBtnToggle.reset();
+    gMpShowAvatarsToggle.reset();
+    gMpShowNotesToggle.reset();
+    gMpLobbyMusicSlider.reset();
+    gMpArenaChoice.reset();
+    gMpLiveRankingChoice.reset();
+    gMpSpectateViewChoice.reset();
+    gMpHideSpecAvatarsToggle.reset();
+    gMpReplayDelaySlider.reset();
+    gMpJumpInBufferSlider.reset();
+    gMpProtoChoice.reset();
+    gMpHostInput.reset();
+    gMpPortInput.reset();
 }
 
 }  // namespace xc::quest::ui
@@ -2761,7 +2843,7 @@ void XCQuestUI::XcMainFlowCoordinator::BackButtonWasPressed(HMUI::ViewController
                 if (snap.startStage == xc::protocol::StartStage::Countdown) {
                     return;  // Match starting in seconds; match vanilla/PC behavior
                 }
-                showLeaveRoomConfirmDialog();
+                showLobbyLeaveConfirmModal();
                 return;
             }
             case XcPage::MpSettings:
@@ -2795,52 +2877,125 @@ void XCQuestUI::XcMainFlowCoordinator::BackButtonWasPressed(HMUI::ViewController
 }
 
 // ============================================================================
-// XcModuleListViewController (Exact 1:1 PC ModuleListView.bsml!)
+// XcModuleListViewController (Glassy XC.UI Hub - 1:1 PC Parity)
 // ============================================================================
 
 void XCQuestUI::XcModuleListViewController::DidActivate(bool firstActivation, bool, bool) {
     try {
         using namespace xc::quest::ui;
-        if (firstActivation) {
-            auto parser = parseBsml(kModuleListBsml, this->get_transform(), nullptr, 0.56f);
-            gHubMpStatus = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "hub-mp-status");
-            gHubVoiceStatus = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "hub-voice-status");
-            gHubFooter = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "hub-footer");
+        xc::quest::ServerHealthMonitor::instance().addConsumer();
 
-            gHubMpOpenBtn = bindButton(parser, "hub-mp-open", []() {
+        if (firstActivation || !gHubRoot.isAlive()) {
+            gHubRoot = createViewRoot(this, XcScreenSide::Center, 3.0f, 2.0f, 2.0f);
+
+            // Header card: XC branding + Accent Theme selector
+            auto hdrCard = createCard(gHubRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 3, 2, 0.0f, "HubHeader");
+            setLayoutSize(hdrCard.go.ptr(), 0.0f, -1.0f, 1.0f, 10.4f, 10.4f, 0.0f);
+            auto* hdrRow = createHStack(hdrCard.rect.ptr(), "Row", 2.0f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(hdrRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.4f, 6.4f, 0.0f);
+
+            auto* titleCol = createVStack(hdrRow, "TitleCol", 0.3f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, true, false);
+            setLayoutSize(titleCol->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.4f, 6.4f, 0.0f);
+            createText(titleCol, "XC Mod Suite", XcTextStyle::Title, TMPro::TextAlignmentOptions::MidlineLeft,
+                       [](const XcPalette& p) { return p.textPrimary; }, false, true);
+            createText(titleCol, "Crossplay Multiplayer & Voice Chat for Beat Saber", XcTextStyle::Caption,
+                       TMPro::TextAlignmentOptions::MidlineLeft, [](const XcPalette& p) { return p.textSecondary; }, false, false);
+
+            createIcon(hdrRow, XcIconId::Palette, 3.4f, [](const XcPalette& p) { return p.accentSecondary; });
+            std::vector<std::string> themeNames;
+            const auto& presets = XcTheme::presets();
+            int curThemeIdx = 0;
+            std::string savedTheme = xc::core::Runtime::instance().configSnapshot().uiTheme;
+            for (int i = 0; i < static_cast<int>(presets.size()); ++i) {
+                themeNames.push_back(presets[static_cast<size_t>(i)].name);
+                if (presets[static_cast<size_t>(i)].id == savedTheme) curThemeIdx = i;
+            }
+            gHubThemeChoice = createChoice(hdrRow, themeNames, curThemeIdx, [](int idx) {
+                const auto& ps = XcTheme::presets();
+                if (idx >= 0 && idx < static_cast<int>(ps.size())) {
+                    xc::core::Runtime::instance().setUiTheme(ps[static_cast<size_t>(idx)].id);
+                }
+            });
+            setLayoutSize(gHubThemeChoice->go.ptr(), 36.0f, 36.0f, 0.0f, 6.4f, 6.4f, 0.0f);
+
+            // Module Card 1: XC Multiplayer
+            auto mpCard = createCard(gHubRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 4, 2, 0.0f, "HubMpCard");
+            setLayoutSize(mpCard.go.ptr(), 0.0f, -1.0f, 1.0f, 18.5f, 18.5f, 0.0f);
+            auto* mpRow = createHStack(mpCard.rect.ptr(), "MpRow", 2.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(mpRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 14.5f, 14.5f, 0.0f);
+
+            createIcon(mpRow, XcIconId::Users, 5.2f, [](const XcPalette& p) { return p.accentSecondary; });
+            auto* mpInfo = createVStack(mpRow, "MpInfo", 0.5f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, true, false);
+            setLayoutSize(mpInfo->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 14.0f, 14.0f, 0.0f);
+            createText(mpInfo, "Multiplayer", XcTextStyle::Subtitle, TMPro::TextAlignmentOptions::MidlineLeft,
+                       [](const XcPalette& p) { return p.textPrimary; }, false, true);
+            createText(mpInfo, "Crossplay ENet multiplayer between PC and Meta Quest", XcTextStyle::Caption,
+                       TMPro::TextAlignmentOptions::MidlineLeft, [](const XcPalette& p) { return p.textSecondary; }, false, false);
+            gHubMpStatus = createText(mpInfo, "Ready", XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
+                                      [](const XcPalette& p) { return p.accentSecondary; }, false, true);
+
+            gHubMpOpenBtn = createButton(mpRow, "Open", XcButtonVariant::Primary, XcButtonSize::Md, XcIconId::Play, []() {
                 auto snap = xc::quest::MultiplayerBridge::instance().roomSnapshot();
                 navigateTo(snap.inRoom ? XcPage::MpLobby : XcPage::MpHome);
             });
-            bindButton(parser, "hub-mp-gear", []() {
+            setLayoutSize(gHubMpOpenBtn->go.ptr(), 20.0f, 20.0f, 0.0f, 7.6f, 7.6f, 0.0f);
+
+            auto mpGearBtn = createButton(mpRow, "", XcButtonVariant::Secondary, XcButtonSize::Md, XcIconId::Gear, []() {
                 gMpSettingsReturnPage = XcPage::Hub;
                 navigateTo(XcPage::MpSettings);
             });
-            bindButton(parser, "hub-voice-gear", []() {
-                navigateTo(XcPage::VoiceSettings);
+            mpGearBtn->setTooltip("XC Multiplayer & Server settings");
+            setLayoutSize(mpGearBtn->go.ptr(), 7.8f, 7.8f, 0.0f, 7.6f, 7.6f, 0.0f);
+
+            gHubMpToggle = createToggle(mpRow, xc::quest::MultiplayerBridge::instance().isEnabled(), [](bool en) {
+                if (gHubSyncing) return;
+                xc::core::Runtime::instance().setModuleEnabled("XC.Multiplayer", en);
+                refreshActiveViews();
             });
 
-            // Native Beat Saber toggle switches (matching PC ModuleListView.bsml!)
-            if (auto* mpSlot = findTagged(parser, "hub-mp-toggle-slot")) {
-                gHubMpToggle = BSML::Lite::CreateToggle(
-                    mpSlot->get_transform(), "", xc::quest::MultiplayerBridge::instance().isEnabled(),
-                    [](bool en) {
-                        if (gHubSyncing) return;
-                        xc::core::Runtime::instance().setModuleEnabled("XC.Multiplayer", en);
-                        refreshActiveViews();
-                    });
-                fixSettingRow(gHubMpToggle.ptr(), mpSlot->get_transform().ptr(), 8.0f, 18.0f);
-            }
-            if (auto* vSlot = findTagged(parser, "hub-voice-toggle-slot")) {
-                gHubVoiceToggle = BSML::Lite::CreateToggle(
-                    vSlot->get_transform(), "", xc::quest::VoiceBridge::instance().isEnabled(),
-                    [](bool en) {
-                        if (gHubSyncing) return;
-                        xc::core::Runtime::instance().setModuleEnabled("XC.Voice", en);
-                        refreshActiveViews();
-                    });
-                fixSettingRow(gHubVoiceToggle.ptr(), vSlot->get_transform().ptr(), 8.0f, 18.0f);
-            }
+            // Module Card 2: XC Voice Chat
+            auto vCard = createCard(gHubRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 4, 2, 0.0f, "HubVoiceCard");
+            setLayoutSize(vCard.go.ptr(), 0.0f, -1.0f, 1.0f, 18.5f, 18.5f, 0.0f);
+            auto* vRow = createHStack(vCard.rect.ptr(), "VoiceRow", 2.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(vRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 14.5f, 14.5f, 0.0f);
+
+            createIcon(vRow, XcIconId::Mic, 5.2f, [](const XcPalette& p) { return p.accentSecondary; });
+            auto* vInfo = createVStack(vRow, "VoiceInfo", 0.5f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, true, false);
+            setLayoutSize(vInfo->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 14.0f, 14.0f, 0.0f);
+            createText(vInfo, "Voice Chat", XcTextStyle::Subtitle, TMPro::TextAlignmentOptions::MidlineLeft,
+                       [](const XcPalette& p) { return p.textPrimary; }, false, true);
+            createText(vInfo, "Standalone Opus voice chat (Lobby Code & Multiplayer)", XcTextStyle::Caption,
+                       TMPro::TextAlignmentOptions::MidlineLeft, [](const XcPalette& p) { return p.textSecondary; }, false, false);
+            gHubVoiceStatus = createText(vInfo, "Idle", XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
+                                         [](const XcPalette& p) { return p.accentSecondary; }, false, true);
+
+            auto vOpenBtn = createButton(vRow, "Settings", XcButtonVariant::Secondary, XcButtonSize::Md, XcIconId::Gear, []() {
+                navigateTo(XcPage::VoiceSettings);
+            });
+            setLayoutSize(vOpenBtn->go.ptr(), 22.0f, 22.0f, 0.0f, 7.6f, 7.6f, 0.0f);
+
+            gHubVoiceToggle = createToggle(vRow, xc::quest::VoiceBridge::instance().isEnabled(), [](bool en) {
+                if (gHubSyncing) return;
+                xc::core::Runtime::instance().setModuleEnabled("XC.Voice", en);
+                refreshActiveViews();
+            });
+
+            createSpacer(gHubRoot.ptr(), 0.0f, 1.0f);
+
+            // Footer strip: version info + live REST / ENet health strip
+            auto footCard = createCard(gHubRoot.ptr(), XcCardVariant::Canvas, XcRadius::Sm, 3, 1, 0.0f, "HubFooterCard");
+            setLayoutSize(footCard.go.ptr(), 0.0f, -1.0f, 1.0f, 7.4f, 7.4f, 0.0f);
+            auto* footRow = createHStack(footCard.rect.ptr(), "FootRow", 1.8f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(footRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.4f, 5.4f, 0.0f);
+
+            gHubFooter = createText(footRow, "XC v" VERSION " (Quest " XC_GAME_VERSION ")", XcTextStyle::Caption,
+                                    TMPro::TextAlignmentOptions::MidlineLeft,
+                                    [](const XcPalette& p) { return p.textMuted; }, false, false);
+            if (gHubFooter.isAlive()) setLayoutSize(gHubFooter->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.0f, 5.0f, 0.0f);
+            gHubHealth = createServerHealthStrip(footRow);
         }
+
+        XcErrorPresenter::setActiveHostRoot(gHubRoot.ptr());
         RefreshContent();
     } catch (const std::exception& e) {
         xc::quest::ui::UiLog.error("XcModuleListViewController::DidActivate exception: {}", e.what());
@@ -2848,7 +3003,9 @@ void XCQuestUI::XcModuleListViewController::DidActivate(bool firstActivation, bo
     }
 }
 
-void XCQuestUI::XcModuleListViewController::DidDeactivate(bool, bool) {}
+void XCQuestUI::XcModuleListViewController::DidDeactivate(bool, bool) {
+    xc::quest::ServerHealthMonitor::instance().removeConsumer();
+}
 
 void XCQuestUI::XcModuleListViewController::RefreshContent() {
     try {
@@ -2857,27 +3014,20 @@ void XCQuestUI::XcModuleListViewController::RefreshContent() {
         bool voiceOn = xc::quest::VoiceBridge::instance().isEnabled();
 
         if (gHubMpStatus.isAlive()) {
-            gHubMpStatus->set_text(xc::quest::MultiplayerBridge::instance().statusSummary());
+            gHubMpStatus->set_text(StringW(sanitizeTekoText(xc::quest::MultiplayerBridge::instance().statusSummary())));
         }
         if (gHubVoiceStatus.isAlive()) {
-            gHubVoiceStatus->set_text(xc::quest::VoiceBridge::instance().statusSummary());
+            gHubVoiceStatus->set_text(StringW(sanitizeTekoText(xc::quest::VoiceBridge::instance().statusSummary())));
         }
-        if (gHubMpOpenBtn.isAlive()) {
-            gHubMpOpenBtn->set_interactable(mpOn);
-        }
+        if (gHubMpOpenBtn) gHubMpOpenBtn->setInteractable(mpOn);
         gHubSyncing = true;
-        if (gHubMpToggle.isAlive()) gHubMpToggle->set_Value(mpOn);
-        if (gHubVoiceToggle.isAlive()) gHubVoiceToggle->set_Value(voiceOn);
+        if (gHubMpToggle) gHubMpToggle->setValue(mpOn, false);
+        if (gHubVoiceToggle) gHubVoiceToggle->setValue(voiceOn, false);
         gHubSyncing = false;
 
         if (gHubFooter.isAlive()) {
-            auto coreCfg = xc::core::Runtime::instance().configSnapshot();
             std::string user = xc::quest::MultiplayerBridge::instance().localUserName();
-#ifdef XC_BS_1_45_3
-            gHubFooter->set_text("XC v" VERSION " (Quest 1.45.3)  ·  Player: " + user + "  ·  " + coreCfg.serverUrl);
-#else
-            gHubFooter->set_text("XC v" VERSION " (Quest 1.40.8)  ·  Player: " + user + "  ·  " + coreCfg.serverUrl);
-#endif
+            gHubFooter->set_text(StringW(sanitizeTekoText("XC v" VERSION " (Quest " XC_GAME_VERSION ") - " + user)));
         }
     } catch (...) {
         xc::quest::ui::gHubSyncing = false;
@@ -2885,23 +3035,226 @@ void XCQuestUI::XcModuleListViewController::RefreshContent() {
 }
 
 // ============================================================================
-// XcConnectingViewController (Connecting / Handshaking Spinner + Cancel)
+// XcModeSelectionViewController (Glassy XC.UI Mode Selection - 1:1 PC Parity)
+// ============================================================================
+
+namespace xc::quest::ui {
+namespace {
+
+void openQuickPlayModalOnModeSelect() noexcept {
+    if (!gModeSelectRoot.isAlive()) return;
+    auto modal = createModal(gModeSelectRoot.ptr(), "Quick Play", 78.0f, XcIconId::Play, true);
+    if (!modal || !modal->body.isAlive()) return;
+
+    createText(modal->body.ptr(), "Select your preferred difficulty range for Quick Play matchmaking.",
+               XcTextStyle::Body, TMPro::TextAlignmentOptions::TopLeft,
+               [](const XcPalette& p) { return p.textSecondary; }, true, false);
+
+    auto mpCfg = xc::quest::MultiplayerBridge::instance().configSnapshot();
+    struct QpOption {
+        const char* label;
+        xc::protocol::DifficultyMask mask;
+    };
+    static constexpr std::array<QpOption, 6> kOpts = {{
+        {"All Difficulties", xc::protocol::DifficultyMask::All},
+        {"Easy", xc::protocol::DifficultyMask::Easy},
+        {"Normal", xc::protocol::DifficultyMask::Normal},
+        {"Hard", xc::protocol::DifficultyMask::Hard},
+        {"Expert", xc::protocol::DifficultyMask::Expert},
+        {"Expert+", xc::protocol::DifficultyMask::ExpertPlus},
+    }};
+
+    auto selectedMask = std::make_shared<xc::protocol::DifficultyMask>(
+        mpCfg.quickPlayDifficulties == 0
+            ? xc::protocol::DifficultyMask::All
+            : static_cast<xc::protocol::DifficultyMask>(mpCfg.quickPlayDifficulties));
+
+    std::vector<std::string> labels;
+    int initIdx = 0;
+    for (int i = 0; i < static_cast<int>(kOpts.size()); ++i) {
+        labels.push_back(kOpts[static_cast<size_t>(i)].label);
+        if (kOpts[static_cast<size_t>(i)].mask == *selectedMask) initIdx = i;
+    }
+
+    auto* row = createSettingRow(modal->body.ptr(), "Difficulty", "Choose which skill tier to matchmake into.");
+    createChoice(row, labels, initIdx, [selectedMask](int idx) {
+        if (idx >= 0 && idx < static_cast<int>(kOpts.size())) {
+            *selectedMask = kOpts[static_cast<size_t>(idx)].mask;
+        }
+    });
+
+    createSpacer(modal->footer.ptr(), 1.0f, 0.0f);
+    std::weak_ptr<XcModalHandle> weak(modal);
+    auto cancelBtn = createButton(modal->footer.ptr(), "Cancel", XcButtonVariant::Secondary, XcButtonSize::Md,
+                                  XcIconId::None, [weak]() {
+                                      if (auto ptr = weak.lock()) ptr->close();
+                                  });
+    setLayoutSize(cancelBtn->go.ptr(), 22.0f, 22.0f, 0.0f, 7.4f, 7.4f, 0.0f);
+
+    auto startBtn = createButton(modal->footer.ptr(), "Find Match", XcButtonVariant::Primary, XcButtonSize::Md,
+                                 XcIconId::Play, [weak, selectedMask]() {
+                                     auto cfg = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                                     cfg.quickPlayDifficulties = static_cast<uint8_t>(*selectedMask);
+                                     xc::quest::MultiplayerBridge::instance().saveConfig(cfg);
+                                     if (auto ptr = weak.lock()) ptr->close();
+                                     gConnectingActionLabel = "Finding Quick Play match";
+                                     xc::quest::MultiplayerBridge::instance().quickPlay(*selectedMask);
+                                 });
+    setLayoutSize(startBtn->go.ptr(), 26.0f, 26.0f, 0.0f, 7.4f, 7.4f, 0.0f);
+}
+
+void openJoinCodeModalOnModeSelect() noexcept {
+    if (!gModeSelectRoot.isAlive()) return;
+    showKeyboardModal(
+        gModeSelectRoot.ptr(),
+        "Join with Room Code",
+        "",
+        "Enter 4-8 character code...",
+        [](const std::string& raw) {
+            std::string code;
+            for (char c : raw) {
+                if (!std::isspace(static_cast<unsigned char>(c))) {
+                    code.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+                }
+            }
+            if (!code.empty()) {
+                gConnectingActionLabel = "Joining room " + code;
+                xc::quest::MultiplayerBridge::instance().joinRoom(code);
+            }
+        },
+        true,
+        8);
+}
+
+void addModeActionCard(UnityEngine::Transform* parent,
+                       const std::string& title,
+                       const std::string& subtitle,
+                       const std::string& buttonLabel,
+                       XcIconId icon,
+                       XcButtonVariant btnVar,
+                       std::function<void()> onClick) noexcept {
+    auto card = createCard(parent, XcCardVariant::Surface, XcRadius::Md, 3, 2, 1.4f, "ModeCard");
+    setLayoutSize(card.go.ptr(), 0.0f, 0.0f, 1.0f, 20.0f, 20.0f, 0.0f);
+
+    auto* top = createHStack(card.rect.ptr(), "CardTop", 1.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+    setLayoutSize(top->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 4.8f, 4.8f, 0.0f);
+    createIcon(top, icon, 3.8f, [](const XcPalette& p) { return p.accentSecondary; });
+    createText(top, title, XcTextStyle::Subtitle, TMPro::TextAlignmentOptions::MidlineLeft,
+               [](const XcPalette& p) { return p.textPrimary; }, false, true);
+
+    auto* desc = createText(card.rect.ptr(), subtitle, XcTextStyle::Caption, TMPro::TextAlignmentOptions::TopLeft,
+                            [](const XcPalette& p) { return p.textSecondary; }, true, false);
+    if (desc) setLayoutSize(desc->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 4.0f, -1.0f, 1.0f);
+
+    auto btn = createButton(card.rect.ptr(), buttonLabel, btnVar, XcButtonSize::Sm, icon, std::move(onClick));
+    setLayoutSize(btn->go.ptr(), 0.0f, -1.0f, 1.0f, 6.2f, 6.2f, 0.0f);
+}
+
+}  // namespace
+}  // namespace xc::quest::ui
+
+void XCQuestUI::XcModeSelectionViewController::DidActivate(bool firstActivation, bool, bool) {
+    try {
+        using namespace xc::quest::ui;
+        xc::quest::ServerHealthMonitor::instance().addConsumer();
+
+        if (firstActivation || !gModeSelectRoot.isAlive()) {
+            gModeSelectRoot = createViewRoot(this, XcScreenSide::Center, 3.0f, 2.0f, 1.8f);
+
+            // Hero header card with live REST & ENet health strip
+            auto hero = createCard(gModeSelectRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 4, 2, 0.8f, "ModeHero");
+            setLayoutSize(hero.go.ptr(), 0.0f, -1.0f, 1.0f, 12.0f, 12.0f, 0.0f);
+            auto* heroTop = createHStack(hero.rect.ptr(), "HeroTop", 1.8f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(heroTop->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.6f, 5.6f, 0.0f);
+            createIcon(heroTop, XcIconId::Users, 4.2f, [](const XcPalette& p) { return p.accentSecondary; });
+            createText(heroTop, "XC Multiplayer", XcTextStyle::Title, TMPro::TextAlignmentOptions::MidlineLeft,
+                       [](const XcPalette& p) { return p.textPrimary; }, false, true);
+            createSpacer(heroTop, 1.0f, 0.0f);
+            gModeSelectHealth = createServerHealthStrip(heroTop);
+
+            createText(hero.rect.ptr(), "Create a custom room, join friends with a room code, or browse open public servers.",
+                       XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
+                       [](const XcPalette& p) { return p.textSecondary; }, false, false);
+
+            // 2x2 Action Grid (20.0f card height, 1.8f spacing - zero bottom spill!)
+            auto* row1 = createHStack(gModeSelectRoot.ptr(), "ModeRow1", 2.0f, 0, 0, UnityEngine::TextAnchor::MiddleCenter, false, false);
+            setLayoutSize(row1->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 20.0f, 20.0f, 0.0f);
+            addModeActionCard(row1, "Create Server", "Host a private or public crossplay room with full room rules.",
+                              "Create Room", XcIconId::Plus, XcButtonVariant::Primary, []() {
+                                  gConnectingActionLabel = "Creating room";
+                                  xc::quest::MultiplayerBridge::instance().createRoom();
+                              });
+            addModeActionCard(row1, "Join via Code", "Enter a friend's room code using the VR keyboard.",
+                              "Enter Code", XcIconId::Keyboard, XcButtonVariant::Secondary, []() {
+                                  openJoinCodeModalOnModeSelect();
+                              });
+
+            auto* row2 = createHStack(gModeSelectRoot.ptr(), "ModeRow2", 2.0f, 0, 0, UnityEngine::TextAnchor::MiddleCenter, false, false);
+            setLayoutSize(row2->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 20.0f, 20.0f, 0.0f);
+            addModeActionCard(row2, "Quick Play", "Automatically matchmake into an active public lobby by difficulty.",
+                              "Quick Play", XcIconId::Play, XcButtonVariant::Secondary, []() {
+                                  openQuickPlayModalOnModeSelect();
+                              });
+            addModeActionCard(row2, "Server Browser", "Browse live open rooms, player counts, and current songs.",
+                              "Browse Rooms", XcIconId::Search, XcButtonVariant::Secondary, []() {
+                                  navigateTo(XcPage::MpBrowser);
+                              });
+        }
+
+        XcErrorPresenter::setActiveHostRoot(gModeSelectRoot.ptr());
+        if (gPendingModeModal == PendingModeModal::QuickPlay) {
+            gPendingModeModal = PendingModeModal::None;
+            openQuickPlayModalOnModeSelect();
+        } else if (gPendingModeModal == PendingModeModal::JoinCode) {
+            gPendingModeModal = PendingModeModal::None;
+            openJoinCodeModalOnModeSelect();
+        }
+    } catch (const std::exception& e) {
+        xc::quest::ui::UiLog.error("XcModeSelectionViewController::DidActivate: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void XCQuestUI::XcModeSelectionViewController::DidDeactivate(bool, bool) {
+    xc::quest::ServerHealthMonitor::instance().removeConsumer();
+}
+
+void XCQuestUI::XcModeSelectionViewController::RefreshContent() {}
+
+// ============================================================================
+// XcConnectingViewController (Glassy XC.UI Status Card + Cancel)
 // ============================================================================
 
 void XCQuestUI::XcConnectingViewController::DidActivate(bool firstActivation, bool, bool) {
     try {
         using namespace xc::quest::ui;
-        if (firstActivation) {
-            auto parser = parseBsml(kConnectingBsml, this->get_transform(), nullptr, 0.68f);
-            gConnectingTitleText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "conn-title");
-            gConnectingMessageText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "conn-msg");
-            gConnectingSpinnerObj = findTagged(parser, "conn-spinner");
-            bindButton(parser, "conn-btn-cancel", []() {
+        if (firstActivation || !gConnectingRoot.isAlive()) {
+            gConnectingRoot = createViewRoot(this, XcScreenSide::Center, 4.0f, 4.0f, 2.0f);
+            createSpacer(gConnectingRoot.ptr(), 0.0f, 1.0f);
+
+            auto card = createCard(gConnectingRoot.ptr(), XcCardVariant::Elevated, XcRadius::Lg, 5, 4, 2.2f, "ConnectingCard");
+            setLayoutSize(card.go.ptr(), 82.0f, 82.0f, 0.0f, -1.0f, -1.0f, 0.0f);
+
+            auto* top = createHStack(card.rect.ptr(), "ConnTop", 1.8f, 0, 0, UnityEngine::TextAnchor::MiddleCenter, false, false);
+            createIcon(top, XcIconId::Refresh, 4.4f, [](const XcPalette& p) { return p.accentSecondary; });
+            gConnectingTitleText = createText(top, "Connecting...", XcTextStyle::Title, TMPro::TextAlignmentOptions::Center,
+                                              [](const XcPalette& p) { return p.textPrimary; }, false, true);
+
+            gConnectingMessageText = createText(card.rect.ptr(), "Contacting XC server...", XcTextStyle::Body,
+                                                TMPro::TextAlignmentOptions::Center,
+                                                [](const XcPalette& p) { return p.textSecondary; }, true, false);
+
+            auto* btnRow = createHStack(card.rect.ptr(), "BtnRow", 1.5f, 0, 0, UnityEngine::TextAnchor::MiddleCenter, false, false);
+            auto cancelBtn = createButton(btnRow, "Cancel", XcButtonVariant::Secondary, XcButtonSize::Md, XcIconId::Close, []() {
                 xc::quest::MultiplayerBridge::instance().leaveRoom();
                 XcPage back = isDisconnectNoticeHostPage(gConnectingReturnPage) ? gConnectingReturnPage : XcPage::MpHome;
                 navigateTo(back);
             });
+            setLayoutSize(cancelBtn->go.ptr(), 28.0f, 28.0f, 0.0f, 7.4f, 7.4f, 0.0f);
+
+            createSpacer(gConnectingRoot.ptr(), 0.0f, 1.0f);
         }
+        XcErrorPresenter::setActiveHostRoot(gConnectingRoot.ptr());
         RefreshContent();
     } catch (const std::exception& e) {
         xc::quest::ui::UiLog.error("XcConnectingViewController::DidActivate exception: {}", e.what());
@@ -2916,357 +3269,327 @@ void XCQuestUI::XcConnectingViewController::RefreshContent() {
         auto cfg = xc::quest::MultiplayerBridge::instance().configSnapshot();
         std::string notice = xc::quest::MultiplayerBridge::instance().lastNotice();
 
-        std::string title = gConnectingActionLabel.empty() ? "Connecting" : gConnectingActionLabel;
+        std::string title = gConnectingActionLabel.empty() ? "Connecting..." : gConnectingActionLabel;
         if (snap.connectionState == xc::multiplayer::ConnectionState::Handshaking) {
-            title = "Joining room";
+            title = "Joining room...";
         }
         if (gConnectingTitleText.isAlive()) {
-            gConnectingTitleText->set_text("<b>" + escapeTmpRichText(title) + "</b>");
+            gConnectingTitleText->set_text(StringW(sanitizeTekoText(title)));
         }
         if (gConnectingMessageText.isAlive()) {
-            std::string msg = !notice.empty()
-                                  ? notice
-                                  : ("Connecting to " + cfg.serverUrl + " ...");
-            gConnectingMessageText->set_text(escapeTmpRichText(msg));
-        }
-        if (gConnectingSpinnerObj.isAlive()) {
-            setActive(gConnectingSpinnerObj.ptr(), true);
+            std::string msg = !notice.empty() ? notice : ("Connecting to " + cfg.serverUrl + "...");
+            gConnectingMessageText->set_text(StringW(sanitizeTekoText(msg)));
         }
     } catch (...) {
     }
 }
 
 // ============================================================================
-// XcVoiceSettingsViewController (1:1 PC VoiceSettingsView.bsml, ZERO overlap!)
+// XcVoiceSettingsViewController (Glassy XC.UI 4 Tabs + Health Strip + Sync)
 // ============================================================================
 
 void XCQuestUI::XcVoiceSettingsViewController::DidActivate(bool firstActivation, bool, bool) {
     try {
         using namespace xc::quest::ui;
         xc::quest::VoiceBridge::instance().setHudPreviewActive(true);
-        if (firstActivation) {
-            auto parser = parseBsml(kVoiceSettingsBsml, this->get_transform(), nullptr, 0.56f);
-            gVoiceStatusLine = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "voice-status");
-            gVoiceDetailLine = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "voice-detail");
-            gVoiceTabContent = findTagged(parser, "voice-tab-content");
-            gVoiceTabGeneral = findTagged(parser, "voice-tab-general");
-            gVoiceTabAudio = findTagged(parser, "voice-tab-audio");
-            gVoiceTabHud = findTagged(parser, "voice-tab-hud");
-            gVoiceTabServer = findTagged(parser, "voice-tab-server");
+        xc::quest::ServerHealthMonitor::instance().addConsumer();
 
-            if (auto* tabBar = findTagged(parser, "voice-tab-bar")) {
-                static std::array<std::string_view, 4> kVoiceTabs{"General", "Audio", "HUD", "Server"};
-                gVoiceTabBar = createStyledTabBar(
-                    tabBar->get_transform().ptr(), std::span<std::string_view>(kVoiceTabs),
-                    kSettingsPageWidth, kSettingsTabBarHeight, gVoiceActiveTab,
-                    [](int idx) {
-                        if (gVoiceTabSyncing || idx < 0 || idx > 3 || gVoiceActiveTab == idx) return;
-                        gVoiceActiveTab = idx;
-                        applyVoiceActiveTab();
+        if (firstActivation || !gVoiceRoot.isAlive()) {
+            gVoiceRoot = createViewRoot(this, XcScreenSide::Center, 2.5f, 1.8f, 1.6f);
+
+            // Top status banner + live Server Health Strip + Quick Mute / Grant Mic
+            auto banner = createCard(gVoiceRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 3, 2, 0.8f, "VoiceBanner");
+            setLayoutSize(banner.go.ptr(), 0.0f, -1.0f, 1.0f, 11.4f, 11.4f, 0.0f);
+
+            auto* bTop = createHStack(banner.rect.ptr(), "BannerTop", 1.6f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(bTop->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.4f, 5.4f, 0.0f);
+            createIcon(bTop, XcIconId::Mic, 3.6f, [](const XcPalette& p) { return p.accentSecondary; });
+            gVoiceStatusLine = createText(bTop, "Voice Chat", XcTextStyle::Subtitle, TMPro::TextAlignmentOptions::MidlineLeft,
+                                          [](const XcPalette& p) { return p.textPrimary; }, false, true);
+            if (gVoiceStatusLine.isAlive()) setLayoutSize(gVoiceStatusLine->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.0f, 5.0f, 0.0f);
+            gVoiceHealth = createServerHealthStrip(bTop);
+
+            auto* bBot = createHStack(banner.rect.ptr(), "BannerBot", 1.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(bBot->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.6f, 5.6f, 0.0f);
+            gVoiceDetailLine = createText(bBot, "Idle", XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
+                                          [](const XcPalette& p) { return p.textSecondary; }, false, false);
+            if (gVoiceDetailLine.isAlive()) setLayoutSize(gVoiceDetailLine->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 4.8f, 4.8f, 0.0f);
+
+            gVoicePermBtn = createButton(bBot, "Grant Mic", XcButtonVariant::Danger, XcButtonSize::Sm, XcIconId::Mic, []() {
+                xc::quest::VoiceBridge::instance().requestMicPermission();
+            });
+            setLayoutSize(gVoicePermBtn->go.ptr(), 20.0f, 20.0f, 0.0f, 5.4f, 5.4f, 0.0f);
+
+            gVoiceQuickMuteBtn = createButton(bBot, "Mute", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::MicOff, []() {
+                xc::quest::VoiceBridge::instance().toggleMute();
+                refreshActiveViews();
+            });
+            setLayoutSize(gVoiceQuickMuteBtn->go.ptr(), 18.0f, 18.0f, 0.0f, 5.4f, 5.4f, 0.0f);
+
+            // 4 Pill Tabs
+            gVoiceTabBar = createSegmentedTabs(gVoiceRoot.ptr(), {"General", "Audio", "HUD", "Server"}, gVoiceActiveTab, [](int idx) {
+                gVoiceActiveTab = idx;
+                applyVoiceActiveTab();
+            });
+
+            auto bodyCard = createCard(gVoiceRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 2, 2, 0.0f, "VoiceTabPanel");
+            setLayoutSize(bodyCard.go.ptr(), 0.0f, -1.0f, 1.0f, 14.0f, -1.0f, 1.0f);
+
+            for (int i = 0; i < 4; ++i) {
+                gVoiceTabScrolls[static_cast<size_t>(i)] = createScrollArea(bodyCard.rect.ptr(), 44.0f, true, 1.4f, 1, 1);
+            }
+
+            // Tab 0: General
+            {
+                auto* sc = gVoiceTabScrolls[0]->content.ptr();
+                gVoiceModeChoice = createChoice(
+                    createSettingRow(sc, "Voice Mode", "Choose when Voice Chat automatically joins a voice channel."),
+                    {"Auto", "Multiplayer Only", "Lobby Code", "Off"}, 0, [](int idx) {
+                        if (gVoiceUpdatingUi) return;
+                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                        c.mode = static_cast<xc::voice::VoiceMode>(std::clamp(idx, 0, 3));
+                        xc::quest::VoiceBridge::instance().saveConfig(c);
+                        syncVoiceSettingsWidgets();
+                    });
+
+                gVoiceCodeInput = createTextInput(
+                    createSettingRow(sc, "Lobby Code", "Shared channel code used in Lobby Code or Auto mode."),
+                    gVoiceRoot.ptr(), "Enter channel code...", "", "Voice Channel Code",
+                    [](const std::string& val) {
+                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                        c.channelCode = val;
+                        xc::quest::VoiceBridge::instance().saveConfig(c);
+                    },
+                    true, 16);
+
+                gVoiceActivationChoice = createChoice(
+                    createSettingRow(sc, "Activation Mode", "Open microphone (VAD), hold button to speak, or toggle mute."),
+                    {"Open Mic", "Push to Talk", "Toggle Mute"}, 0, [](int idx) {
+                        if (gVoiceUpdatingUi) return;
+                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                        c.activationMode = static_cast<xc::voice::VoiceActivationMode>(std::clamp(idx, 0, 2));
+                        xc::quest::VoiceBridge::instance().saveConfig(c);
+                        syncVoiceSettingsWidgets();
+                    });
+
+                gVoiceControllerChoice = createChoice(
+                    createSettingRow(sc, "Controller Hand", "Which Touch controller triggers Push-to-Talk or Toggle Mute."),
+                    {"Either", "Left", "Right"}, 0, [](int idx) {
+                        if (gVoiceUpdatingUi) return;
+                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                        c.keybindController = static_cast<xc::voice::VoiceKeybindController>(std::clamp(idx, 0, 2));
+                        xc::quest::VoiceBridge::instance().saveConfig(c);
+                    });
+
+                gVoiceKeybindChoice = createChoice(
+                    createSettingRow(sc, "Controller Button", "Button bound for Push-to-Talk or Toggle Mute."),
+                    {"A / X (Primary)", "B / Y (Secondary)", "Trigger", "Thumbstick"}, 0, [](int idx) {
+                        if (gVoiceUpdatingUi) return;
+                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                        static constexpr std::array<xc::voice::VoiceKeybind, 4> kMap = {
+                            xc::voice::VoiceKeybind::PrimaryButton,
+                            xc::voice::VoiceKeybind::SecondaryButton,
+                            xc::voice::VoiceKeybind::Trigger,
+                            xc::voice::VoiceKeybind::StickPress,
+                        };
+                        c.keybind = kMap[static_cast<size_t>(std::clamp(idx, 0, 3))];
+                        xc::quest::VoiceBridge::instance().saveConfig(c);
+                    });
+
+                gVoiceStartMutedToggle = createToggle(
+                    createSettingRow(sc, "Start Muted", "Keep your microphone muted whenever you join a voice channel."),
+                    false, [](bool v) {
+                        if (gVoiceUpdatingUi) return;
+                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                        c.startMuted = v;
+                        xc::quest::VoiceBridge::instance().saveConfig(c);
+                    });
+
+                auto* reconSlot = createSettingRow(sc, "Voice Connection", "Restart the voice session if audio feels stuck.");
+                auto reconBtn = createButton(reconSlot, "Reconnect", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Refresh,
+                                             []() { xc::quest::VoiceBridge::instance().reconnect(); });
+                setLayoutSize(reconBtn->go.ptr(), 24.0f, 24.0f, 0.0f, 6.0f, 6.0f, 0.0f);
+            }
+
+            // Tab 1: Audio
+            {
+                auto* sc = gVoiceTabScrolls[1]->content.ptr();
+                gVoiceCleanupToggle = createToggle(
+                    createSettingRow(sc, "Noise & Echo Cleanup", "Suppresses room noise and Beat Saber speaker echo cleanly."),
+                    true, [](bool v) {
+                        if (gVoiceUpdatingUi) return;
+                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                        c.voiceCleanup = v;
+                        xc::quest::VoiceBridge::instance().saveConfig(c);
+                    });
+
+                gVoiceMasterVolSlider = createSlider(
+                    createSettingRow(sc, "Output Volume", "Overall loudness of other players' voices."),
+                    0.0f, 2.0f, 0.1f, 1.0f,
+                    [](float v) { return std::to_string(static_cast<int>(std::lround(v * 100.0f))) + "%"; },
+                    [](float v) {
+                        if (gVoiceUpdatingUi) return;
+                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                        c.masterVolume = v;
+                        xc::quest::VoiceBridge::instance().saveConfig(c);
+                    });
+
+                gVoiceMicGainSlider = createSlider(
+                    createSettingRow(sc, "Mic Gain", "Boost or attenuate your outgoing microphone level."),
+                    0.25f, 2.0f, 0.05f, 1.0f,
+                    [](float v) { return std::to_string(static_cast<int>(std::lround(v * 100.0f))) + "%"; },
+                    [](float v) {
+                        if (gVoiceUpdatingUi) return;
+                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                        c.micGain = v;
+                        xc::quest::VoiceBridge::instance().saveConfig(c);
+                    });
+
+                gVoiceVadSlider = createSlider(
+                    createSettingRow(sc, "Voice Gate (VAD)", "Minimum loudness required to transmit in Open Mic mode."),
+                    0.0f, 10.0f, 0.2f, 1.0f,
+                    [](float v) {
+                        if (v <= 0.05f) return std::string("Always On");
+                        char buf[16];
+                        std::snprintf(buf, sizeof(buf), "%.1f%%", v);
+                        return std::string(buf);
+                    },
+                    [](float v) {
+                        if (gVoiceUpdatingUi) return;
+                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                        c.vadThreshold = v / 100.0f;
+                        xc::quest::VoiceBridge::instance().saveConfig(c);
                     });
             }
 
-            auto cfg = xc::quest::VoiceBridge::instance().configSnapshot();
-            auto snap = xc::quest::VoiceBridge::instance().statusSnapshot();
-            constexpr float kRowH = kSettingsRowHeight;
-            constexpr float kRowW = kSettingsRowWidth;
-
-            // --- Tab 0: General ---
-            if (auto* tabGeneral = gVoiceTabGeneral.isAlive() ? gVoiceTabGeneral->get_transform().ptr() : nullptr) {
-                gVoiceMuteToggle = BSML::Lite::CreateToggle(tabGeneral, "Mute microphone", snap.isMuted, [](bool v) {
-                    if (gVoiceUpdatingUi) return;
-                    auto cur = xc::quest::VoiceBridge::instance().statusSnapshot();
-                    if (cur.isMuted != v) {
-                        xc::quest::VoiceBridge::instance().toggleMute();
-                        refreshActiveViews();
-                    }
-                });
-                fixSettingRow(gVoiceMuteToggle.ptr(), tabGeneral, kRowH, kRowW);
-                addWidgetHoverHint(gVoiceMuteToggle.ptr(), "Mute or unmute your microphone right away");
-
-                static std::array<std::string_view, 3> kVoiceModes = kVoiceModeLabels;
-                gVoiceModeDd = BSML::Lite::CreateDropdown(
-                    tabGeneral, "Voice mode", voiceModeLabel(cfg.mode), kVoiceModes,
-                    [](StringW val) {
+            // Tab 2: HUD
+            {
+                auto* sc = gVoiceTabScrolls[2]->content.ptr();
+                gVoiceShowHudToggle = createToggle(
+                    createSettingRow(sc, "Show Helmet HUD", "Display a subtle microphone status icon in your headset view."),
+                    true, [](bool v) {
                         if (gVoiceUpdatingUi) return;
                         auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                        if (parseVoiceModeLabel(static_cast<std::string>(val), c.mode)) {
-                            xc::quest::VoiceBridge::instance().saveConfig(c);
-                            refreshActiveViews();
-                        }
+                        c.showHudIndicator = v;
+                        xc::quest::VoiceBridge::instance().saveConfig(c);
                     });
-                fixSettingRow(gVoiceModeDd.ptr(), tabGeneral, kRowH, kRowW);
-                addWidgetHoverHint(gVoiceModeDd.ptr(),
-                                   "Lobby code = always connect on startup; Multiplayer only = connect inside XC rooms; Auto switch = switch to MP room and back");
 
-                gVoiceCodeInput = createLabeledStringSetting(tabGeneral, "Lobby code", "4-32 characters", cfg.channelCode, kRowH, kRowW, [](StringW val) {
-                    if (gVoiceUpdatingUi) return;
-                    auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                    c.channelCode = static_cast<std::string>(val);
-                    xc::quest::VoiceBridge::instance().saveConfig(c);
-                    refreshActiveViews();
-                });
-                fixSettingRow(gVoiceCodeInput.ptr(), tabGeneral, kRowH, kRowW);
-                addWidgetHoverHint(gVoiceCodeInput.ptr(),
-                                   "Shared code (4-32 chars) for your persistent voice channel; hashed locally before sending");
-
-                static std::array<std::string_view, 3> kActivationOpts = kVoiceActivationLabels;
-                gVoiceActivationDd = BSML::Lite::CreateDropdown(
-                    tabGeneral, "Activation mode", voiceActivationLabel(cfg.activationMode), kActivationOpts,
-                    [](StringW val) {
-                        if (gVoiceUpdatingUi) return;
-                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                        if (parseVoiceActivationLabel(static_cast<std::string>(val), c.activationMode)) {
-                            xc::quest::VoiceBridge::instance().saveConfig(c);
-                            refreshActiveViews();
-                        }
-                    });
-                fixSettingRow(gVoiceActivationDd.ptr(), tabGeneral, kRowH, kRowW);
-                addWidgetHoverHint(gVoiceActivationDd.ptr(),
-                                   "Voice activity = noise gate; Hold (PTT) = hold button to speak; Toggle = press button to mute/unmute");
-
-                static std::array<std::string_view, 4> kKeybindOpts = kVoiceKeybindLabels;
-                gVoiceKeybindDd = BSML::Lite::CreateDropdown(
-                    tabGeneral, "Activation button", voiceKeybindLabel(cfg.keybind), kKeybindOpts,
-                    [](StringW val) {
-                        if (gVoiceUpdatingUi) return;
-                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                        if (parseVoiceKeybindLabel(static_cast<std::string>(val), c.keybind)) {
-                            xc::quest::VoiceBridge::instance().saveConfig(c);
-                            refreshActiveViews();
-                        }
-                    });
-                fixSettingRow(gVoiceKeybindDd.ptr(), tabGeneral, kRowH, kRowW);
-                addWidgetHoverHint(gVoiceKeybindDd.ptr(), "VR controller button for Push-to-Talk or Toggle");
-
-                static std::array<std::string_view, 3> kCtrlOpts = kVoiceControllerLabels;
-                gVoiceControllerDd = BSML::Lite::CreateDropdown(
-                    tabGeneral, "Activation controller", voiceControllerLabel(cfg.keybindController), kCtrlOpts,
-                    [](StringW val) {
-                        if (gVoiceUpdatingUi) return;
-                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                        if (parseVoiceControllerLabel(static_cast<std::string>(val), c.keybindController)) {
-                            xc::quest::VoiceBridge::instance().saveConfig(c);
-                            refreshActiveViews();
-                        }
-                    });
-                fixSettingRow(gVoiceControllerDd.ptr(), tabGeneral, kRowH, kRowW);
-                addWidgetHoverHint(gVoiceControllerDd.ptr(), "Which VR controller triggers Push-to-Talk or Toggle");
-
-                auto* permBtn = BSML::Lite::CreateUIButton(tabGeneral, "Grant Mic", UnityEngine::Vector2(0.0f, 0.0f), UnityEngine::Vector2(46.0f, 6.8f), []() {
-                    xc::quest::VoiceBridge::instance().requestMicPermission();
-                    refreshActiveViews();
-                });
-                fixSettingRow(permBtn, tabGeneral, 6.8f, 46.0f);
-                addWidgetHoverHint(permBtn, "Request Quest microphone permission");
-                gVoicePermBtnObj = permBtn ? permBtn->get_gameObject() : nullptr;
-            }
-
-            // --- Tab 1: Audio ---
-            if (auto* tabAudio = gVoiceTabAudio.isAlive() ? gVoiceTabAudio->get_transform().ptr() : nullptr) {
-                auto* volSlider = BSML::Lite::CreateSliderSetting(
-                    tabAudio, "Master volume", 5.0f, std::round(cfg.masterVolume * 100.0f), 0.0f, 200.0f, 0.25f,
+                gVoiceHudOpacitySlider = createSlider(
+                    createSettingRow(sc, "HUD Opacity", "Transparency of the floating microphone status icon."),
+                    0.1f, 1.0f, 0.05f, 0.8f,
+                    [](float v) { return std::to_string(static_cast<int>(std::lround(v * 100.0f))) + "%"; },
                     [](float v) {
                         if (gVoiceUpdatingUi) return;
                         auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                        c.masterVolume = v / 100.0f;
+                        c.hudOpacity = v;
                         xc::quest::VoiceBridge::instance().saveConfig(c);
                     });
-                if (volSlider) {
-                    volSlider->isInt = true;
-                    volSlider->formatter = [](float v) -> StringW {
-                        int iv = static_cast<int>(std::round(v));
-                        return iv <= 0 ? "Off" : (std::to_string(iv) + " %");
-                    };
-                }
-                gVoiceMasterVolSlider = volSlider;
-                fixSettingRow(volSlider, tabAudio, kRowH, kRowW);
-                addWidgetHoverHint(volSlider, "Overall playback volume of other voice peers");
 
-                gVoiceCleanupToggle = BSML::Lite::CreateToggle(tabAudio, "Noise and echo reduction", cfg.voiceCleanup, [](bool v) {
-                    if (gVoiceUpdatingUi) return;
-                    auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                    c.voiceCleanup = v;
-                    xc::quest::VoiceBridge::instance().saveConfig(c);
-                });
-                fixSettingRow(gVoiceCleanupToggle.ptr(), tabAudio, kRowH, kRowW);
-                addWidgetHoverHint(gVoiceCleanupToggle.ptr(), "Reduce background noise and other callers leaking into your microphone");
-
-                auto* gainSlider = BSML::Lite::CreateSliderSetting(
-                    tabAudio, "Mic gain", 10.0f, std::round(cfg.micGain * 100.0f), 20.0f, 300.0f, 0.25f,
-                    [](float v) {
-                        if (gVoiceUpdatingUi) return;
-                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                        c.micGain = v / 100.0f;
-                        xc::quest::VoiceBridge::instance().saveConfig(c);
-                    });
-                if (gainSlider) {
-                    gainSlider->isInt = true;
-                    gainSlider->formatter = [](float v) -> StringW {
-                        return std::to_string(static_cast<int>(std::round(v))) + " %";
-                    };
-                }
-                gVoiceMicGainSlider = gainSlider;
-                fixSettingRow(gainSlider, tabAudio, kRowH, kRowW);
-                addWidgetHoverHint(gainSlider, "Microphone boost applied before voice activity detection");
-
-                auto* vadSlider = BSML::Lite::CreateSliderSetting(
-                    tabAudio, "Noise gate", 2.0f, std::round(cfg.vadThreshold * kVoiceVadScale), 0.0f, 100.0f, 0.25f,
-                    [](float v) {
-                        if (gVoiceUpdatingUi) return;
-                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                        c.vadThreshold = v / kVoiceVadScale;
-                        xc::quest::VoiceBridge::instance().saveConfig(c);
-                        refreshActiveViews();
-                    });
-                if (vadSlider) {
-                    vadSlider->isInt = true;
-                    vadSlider->formatter = [](float v) -> StringW {
-                        int iv = static_cast<int>(std::round(v));
-                        if (iv <= 0) return "Always on";
-                        std::ostringstream oss;
-                        oss << std::fixed << std::setprecision(1) << (static_cast<float>(iv) / 10.0f) << " %";
-                        return oss.str();
-                    };
-                }
-                gVoiceVadSlider = vadSlider;
-                fixSettingRow(vadSlider, tabAudio, kRowH, kRowW);
-                addWidgetHoverHint(vadSlider, "Voice activation threshold (0 = always transmit, 20 = default noise gate)");
-
-                gVoiceStartMutedToggle = BSML::Lite::CreateToggle(tabAudio, "Start muted", cfg.startMuted, [](bool v) {
-                    if (gVoiceUpdatingUi) return;
-                    auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                    c.startMuted = v;
-                    xc::quest::VoiceBridge::instance().saveConfig(c);
-                });
-                fixSettingRow(gVoiceStartMutedToggle.ptr(), tabAudio, kRowH, kRowW);
-                addWidgetHoverHint(gVoiceStartMutedToggle.ptr(), "Start Beat Saber with your microphone muted");
-            }
-
-            // --- Tab 2: HUD ---
-            if (auto* tabHud = gVoiceTabHud.isAlive() ? gVoiceTabHud->get_transform().ptr() : nullptr) {
-                gVoiceShowHudToggle = BSML::Lite::CreateToggle(tabHud, "HUD indicator", cfg.showHudIndicator, [](bool v) {
-                    if (gVoiceUpdatingUi) return;
-                    auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                    c.showHudIndicator = v;
-                    xc::quest::VoiceBridge::instance().saveConfig(c);
-                });
-                fixSettingRow(gVoiceShowHudToggle.ptr(), tabHud, kRowH, kRowW);
-                addWidgetHoverHint(gVoiceShowHudToggle.ptr(),
-                                   "Show the head-locked microphone icon in your field of view (menu and gameplay)");
-
-                auto* opSlider = BSML::Lite::CreateSliderSetting(
-                    tabHud, "HUD opacity", 5.0f, std::round(cfg.hudOpacity * 100.0f), 10.0f, 100.0f, 0.25f,
-                    [](float v) {
-                        if (gVoiceUpdatingUi) return;
-                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                        c.hudOpacity = v / 100.0f;
-                        xc::quest::VoiceBridge::instance().saveConfig(c);
-                    });
-                if (opSlider) {
-                    opSlider->isInt = true;
-                    opSlider->formatter = [](float v) -> StringW {
-                        int iv = static_cast<int>(std::round(v));
-                        return iv <= 0 ? "Off" : (std::to_string(iv) + " %");
-                    };
-                }
-                gVoiceHudOpacitySlider = opSlider;
-                fixSettingRow(opSlider, tabHud, kRowH, kRowW);
-                addWidgetHoverHint(opSlider, "Maximum opacity of the microphone HUD icon");
-
-                gVoiceHudXSlider = BSML::Lite::CreateSliderSetting(
-                    tabHud, "HUD offset X", 0.02f, cfg.hudOffsetCamX, 0.0f, 1.0f, 0.25f,
+                gVoiceHudXSlider = createSlider(
+                    createSettingRow(sc, "Horizontal Offset", "Move the helmet mic icon left or right."),
+                    -0.5f, 0.5f, 0.02f, -0.25f,
+                    [](float v) { char b[16]; std::snprintf(b, sizeof(b), "%.2f", v); return std::string(b); },
                     [](float v) {
                         if (gVoiceUpdatingUi) return;
                         auto c = xc::quest::VoiceBridge::instance().configSnapshot();
                         c.hudOffsetCamX = v;
                         xc::quest::VoiceBridge::instance().saveConfig(c);
                     });
-                fixSettingRow(gVoiceHudXSlider.ptr(), tabHud, kRowH, kRowW);
-                addWidgetHoverHint(gVoiceHudXSlider.ptr(), "Horizontal visor position (0.00 left to 1.00 right, default 0.68)");
 
-                gVoiceHudYSlider = BSML::Lite::CreateSliderSetting(
-                    tabHud, "HUD offset Y", 0.02f, cfg.hudOffsetCamY, 0.0f, 1.0f, 0.25f,
+                gVoiceHudYSlider = createSlider(
+                    createSettingRow(sc, "Vertical Offset", "Move the helmet mic icon up or down."),
+                    -0.5f, 0.5f, 0.02f, -0.18f,
+                    [](float v) { char b[16]; std::snprintf(b, sizeof(b), "%.2f", v); return std::string(b); },
                     [](float v) {
                         if (gVoiceUpdatingUi) return;
                         auto c = xc::quest::VoiceBridge::instance().configSnapshot();
                         c.hudOffsetCamY = v;
                         xc::quest::VoiceBridge::instance().saveConfig(c);
                     });
-                fixSettingRow(gVoiceHudYSlider.ptr(), tabHud, kRowH, kRowW);
-                addWidgetHoverHint(gVoiceHudYSlider.ptr(), "Vertical visor position (0.00 bottom to 1.00 top, default 0.30)");
 
-                gVoiceHudZSlider = BSML::Lite::CreateSliderSetting(
-                    tabHud, "HUD offset Z", 0.05f, cfg.hudOffsetCamZ, 0.30f, 1.20f, 0.25f,
+                gVoiceHudZSlider = createSlider(
+                    createSettingRow(sc, "Distance", "Depth distance of the helmet mic icon in meters."),
+                    0.5f, 2.0f, 0.05f, 1.0f,
+                    [](float v) { char b[16]; std::snprintf(b, sizeof(b), "%.2fm", v); return std::string(b); },
                     [](float v) {
                         if (gVoiceUpdatingUi) return;
                         auto c = xc::quest::VoiceBridge::instance().configSnapshot();
                         c.hudOffsetCamZ = v;
                         xc::quest::VoiceBridge::instance().saveConfig(c);
                     });
-                fixSettingRow(gVoiceHudZSlider.ptr(), tabHud, kRowH, kRowW);
-                addWidgetHoverHint(gVoiceHudZSlider.ptr(), "Distance in front of your eyes in meters (default 0.50)");
 
-                auto* resetBtn = BSML::Lite::CreateUIButton(tabHud, "Reset HUD position", UnityEngine::Vector2(0.0f, 0.0f), UnityEngine::Vector2(46.0f, 7.0f), []() {
-                    auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                    c.hudOpacity = xc::voice::VoiceConfig::kDefaultHudOpacity;
-                    c.hudOffsetCamX = xc::voice::VoiceConfig::kDefaultHudOffsetCamX;
-                    c.hudOffsetCamY = xc::voice::VoiceConfig::kDefaultHudOffsetCamY;
-                    c.hudOffsetCamZ = xc::voice::VoiceConfig::kDefaultHudOffsetCamZ;
-                    xc::quest::VoiceBridge::instance().saveConfig(c);
-                    syncVoiceSettingsWidgets();
-                    refreshActiveViews();
-                });
-                fixSettingRow(resetBtn, tabHud, 7.0f, 46.0f);
-                addWidgetHoverHint(resetBtn, "Reset HUD opacity and visor offsets back to defaults");
+                auto* resetSlot = createSettingRow(sc, "Reset HUD Position", "Restore default helmet icon placement and opacity.");
+                auto resetBtn = createButton(resetSlot, "Reset HUD", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Refresh,
+                                             []() {
+                                                 auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                                                 xc::voice::VoiceConfig def;
+                                                 c.hudOpacity = def.hudOpacity;
+                                                 c.hudOffsetCamX = def.hudOffsetCamX;
+                                                 c.hudOffsetCamY = def.hudOffsetCamY;
+                                                 c.hudOffsetCamZ = def.hudOffsetCamZ;
+                                                 xc::quest::VoiceBridge::instance().saveConfig(c);
+                                                 syncVoiceSettingsWidgets();
+                                             });
+                setLayoutSize(resetBtn->go.ptr(), 24.0f, 24.0f, 0.0f, 6.0f, 6.0f, 0.0f);
             }
 
-            // --- Tab 3: Server ---
-            if (auto* tabServer = gVoiceTabServer.isAlive() ? gVoiceTabServer->get_transform().ptr() : nullptr) {
-                auto parts = splitServerUrl(cfg.serverUrl);
-                static std::array<std::string_view, 2> kProtoOpts{"https", "http"};
-                gVoiceProtoDd = BSML::Lite::CreateDropdown(tabServer, "Protocol", parts.protocol, kProtoOpts, [](StringW val) {
-                    if (gVoiceUpdatingUi) return;
-                    auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                    auto p = splitServerUrl(c.serverUrl);
-                    p.protocol = static_cast<std::string>(val);
-                    applyServerUrlEverywhere(combineServerUrl(p));
-                });
-                fixSettingRow(gVoiceProtoDd.ptr(), tabServer, kRowH, kRowW);
-                addWidgetHoverHint(gVoiceProtoDd.ptr(), "HTTP or HTTPS for the XC server connection");
+            // Tab 3: Server (MP <-> Voice Sync + Custom Override)
+            {
+                auto* sc = gVoiceTabScrolls[3]->content.ptr();
+                gVoiceSyncServerToggle = createToggle(
+                    createSettingRow(sc, "Sync with Multiplayer",
+                                     "Automatically use the same XC server as Multiplayer (recommended)."),
+                    true, [](bool v) {
+                        if (gVoiceUpdatingUi) return;
+                        xc::core::Runtime::instance().setSyncVoiceServer(v);
+                        syncVoiceSettingsWidgets();
+                        syncMpSettingsWidgets();
+                    });
 
-                gVoiceHostInput = createLabeledStringSetting(tabServer, "Server host", "domain or IP", parts.host, kRowH, kRowW, [](StringW val) {
-                    if (gVoiceUpdatingUi) return;
-                    auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                    auto p = splitServerUrl(c.serverUrl);
-                    p.host = static_cast<std::string>(val);
-                    applyServerUrlEverywhere(combineServerUrl(p));
-                });
-                fixSettingRow(gVoiceHostInput.ptr(), tabServer, kRowH, kRowW);
-                addWidgetHoverHint(gVoiceHostInput.ptr(), "XC server domain or IP (e.g. xcbsmp.xcrafttm.dev)");
+                gVoiceSyncHintText = createText(sc, "", XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
+                                                [](const XcPalette& p) { return p.accentSecondary; }, true, false);
 
-                gVoicePortInput = createLabeledStringSetting(tabServer, "Port", "default", parts.port, kRowH, kRowW, [](StringW val) {
-                    if (gVoiceUpdatingUi) return;
-                    auto c = xc::quest::VoiceBridge::instance().configSnapshot();
-                    auto p = splitServerUrl(c.serverUrl);
-                    p.port = static_cast<std::string>(val);
-                    applyServerUrlEverywhere(combineServerUrl(p));
-                });
-                fixSettingRow(gVoicePortInput.ptr(), tabServer, kRowH, kRowW);
-                addWidgetHoverHint(gVoicePortInput.ptr(), "XC server port (e.g. 5180; leave empty for default 80 / 443)");
+                gVoiceProtoChoice = createChoice(
+                    createSettingRow(sc, "Protocol", "HTTP or HTTPS for a standalone custom Voice server."),
+                    {"https", "http"}, 0, [](int idx) {
+                        if (gVoiceUpdatingUi) return;
+                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                        auto parts = splitServerUrl(c.serverUrl);
+                        parts.protocol = (idx == 1) ? "http" : "https";
+                        c.serverUrl = combineServerUrl(parts);
+                        xc::quest::VoiceBridge::instance().saveConfig(c);
+                        syncVoiceSettingsWidgets();
+                    });
 
-                auto* reconnectBtn = BSML::Lite::CreateUIButton(tabServer, "Reconnect", UnityEngine::Vector2(0.0f, 0.0f), UnityEngine::Vector2(46.0f, 7.0f), []() {
-                    xc::quest::VoiceBridge::instance().reconnect();
-                    refreshActiveViews();
-                });
-                fixSettingRow(reconnectBtn, tabServer, 7.0f, 46.0f);
-                addWidgetHoverHint(reconnectBtn, "Reconnect to the voice server");
+                gVoiceHostInput = createTextInput(
+                    createSettingRow(sc, "Server Host", "Domain or IP of a custom Voice server (when sync is off)."),
+                    gVoiceRoot.ptr(), "xcbsmp.xcrafttm.dev", "", "Voice Server Host",
+                    [](const std::string& val) {
+                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                        auto parts = splitServerUrl(c.serverUrl);
+                        parts.host = val;
+                        c.serverUrl = combineServerUrl(parts);
+                        xc::quest::VoiceBridge::instance().saveConfig(c);
+                        syncVoiceSettingsWidgets();
+                    });
+
+                gVoicePortInput = createTextInput(
+                    createSettingRow(sc, "Port", "Optional port number (leave empty for default 80 / 443)."),
+                    gVoiceRoot.ptr(), "default", "", "Voice Server Port",
+                    [](const std::string& val) {
+                        auto c = xc::quest::VoiceBridge::instance().configSnapshot();
+                        auto parts = splitServerUrl(c.serverUrl);
+                        parts.port = val;
+                        c.serverUrl = combineServerUrl(parts);
+                        xc::quest::VoiceBridge::instance().saveConfig(c);
+                        syncVoiceSettingsWidgets();
+                    });
             }
-        } else if (gVoiceTabBar.isAlive()) {
-            gVoiceTabSyncing = true;
-            gVoiceTabBar->SelectCellWithNumber(gVoiceActiveTab);
-            gVoiceTabSyncing = false;
         }
+
+        XcErrorPresenter::setActiveHostRoot(gVoiceRoot.ptr());
+        if (gVoiceTabBar) gVoiceTabBar->select(gVoiceActiveTab, false);
+        applyVoiceActiveTab();
         syncVoiceSettingsWidgets();
         RefreshStatus();
     } catch (const std::exception& e) {
@@ -3277,258 +3600,267 @@ void XCQuestUI::XcVoiceSettingsViewController::DidActivate(bool firstActivation,
 
 void XCQuestUI::XcVoiceSettingsViewController::DidDeactivate(bool, bool) {
     xc::quest::VoiceBridge::instance().setHudPreviewActive(false);
+    xc::quest::ServerHealthMonitor::instance().removeConsumer();
 }
 
 void XCQuestUI::XcVoiceSettingsViewController::RefreshStatus() {
     try {
         using namespace xc::quest::ui;
-        auto cfg = xc::quest::VoiceBridge::instance().configSnapshot();
         auto snap = xc::quest::VoiceBridge::instance().statusSnapshot();
-
+        auto cfg = xc::quest::VoiceBridge::instance().configSnapshot();
         if (gVoiceStatusLine.isAlive()) {
-            std::string s = xc::quest::VoiceBridge::instance().statusSummary();
-            if (snap.micPermissionDenied) {
-                gVoiceStatusLine->set_text("<color=#FFAA44>" + s + "</color>");
-            } else if (snap.inChannel) {
-                gVoiceStatusLine->set_text("<color=#55FF99>" + s + "</color>");
-            } else {
-                gVoiceStatusLine->set_text("<color=#CCCCCC>" + s + "</color>");
-            }
+            gVoiceStatusLine->set_text(StringW(sanitizeTekoText(xc::quest::VoiceBridge::instance().statusSummary())));
         }
         if (gVoiceDetailLine.isAlive()) {
-            // One fixed line: who is in the channel, or (alone / offline) how the microphone is activated.
-            if (!snap.inChannel || snap.peers.empty()) {
-                gVoiceDetailLine->set_text(buildVoiceActivationHint(cfg));
-            } else {
-                std::string p = "In channel: ";
-                for (std::size_t i = 0; i < snap.peers.size(); ++i) {
-                    if (i > 0) p += ", ";
-                    if (snap.peers[i].isSpeaking) p += "<color=#55FF99>";
-                    p += escapeTmpRichText(snap.peers[i].displayName);
-                    if (snap.peers[i].isMuted) p += " [Muted]";
-                    if (snap.peers[i].isSpeaking) p += "</color>";
-                }
-                gVoiceDetailLine->set_text(p);
-            }
+            gVoiceDetailLine->set_text(StringW(sanitizeTekoText(buildVoiceActivationHint(cfg))));
         }
-        if (gVoiceMuteToggle.isAlive()) {
-            gVoiceUpdatingUi = true;
-            gVoiceMuteToggle->set_Value(snap.isMuted);
-            gVoiceUpdatingUi = false;
+        if (gVoicePermBtn && gVoicePermBtn->go.isAlive()) {
+            gVoicePermBtn->go->SetActive(snap.micPermissionDenied || !xc::quest::VoiceBridge::instance().hasMicPermission());
         }
-        if (gVoicePermBtnObj.isAlive()) {
-            bool needPerm = snap.micPermissionDenied || !xc::quest::VoiceBridge::instance().hasMicPermission();
-            setActive(gVoicePermBtnObj.ptr(), needPerm);
+        if (gVoiceQuickMuteBtn) {
+            gVoiceQuickMuteBtn->setText(snap.isMuted ? "Unmute" : "Mute");
+            gVoiceQuickMuteBtn->setIcon(snap.isMuted ? XcIconId::Mic : XcIconId::MicOff);
+            gVoiceQuickMuteBtn->setVariant(snap.isMuted ? XcButtonVariant::Danger : XcButtonVariant::Secondary);
         }
-        refreshVoiceVisibility(cfg);
     } catch (...) {
-        xc::quest::ui::gVoiceUpdatingUi = false;
     }
 }
 
 // ============================================================================
-// XcMpSettingsViewController (1:1 PC MultiplayerSettingsView.bsml, tabbed!)
+// XcMpSettingsViewController (Glassy XC.UI Left/Center Auto-Adapt + 3 Tabs)
 // ============================================================================
 
 void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bool, bool) {
     try {
         using namespace xc::quest::ui;
-        if (firstActivation) {
-            auto parser = parseBsml(kMpSettingsBsml, this->get_transform(), nullptr, 0.56f);
-            gMpSettingsHeading = findTagged(parser, "mpset-heading");
-            gMpSettingsRestText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "mpset-rest-status");
-            gMpSettingsEnetText = findTaggedComponent<TMPro::TextMeshProUGUI>(parser, "mpset-enet-status");
-            gMpTabContent = findTagged(parser, "mpset-tab-content");
-            gMpTabGeneral = findTagged(parser, "mpset-tab-general");
-            gMpTabGameplay = findTagged(parser, "mpset-tab-gameplay");
-            gMpTabServer = findTagged(parser, "mpset-tab-server");
+        xc::quest::ServerHealthMonitor::instance().addConsumer();
 
-            if (auto* tabBar = findTagged(parser, "mpset-tab-bar")) {
-                static std::array<std::string_view, 3> kMpTabs{"General", "Gameplay", "Server"};
-                gMpTabBar = createStyledTabBar(
-                    tabBar->get_transform().ptr(), std::span<std::string_view>(kMpTabs),
-                    kSettingsPageWidth, kSettingsTabBarHeight, gMpActiveTab,
-                    [](int idx) {
-                        if (gMpTabSyncing || idx < 0 || idx > 2 || gMpActiveTab == idx) return;
-                        gMpActiveTab = idx;
-                        applyMpActiveTab();
-                    });
+        XcScreenSide desiredSide = (gCurrentPage == XcPage::MpHome) ? XcScreenSide::Left : XcScreenSide::Center;
+        bool needBuild = firstActivation || !gMpSettingsRoot.isAlive() || (gMpSettingsBuiltSide != desiredSide);
+
+        if (needBuild) {
+            gMpSettingsBuiltSide = desiredSide;
+            gMpSettingsRoot = createViewRoot(this, desiredSide, 2.2f, 1.8f, 1.6f);
+
+            // Header strip
+            auto* hdrRow = createHStack(gMpSettingsRoot.ptr(), "MpSetHdr", 1.4f, 1, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(hdrRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.6f, 5.6f, 0.0f);
+            createIcon(hdrRow, XcIconId::Sliders, 3.6f, [](const XcPalette& p) { return p.accentSecondary; });
+            createText(hdrRow, "XC Settings", XcTextStyle::Title, TMPro::TextAlignmentOptions::MidlineLeft,
+                       [](const XcPalette& p) { return p.textPrimary; }, false, true);
+
+            // 3 Pill Tabs
+            gMpTabBar = createSegmentedTabs(gMpSettingsRoot.ptr(), {"General", "Gameplay", "Server"}, gMpActiveTab, [](int idx) {
+                gMpActiveTab = idx;
+                applyMpActiveTab();
+            });
+
+            auto bodyCard = createCard(gMpSettingsRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 2, 2, 0.0f, "MpTabPanel");
+            setLayoutSize(bodyCard.go.ptr(), 0.0f, -1.0f, 1.0f, 16.0f, -1.0f, 1.0f);
+
+            for (int i = 0; i < 3; ++i) {
+                gMpTabScrolls[static_cast<size_t>(i)] = createScrollArea(bodyCard.rect.ptr(), 50.0f, true, 1.4f, 1, 1);
             }
 
-            bindButton(parser, "mpset-btn-rest", []() {
-                gLastRestProbe = "REST /status: checking...";
-                refreshActiveViews();
-                if (gRestProbeCb) {
-                    gRestProbeCb([](std::string msg) {
-                        gLastRestProbe = std::move(msg);
-                        refreshActiveViews();
+            // Tab 0: General
+            {
+                auto* sc = gMpTabScrolls[0]->content.ptr();
+                gMpCompactToggle = createToggle(
+                    createSettingRow(sc, "Compact Menus", "Shrink multiplayer screens and bring them closer for comfort."),
+                    false, [](bool v) {
+                        if (gMpSettingsUpdatingUi) return;
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        c.compactMenus = v;
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                        if (gFlow.isAlive()) updateMenuLayout(gFlow.ptr(), gCurrentPage, v);
                     });
-                }
-            });
-            bindButton(parser, "mpset-btn-enet", []() {
-                gLastEnetProbe = "ENet UDP: connecting...";
-                refreshActiveViews();
-                if (gEnetProbeCb) {
-                    gEnetProbeCb([](std::string msg) {
-                        gLastEnetProbe = std::move(msg);
-                        refreshActiveViews();
+
+                gMpOnlineBtnToggle = createToggle(
+                    createSettingRow(sc, "Replace Online Button", "Open XC Multiplayer directly from the main menu Online button."),
+                    true, [](bool v) {
+                        if (gMpSettingsUpdatingUi) return;
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        c.replaceOnlineButton = v;
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
                     });
-                }
-            });
 
-            auto coreCfg = xc::core::Runtime::instance().configSnapshot();
-            auto mpCfg = xc::quest::MultiplayerBridge::instance().configSnapshot();
-            auto parts = splitServerUrl(coreCfg.serverUrl);
-            constexpr float kRowH = kSettingsRowHeight;
-            constexpr float kRowW = kSettingsRowWidth;
+                gMpShowAvatarsToggle = createToggle(
+                    createSettingRow(sc, "Show Players", "Render remote players' multiplayer avatars in lobby and songs."),
+                    true, [](bool v) {
+                        if (gMpSettingsUpdatingUi) return;
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        c.showAvatars = v;
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                    });
 
-            // --- Tab 0: General ---
-            if (auto* tabGeneral = gMpTabGeneral.isAlive() ? gMpTabGeneral->get_transform().ptr() : nullptr) {
-                gMpCompactToggle = BSML::Lite::CreateToggle(tabGeneral, "Compact menus", mpCfg.compactMenus, [](bool v) {
-                    if (gMpSettingsUpdatingUi) return;
-                    auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
-                    c.compactMenus = v;
-                    xc::quest::MultiplayerBridge::instance().saveConfig(c);
-                    if (gFlow.isAlive()) updateMenuLayout(gFlow.ptr(), gCurrentPage, v);
-                });
-                fixSettingRow(gMpCompactToggle.ptr(), tabGeneral, kRowH, kRowW);
-                addWidgetHoverHint(gMpCompactToggle.ptr(), "Make multiplayer menus smaller, closer and lower");
+                gMpShowNotesToggle = createToggle(
+                    createSettingRow(sc, "Others' Notes", "Show remote players' lane notes and miss feedback in Lanes view."),
+                    true, [](bool v) {
+                        if (gMpSettingsUpdatingUi) return;
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        c.showOtherPlayersNotes = v;
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                    });
 
-                gMpOnlineBtnToggle = BSML::Lite::CreateToggle(tabGeneral, "Online button", mpCfg.replaceOnlineButton, [](bool v) {
-                    if (gMpSettingsUpdatingUi) return;
-                    auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
-                    c.replaceOnlineButton = v;
-                    xc::quest::MultiplayerBridge::instance().saveConfig(c);
-                });
-                fixSettingRow(gMpOnlineBtnToggle.ptr(), tabGeneral, kRowH, kRowW);
-                addWidgetHoverHint(gMpOnlineBtnToggle.ptr(), "The main menu \"Online\" button opens XC Multiplayer");
-
-                auto* musicSlider = BSML::Lite::CreateSliderSetting(
-                    tabGeneral, "Lobby music", 10.0f, std::round(mpCfg.lobbyMusicVolume * 100.0f), 0.0f, 100.0f, 0.25f,
+                gMpLobbyMusicSlider = createSlider(
+                    createSettingRow(sc, "Lobby Music", "Volume of the running round's song while waiting in the lobby."),
+                    0.0f, 1.0f, 0.05f, 0.8f,
+                    [](float v) { return std::to_string(static_cast<int>(std::lround(v * 100.0f))) + "%"; },
                     [](float v) {
                         if (gMpSettingsUpdatingUi) return;
                         auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
-                        c.lobbyMusicVolume = std::clamp(v / 100.0f, 0.0f, 1.0f);
+                        c.lobbyMusicVolume = v;
                         xc::quest::MultiplayerBridge::instance().saveConfig(c);
                     });
-                if (musicSlider) {
-                    musicSlider->isInt = true;
-                    musicSlider->formatter = [](float v) -> StringW {
-                        int iv = static_cast<int>(std::round(v));
-                        return iv <= 0 ? "Off" : (std::to_string(iv) + " %");
-                    };
-                }
-                gMpLobbyMusicSlider = musicSlider;
-                fixSettingRow(musicSlider, tabGeneral, kRowH, kRowW);
-                addWidgetHoverHint(musicSlider, "Volume of the running song while you wait in the lobby (0 = off)");
             }
 
-            // --- Tab 1: Gameplay ---
-            if (auto* tabGameplay = gMpTabGameplay.isAlive() ? gMpTabGameplay->get_transform().ptr() : nullptr) {
-                gMpShowAvatarsToggle = BSML::Lite::CreateToggle(tabGameplay, "Show players", mpCfg.showAvatars, [](bool v) {
-                    if (gMpSettingsUpdatingUi) return;
-                    auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
-                    c.showAvatars = v;
-                    xc::quest::MultiplayerBridge::instance().saveConfig(c);
-                });
-                fixSettingRow(gMpShowAvatarsToggle.ptr(), tabGameplay, kRowH, kRowW);
-                addWidgetHoverHint(gMpShowAvatarsToggle.ptr(), "Show the other players as avatars in lobby and level");
-
-                gMpShowNotesToggle = BSML::Lite::CreateToggle(tabGameplay, "Others' notes", mpCfg.showOtherPlayersNotes, [](bool v) {
-                    if (gMpSettingsUpdatingUi) return;
-                    auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
-                    c.showOtherPlayersNotes = v;
-                    xc::quest::MultiplayerBridge::instance().saveConfig(c);
-                });
-                fixSettingRow(gMpShowNotesToggle.ptr(), tabGameplay, kRowH, kRowW);
-                addWidgetHoverHint(gMpShowNotesToggle.ptr(),
-                                   "Lanes of the other players light up in note colours on their hits and red on misses");
-
-                static std::array<std::string_view, 5> kLiveRankingOpts = kLiveRankingLabels;
-                gMpLiveRankingDd = BSML::Lite::CreateDropdown(
-                    tabGameplay, "Live ranking", liveRankingLabel(mpCfg.liveRankingPosition), kLiveRankingOpts,
-                    [](StringW val) {
+            // Tab 1: Gameplay
+            {
+                auto* sc = gMpTabScrolls[1]->content.ptr();
+                gMpArenaChoice = createChoice(
+                    createSettingRow(sc, "My Arena View", "Where other players appear around you during a song (personal setting)."),
+                    {"Front", "Lanes", "Gallery"}, 0, [](int idx) {
                         if (gMpSettingsUpdatingUi) return;
                         auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
-                        c.liveRankingPosition = liveRankingFromLabel(static_cast<std::string>(val));
+                        c.arenaLayout = idx == 1 ? xc::protocol::PlayerLayout::Lanes
+                                                 : (idx == 2 ? xc::protocol::PlayerLayout::Gallery
+                                                             : xc::protocol::PlayerLayout::Front);
                         xc::quest::MultiplayerBridge::instance().saveConfig(c);
                     });
-                fixSettingRow(gMpLiveRankingDd.ptr(), tabGameplay, kRowH, kRowW);
-                addWidgetHoverHint(gMpLiveRankingDd.ptr(), "Where the live ranking floats during a round");
 
-                static std::array<std::string_view, 4> kSpecViewOpts = kSpectateViewLabels;
-                gMpSpectateViewDd = BSML::Lite::CreateDropdown(
-                    tabGameplay, "Spectate view", spectateViewLabel(mpCfg.spectateView), kSpecViewOpts,
-                    [](StringW val) {
+                gMpSpectateViewChoice = createChoice(
+                    createSettingRow(sc, "Spectate Camera", "Camera angle relative to the watched player while spectating."),
+                    {"From Right", "From Left", "Behind", "POV"}, 0, [](int idx) {
                         if (gMpSettingsUpdatingUi) return;
-                        std::string s = static_cast<std::string>(val);
                         auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
-                        if (s == "Left") {
-                            c.spectateView = xc::multiplayer::SpectateViewMode::FromLeft;
-                        } else if (s == "Back") {
-                            c.spectateView = xc::multiplayer::SpectateViewMode::Behind;
-                        } else if (s == "POV") {
-                            c.spectateView = xc::multiplayer::SpectateViewMode::Pov;
-                        } else {
-                            c.spectateView = xc::multiplayer::SpectateViewMode::FromRight;
-                        }
+                        c.spectateView = static_cast<xc::multiplayer::SpectateViewMode>(std::clamp(idx, 0, 3));
                         xc::quest::MultiplayerBridge::instance().saveConfig(c);
                     });
-                fixSettingRow(gMpSpectateViewDd.ptr(), tabGameplay, kRowH, kRowW);
-                addWidgetHoverHint(gMpSpectateViewDd.ptr(),
-                                   "Spectator position relative to the watched player (Right, Left, Back, POV)");
 
-                gMpHideSpecAvatarsToggle = BSML::Lite::CreateToggle(tabGameplay, "Hide spectate avatars", mpCfg.hideSpectateAvatars, [](bool v) {
-                    if (gMpSettingsUpdatingUi) return;
-                    auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
-                    c.hideSpectateAvatars = v;
-                    xc::quest::MultiplayerBridge::instance().saveConfig(c);
-                });
-                fixSettingRow(gMpHideSpecAvatarsToggle.ptr(), tabGameplay, kRowH, kRowW);
-                addWidgetHoverHint(gMpHideSpecAvatarsToggle.ptr(), "Hide multiplayer avatars while spectating a round");
+                gMpHideSpecAvatarsToggle = createToggle(
+                    createSettingRow(sc, "Hide Spectate Avatars", "Hide all player avatars while spectating a round."),
+                    false, [](bool v) {
+                        if (gMpSettingsUpdatingUi) return;
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        c.hideSpectateAvatars = v;
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                    });
+
+                gMpLiveRankingChoice = createChoice(
+                    createSettingRow(sc, "Live Ranking", "Position of the floating live ranking panel during a song."),
+                    {"Far Left", "Left", "Right", "Far Right", "Top"}, 0, [](int idx) {
+                        if (gMpSettingsUpdatingUi) return;
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        c.liveRankingPosition = static_cast<xc::multiplayer::LiveRankingPosition>(std::clamp(idx, 0, 4));
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                    });
+
+                gMpReplayDelaySlider = createSlider(
+                    createSettingRow(sc, "Replay Delay", "Buffer applied to remote avatars and lanes for smooth playback."),
+                    0.10f, 1.50f, 0.05f, 0.35f,
+                    [](float v) { char b[16]; std::snprintf(b, sizeof(b), "%.2fs", v); return std::string(b); },
+                    [](float v) {
+                        if (gMpSettingsUpdatingUi) return;
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        c.replayDelaySec = v;
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                    });
+
+                gMpJumpInBufferSlider = createSlider(
+                    createSettingRow(sc, "Jump-In Buffer", "Lead time before jumping into a round already in progress."),
+                    0.5f, 5.0f, 0.5f, 1.5f,
+                    [](float v) { char b[16]; std::snprintf(b, sizeof(b), "%.1fs", v); return std::string(b); },
+                    [](float v) {
+                        if (gMpSettingsUpdatingUi) return;
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        c.jumpInLoadBufferSec = v;
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                    });
             }
 
-            // --- Tab 2: Server (Protocol/Host/Port above REST & ENet probes) ---
-            auto* serverFieldsGo = findTagged(parser, "mpset-tab-server-fields");
-            if (auto* tabServer = serverFieldsGo ? serverFieldsGo->get_transform().ptr()
-                                                 : (gMpTabServer.isAlive() ? gMpTabServer->get_transform().ptr() : nullptr)) {
-                static std::array<std::string_view, 2> kProtoOpts{"https", "http"};
-                gMpProtoDd = BSML::Lite::CreateDropdown(tabServer, "Protocol", parts.protocol, kProtoOpts, [](StringW val) {
-                    if (gMpSettingsUpdatingUi) return;
-                    auto p = splitServerUrl(xc::core::Runtime::instance().configSnapshot().serverUrl);
-                    p.protocol = static_cast<std::string>(val);
-                    applyServerUrlEverywhere(combineServerUrl(p));
-                });
-                fixSettingRow(gMpProtoDd.ptr(), tabServer, kRowH, kRowW);
-                addWidgetHoverHint(gMpProtoDd.ptr(), "HTTP or HTTPS for the XC server connection");
+            // Tab 2: Server
+            {
+                auto* sc = gMpTabScrolls[2]->content.ptr();
 
-                gMpHostInput = createLabeledStringSetting(tabServer, "Server host", "domain or IP", parts.host, kRowH, kRowW, [](StringW val) {
-                    if (gMpSettingsUpdatingUi) return;
-                    auto p = splitServerUrl(xc::core::Runtime::instance().configSnapshot().serverUrl);
-                    p.host = static_cast<std::string>(val);
-                    applyServerUrlEverywhere(combineServerUrl(p));
-                });
-                fixSettingRow(gMpHostInput.ptr(), tabServer, kRowH, kRowW);
-                addWidgetHoverHint(gMpHostInput.ptr(), "XC server domain or IP (e.g. xcbsmp.xcrafttm.dev)");
+                // Live Server Health Card
+                auto hCard = createCard(sc, XcCardVariant::Outlined, XcRadius::Sm, 2, 1, 0.8f, "MpHealthCard");
+                auto* hRow = createHStack(hCard.rect.ptr(), "HRow", 1.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+                createText(hRow, "Server Status", XcTextStyle::Label, TMPro::TextAlignmentOptions::MidlineLeft,
+                           [](const XcPalette& p) { return p.textPrimary; }, false, true);
+                createSpacer(hRow, 1.0f, 0.0f);
+                gMpHealth = createServerHealthStrip(hRow);
+                gMpVoiceSyncInfoText = createText(hCard.rect.ptr(), "", XcTextStyle::Caption,
+                                                  TMPro::TextAlignmentOptions::MidlineLeft,
+                                                  [](const XcPalette& p) { return p.accentSecondary; }, true, false);
 
-                gMpPortInput = createLabeledStringSetting(tabServer, "Port", "default", parts.port, kRowH, kRowW, [](StringW val) {
-                    if (gMpSettingsUpdatingUi) return;
-                    auto p = splitServerUrl(xc::core::Runtime::instance().configSnapshot().serverUrl);
-                    p.port = static_cast<std::string>(val);
-                    applyServerUrlEverywhere(combineServerUrl(p));
+                gMpProtoChoice = createChoice(
+                    createSettingRow(sc, "Protocol", "HTTP or HTTPS for the XC server REST endpoint."),
+                    {"https", "http"}, 0, [](int idx) {
+                        if (gMpSettingsUpdatingUi) return;
+                        auto parts = splitServerUrl(xc::core::Runtime::instance().configSnapshot().serverUrl);
+                        parts.protocol = (idx == 1) ? "http" : "https";
+                        applyServerUrlEverywhere(combineServerUrl(parts));
+                    });
+
+                gMpHostInput = createTextInput(
+                    createSettingRow(sc, "Server Host", "Domain or IP address of the XC server."),
+                    gMpSettingsRoot.ptr(), "xcbsmp.xcrafttm.dev", "", "XC Server Host",
+                    [](const std::string& val) {
+                        auto parts = splitServerUrl(xc::core::Runtime::instance().configSnapshot().serverUrl);
+                        parts.host = val;
+                        applyServerUrlEverywhere(combineServerUrl(parts));
+                    });
+
+                gMpPortInput = createTextInput(
+                    createSettingRow(sc, "Port", "Optional port number (leave empty for default 80 / 443)."),
+                    gMpSettingsRoot.ptr(), "default", "", "XC Server Port",
+                    [](const std::string& val) {
+                        auto parts = splitServerUrl(xc::core::Runtime::instance().configSnapshot().serverUrl);
+                        parts.port = val;
+                        applyServerUrlEverywhere(combineServerUrl(parts));
+                    });
+
+                auto* probeRow = createHStack(sc, "ProbeBtns", 1.8f, 1, 1, UnityEngine::TextAnchor::MiddleCenter, false, false);
+                setLayoutSize(probeRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.8f, 6.8f, 0.0f);
+                auto restBtn = createButton(probeRow, "Test REST", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Refresh, []() {
+                    xc::quest::ServerHealthMonitor::instance().probeNow();
+                    if (gRestProbeCb) {
+                        gLastRestProbe = "REST /status: checking...";
+                        refreshActiveViews();
+                        gRestProbeCb([](std::string res) {
+                            gLastRestProbe = std::move(res);
+                            refreshActiveViews();
+                        });
+                    }
                 });
-                fixSettingRow(gMpPortInput.ptr(), tabServer, kRowH, kRowW);
-                addWidgetHoverHint(gMpPortInput.ptr(), "XC server port (e.g. 5180; leave empty for default 80 / 443)");
+                setLayoutSize(restBtn->go.ptr(), 0.0f, -1.0f, 1.0f, 6.2f, 6.2f, 0.0f);
+
+                auto enetBtn = createButton(probeRow, "Test ENet", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Refresh, []() {
+                    xc::quest::ServerHealthMonitor::instance().probeNow();
+                    if (gEnetProbeCb) {
+                        gLastEnetProbe = "ENet UDP: checking...";
+                        refreshActiveViews();
+                        gEnetProbeCb([](std::string res) {
+                            gLastEnetProbe = std::move(res);
+                            refreshActiveViews();
+                        });
+                    }
+                });
+                setLayoutSize(enetBtn->go.ptr(), 0.0f, -1.0f, 1.0f, 6.2f, 6.2f, 0.0f);
+
+                gMpSettingsRestText = createText(sc, gLastRestProbe, XcTextStyle::Caption,
+                                                 TMPro::TextAlignmentOptions::MidlineLeft,
+                                                 [](const XcPalette& p) { return p.textSecondary; }, true, false);
+                gMpSettingsEnetText = createText(sc, gLastEnetProbe, XcTextStyle::Caption,
+                                                 TMPro::TextAlignmentOptions::MidlineLeft,
+                                                 [](const XcPalette& p) { return p.textSecondary; }, true, false);
             }
-        } else if (gMpTabBar.isAlive()) {
-            gMpTabSyncing = true;
-            gMpTabBar->SelectCellWithNumber(gMpActiveTab);
-            gMpTabSyncing = false;
         }
-        // The main screen already names the page in Beat Saber's title bar; side screens have no title bar.
-        if (gMpSettingsHeading.isAlive()) {
-            gMpSettingsHeading->SetActive(gCurrentPage != XcPage::MpSettings);
+
+        if (desiredSide == XcScreenSide::Center) {
+            XcErrorPresenter::setActiveHostRoot(gMpSettingsRoot.ptr());
         }
+        if (gMpTabBar) gMpTabBar->select(gMpActiveTab, false);
         applyMpActiveTab();
         syncMpSettingsWidgets();
         RefreshStatus();
@@ -3538,14 +3870,18 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
     }
 }
 
+void XCQuestUI::XcMpSettingsViewController::DidDeactivate(bool, bool) {
+    xc::quest::ServerHealthMonitor::instance().removeConsumer();
+}
+
 void XCQuestUI::XcMpSettingsViewController::RefreshStatus() {
     try {
         using namespace xc::quest::ui;
         if (gMpSettingsRestText.isAlive()) {
-            gMpSettingsRestText->set_text(gLastRestProbe);
+            gMpSettingsRestText->set_text(StringW(sanitizeTekoText(gLastRestProbe)));
         }
         if (gMpSettingsEnetText.isAlive()) {
-            gMpSettingsEnetText->set_text(gLastEnetProbe);
+            gMpSettingsEnetText->set_text(StringW(sanitizeTekoText(gLastEnetProbe)));
         }
     } catch (...) {
     }

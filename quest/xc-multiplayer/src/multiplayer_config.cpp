@@ -561,6 +561,10 @@ void MultiplayerConfig::sanitize() noexcept {
         liveRankingPosition = LiveRankingPosition::FarLeft;
     }
 
+    if (static_cast<uint8_t>(arenaLayout) > static_cast<uint8_t>(xc::protocol::PlayerLayout::Gallery)) {
+        arenaLayout = xc::protocol::PlayerLayout::Front;
+    }
+
     quickPlayDifficulties = static_cast<uint8_t>(quickPlayDifficulties & 0x1Fu);
     if (roomDefaults.has_value()) {
         roomDefaults = sanitizeRoomDefaultsForStorage(*roomDefaults);
@@ -720,6 +724,10 @@ MultiplayerConfig loadMultiplayerConfig(const std::string& filePath) noexcept {
                     } else if (!cur.skipValue()) {
                         return defaults;
                     }
+                } else if (key == "ArenaLayout" || key == "arenaLayout") {
+                    if (!parsePlayerLayoutValue(cur, parsed.arenaLayout)) {
+                        return defaults;
+                    }
                 } else if (key == "QuickPlayDifficulties" || key == "quickPlayDifficulties") {
                     double num = 0.0;
                     if (cur.parseNumber(num)) {
@@ -816,7 +824,14 @@ bool saveMultiplayerConfig(const std::string& filePath, const MultiplayerConfig&
         out << "  \"ReplaceOnlineButton\": " << (sanitized.replaceOnlineButton ? "true" : "false") << ",\n";
         out << "  \"SpectateView\": \"" << spectateViewStr << "\",\n";
         out << "  \"HideSpectateAvatars\": " << (sanitized.hideSpectateAvatars ? "true" : "false") << ",\n";
+        const char* arenaLayoutStr = "Front";
+        if (sanitized.arenaLayout == xc::protocol::PlayerLayout::Lanes) {
+            arenaLayoutStr = "Lanes";
+        } else if (sanitized.arenaLayout == xc::protocol::PlayerLayout::Gallery) {
+            arenaLayoutStr = "Gallery";
+        }
         out << "  \"LiveRankingPosition\": \"" << liveRankingPositionName(sanitized.liveRankingPosition) << "\",\n";
+        out << "  \"ArenaLayout\": \"" << arenaLayoutStr << "\",\n";
         out << "  \"QuickPlayDifficulties\": " << static_cast<unsigned>(sanitized.quickPlayDifficulties) << ",\n";
         if (sanitized.roomDefaults.has_value()) {
             const auto& rd = *sanitized.roomDefaults;

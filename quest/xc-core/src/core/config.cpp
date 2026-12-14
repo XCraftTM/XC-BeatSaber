@@ -152,6 +152,21 @@ struct JsonCursor {
 
 }  // namespace
 
+std::string normalizeUiTheme(const std::string& rawTheme) noexcept {
+    try {
+        std::string t = trim(rawTheme);
+        std::transform(t.begin(), t.end(), t.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (t == "bs-blue" || t == "beat saber blue" || t == "blue") return "bs-blue";
+        if (t == "steel-cyan" || t == "steel cyan" || t == "cyan") return "steel-cyan";
+        if (t == "saber-red" || t == "saber red" || t == "red") return "saber-red";
+        if (t == "emerald" || t == "green") return "emerald";
+        if (t == "graphite" || t == "mono" || t == "silver") return "graphite";
+    } catch (...) {
+    }
+    return kDefaultUiTheme;
+}
+
 bool parseServerUrl(const std::string& rawUrl, ParsedServerUrl& out) noexcept {
     try {
         std::string trimmed = trim(rawUrl);
@@ -260,6 +275,27 @@ CoreConfig loadCoreConfig(const std::string& filePath) noexcept {
                 } else if (!cur.skipValue()) {
                     return cfg;
                 }
+            } else if (key == "UiTheme" || key == "uiTheme") {
+                std::string val;
+                if (cur.parseString(val)) {
+                    cfg.uiTheme = normalizeUiTheme(val);
+                } else if (!cur.skipValue()) {
+                    return cfg;
+                }
+            } else if (key == "SyncVoiceServer" || key == "syncVoiceServer") {
+                bool val = true;
+                if (cur.parseBool(val)) {
+                    cfg.syncVoiceServer = val;
+                } else if (!cur.skipValue()) {
+                    return cfg;
+                }
+            } else if (key == "ServerUrlMigrated" || key == "serverUrlMigrated") {
+                bool val = false;
+                if (cur.parseBool(val)) {
+                    cfg.serverUrlMigrated = val;
+                } else if (!cur.skipValue()) {
+                    return cfg;
+                }
             } else if (key == "EnabledModules" || key == "enabledModules") {
                 if (cur.consume('{')) {
                     if (!cur.consume('}')) {
@@ -314,6 +350,9 @@ bool saveCoreConfig(const std::string& filePath, const CoreConfig& config) noexc
         std::ostringstream out;
         out << "{\n";
         out << "  \"ServerUrl\": \"" << escapeJson(config.serverUrl.empty() ? std::string(kDefaultServerUrl) : config.serverUrl) << "\",\n";
+        out << "  \"UiTheme\": \"" << escapeJson(normalizeUiTheme(config.uiTheme)) << "\",\n";
+        out << "  \"SyncVoiceServer\": " << (config.syncVoiceServer ? "true" : "false") << ",\n";
+        out << "  \"ServerUrlMigrated\": " << (config.serverUrlMigrated ? "true" : "false") << ",\n";
         out << "  \"EnabledModules\": {";
         bool first = true;
         for (const auto& [modId, enabled] : config.enabledModules) {

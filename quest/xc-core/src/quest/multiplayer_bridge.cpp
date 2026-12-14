@@ -180,12 +180,15 @@
 #include "songcore/shared/SongCore.hpp"
 
 #include "quest/qounters_integration.hpp"
+#include "quest/server_health.hpp"
 #include "quest/ui/bsml_helpers.hpp"
+#include "quest/ui/xc_ui_kit.hpp"
 #include "quest/ui/xc_views.hpp"
 #include "quest/web_utils_http.hpp"
 #include "quest/xc_lane_notes.hpp"
 #include "quest/xc_lobby_audio.hpp"
 #include "quest/xc_saber_models.hpp"
+#include "xc/core/error_gate.hpp"
 #include "xc/core/module.hpp"
 #include "xc/core/runtime.hpp"
 #include "xc/multiplayer/live_ranking.hpp"
@@ -519,6 +522,8 @@ struct RemoteAvatarObjects {
     std::string playerName;
     SafePtrUnity<UnityEngine::GameObject> nameScreenRoot;
     SafePtrUnity<HMUI::CurvedTextMeshPro> nameTag;
+    SafePtrUnity<HMUI::CurvedTextMeshPro> pingTag;
+    int lastPingShown = -1;
     bool hasPose = false;
 
     bool hasGameSabers() const noexcept {
@@ -1471,7 +1476,22 @@ void MultiplayerBridge::registerModule(const std::string& configDir) noexcept {
             : (configDir + "/XC.Multiplayer.json");
 
         auto cfg = xc::multiplayer::loadMultiplayerConfig(gMpConfigPath);
+        // One-time migration from legacy XC.Multiplayer.json ServerUrl into shared XC.Core.json
+        // so existing custom server URLs are preserved when MP <-> Voice sync is enabled.
+        xc::core::Runtime::instance().seedServerUrlIfUnmigrated(cfg.serverUrl);
+        auto coreCfg = xc::core::Runtime::instance().configSnapshot();
+        if (!coreCfg.serverUrl.empty() && cfg.serverUrl != coreCfg.serverUrl) {
+            cfg.serverUrl = coreCfg.serverUrl;
+        }
         xc::multiplayer::saveMultiplayerConfig(gMpConfigPath, cfg);
+        ServerHealthMonitor::instance().setTargetUrl(cfg.serverUrl);
+
+        xc::core::Runtime::instance().addServerConfigListener([](const std::string& newUrl, bool) {
+            if (!newUrl.empty()) {
+                MultiplayerBridge::instance().updateServerUrl(newUrl);
+                ServerHealthMonitor::instance().setTargetUrl(newUrl);
+            }
+        });
 
         auto http = createWebUtilsHttpTransport();
         gMpSession = std::make_unique<xc::multiplayer::MultiplayerSession>(
@@ -1606,6 +1626,7 @@ void MultiplayerBridge::registerModule(const std::string& configDir) noexcept {
         cbs.onError = [](const std::string& err) {
             MLog.warn("MultiplayerSession error: {}", err);
             gUiNotice = "Error: " + err;
+            ui::XcErrorPresenter::report(xc::core::XcErrorCatalog::fromMessage(err, false));
             MultiplayerBridge::instance().notifyUiChanged();
         };
         gMpSession->setCallbacks(std::move(cbs));
@@ -1669,16 +1690,16 @@ std::string MultiplayerBridge::statusSummary() const noexcept {
         const char* kindStr = (snap.kind == xc::protocol::RoomKind::QuickPlay)
                                   ? "Quick Play"
                                   : (snap.settings.isPublic ? "public room" : "private room");
-        return std::string("Online · ") + kindStr + " · " +
+        return std::string("Online - ") + kindStr + " - " +
                std::to_string(snap.players.size()) +
-               (snap.players.size() == 1 ? " player · " : " players · ") +
+               (snap.players.size() == 1 ? " player - " : " players - ") +
                std::to_string(snap.rttMs) + " ms";
     }
     if (snap.connectionState == xc::multiplayer::ConnectionState::Connecting ||
         snap.connectionState == xc::multiplayer::ConnectionState::Handshaking) {
         return "Connecting...";
     }
-    return "Ready · " + gMpSession->config().serverUrl;
+    return "Ready - " + gMpSession->config().serverUrl;
 }
 
 xc::multiplayer::RoomSnapshot MultiplayerBridge::roomSnapshot() const noexcept {
@@ -2632,6 +2653,12 @@ void MultiplayerBridge::tickMainThread() noexcept {
             return;
         }
 
+        static bool sLastInGameplay = false;
+        if (gInGameplay != sLastInGameplay) {
+            sLastInGameplay = gInGameplay;
+            ui::XcErrorPresenter::setInGameplay(gInGameplay);
+        }
+
         // Keep ServerUrl in sync if changed in XC Core.
         auto coreCfg = xc::core::Runtime::instance().configSnapshot();
         if (gMpSession->config().serverUrl != coreCfg.serverUrl) {
@@ -3197,6 +3224,7 @@ void MultiplayerBridge::onRoomStateChanged() noexcept {
         gPendingDisconnectTitle.clear();
         gPendingDisconnectMessage.clear();
         gLastCapturedDisconnectSig.clear();
+        ui::XcErrorPresenter::resetCooldowns();
         if (!gUiNotice.empty() &&
             (gUiNotice.rfind("Creating", 0) == 0 || gUiNotice.rfind("Joining", 0) == 0 || gUiNotice.rfind("Searching", 0) == 0)) {
             gUiNotice.clear();
@@ -3210,6 +3238,33 @@ void MultiplayerBridge::onRoomStateChanged() noexcept {
                 gLastCapturedDisconnectSig = sig;
                 gPendingDisconnectTitle = snap.lastDisconnectTitle;
                 gPendingDisconnectMessage = snap.lastError;
+
+                // Map to structured XC error modal through anti-spam gate (1:1 PC parity)
+                xc::core::XcErrorNotice notice;
+                std::string tLower = snap.lastDisconnectTitle;
+                std::transform(tLower.begin(), tLower.end(), tLower.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (tLower.find("kick") != std::string::npos) {
+                    notice = xc::core::XcErrorCatalog::fromServerError(xc::protocol::ErrorCode::Kicked, snap.lastError);
+                } else if (tLower.find("ban") != std::string::npos) {
+                    notice = xc::core::XcErrorCatalog::fromServerError(xc::protocol::ErrorCode::Banned, snap.lastError);
+                } else if (tLower.find("replace") != std::string::npos) {
+                    notice = xc::core::XcErrorCatalog::fromServerError(xc::protocol::ErrorCode::Replaced, snap.lastError);
+                } else if (tLower.find("timeout") != std::string::npos || tLower.find("timed out") != std::string::npos) {
+                    notice = xc::core::XcErrorCatalog::fromServerError(xc::protocol::ErrorCode::Timeout, snap.lastError);
+                } else if (tLower.find("not found") != std::string::npos) {
+                    notice = xc::core::XcErrorCatalog::fromServerError(xc::protocol::ErrorCode::RoomNotFound, snap.lastError);
+                } else if (tLower.find("full") != std::string::npos) {
+                    notice = xc::core::XcErrorCatalog::fromServerError(xc::protocol::ErrorCode::RoomFull, snap.lastError);
+                } else if (tLower.find("mod") != std::string::npos || tLower.find("rule") != std::string::npos) {
+                    notice = xc::core::XcErrorCatalog::fromServerError(xc::protocol::ErrorCode::ForbiddenMods, snap.lastError);
+                } else {
+                    notice = xc::core::XcErrorCatalog::connectionLost(snap.lastError, false);
+                    if (!snap.lastDisconnectTitle.empty()) {
+                        notice.title = snap.lastDisconnectTitle;
+                    }
+                }
+                ui::XcErrorPresenter::report(notice);
             }
         }
     }
@@ -6210,9 +6265,10 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
                 }
             }
 
-            // Crisp BSML FloatingScreen nametag using Beat Saber's Teko SDF font + escaped rich text (1:1 PC RemoteAvatar.cs!).
+            // Occluded XC.UI WorldSpace Pill nametag (sortingOrder = -50 so menus stay cleanly in front,
+            // translucent dark pill + hairline border + Platform icon + Player Name + color-coded Ping — 1:1 PC!).
             auto* nameScreen = BSML::FloatingScreen::CreateFloatingScreen(
-                UnityEngine::Vector2(46.0f, 8.0f),
+                UnityEngine::Vector2(62.0f, 8.6f),
                 false,
                 UnityEngine::Vector3(0.0f, 2.15f, 0.0f),
                 UnityEngine::Quaternion::get_identity(),
@@ -6221,19 +6277,41 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
             if (nameScreen) {
                 nameScreen->get_gameObject()->set_name("NameTagScreen");
                 nameScreen->get_transform()->SetParent(root->get_transform(), false);
-                auto* txt = BSML::Lite::CreateText(
-                    nameScreen->get_transform(),
-                    escapeRichText(p.info.name),
-                    TMPro::FontStyles::Normal,
-                    3.8f,
-                    UnityEngine::Vector2(0.0f, 0.0f),
-                    UnityEngine::Vector2(46.0f, 8.0f));
+                if (auto* canvas = nameScreen->GetComponent<UnityEngine::Canvas*>()) {
+                    canvas->set_overrideSorting(true);
+                    canvas->set_sortingOrder(-50);
+                }
+                auto pill = ui::createCard(nameScreen->get_transform().ptr(),
+                                           ui::XcCardVariant::Surface, ui::XcRadius::Pill,
+                                           3, 1, 0.0f, "NameTagPill");
+                ui::stretchToParent(pill.rect.ptr(), 0.0f, 0.0f, 0.0f, 0.0f);
+                if (pill.bg.isAlive()) {
+                    pill.bg->set_color(ui::withAlpha(ui::XcTheme::current().surfaceElevated, 0.86f));
+                }
+                auto* row = ui::createHStack(pill.rect.ptr(), "PillRow", 1.4f, 0, 0,
+                                             UnityEngine::TextAnchor::MiddleCenter, false, false);
+                ui::setLayoutSize(row->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.2f, 6.2f, 0.0f);
+
+                ui::XcIconId platIcon = ui::XcIconId::User;
+                if (p.info.platform == xc::protocol::Platform::Oculus) platIcon = ui::XcIconId::Meta;
+                else if (p.info.platform == xc::protocol::Platform::Steam) platIcon = ui::XcIconId::Steam;
+                ui::createIcon(row, platIcon, 3.2f, [](const ui::XcPalette& pal) { return pal.accentSecondary; });
+
+                auto* txt = ui::createText(row, p.info.name.empty() ? ("Player " + std::to_string(pid)) : p.info.name,
+                                           ui::XcTextStyle::Label, TMPro::TextAlignmentOptions::MidlineLeft,
+                                           [](const ui::XcPalette& pal) { return pal.textPrimary; }, false, true);
                 if (txt) {
-                    txt->set_alignment(TMPro::TextAlignmentOptions::Center);
-                    txt->set_enableWordWrapping(false);
-                    txt->set_overflowMode(TMPro::TextOverflowModes::Ellipsis);
+                    ui::setLayoutSize(txt->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.4f, 5.4f, 0.0f);
                     av.nameTag = txt;
                 }
+
+                auto* pTxt = ui::createText(row, "", ui::XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineRight,
+                                            [](const ui::XcPalette& pal) { return pal.textSecondary; }, false, true);
+                if (pTxt) {
+                    ui::setLayoutSize(pTxt->get_gameObject().ptr(), 10.5f, 10.5f, 0.0f, 5.4f, 5.4f, 0.0f);
+                    av.pingTag = pTxt;
+                }
+                av.lastPingShown = -1;
                 av.nameScreenRoot = nameScreen->get_gameObject();
             }
 
@@ -6290,7 +6368,7 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
             anchorPos = UnityEngine::Vector3(0.0f, 0.0f, 0.0f);
             anchorRot = UnityEngine::Quaternion::get_identity();
         } else if (inLevel) {
-            auto [pos, rot] = computeLevelAnchor(snap.settings.layout, sortedIds, snap.localPlayerId, pid);
+            auto [pos, rot] = computeLevelAnchor(cfg.arenaLayout, sortedIds, snap.localPlayerId, pid);
             anchorPos = pos;
             anchorRot = rot;
         } else {
@@ -6361,6 +6439,23 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
             av.rightSaberModel.update();
         }
 
+        if (av.pingTag.isAlive()) {
+            int pingVal = -1;
+            if (auto pit = snap.playerPingsMs.find(pid); pit != snap.playerPingsMs.end()) {
+                pingVal = static_cast<int>(pit->second);
+            }
+            if (pingVal != av.lastPingShown) {
+                av.lastPingShown = pingVal;
+                const auto& pal = ui::XcTheme::current();
+                if (pingVal >= 0) {
+                    av.pingTag->set_text(StringW(std::to_string(pingVal) + "ms"));
+                    av.pingTag->set_color(pingVal < 60 ? pal.success : (pingVal < 120 ? pal.warning : pal.danger));
+                } else {
+                    av.pingTag->set_text(StringW(""));
+                }
+            }
+        }
+
         if (av.nameScreenRoot.isAlive() && av.head.isAlive()) {
             auto headWorld = av.head->get_position();
             auto nameTr = av.nameScreenRoot->get_transform();
@@ -6378,7 +6473,7 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
         if (!inLevel) continue;
 
         // Real 1:1 PC PlayerLane + LaneNotes (rails + Beat Saber note models + walls + dynamic spectate-target toggling!).
-        const bool wantLane = (snap.settings.layout == xc::protocol::PlayerLayout::Lanes && pid != spectateTarget);
+        const bool wantLane = (cfg.arenaLayout == xc::protocol::PlayerLayout::Lanes && pid != spectateTarget);
         if (wantLane && !av.playerLane.isAttached() && av.root.isAlive()) {
             av.playerLane.attach(av.root->get_transform().ptr(), &gLaneNoteSource);
         }

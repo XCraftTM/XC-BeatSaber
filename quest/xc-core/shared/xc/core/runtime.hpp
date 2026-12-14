@@ -22,6 +22,17 @@ public:
 
     CoreConfig configSnapshot() const noexcept;
     bool updateServerUrl(const std::string& newUrl) noexcept;
+    bool setUiTheme(const std::string& themeKey) noexcept;
+    bool setSyncVoiceServer(bool sync) noexcept;
+    /// One-time migration from legacy XC.Multiplayer.json ServerUrl into shared XC.Core.json
+    /// so existing custom server URLs are preserved when MP <-> Voice sync is enabled.
+    bool seedServerUrlIfUnmigrated(const std::string& legacyUrl) noexcept;
+
+    /// Subscribe to shared server URL / Voice-sync changes (called on caller thread; callbacks must be safe).
+    void addServerConfigListener(std::function<void(const std::string& serverUrl, bool syncVoice)> listener) noexcept;
+    /// Subscribe to UI accent theme changes.
+    void addThemeListener(std::function<void(const std::string& themeKey)> listener) noexcept;
+
     bool setModuleEnabled(const std::string& moduleId, bool enabled) noexcept;
     bool registerModule(std::shared_ptr<IXcModule> module) noexcept;
     std::vector<ModuleSnapshot> moduleSnapshots() const noexcept;
@@ -46,6 +57,10 @@ private:
     ModuleRegistry modules_;
     MainThreadQueue mainThread_;
     RoomContext roomContext_;
+
+    mutable std::mutex listenersMutex_;
+    std::vector<std::function<void(const std::string&, bool)>> serverListeners_;
+    std::vector<std::function<void(const std::string&)>> themeListeners_;
 
     mutable std::mutex dispatcherMutex_;
     std::function<void(std::function<void()>)> dispatcher_;

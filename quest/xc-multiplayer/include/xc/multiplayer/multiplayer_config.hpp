@@ -87,6 +87,9 @@ struct MultiplayerConfig {
     /// Where the live ranking panel floats during a round (Far left, Left, Right, Far right, Top).
     LiveRankingPosition liveRankingPosition = LiveRankingPosition::FarLeft;
 
+    /// Personal in-level remote player placement (Front default, Lanes, or Gallery) — 1:1 parity with PC.
+    xc::protocol::PlayerLayout arenaLayout = xc::protocol::PlayerLayout::Front;
+
     /// Last Quick Play difficulty filter bitmask (Easy=1 .. Expert+=16, 0=all).
     uint8_t quickPlayDifficulties = 0;
 
