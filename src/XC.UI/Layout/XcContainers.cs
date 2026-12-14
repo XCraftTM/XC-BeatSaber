@@ -723,10 +723,10 @@ namespace XC.UI.Layout
         private sealed class XcSmoothScrollDriver : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IScrollHandler
         {
             private const float VerticalChrome = 4f; // Root HLG top + bottom padding (2 + 2)
-            private const float SmoothRate = 8f; // Matches HMUI.ScrollView._smooth
-            private const float JoystickScrollSpeed = 60f; // Matches HMUI.ScrollView._joystickScrollSpeed
-            private const float PageStepNormalized = 0.70f; // Matches HMUI.ScrollView._pageStepNormalizedSize
-            private const float MouseWheelStepUnits = 11f;
+            private const float SmoothRate = 10f;
+            private const float JoystickScrollSpeed = 26f;
+            private const float SingleRowStepUnits = 10.5f;
+            private const float MouseWheelStepUnits = 8.5f;
 
             private RectTransform? _viewport;
             private RectTransform? _content;
@@ -794,8 +794,8 @@ namespace XC.UI.Layout
                     return;
                 }
 
-                float page = Mathf.Max(8f, _viewport.rect.height);
-                SetDestination(_destinationPos + direction * page * PageStepNormalized);
+                float step = Mathf.Min(SingleRowStepUnits, Mathf.Max(6f, _viewport.rect.height * 0.45f));
+                SetDestination(_destinationPos + direction * step);
             }
 
             public void OnPointerEnter(PointerEventData eventData) => _hovered = true;

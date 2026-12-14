@@ -107,6 +107,27 @@ namespace XC.Gamepad.Math
         }
 
         /// <summary>
+        /// Computes a normalized timing-based swing rating (<c>0..1</c>) written directly to
+        /// <c>SaberSwingRatingCounter._beforeCutRating</c> and <c>_afterCutRating</c> (Controllable formula),
+        /// so Beat Saber's <c>CutScoreBuffer</c> AND BeatLeader's <c>.bsor</c> replay recorder compute the exact same score.
+        /// </summary>
+        public static float ComputeTimingSwingRating(
+            float timeDeviationSeconds,
+            bool isAnyDirectionNote = false,
+            bool triggersEnabled = true)
+        {
+            float perfectWindow = isAnyDirectionNote ? 0.050f : 0.025f;
+            float excess = System.Math.Max(0f, System.Math.Abs(timeDeviationSeconds) - perfectWindow);
+            float rating = 1f - Clamp(excess / 0.175f, 0f, 1f);
+            if (!triggersEnabled)
+            {
+                rating *= 0.8f;
+            }
+
+            return Clamp(rating, 0f, 1f);
+        }
+
+        /// <summary>
         /// Converts a timing deviation into Beat Saber's equivalent <c>cutDistanceToCenter</c> (<c>0..0.3m</c>)
         /// so <c>CutScoreBuffer</c> naturally computes the timing-based center-distance score.
         /// </summary>

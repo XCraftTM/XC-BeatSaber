@@ -1,83 +1,93 @@
 #nullable enable
+using System.Reflection;
 using HarmonyLib;
+using UnityEngine;
 using XC.Gamepad.Core;
 using XC.Gamepad.Math;
 
 namespace XC.Gamepad.Patches
 {
     /// <summary>
-    /// Awards timing-based accuracy (0..15) and full pre/post swing score on good cuts
-    /// when <see cref="Config.GamepadConfig.UseTimingScoring"/> is enabled in gamepad mode.
-    /// Bad cuts, wrong colors, and bombs are unaffected; completely inert in VR.
+    /// Controllable-compatible timing-based scoring for XC.Gamepad:
+    /// - Aligns <c>GameNoteController</c> cut point during <c>HandleCut</c> so <c>NoteCutInfo.cutDistanceToCenter</c>
+    ///   is recorded consistently by both Beat Saber and BeatLeader's <c>.bsor</c> replay recorder.
+    /// - Writes the timing-based swing rating directly to <see cref="SaberSwingRatingCounter"/> before
+    ///   <see cref="CutScoreBuffer"/> refreshes scores, ensuring 100% score consistency with BeatLeader's
+    ///   server-side replay verification on <c>-XC_Gamepad</c> custom leaderboards.
+    /// Completely inert when running in VR or when timing scoring is disabled.
     /// </summary>
-    [HarmonyPatch(typeof(CutScoreBuffer))]
     internal static class ScoringPatches
     {
-        [HarmonyPatch(nameof(CutScoreBuffer.Init))]
-        [HarmonyPostfix]
-        private static void InitPostfix(
-            in NoteCutInfo noteCutInfo,
-            ScoreModel.NoteScoreDefinition ____noteScoreDefinition,
-            ref int ____centerDistanceCutScore,
-            ref int ____beforeCutScore,
-            ref int ____afterCutScore)
+        private static readonly FieldInfo? BeforeCutRatingField =
+            AccessTools.Field(typeof(SaberSwingRatingCounter), "_beforeCutRating");
+        private static readonly FieldInfo? AfterCutRatingField =
+            AccessTools.Field(typeof(SaberSwingRatingCounter), "_afterCutRating");
+
+        [HarmonyPatch(typeof(GameNoteController), "HandleCut")]
+        internal static class HandleCutPatch
         {
-            GamepadRuntime? runtime = GamepadRuntime.Current;
-            if (runtime == null || !runtime.IsActive || !runtime.IsInGameplay || !runtime.Config.UseTimingScoring)
+            private static void Prefix(GameNoteController __instance, Vector3 cutPoint, out Vector3 __state)
             {
-                return;
+                __state = __instance.noteTransform != null ? __instance.noteTransform.position : Vector3.zero;
+                GamepadRuntime? runtime = GamepadRuntime.Current;
+                if (runtime == null
+                    || !runtime.IsActive
+                    || !runtime.IsInGameplay
+                    || !runtime.Config.UseTimingScoring
+                    || __instance.noteTransform == null)
+                {
+                    return;
+                }
+
+                __instance.noteTransform.position = cutPoint;
             }
 
-            if (!noteCutInfo.allIsOK || ____noteScoreDefinition == null)
+            private static void Postfix(GameNoteController __instance, Vector3 __state)
             {
-                return;
-            }
+                GamepadRuntime? runtime = GamepadRuntime.Current;
+                if (runtime == null
+                    || !runtime.IsActive
+                    || !runtime.IsInGameplay
+                    || !runtime.Config.UseTimingScoring
+                    || __instance.noteTransform == null)
+                {
+                    return;
+                }
 
-            if (____noteScoreDefinition.maxCenterDistanceCutScore > 0)
-            {
-                ____centerDistanceCutScore = GamepadMath.ComputeTimingAccuracyScore(
-                    noteCutInfo.timeDeviation,
-                    ____noteScoreDefinition.maxCenterDistanceCutScore);
-            }
-
-            if (____noteScoreDefinition.maxBeforeCutScore > 0)
-            {
-                ____beforeCutScore = ____noteScoreDefinition.maxBeforeCutScore;
-            }
-
-            if (____noteScoreDefinition.maxAfterCutScore > 0)
-            {
-                ____afterCutScore = ____noteScoreDefinition.maxAfterCutScore;
+                __instance.noteTransform.position = __state;
             }
         }
 
-        [HarmonyPatch("RefreshScores")]
-        [HarmonyPostfix]
-        private static void RefreshScoresPostfix(
-            in NoteCutInfo ____noteCutInfo,
-            ScoreModel.NoteScoreDefinition ____noteScoreDefinition,
-            ref int ____beforeCutScore,
-            ref int ____afterCutScore)
+        [HarmonyPatch(typeof(CutScoreBuffer), "RefreshScores")]
+        internal static class RefreshScoresPatch
         {
-            GamepadRuntime? runtime = GamepadRuntime.Current;
-            if (runtime == null || !runtime.IsActive || !runtime.IsInGameplay || !runtime.Config.UseTimingScoring)
+            private static void Prefix(
+                SaberSwingRatingCounter ____saberSwingRatingCounter,
+                in NoteCutInfo ____noteCutInfo)
             {
-                return;
-            }
+                GamepadRuntime? runtime = GamepadRuntime.Current;
+                if (runtime == null
+                    || !runtime.IsActive
+                    || !runtime.IsInGameplay
+                    || !runtime.Config.UseTimingScoring)
+                {
+                    return;
+                }
 
-            if (!____noteCutInfo.allIsOK || ____noteScoreDefinition == null)
-            {
-                return;
-            }
+                if (!____noteCutInfo.allIsOK || ____saberSwingRatingCounter == null || ____noteCutInfo.noteData == null)
+                {
+                    return;
+                }
 
-            if (____noteScoreDefinition.maxBeforeCutScore > 0)
-            {
-                ____beforeCutScore = ____noteScoreDefinition.maxBeforeCutScore;
-            }
+                NoteCutDirection dir = ____noteCutInfo.noteData.cutDirection;
+                bool isAnyDir = dir == NoteCutDirection.Any || dir == NoteCutDirection.None;
+                float rating = GamepadMath.ComputeTimingSwingRating(
+                    ____noteCutInfo.timeDeviation,
+                    isAnyDirectionNote: isAnyDir,
+                    triggersEnabled: runtime.Config.MovePlayerWithTriggers);
 
-            if (____noteScoreDefinition.maxAfterCutScore > 0)
-            {
-                ____afterCutScore = ____noteScoreDefinition.maxAfterCutScore;
+                BeforeCutRatingField?.SetValue(____saberSwingRatingCounter, rating);
+                AfterCutRatingField?.SetValue(____saberSwingRatingCounter, rating);
             }
         }
     }

@@ -64,6 +64,11 @@ namespace XC.Gamepad.Tests
 
             int mid = GamepadMath.ComputeTimingAccuracyScore(0.0675f);
             Assert.InRange(mid, 7, 8);
+
+            Assert.Equal(1f, GamepadMath.ComputeTimingSwingRating(0.010f));
+            Assert.Equal(1f, GamepadMath.ComputeTimingSwingRating(0.045f, isAnyDirectionNote: true));
+            Assert.Equal(0.8f, GamepadMath.ComputeTimingSwingRating(0.010f, isAnyDirectionNote: false, triggersEnabled: false), 4);
+            Assert.Equal(0f, GamepadMath.ComputeTimingSwingRating(0.250f));
         }
 
         [Fact]

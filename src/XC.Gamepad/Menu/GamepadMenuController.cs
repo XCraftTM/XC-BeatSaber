@@ -19,7 +19,7 @@ namespace XC.Gamepad.Menu
         private const float MaxPitchDegrees = 70f;
         private const float BaseStickDegPerSec = 115f;
         private const float BaseMouseDegPerPixel = 0.18f;
-        private const float ScrollSensitivity = 1.6f;
+        private const float ScrollSensitivity = 0.45f;
 
         private readonly GamepadRuntime _runtime;
         private readonly MainCamera _mainCamera;
@@ -129,17 +129,16 @@ namespace XC.Gamepad.Menu
             _runtime.LeftTriggerValue = 0f;
 
             // Scroll lists using D-pad up/down, secondary stick when both are used, or captured mouse wheel.
-            // Smoothly spread single-frame mouse wheel notches over ~160 ms so both vanilla HMUI.ScrollView
-            // and XcScrollArea glide ~10 UI units per notch instead of barely nudging on a single frame.
+            // Smoothly spread single-frame mouse wheel notches into a gentle ~1-row glide.
             if (mouseCaptured && Mathf.Abs(input.MouseScroll) > 1e-4f)
             {
-                _wheelScrollRemaining = Mathf.Clamp(_wheelScrollRemaining + input.MouseScroll * 0.16f, -0.45f, 0.45f);
+                _wheelScrollRemaining = Mathf.Clamp(_wheelScrollRemaining + input.MouseScroll * 0.075f, -0.22f, 0.22f);
             }
 
             float scrollY = 0f;
             if (Mathf.Abs(_wheelScrollRemaining) > 1e-4f)
             {
-                scrollY += Mathf.Clamp(_wheelScrollRemaining * 10f, -1f, 1f);
+                scrollY += Mathf.Clamp(_wheelScrollRemaining * 7f, -0.55f, 0.55f);
                 _wheelScrollRemaining = Mathf.MoveTowards(_wheelScrollRemaining, 0f, dt);
             }
 

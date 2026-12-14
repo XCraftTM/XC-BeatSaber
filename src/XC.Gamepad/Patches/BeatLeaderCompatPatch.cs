@@ -37,8 +37,8 @@ namespace XC.Gamepad.Patches
 
                 if (target != null)
                 {
-                    MethodInfo postfix = AccessTools.Method(typeof(BeatLeaderCompatPatch), nameof(ProcessUnknownDevicesPostfix));
-                    harmony.Patch(target, postfix: new HarmonyMethod(postfix));
+                    MethodInfo prefix = AccessTools.Method(typeof(BeatLeaderCompatPatch), nameof(ProcessUnknownDevicesPrefix));
+                    harmony.Patch(target, prefix: new HarmonyMethod(prefix));
                     logger.Info("XC.Gamepad: BeatLeader TrackingDeviceEnhancer integration enabled.");
                 }
             }
@@ -71,12 +71,12 @@ namespace XC.Gamepad.Patches
             }
         }
 
-        private static void ProcessUnknownDevicesPostfix(object? replay)
+        private static bool ProcessUnknownDevicesPrefix(object? replay)
         {
             GamepadRuntime? runtime = GamepadRuntime.Current;
             if (replay == null || runtime == null || !runtime.IsActive)
             {
-                return;
+                return true;
             }
 
             try
@@ -85,7 +85,7 @@ namespace XC.Gamepad.Patches
                 object? info = _replayInfoField?.GetValue(replay);
                 if (info == null)
                 {
-                    return;
+                    return true;
                 }
 
                 _infoHmdField ??= AccessTools.Field(info.GetType(), "hmd");
@@ -93,10 +93,12 @@ namespace XC.Gamepad.Patches
 
                 _infoHmdField?.SetValue(info, "XC.Gamepad");
                 _infoControllerField?.SetValue(info, runtime.ActiveControllerLabel);
+                return false;
             }
             catch
             {
                 // Best-effort metadata tagging only.
+                return true;
             }
         }
 
