@@ -8,6 +8,7 @@ using SiraUtil.Logging;
 using UnityEngine;
 using XC.Core.Api;
 using XC.Core.Config;
+using XC.Core.Errors;
 using XC.Core.Networking;
 using XC.Protocol;
 using XC.Protocol.Models;
@@ -39,6 +40,8 @@ namespace XC.Voice.Session
         private readonly VoiceServerApi _api;
         private readonly IXcRoomContext? _roomContext;
         private readonly IXcPlatformUserProvider? _platformUser;
+        private readonly IXcServerSettings? _serverSettings;
+        private readonly IXcErrorNotifier? _errors;
         private readonly VoiceMainThreadQueue _mainThread = new VoiceMainThreadQueue();
         private readonly MicrophoneCapture _mic = new MicrophoneCapture();
         private readonly VoiceSpeakerBank _speakers = new VoiceSpeakerBank();
@@ -70,7 +73,9 @@ namespace XC.Voice.Session
             JsonConfigStore configStore,
             VoiceServerApi api,
             [InjectOptional] IXcRoomContext? roomContext,
-            [InjectOptional] IXcPlatformUserProvider? platformUser)
+            [InjectOptional] IXcPlatformUserProvider? platformUser,
+            [InjectOptional] IXcServerSettings? serverSettings,
+            [InjectOptional] IXcErrorNotifier? errors)
             : base(state)
         {
             _log = log;
@@ -78,11 +83,89 @@ namespace XC.Voice.Session
             _api = api;
             _roomContext = roomContext;
             _platformUser = platformUser;
+            _serverSettings = serverSettings;
+            _errors = errors;
 
             Config = configStore.Load<VoiceConfig>(VoiceConfig.FileName);
             ClampConfig(Config);
+            if (_serverSettings != null)
+            {
+                if (_serverSettings.SyncVoiceServer)
+                {
+                    Config.ServerUrl = _serverSettings.ServerUrl;
+                }
+
+                _serverSettings.ServerUrlChanged += OnSharedServerUrlChanged;
+                _serverSettings.SyncVoiceServerChanged += OnSharedSyncChanged;
+            }
+
             configStore.Save(VoiceConfig.FileName, Config);
             IsMuted = Config.StartMuted;
+        }
+
+        /// <summary>True when Voice automatically mirrors the shared Multiplayer server URL.</summary>
+        public bool IsSyncedWithMultiplayer => _serverSettings?.SyncVoiceServer ?? true;
+
+        /// <summary>Enables or disables syncing Voice's server URL with XC Multiplayer.</summary>
+        public void SetSyncWithMultiplayer(bool sync)
+        {
+            _serverSettings?.SetSyncVoiceServer(sync);
+            if (sync && _serverSettings != null && !string.Equals(Config.ServerUrl, _serverSettings.ServerUrl, StringComparison.Ordinal))
+            {
+                Config.ServerUrl = _serverSettings.ServerUrl;
+                ApplyConfig();
+            }
+            else
+            {
+                NotifyChanged();
+            }
+        }
+
+        /// <summary>Updates the Voice server URL (also updating shared Multiplayer server URL when sync is enabled).</summary>
+        public void SetServerUrl(string url)
+        {
+            string normalized = (url ?? string.Empty).Trim().TrimEnd('/');
+            if (string.IsNullOrEmpty(normalized))
+            {
+                normalized = CoreConfig.DefaultServerUrl;
+            }
+
+            Config.ServerUrl = normalized;
+            if (_serverSettings != null && _serverSettings.SyncVoiceServer)
+            {
+                _serverSettings.SetServerUrl(normalized);
+            }
+
+            ApplyConfig();
+        }
+
+        private void OnSharedServerUrlChanged(string newUrl)
+        {
+            if (_serverSettings == null || !_serverSettings.SyncVoiceServer)
+            {
+                return;
+            }
+
+            if (string.Equals(Config.ServerUrl, newUrl, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            Config.ServerUrl = newUrl;
+            ApplyConfig();
+        }
+
+        private void OnSharedSyncChanged(bool sync)
+        {
+            if (sync && _serverSettings != null && !string.Equals(Config.ServerUrl, _serverSettings.ServerUrl, StringComparison.Ordinal))
+            {
+                Config.ServerUrl = _serverSettings.ServerUrl;
+                ApplyConfig();
+            }
+            else
+            {
+                NotifyChanged();
+            }
         }
 
         /// <summary>Raised whenever connection state, mute state, or peer list changes.</summary>
@@ -518,6 +601,7 @@ namespace XC.Voice.Session
                     {
                         if (attempt == _connectAttemptId && State.IsEnabled)
                         {
+                            _errors?.Report(XcErrorCatalog.FromException(ex, isVoice: true));
                             FailAndScheduleReconnect($"Voice server unreachable: {ex.Message}", scheduleReconnect: true);
                         }
                     });
@@ -603,6 +687,10 @@ namespace XC.Voice.Session
 
             bool shouldRetry = reason == null || (reason.Code != ErrorCode.IncompatibleProtocol && reason.Code != ErrorCode.Replaced);
             string message = reason == null ? "Voice connection lost." : $"Voice disconnected: {reason.Message}";
+            XcErrorNotice notice = reason != null
+                ? XcErrorCatalog.FromServerError(reason.Code, reason.Message)
+                : XcErrorCatalog.ConnectionLost(message, isVoice: true);
+            _errors?.Report(notice);
             FailAndScheduleReconnect(message, scheduleReconnect: shouldRetry && _desiredChannelKey != null);
         }
 
@@ -628,6 +716,7 @@ namespace XC.Voice.Session
                 case ErrorPacket error:
                     _log.Warn($"Voice server error {error.Code}: {error.Message}");
                     LastError = error.Message;
+                    _errors?.Report(XcErrorCatalog.FromServerError(error.Code, error.Message));
                     if (_pendingChannelHex != null && error.Code == ErrorCode.RoomFull)
                     {
                         _pendingChannelHex = null;

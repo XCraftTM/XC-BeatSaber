@@ -184,6 +184,74 @@ namespace XC.UI.Overlays
     }
 
     /// <summary>
+    /// Styled error notification modal displaying a structured XC error code badge (e.g. <c>XC-1003</c>),
+    /// clear title, wrapped description, optional recovery hint, and a single dismiss action.
+    /// </summary>
+    public static class XcErrorModal
+    {
+        /// <summary>Presents a structured error modal over <paramref name="hostRoot"/>.</summary>
+        public static XcModal Show(
+            Transform hostRoot,
+            string errorCode,
+            string title,
+            string message,
+            string? hint = null,
+            Action? onDismiss = null,
+            string dismissLabel = "OK")
+        {
+            XcModal modal = new XcModal(
+                hostRoot,
+                title,
+                width: 82f,
+                icon: XcIconId.Warning,
+                closeOnBackdropClick: true);
+
+            if (onDismiss != null)
+            {
+                modal.OnDismiss(onDismiss);
+            }
+
+            var metaRow = new XcHStack()
+                .Spacing(1.6f)
+                .Align(TextAnchor.MiddleLeft)
+                .ExpandChildren(width: false, height: false);
+            metaRow.ExpandWidth();
+            metaRow.Add(
+                new XcBadge(string.IsNullOrWhiteSpace(errorCode) ? "XC-9000" : errorCode, XcBadgeVariant.Danger, showDot: true),
+                new XcText("Error details", XcTextStyle.Caption).Color(p => p.TextMuted));
+
+            var msgText = new XcText(message, XcTextStyle.Body)
+                .Wrap(true)
+                .Align(TextAlignmentOptions.TopLeft)
+                .Color(p => p.TextPrimary);
+            msgText.ExpandWidth();
+
+            modal.AddBody(metaRow, msgText);
+
+            if (!string.IsNullOrWhiteSpace(hint))
+            {
+                var hintCard = new XcCard(XcCardVariant.Outlined, XcRadius.Sm)
+                    .Padding(3, 2)
+                    .FitVertical();
+                hintCard.ExpandWidth();
+                var hintText = new XcText(hint!, XcTextStyle.Caption)
+                    .Wrap(true)
+                    .Color(p => p.TextSecondary);
+                hintText.ExpandWidth();
+                hintCard.Add(hintText);
+                modal.AddBody(hintCard);
+            }
+
+            var okBtn = new XcButton(dismissLabel, XcButtonVariant.Primary, XcButtonSize.Md, XcIconId.Check)
+                .OnClick(modal.Close);
+            okBtn.Width(24f);
+
+            modal.AddFooter(new XcSpacer(), okBtn);
+            return modal;
+        }
+    }
+
+    /// <summary>
     /// Full clean-room VR keyboard modal with square keycaps, large legible characters,
     /// QWERTZ default (with live QWERTZ/QWERTY toggle), German umlauts, and a dedicated
     /// <c>!?#</c> symbols layer for URLs, ports, codes, and passwords. Completely BSML-free.

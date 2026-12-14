@@ -11,5 +11,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../src/XC.UI/Math/XcUiMath.cs" Link="XcUiMath.cs" />
+    <Compile Include="../../src/XC.Core/Errors/XcErrorGate.cs" Link="XcErrorGate.cs" />
   </ItemGroup>
 </Project>

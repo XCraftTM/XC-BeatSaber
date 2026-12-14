@@ -16,8 +16,40 @@ namespace XC.UI.Core
     /// </summary>
     public abstract class XcViewController : ViewController
     {
+        private static readonly System.Collections.Generic.List<XcViewController> ActiveControllers =
+            new System.Collections.Generic.List<XcViewController>();
+
+        /// <summary>Raised whenever an XC.UI view controller becomes active (used by global error modal routing).</summary>
+        public static event Action<XcViewController>? AnyViewActivated;
+
         private XcVStack? _root;
         private XcToastHost? _toastHost;
+
+        /// <summary>
+        /// Returns the best currently active <see cref="XcViewController"/> to host a floating modal,
+        /// preferring the Center screen over Left/Right side screens.
+        /// </summary>
+        public static XcViewController? GetPreferredModalHost()
+        {
+            XcViewController? fallback = null;
+            for (int i = ActiveControllers.Count - 1; i >= 0; i--)
+            {
+                XcViewController vc = ActiveControllers[i];
+                if (vc == null || !vc.isActivated || !vc.gameObject.activeInHierarchy)
+                {
+                    continue;
+                }
+
+                if (!vc.IsLeftScreen && !vc.IsRightScreen)
+                {
+                    return vc;
+                }
+
+                fallback ??= vc;
+            }
+
+            return fallback;
+        }
 
         /// <summary>Top-anchored root stack filling this view controller's screen.</summary>
         protected XcVStack Root => _root!;
@@ -85,7 +117,10 @@ namespace XC.UI.Core
 
             ApplySideScreenGutter();
             StartCoroutine(RebuildNextFrame());
+            ActiveControllers.Remove(this);
+            ActiveControllers.Add(this);
             OnActivated(firstActivation);
+            AnyViewActivated?.Invoke(this);
         }
 
         private void ApplySideScreenGutter()
@@ -127,8 +162,16 @@ namespace XC.UI.Core
         /// <inheritdoc />
         protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
         {
+            ActiveControllers.Remove(this);
             OnDeactivated();
             base.DidDeactivate(removedFromHierarchy, screenSystemDisabling);
+        }
+
+        /// <inheritdoc />
+        protected override void OnDestroy()
+        {
+            ActiveControllers.Remove(this);
+            base.OnDestroy();
         }
 
         private Transform OverlayHost => _root != null ? (Transform)_root.Rect : rectTransform;
@@ -140,6 +183,10 @@ namespace XC.UI.Core
         /// <summary>Opens a styled confirmation modal anchored to this screen's guttered content bounds.</summary>
         public XcModal ShowConfirm(string title, string message, string confirmLabel, Action onConfirm, bool destructive = false) =>
             XcConfirmDialog.Show(OverlayHost, title, message, confirmLabel, onConfirm, destructive);
+
+        /// <summary>Opens a structured error modal with an XC error code badge anchored to this screen.</summary>
+        public XcModal ShowError(string errorCode, string title, string message, string? hint = null, Action? onDismiss = null) =>
+            XcErrorModal.Show(OverlayHost, errorCode, title, message, hint, onDismiss);
 
         /// <summary>Opens XC.UI's built-in VR QWERTY keyboard modal anchored to this screen's guttered content bounds.</summary>
         public XcModal ShowKeyboard(string title, string initialValue, int maxLength, Action<string> onSubmit) =>

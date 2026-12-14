@@ -2,6 +2,7 @@
 using System;
 using TMPro;
 using UnityEngine;
+using XC.Core.Networking;
 using XC.Multiplayer.Session;
 using XC.Protocol.Models;
 using XC.UI.Assets;
@@ -43,17 +44,21 @@ namespace XC.Multiplayer.UI.Lobby
         };
 
         private MultiplayerSession _session = null!;
+        private IXcServerHealthService _health = null!;
+        private IDisposable? _healthWatch;
 
         private XcText? _serverUrlText;
+        private XcServerHealthStrip? _healthStrip;
         private XcModal? _activeModal;
 
         /// <summary>Raised when the player clicks Server Browser.</summary>
         public event Action? ServerBrowserRequested;
 
         [Inject]
-        public void Construct(MultiplayerSession session)
+        public void Construct(MultiplayerSession session, IXcServerHealthService health)
         {
             _session = session;
+            _health = health;
         }
 
         /// <summary>Closes any open Quick Play / Code modal; returns true if one was closed.</summary>
@@ -102,8 +107,8 @@ namespace XC.Multiplayer.UI.Lobby
             _serverUrlText.ExpandWidth();
             heroTextCol.Add(heroTitle, _serverUrlText);
 
-            var statusBadge = new XcBadge("CROSS-PLAY", XcBadgeVariant.Accent);
-            heroRow.Add(heroIcon, heroTextCol, statusBadge);
+            _healthStrip = new XcServerHealthStrip();
+            heroRow.Add(heroIcon, heroTextCol, _healthStrip);
             heroCard.Add(heroRow);
 
             // 2. 2x2 ACTION GRID
@@ -171,13 +176,49 @@ namespace XC.Multiplayer.UI.Lobby
         /// <inheritdoc />
         protected override void OnActivated(bool firstActivation)
         {
+            _session.Changed -= OnSessionChanged;
+            _session.Changed += OnSessionChanged;
+            _health.Changed -= OnHealthChanged;
+            _health.Changed += OnHealthChanged;
+            _healthWatch?.Dispose();
+            _healthWatch = _health.Watch(() => _session.Config.ServerUrl);
             RefreshHeader();
+            ApplyHealthSnapshot(_health.GetSnapshot(_session.Config.ServerUrl));
         }
 
         /// <inheritdoc />
         protected override void OnDeactivated()
         {
+            _session.Changed -= OnSessionChanged;
+            _health.Changed -= OnHealthChanged;
+            _healthWatch?.Dispose();
+            _healthWatch = null;
             TryCloseModal();
+        }
+
+        private void OnSessionChanged()
+        {
+            RefreshHeader();
+            ApplyHealthSnapshot(_health.GetSnapshot(_session.Config.ServerUrl));
+        }
+
+        private void OnHealthChanged(XcServerHealthSnapshot snapshot)
+        {
+            if (string.Equals(snapshot.ServerUrl, _session.Config.ServerUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyHealthSnapshot(snapshot);
+            }
+        }
+
+        private void ApplyHealthSnapshot(XcServerHealthSnapshot snapshot)
+        {
+            _healthStrip?.UpdateStatus(
+                snapshot.Rest,
+                snapshot.RestDetail,
+                snapshot.Enet,
+                snapshot.EnetDetail,
+                snapshot.RestLatencyMs,
+                snapshot.EnetLatencyMs);
         }
 
         private void RefreshHeader()

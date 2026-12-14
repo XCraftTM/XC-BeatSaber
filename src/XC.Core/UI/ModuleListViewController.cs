@@ -6,6 +6,7 @@ using TMPro;
 using UnityEngine;
 using XC.Core.Api;
 using XC.Core.Modules;
+using XC.Core.Networking;
 using XC.UI.Assets;
 using XC.UI.Components;
 using XC.UI.Core;
@@ -26,12 +27,16 @@ namespace XC.Core.UI
         private readonly List<ModuleRowBinding> _rows = new List<ModuleRowBinding>();
         private ModuleRegistry _registry = null!;
         private DiContainer _container = null!;
+        private IXcServerSettings _serverSettings = null!;
+        private IXcServerHealthService _health = null!;
+        private IDisposable? _healthWatch;
         private bool _built;
         private bool _suppressCallbacks;
 
         private XcBadge? _countBadge;
         private XcChoice? _themeChoice;
         private XcScrollArea? _moduleScroll;
+        private XcServerHealthStrip? _healthStrip;
 
         /// <summary>Raised when a module page button was pressed (flow coordinator type).</summary>
         public event Action<Type>? PageRequested;
@@ -46,10 +51,12 @@ namespace XC.Core.UI
         public event Action? MpLobbyPreviewRequested;
 
         [Inject]
-        public void Construct(ModuleRegistry registry, DiContainer container)
+        public void Construct(ModuleRegistry registry, DiContainer container, IXcServerSettings serverSettings, IXcServerHealthService health)
         {
             _registry = registry;
             _container = container;
+            _serverSettings = serverSettings;
+            _health = health;
         }
 
         /// <summary>The menu container, used to resolve module flow coordinators.</summary>
@@ -98,7 +105,7 @@ namespace XC.Core.UI
             _moduleScroll = new XcScrollArea(height: 55f, showBackground: false);
             _moduleScroll.Width(PageWidth);
 
-            // 3. FOOTER BAR
+            // 3. FOOTER BAR (Live Server REST/ENet health + Preview / Showcase)
             var footer = new XcHStack(name: "XcHubFooter")
                 .Spacing(1.6f)
                 .Align(TextAnchor.MiddleLeft);
@@ -106,9 +113,8 @@ namespace XC.Core.UI
             footer.Layout.minHeight = 6.2f;
             footer.Layout.flexibleHeight = 0f;
 
-            var note = new XcText("Switching a module on or off applies immediately.", XcTextStyle.Caption)
-                .Color(p => p.TextMuted);
-            note.ExpandWidth();
+            var serverLbl = new XcText("Server:", XcTextStyle.Caption).Color(p => p.TextMuted);
+            _healthStrip = new XcServerHealthStrip();
 
             var showcaseBtn = new XcButton("UI Kit Showcase", XcButtonVariant.Ghost, XcButtonSize.Sm, XcIconId.Sliders)
                 .OnClick(() => ShowcaseRequested?.Invoke());
@@ -118,7 +124,7 @@ namespace XC.Core.UI
                 .OnClick(() => MpLobbyPreviewRequested?.Invoke());
             mpPreviewBtn.Width(19f);
 
-            footer.Add(note, mpPreviewBtn, showcaseBtn);
+            footer.Add(serverLbl, _healthStrip, new XcSpacer(), mpPreviewBtn, showcaseBtn);
 
             root.Add(topBar, _moduleScroll, footer);
 
@@ -131,6 +137,12 @@ namespace XC.Core.UI
         /// <inheritdoc />
         protected override void OnActivated(bool firstActivation)
         {
+            _health.Changed -= OnHealthChanged;
+            _health.Changed += OnHealthChanged;
+            _healthWatch?.Dispose();
+            _healthWatch = _health.Watch(() => _serverSettings.ServerUrl);
+            ApplyHealthSnapshot(_health.GetSnapshot(_serverSettings.ServerUrl));
+
             if (_built)
             {
                 RefreshAll();
@@ -138,8 +150,39 @@ namespace XC.Core.UI
         }
 
         /// <inheritdoc />
+        protected override void OnDeactivated()
+        {
+            _health.Changed -= OnHealthChanged;
+            _healthWatch?.Dispose();
+            _healthWatch = null;
+        }
+
+        private void OnHealthChanged(XcServerHealthSnapshot snapshot)
+        {
+            if (string.Equals(snapshot.ServerUrl, _serverSettings.ServerUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyHealthSnapshot(snapshot);
+            }
+        }
+
+        private void ApplyHealthSnapshot(XcServerHealthSnapshot snapshot)
+        {
+            _healthStrip?.UpdateStatus(
+                snapshot.Rest,
+                snapshot.RestDetail,
+                snapshot.Enet,
+                snapshot.EnetDetail,
+                snapshot.RestLatencyMs,
+                snapshot.EnetLatencyMs);
+        }
+
+        /// <inheritdoc />
         protected override void OnDestroy()
         {
+            base.OnDestroy();
+            _health.Changed -= OnHealthChanged;
+            _healthWatch?.Dispose();
+            _healthWatch = null;
             if (_registry != null)
             {
                 _registry.Changed -= OnRegistryChanged;

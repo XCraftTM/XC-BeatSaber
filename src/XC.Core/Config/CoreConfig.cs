@@ -15,6 +15,12 @@ namespace XC.Core.Config
         /// <summary>XC server REST base URL, e.g. "https://xcbsmp.xcrafttm.dev".</summary>
         public string ServerUrl { get; set; } = DefaultServerUrl;
 
+        /// <summary>When true (default), XC Voice automatically uses the same server URL as XC Multiplayer.</summary>
+        public bool SyncVoiceServer { get; set; } = true;
+
+        /// <summary>True once <see cref="ServerUrl"/> has been migrated from legacy <c>XC.Multiplayer.json</c>.</summary>
+        public bool ServerUrlMigrated { get; set; }
+
         /// <summary>Selected XC.UI accent theme preset id (e.g. "bs-blue", "steel-cyan", "saber-red", "emerald", "graphite").</summary>
         public string UiTheme { get; set; } = "bs-blue";
     }

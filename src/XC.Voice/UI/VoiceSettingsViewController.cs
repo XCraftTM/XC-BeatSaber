@@ -6,6 +6,7 @@ using System.Linq;
 using TMPro;
 using UnityEngine;
 using XC.Core.Config;
+using XC.Core.Networking;
 using XC.UI.Assets;
 using XC.UI.Components;
 using XC.UI.Core;
@@ -65,6 +66,8 @@ namespace XC.Voice.UI
 
         private VoiceSession _session = null!;
         private VoiceStatus _status = null!;
+        private IXcServerHealthService _health = null!;
+        private IDisposable? _healthWatch;
         private List<string> _deviceOptions = new List<string> { MicrophoneCapture.SystemDefaultLabel };
         private bool _built;
         private bool _suppressCallbacks;
@@ -74,6 +77,7 @@ namespace XC.Voice.UI
         private XcIcon? _statusIcon;
         private XcText? _statusLineText;
         private XcText? _detailLineText;
+        private XcServerHealthStrip? _bannerHealthStrip;
         private XcButton? _quickMuteBtn;
 
         // Tabs & panels
@@ -110,15 +114,18 @@ namespace XC.Voice.UI
         private XcSlider? _hudZSlider;
 
         // Server controls
+        private XcServerHealthStrip? _serverHealthStrip;
+        private XcToggle? _syncMpToggle;
         private XcChoice? _protocolChoice;
         private XcTextInput? _hostInput;
         private XcTextInput? _portInput;
 
         [Inject]
-        public void Construct(VoiceSession session, VoiceStatus status)
+        public void Construct(VoiceSession session, VoiceStatus status, IXcServerHealthService health)
         {
             _session = session;
             _status = status;
+            _health = health;
         }
 
         /// <inheritdoc />
@@ -149,11 +156,12 @@ namespace XC.Voice.UI
             _detailLineText.ExpandWidth();
             statusCol.Add(_statusLineText, _detailLineText);
 
+            _bannerHealthStrip = new XcServerHealthStrip();
             _quickMuteBtn = new XcButton("Mute", XcButtonVariant.Secondary, XcButtonSize.Sm, XcIconId.Mic)
                 .OnClick(() => _session.ToggleMute());
             _quickMuteBtn.Width(19f);
 
-            statusRow.Add(_statusIcon, statusCol, _quickMuteBtn);
+            statusRow.Add(_statusIcon, statusCol, _bannerHealthStrip, _quickMuteBtn);
             statusCard.Add(statusRow);
 
             // 2. TAB BAR
@@ -391,7 +399,29 @@ namespace XC.Voice.UI
                 });
             reconnectBtn.Width(30f);
 
+            var healthRow = new XcHStack()
+                .Spacing(1.6f)
+                .Align(TextAnchor.MiddleLeft)
+                .ExpandChildren(width: false, height: false);
+            healthRow.ExpandWidth();
+            healthRow.Height(5.4f);
+            healthRow.Add(
+                new XcText("Server health", XcTextStyle.Label).Bold(),
+                new XcSpacer(),
+                _serverHealthStrip = new XcServerHealthStrip());
+
+            _syncMpToggle = new XcToggle(true).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                _session.SetSyncWithMultiplayer(v);
+                _health.ProbeNow(_session.Config.ServerUrl);
+                RefreshVisuals();
+            });
+
             _serverCard.Add(
+                healthRow,
+                new XcDivider(),
+                new XcSettingRow("Sync with Multiplayer", _syncMpToggle, "Use the same XC server as XC Multiplayer (recommended)"),
                 new XcSettingRow("Protocol", _protocolChoice),
                 new XcSettingRow("Server host", _hostInput),
                 new XcSettingRow("Port", _portInput),
@@ -412,6 +442,11 @@ namespace XC.Voice.UI
             _session.IsHudPreviewActive = true;
             _session.Changed -= OnSessionChanged;
             _session.Changed += OnSessionChanged;
+            _health.Changed -= OnHealthChanged;
+            _health.Changed += OnHealthChanged;
+            _healthWatch?.Dispose();
+            _healthWatch = _health.Watch(() => _session.Config.ServerUrl);
+            ApplyHealthSnapshot(_health.GetSnapshot(_session.Config.ServerUrl));
             if (_built)
             {
                 RefreshVisuals();
@@ -423,11 +458,17 @@ namespace XC.Voice.UI
         {
             _session.IsHudPreviewActive = false;
             _session.Changed -= OnSessionChanged;
+            _health.Changed -= OnHealthChanged;
+            _healthWatch?.Dispose();
+            _healthWatch = null;
         }
 
         /// <inheritdoc />
         protected override void OnDestroy()
         {
+            _health.Changed -= OnHealthChanged;
+            _healthWatch?.Dispose();
+            _healthWatch = null;
             if (_session != null)
             {
                 _session.IsHudPreviewActive = false;
@@ -435,6 +476,32 @@ namespace XC.Voice.UI
             }
 
             base.OnDestroy();
+        }
+
+        private void OnHealthChanged(XcServerHealthSnapshot snapshot)
+        {
+            if (string.Equals(snapshot.ServerUrl, _session.Config.ServerUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyHealthSnapshot(snapshot);
+            }
+        }
+
+        private void ApplyHealthSnapshot(XcServerHealthSnapshot snapshot)
+        {
+            _bannerHealthStrip?.UpdateStatus(
+                snapshot.Rest,
+                snapshot.RestDetail,
+                snapshot.Enet,
+                snapshot.EnetDetail,
+                snapshot.RestLatencyMs,
+                snapshot.EnetLatencyMs);
+            _serverHealthStrip?.UpdateStatus(
+                snapshot.Rest,
+                snapshot.RestDetail,
+                snapshot.Enet,
+                snapshot.EnetDetail,
+                snapshot.RestLatencyMs,
+                snapshot.EnetLatencyMs);
         }
 
         private void OnSessionChanged()
@@ -531,11 +598,13 @@ namespace XC.Voice.UI
                 _hudZSlider?.SetValue(_session.Config.HudOffsetCamZ, notify: false);
 
                 // Server
+                _syncMpToggle?.SetValue(_session.IsSyncedWithMultiplayer, notify: false);
                 (string protocol, string host, string port) = ServerUrlParts.Parse(_session.Config.ServerUrl);
                 int protoIdx = Array.FindIndex(ServerUrlParts.Protocols, p => string.Equals(p, protocol, StringComparison.OrdinalIgnoreCase));
                 _protocolChoice?.Select(protoIdx >= 0 ? protoIdx : 0, notify: false);
                 _hostInput?.SetValue(host, notify: false);
                 _portInput?.SetValue(port, notify: false);
+                ApplyHealthSnapshot(_health.GetSnapshot(_session.Config.ServerUrl));
             }
             finally
             {
@@ -562,8 +631,9 @@ namespace XC.Voice.UI
 
         private void UpdateServerUrl(string protocol, string host, string port)
         {
-            _session.Config.ServerUrl = ServerUrlParts.Combine(protocol, host, port);
-            _session.ApplyConfig();
+            string combined = ServerUrlParts.Combine(protocol, host, port);
+            _session.SetServerUrl(combined);
+            _health.ProbeNow(combined);
             RefreshVisuals();
         }
     }

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using SiraUtil.Logging;
 using XC.Core.Api;
 using XC.Core.Config;
+using XC.Core.Errors;
 using XC.Core.Networking;
 using XC.Multiplayer.Config;
 using XC.Protocol;
@@ -36,6 +37,8 @@ namespace XC.Multiplayer.Session
         private readonly MainThreadQueue _mainThread = new MainThreadQueue();
         private readonly ServerApiClient _api;
         private readonly IXcRoomContext? _roomContext;
+        private readonly IXcServerSettings? _serverSettings;
+        private readonly IXcErrorNotifier? _errors;
         private readonly Game.Abstractions.IPlatformUserSource? _platformUser;
         private readonly Game.Abstractions.IVanillaAvatars? _avatars;
 
@@ -48,17 +51,32 @@ namespace XC.Multiplayer.Session
 
         public MultiplayerSession(IXcModuleState<MultiplayerModule> state, SiraLog log, JsonConfigStore configStore, ServerApiClient api,
             [InjectOptional] IXcRoomContext? roomContext,
+            [InjectOptional] IXcServerSettings? serverSettings,
+            [InjectOptional] IXcErrorNotifier? errors,
             [InjectOptional] Game.Abstractions.IPlatformUserSource? platformUser, [InjectOptional] Game.Abstractions.IVanillaAvatars? avatars)
             : base(state)
         {
             _api = api;
             _roomContext = roomContext;
+            _serverSettings = serverSettings;
+            _errors = errors;
             _avatars = avatars;
             _log = log;
             _configStore = configStore;
             _platformUser = platformUser;
             Config = configStore.Load<MultiplayerConfig>(MultiplayerConfig.FileName);
             MigrateTimingConfig(Config);
+            if (_serverSettings != null)
+            {
+                _serverSettings.SeedFromLegacyUrlIfDefault(Config.ServerUrl);
+                if (!string.Equals(Config.ServerUrl, _serverSettings.ServerUrl, StringComparison.Ordinal))
+                {
+                    Config.ServerUrl = _serverSettings.ServerUrl;
+                }
+
+                _serverSettings.ServerUrlChanged += OnSharedServerUrlChanged;
+            }
+
             configStore.Save(MultiplayerConfig.FileName, Config);
         }
 
@@ -98,6 +116,37 @@ namespace XC.Multiplayer.Session
 
         /// <summary>Writes <see cref="Config"/> to UserData/XC (after changes in the settings panel).</summary>
         public void SaveConfig() => _configStore.Save(MultiplayerConfig.FileName, Config);
+
+        /// <summary>Updates the Multiplayer server URL and syncs it to shared <see cref="IXcServerSettings"/>.</summary>
+        public void SetServerUrl(string url)
+        {
+            string trimmed = (url ?? string.Empty).Trim().TrimEnd('/');
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                trimmed = CoreConfig.DefaultServerUrl;
+            }
+
+            if (!string.Equals(Config.ServerUrl, trimmed, StringComparison.Ordinal))
+            {
+                Config.ServerUrl = trimmed;
+                SaveConfig();
+                NotifyChanged();
+            }
+
+            _serverSettings?.SetServerUrl(trimmed);
+        }
+
+        private void OnSharedServerUrlChanged(string newUrl)
+        {
+            if (string.Equals(Config.ServerUrl, newUrl, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            Config.ServerUrl = newUrl;
+            SaveConfig();
+            NotifyChanged();
+        }
 
         /// <summary>
         /// Mods XC can switch off itself (soft-disable adapters). They are not reported to
@@ -666,6 +715,7 @@ namespace XC.Multiplayer.Session
                     {
                         if (attempt == _connectAttemptId)
                         {
+                            _errors?.Report(XcErrorCatalog.FromException(ex, isVoice: false));
                             Fail($"Could not {what}: {ex.Message}");
                         }
                     });
@@ -682,7 +732,9 @@ namespace XC.Multiplayer.Session
 
             if (!Uri.TryCreate(Config.ServerUrl, UriKind.Absolute, out Uri? serverUri) || string.IsNullOrWhiteSpace(serverUri.Host))
             {
-                Fail($"Invalid server URL: '{Config.ServerUrl}'.");
+                string msg = $"Invalid server URL: '{Config.ServerUrl}'.";
+                _errors?.Report(new XcErrorNotice(XcErrorCode.ServerUnreachable, "Invalid Server Address", msg, "Open XC Settings -> Server to verify protocol, host, and port."));
+                Fail(msg);
                 return;
             }
 
@@ -752,6 +804,10 @@ namespace XC.Multiplayer.Session
             _roomContext?.SetRoom(null);
             (string title, string message, bool forceExitLevel) = DescribeDisconnect(reason);
             ForcedDisconnect = forceExitLevel;
+            XcErrorNotice notice = reason != null
+                ? XcErrorCatalog.FromServerError(reason.Code, reason.Message)
+                : XcErrorCatalog.ConnectionLost();
+            _errors?.Report(notice);
             Fail(title, message);
         }
 
@@ -772,6 +828,7 @@ namespace XC.Multiplayer.Session
             _pendingJoin = null;
             _pendingHostDefaultsApply = false;
             ClearLastError();
+            _errors?.ResetCooldowns();
             Room = new RoomModel(state, _connection?.PlayerId ?? 0);
             _roomContext?.SetRoom(state.RoomCode, string.IsNullOrEmpty(state.VoiceToken) ? null : state.VoiceToken, Config.ServerUrl);
             _log.Info($"Joined room {state.RoomCode} with {state.Players.Count} player(s).");
@@ -957,6 +1014,7 @@ namespace XC.Multiplayer.Session
             (string title, string message, bool forceExitLevel) = DescribeDisconnect(error);
             LastDisconnectTitle = title;
             LastError = message;
+            _errors?.Report(XcErrorCatalog.FromServerError(error.Code, error.Message));
             if (error.Code == ErrorCode.Kicked || error.Code == ErrorCode.Banned
                 || error.Code == ErrorCode.Timeout || error.Code == ErrorCode.RoomNotFound
                 || error.Code == ErrorCode.RoomFull || error.Code == ErrorCode.Replaced)

@@ -40,6 +40,9 @@ namespace XC.Core
                 registry.EnsureDiscovered();
                 container.BindInstance(store).AsSingle();
                 container.BindInstance(registry).AsSingle();
+                container.Bind<Networking.IXcServerSettings>().To<Networking.XcServerSettings>().AsSingle();
+                container.BindInterfacesTo<Networking.XcServerHealthService>().AsSingle();
+                container.BindInterfacesTo<Errors.XcErrorService>().AsSingle();
                 container.Bind<Api.IXcRoomContext>().To<RoomContext>().AsSingle();
                 container.Bind<Api.IXcPlatformUserProvider>().To<Game.GamePlatformUserProvider>().AsSingle();
                 registry.BindModuleStates(container);

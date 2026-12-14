@@ -29,6 +29,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Reference Include="System.Net.Http" />
     <!-- Game -->
     <Reference Include="Main" HintPath="$(BeatSaberManaged)/Main.dll" Private="false" />
     <Reference Include="PlatformUserModel" HintPath="$(BeatSaberManaged)/PlatformUserModel.dll" Private="false" Condition="'$(GameVersion)' != '1.44.1'" />

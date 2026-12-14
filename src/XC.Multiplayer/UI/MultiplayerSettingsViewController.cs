@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using TMPro;
 using UnityEngine;
 using XC.Core.Config;
+using XC.Core.Networking;
 using XC.Multiplayer.Config;
 using XC.Multiplayer.Session;
 using XC.Protocol.Models;
@@ -35,11 +36,14 @@ namespace XC.Multiplayer.UI
         private static readonly string[] LiveRankingLabels = { "Far left", "Left", "Right", "Far right", "Top" };
 
         private MultiplayerSession _session = null!;
+        private IXcServerSettings _serverSettings = null!;
+        private IXcServerHealthService _health = null!;
+        private IDisposable? _healthWatch;
         private CancellationTokenSource? _probe;
         private bool _built;
         private bool _suppressCallbacks;
         private int _activeTab;
-        private string _probeStatus = "Test the server before joining a room";
+        private string _probeStatus = "Auto-checking server every 12s";
 
         private XcHStack? _headingRow;
         private XcSegmentedTabs? _tabs;
@@ -61,15 +65,22 @@ namespace XC.Multiplayer.UI
         private XcToggle? _hideSpectateAvatars;
 
         // Server controls
+        private XcServerHealthStrip? _serverHealthStrip;
         private XcChoice? _protocolChoice;
         private XcTextInput? _hostInput;
         private XcTextInput? _portInput;
         private XcText? _probeStatusText;
+        private XcText? _syncInfoText;
         private XcButton? _testRestBtn;
         private XcButton? _testEnetBtn;
 
         [Inject]
-        public void Construct(MultiplayerSession session) => _session = session;
+        public void Construct(MultiplayerSession session, IXcServerSettings serverSettings, IXcServerHealthService health)
+        {
+            _session = session;
+            _serverSettings = serverSettings;
+            _health = health;
+        }
 
         /// <summary>Raised when Compact Menus is toggled so the active flow coordinator updates screen rig scale.</summary>
         public event Action? LayoutChanged;
@@ -232,7 +243,26 @@ namespace XC.Multiplayer.UI
                 .Color(p => p.TextSecondary);
             _probeStatusText.ExpandWidth();
 
+            var healthRow = new XcHStack()
+                .Spacing(1.6f)
+                .Align(TextAnchor.MiddleLeft)
+                .ExpandChildren(width: false, height: false);
+            healthRow.ExpandWidth();
+            healthRow.Height(5.4f);
+            var healthLbl = new XcText("Live status", XcTextStyle.Label).Bold();
+            _serverHealthStrip = new XcServerHealthStrip();
+            healthRow.Add(healthLbl, new XcSpacer(), _serverHealthStrip);
+
+            _syncInfoText = new XcText(string.Empty, XcTextStyle.Caption)
+                .Align(TextAlignmentOptions.MidlineLeft)
+                .Wrap(true)
+                .Color(p => p.TextMuted);
+            _syncInfoText.ExpandWidth();
+
             _serverCard.Add(
+                healthRow,
+                _syncInfoText,
+                new XcDivider(),
                 new XcSettingRow("Protocol", _protocolChoice),
                 new XcSettingRow("Server host", _hostInput),
                 new XcSettingRow("Port", _portInput, "Leave empty for default HTTPS/HTTP port"),
@@ -249,6 +279,14 @@ namespace XC.Multiplayer.UI
         /// <inheritdoc />
         protected override void OnActivated(bool firstActivation)
         {
+            _health.Changed -= OnHealthChanged;
+            _health.Changed += OnHealthChanged;
+            _serverSettings.SyncVoiceServerChanged -= OnSyncChanged;
+            _serverSettings.SyncVoiceServerChanged += OnSyncChanged;
+            _healthWatch?.Dispose();
+            _healthWatch = _health.Watch(() => _session.Config.ServerUrl);
+            ApplyHealthSnapshot(_health.GetSnapshot(_session.Config.ServerUrl));
+
             if (_built)
             {
                 RefreshVisuals();
@@ -258,7 +296,48 @@ namespace XC.Multiplayer.UI
         /// <inheritdoc />
         protected override void OnDeactivated()
         {
+            _health.Changed -= OnHealthChanged;
+            _serverSettings.SyncVoiceServerChanged -= OnSyncChanged;
+            _healthWatch?.Dispose();
+            _healthWatch = null;
             ResetProbe();
+        }
+
+        private void OnSyncChanged(bool _)
+        {
+            if (_built)
+            {
+                RefreshSyncInfo();
+            }
+        }
+
+        private void OnHealthChanged(XcServerHealthSnapshot snapshot)
+        {
+            if (string.Equals(snapshot.ServerUrl, _session.Config.ServerUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyHealthSnapshot(snapshot);
+            }
+        }
+
+        private void ApplyHealthSnapshot(XcServerHealthSnapshot snapshot)
+        {
+            _serverHealthStrip?.UpdateStatus(
+                snapshot.Rest,
+                snapshot.RestDetail,
+                snapshot.Enet,
+                snapshot.EnetDetail,
+                snapshot.RestLatencyMs,
+                snapshot.EnetLatencyMs);
+        }
+
+        private void RefreshSyncInfo()
+        {
+            if (_syncInfoText != null)
+            {
+                _syncInfoText.Text = _serverSettings.SyncVoiceServer
+                    ? "Synced with XC Voice - changes apply to both Multiplayer and Voice."
+                    : "Multiplayer only (XC Voice uses a custom server in Voice -> Server).";
+            }
         }
 
         private void ApplyActiveTab()
@@ -311,6 +390,7 @@ namespace XC.Multiplayer.UI
                 _protocolChoice?.Select(protoIdx >= 0 ? protoIdx : 0, notify: false);
                 _hostInput?.SetValue(host, notify: false);
                 _portInput?.SetValue(port, notify: false);
+                RefreshSyncInfo();
 
                 if (_probeStatusText != null)
                 {
@@ -328,7 +408,9 @@ namespace XC.Multiplayer.UI
         private void UpdateServerUrl(string protocol, string host, string port)
         {
             ResetProbe();
-            Change(() => _session.Config.ServerUrl = ServerUrlParts.Combine(protocol, host, port));
+            string combined = ServerUrlParts.Combine(protocol, host, port);
+            _session.SetServerUrl(combined);
+            _health.ProbeNow(combined);
             RefreshVisuals();
         }
 
@@ -338,6 +420,8 @@ namespace XC.Multiplayer.UI
             {
                 return;
             }
+
+            _health.ProbeNow(_session.Config.ServerUrl);
 
             using var probe = new CancellationTokenSource();
             _probe = probe;
