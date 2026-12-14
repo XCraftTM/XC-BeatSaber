@@ -171,13 +171,13 @@ namespace XC.UI.Showcase.MultiplayerLobby
             _primaryActionBtn.Layout.minHeight = 8.8f;
             _primaryActionBtn.Layout.flexibleWidth = 0f;
 
-            // Clean centered Spectate toggle (always accessible to every player)
+            // Spectate toggle tucked neatly next to START/READY on the left
             var spectateToggle = new XcToggle(_state.IsSpectating.Value).Bind(_state.IsSpectating);
             var spectateBox = new XcHStack()
-                .Spacing(1.8f)
-                .Align(TextAnchor.MiddleCenter)
+                .Spacing(1.6f)
+                .Padding(2, 0, 0, 0)
+                .Align(TextAnchor.MiddleLeft)
                 .ExpandChildren(width: false, height: false);
-            spectateBox.ExpandWidth();
             spectateBox.Add(
                 new XcIcon(XcIconId.Eye, 3.6f).Color(p => p.AccentSecondary),
                 new XcText("Spectate", XcTextStyle.Label).Bold().Color(p => p.TextPrimary),
@@ -200,7 +200,7 @@ namespace XC.UI.Showcase.MultiplayerLobby
             selectBtn.Layout.flexibleWidth = 0f;
             selectBtn.Tooltip("Choose an installed song (SongCore)");
 
-            actionRow.Add(_primaryActionBtn, spectateBox, searchBtn, selectBtn);
+            actionRow.Add(_primaryActionBtn, spectateBox, new XcSpacer(), searchBtn, selectBtn);
             actionBar.Add(actionRow);
 
             // 3. QUICK ROOM CONTROLS CARD (distributed across full width BELOW the Action Bar & ABOVE Song Info!)

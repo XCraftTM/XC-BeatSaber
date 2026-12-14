@@ -309,10 +309,10 @@ namespace XC.Multiplayer.UI.Lobby
                 _session.SetWantsSpectate(v);
             });
             _spectateBox = new XcHStack()
-                .Spacing(1.8f)
-                .Align(TextAnchor.MiddleCenter)
+                .Spacing(1.6f)
+                .Padding(2, 0, 0, 0)
+                .Align(TextAnchor.MiddleLeft)
                 .ExpandChildren(width: false, height: false);
-            _spectateBox.ExpandWidth();
             _spectateBox.Add(
                 new XcIcon(XcIconId.Eye, 3.6f).Color(p => p.AccentSecondary),
                 new XcText("Spectate", XcTextStyle.Label).Bold().Color(p => p.TextPrimary),
@@ -344,7 +344,7 @@ namespace XC.Multiplayer.UI.Lobby
             _selectBtn.Layout.flexibleWidth = 0f;
             _selectBtn.Tooltip("Pick an installed song (SongCore)");
 
-            actionRow.Add(_primaryActionBtn, _spectateBox, _searchBtn, _selectBtn);
+            actionRow.Add(_primaryActionBtn, _spectateBox, new XcSpacer(), _searchBtn, _selectBtn);
             actionBar.Add(actionRow);
 
             // 3. QUICK ROOM CONTROLS CARD (My Arena [personal!] | Song Choice | Own Difficulty | Own Modifiers)
@@ -825,7 +825,7 @@ namespace XC.Multiplayer.UI.Lobby
                     }
                     else
                     {
-                        bool canReady = !violatesRules && !missingMods && (room.IsQuickPlay || avail == MapAvailability.Ready);
+                        bool canReady = !violatesRules && (!room.IsQuickPlay || (!missingMods && avail != MapAvailability.Unavailable));
                         _primaryActionBtn
                             .SetText(isReady ? "READY" : "NOT READY")
                             .SetIcon(isReady ? XcIconId.Check : XcIconId.Play)

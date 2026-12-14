@@ -484,9 +484,8 @@ bool MultiplayerSession::setMapAvailability(xc::protocol::MapAvailability availa
         serverAvail = lp->mapAvailability;
     }
     bool keepReady = localReady &&
-        (availability == xc::protocol::MapAvailability::Ready ||
-         (state_.kind == xc::protocol::RoomKind::QuickPlay &&
-          availability != xc::protocol::MapAvailability::Unavailable &&
+        (state_.kind != xc::protocol::RoomKind::QuickPlay ||
+         (availability != xc::protocol::MapAvailability::Unavailable &&
           availability != xc::protocol::MapAvailability::MissingMods));
 
     if (localMapAvailability_ == availability &&

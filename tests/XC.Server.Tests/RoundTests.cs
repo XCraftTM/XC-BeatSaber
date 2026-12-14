@@ -87,9 +87,8 @@ namespace XC.Server.Tests
             Assert.Equal(new[] { 2, 1 }, results.Results.Select(r => r.PlayerId));
             Assert.Equal("P2", results.Results[0].PlayerName);
 
-            // Back in the lobby: ready flags cleared, a new round can be started.
-            Assert.False(f.Sink.To<PlayerStateChangedPacket>(1).Last(p => p.PlayerId == 2).IsReady);
-            f.MakeReady(1, 2);
+            // Back in the lobby: custom-room players stay ready between rounds, so a new round can start directly.
+            Assert.True(f.Sink.To<PlayerStateChangedPacket>(1).Last(p => p.PlayerId == 2).IsReady);
             f.Send(1, new StartRequestPacket());
             Assert.Equal(2, f.Sink.To<LoadLevelPacket>(1).Count());
         }

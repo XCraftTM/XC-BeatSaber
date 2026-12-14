@@ -106,7 +106,7 @@ namespace XC.Server.Tests
         }
 
         [Fact]
-        public void SelectingLevel_ResetsReadyStates()
+        public void SelectingLevel_PreservesReadyStates()
         {
             var f = new HubFixture();
             f.CreateRoomWithPlayers(2);
@@ -117,25 +117,26 @@ namespace XC.Server.Tests
             f.SelectDemoLevel();
 
             PlayerStateChangedPacket last = f.Sink.To<PlayerStateChangedPacket>(1).Last(p => p.PlayerId == 2);
-            Assert.False(last.IsReady);
+            Assert.True(last.IsReady);
             Assert.Equal(MapAvailability.Unknown, last.MapAvailability);
             Assert.Equal("Demo", f.Sink.LastTo<SelectLevelPacket>(2).Selection.SongName);
         }
 
         [Fact]
-        public void Ready_RequiresSelectionAndMap()
+        public void Ready_StaysStickyBeforeSelectionAndDuringDownload()
         {
             var f = new HubFixture();
             f.CreateRoomWithPlayers(1);
             f.MakeReady(1);
-            Assert.Equal(new[] { ErrorCode.NoLevelSelected }, f.ErrorsTo(1));
+            Assert.Empty(f.ErrorsTo(1));
+            Assert.True(f.Sink.LastTo<PlayerStateChangedPacket>(1).IsReady);
 
             f.SelectDemoLevel();
             f.Send(1, new SetPlayerStatePacket { IsReady = true, MapAvailability = MapAvailability.Downloading });
-            Assert.Equal(ErrorCode.MapNotReady, f.ErrorsTo(1).Last());
+            Assert.Empty(f.ErrorsTo(1));
 
             PlayerStateChangedPacket state = f.Sink.LastTo<PlayerStateChangedPacket>(1);
-            Assert.False(state.IsReady);
+            Assert.True(state.IsReady);
             Assert.Equal(MapAvailability.Downloading, state.MapAvailability);
         }
 

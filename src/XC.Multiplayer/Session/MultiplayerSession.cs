@@ -314,8 +314,8 @@ namespace XC.Multiplayer.Session
         public void SetReady(bool ready) => SendPlayerState(ready, Room?.LocalPlayer?.MapAvailability ?? MapAvailability.Unknown);
 
         /// <summary>
-        /// Reports the map state. Custom rooms: ready needs the map. Quick Play: ready means
-        /// "start when you like", so it stays while the picked map downloads (the server waits).
+        /// Reports the map state while keeping the player's Ready toggle sticky across song changes,
+        /// downloads, and rounds in custom rooms (Quick Play still drops ready when a map cannot be played).
         /// </summary>
         public void ReportMapAvailability(MapAvailability availability)
         {
@@ -324,8 +324,10 @@ namespace XC.Multiplayer.Session
                 WantsSpectate = false;
             }
 
-            SendPlayerState(Room?.LocalPlayer?.IsReady == true
-                && (availability == MapAvailability.Ready || (Room.Kind == RoomKind.QuickPlay && availability != MapAvailability.Unavailable && availability != MapAvailability.MissingMods)), availability);
+            bool keepReady = Room?.LocalPlayer?.IsReady == true
+                && (Room.Kind != RoomKind.QuickPlay
+                    || (availability != MapAvailability.Unavailable && availability != MapAvailability.MissingMods));
+            SendPlayerState(keepReady, availability);
         }
 
         public void SelectLevel(LevelSelection selection) => _connection?.Send(new SelectLevelPacket { Selection = selection });

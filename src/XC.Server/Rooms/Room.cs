@@ -260,20 +260,10 @@ namespace XC.Server.Rooms
             {
                 error = ErrorCode.InvalidState;
             }
-            else if (Kind == RoomKind.QuickPlay && Selection == null)
-            {
-                // Quick Play: "ready" means "start when you like"; the level is picked later.
-            }
-            else if (wantsReady && Selection == null)
-            {
-                error = ErrorCode.NoLevelSelected;
-            }
-            else if (wantsReady && availability != MapAvailability.Ready && availability != MapAvailability.NeedsDownload && Kind == RoomKind.Custom)
-            {
-                error = ErrorCode.MapNotReady;
-            }
 
-            // A refused ready request still updates the availability.
+            // Players stay ready across song changes and map downloads in custom rooms;
+            // StartSequence only launches participants whose map is actually Ready.
+            // Quick Play still drops ready when a picked map is unavailable or missing mods.
             member.IsReady = wantsReady && error == null
                 && !(Kind == RoomKind.QuickPlay && availability is MapAvailability.MissingMods or MapAvailability.Unavailable);
             if (!member.IsReady && Kind == RoomKind.QuickPlay && Start.Stage == StartStage.WaitingForMaps)
@@ -285,7 +275,7 @@ namespace XC.Server.Rooms
             return error;
         }
 
-        /// <summary>Host selects a level; resets everybody's ready state and availability.</summary>
+        /// <summary>Host selects a level; keeps ready states and resets availability so clients re-check the new map.</summary>
         public ErrorCode? SelectLevel(int playerId, LevelSelection selection, long nowMs = 0)
         {
             ErrorCode? error = RequirePickerInLobby(playerId) ?? (Start.IsActive ? ErrorCode.InvalidState : (ErrorCode?)null);
@@ -295,7 +285,7 @@ namespace XC.Server.Rooms
             }
 
             _lastNowMs = Math.Max(_lastNowMs, nowMs);
-            ApplySelection(selection, resetReady: true);
+            ApplySelection(selection, resetReady: false);
             _selectedAtMs = nowMs > 0 ? nowMs : _lastNowMs;
             _logger.LogInformation("Room {Code}: level {LevelId} ({Difficulty}) selected.", Code, selection.Level.LevelId, selection.Level.Difficulty);
             return null;

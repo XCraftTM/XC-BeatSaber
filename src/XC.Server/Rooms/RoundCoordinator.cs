@@ -487,9 +487,9 @@ namespace XC.Server.Rooms
             if (_room.Kind == RoomKind.QuickPlay)
             {
                 _room.ClearSelection();
+                _room.ResetReadyStates();
             }
 
-            _room.ResetReadyStates();
             _room.ClearSuggestions();
             _room.AdvancePicker();
         }
