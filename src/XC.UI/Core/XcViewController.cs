@@ -131,17 +131,19 @@ namespace XC.UI.Core
             base.DidDeactivate(removedFromHierarchy, screenSystemDisabling);
         }
 
-        /// <summary>Opens a custom floating modal anchored to this screen.</summary>
+        private Transform OverlayHost => _root != null ? (Transform)_root.Rect : rectTransform;
+
+        /// <summary>Opens a custom floating modal anchored to this screen's guttered content bounds.</summary>
         public XcModal ShowModal(string title, float width = 76f, Assets.XcIconId icon = Assets.XcIconId.None, bool closeOnBackdropClick = true) =>
-            new XcModal(rectTransform, title, width, icon, closeOnBackdropClick);
+            new XcModal(OverlayHost, title, width, icon, closeOnBackdropClick);
 
-        /// <summary>Opens a styled confirmation modal anchored to this screen.</summary>
+        /// <summary>Opens a styled confirmation modal anchored to this screen's guttered content bounds.</summary>
         public XcModal ShowConfirm(string title, string message, string confirmLabel, Action onConfirm, bool destructive = false) =>
-            XcConfirmDialog.Show(rectTransform, title, message, confirmLabel, onConfirm, destructive);
+            XcConfirmDialog.Show(OverlayHost, title, message, confirmLabel, onConfirm, destructive);
 
-        /// <summary>Opens XC.UI's built-in VR QWERTY keyboard modal anchored to this screen.</summary>
+        /// <summary>Opens XC.UI's built-in VR QWERTY keyboard modal anchored to this screen's guttered content bounds.</summary>
         public XcModal ShowKeyboard(string title, string initialValue, int maxLength, Action<string> onSubmit) =>
-            XcKeyboardModal.Show(rectTransform, title, initialValue, maxLength, onSubmit);
+            XcKeyboardModal.Show(OverlayHost, title, initialValue, maxLength, onSubmit);
 
         /// <summary>Displays a non-blocking floating toast notification at the bottom of this screen.</summary>
         public void ShowToast(string message, XcBadgeVariant variant = XcBadgeVariant.Info, float durationSeconds = 2.6f) =>

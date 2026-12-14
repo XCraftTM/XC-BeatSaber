@@ -1,30 +1,32 @@
 #nullable enable
+using System;
 using System.Collections.Generic;
-using BeatSaberMarkupLanguage;
-using BeatSaberMarkupLanguage.FloatingScreen;
+using HMUI;
 using TMPro;
 using UnityEngine;
-using XC.Multiplayer.UI;
+using UnityEngine.UI;
 using XC.Protocol.Models;
+using XC.UI.Assets;
+using XC.UI.Components;
+using XC.UI.Theme;
 
 namespace XC.Multiplayer.Avatars
 {
     /// <summary>
     /// One remote player: the game's avatar, the game's saber models in levels (thin bars until
-    /// they are attached) and a name tag. Poses are smoothed towards the latest sample.
+    /// they are attached) and a pill-shaped XC.UI world-space name tag showing Platform icon,
+    /// Player Name, and live Ping. Rendered behind Beat Saber's menu screens (<c>sortingOrder = -50</c>)
+    /// so tags never bleed over lobby UI.
     /// </summary>
-    /// <remarks>
-    /// There is no placeholder body: until the game avatar is attached only the name tag shows.
-    /// A player without usable avatar data gets the game's default look instead.
-    /// </remarks>
     internal sealed class RemoteAvatar
     {
         private const float SaberLengthMetres = 1.0f;
         private const float SaberThicknessMetres = 0.035f;
         private const float SmoothingPerSecond = 28f;
         private const float SaberRetryWindowSec = 2.5f;
-        private static readonly Vector3 NameOffset = new Vector3(0f, 0.5f, 0f);   // above the game avatar's hair
-        private static readonly Vector2 NameScreenSize = new Vector2(46f, 8f);
+        private const float TagWorldScale = 0.026f;
+        private const int TagSortingOrder = -50;
+        private static readonly Vector3 NameOffset = new Vector3(0f, 0.56f, 0f);   // cleanly above the game avatar's hair
 
         private readonly GameObject _root;
         private readonly Transform _head;
@@ -32,7 +34,12 @@ namespace XC.Multiplayer.Avatars
         private readonly Transform _right;
         private readonly GameObject? _leftBar;
         private readonly GameObject? _rightBar;
-        private readonly FloatingScreen _nameScreen;
+        private readonly GameObject _nameTagRoot;
+        private readonly RectTransform _pillRect;
+        private readonly XcIcon _platformIcon;
+        private readonly XcText _nameText;
+        private readonly GameObject _pingDivider;
+        private readonly XcText _pingText;
         private readonly List<Material> _ownedMaterials = new List<Material>();
         private Game.Abstractions.IAvatarView? _gameAvatar;
         private Game.Abstractions.IRemoteSaber? _leftSaber;
@@ -42,8 +49,11 @@ namespace XC.Multiplayer.Avatars
         private bool _gameAvatarLoading;
         private int _gameAvatarAttempts;
         private bool _headAndBodyVisible = true;
+        private string _shownName = string.Empty;
+        private Platform _shownPlatform = (Platform)255;
+        private int _shownPing = int.MinValue;
 
-        public RemoteAvatar(string name, Material material, Color leftColor, Color rightColor, bool inLevel)
+        public RemoteAvatar(string name, Platform platform, int pingMs, Material material, Color leftColor, Color rightColor, bool inLevel)
         {
             CreatedTime = Time.unscaledTime;
             _root = new GameObject("XC.Avatar." + name);
@@ -57,13 +67,8 @@ namespace XC.Multiplayer.Avatars
                 _rightBar = CreateSaberBar(_right, material, rightColor);
             }
 
-            _nameScreen = FloatingScreen.CreateFloatingScreen(NameScreenSize, false, Vector3.zero, Quaternion.identity);
-            _nameScreen.transform.SetParent(_root.transform, false);
-            TextMeshProUGUI text = BeatSaberUI.CreateText((RectTransform)_nameScreen.transform, TextSanitizer.EscapeRichText(name), Vector2.zero, NameScreenSize);
-            text.alignment = TextAlignmentOptions.Center;
-            text.fontSize = 3.8f;
-            text.enableWordWrapping = false;
-            text.overflowMode = TextOverflowModes.Ellipsis;
+            (_nameTagRoot, _pillRect, _platformIcon, _nameText, _pingDivider, _pingText) = CreatePillNameTag(_root.transform);
+            UpdateTag(name, platform, pingMs);
         }
 
         /// <summary>When this avatar was created (unscaled time).</summary>
@@ -88,6 +93,54 @@ namespace XC.Multiplayer.Avatars
         }
 
         public void EndGameAvatarAttempt() => _gameAvatarLoading = false;
+
+        /// <summary>Updates the pill nametag's platform icon, player name, and live ping (no-op if unchanged).</summary>
+        public void UpdateTag(string name, Platform platform, int pingMs)
+        {
+            // Bucket ping updates cleanly without per-frame churn
+            int clampedPing = pingMs > 0 ? pingMs : 0;
+            bool changed = false;
+
+            if (!string.Equals(_shownName, name, StringComparison.Ordinal))
+            {
+                _shownName = name;
+                _nameText.Text = name;
+                changed = true;
+            }
+
+            if (_shownPlatform != platform)
+            {
+                _shownPlatform = platform;
+                XcIconId iconId = platform == Platform.Oculus ? XcIconId.Meta : XcIconId.Steam;
+                _platformIcon.SetIcon(iconId);
+                _platformIcon.Color(p => platform == Platform.Oculus ? p.AccentSecondary : p.TextSecondary);
+                changed = true;
+            }
+
+            if (_shownPing != clampedPing)
+            {
+                _shownPing = clampedPing;
+                bool showPing = clampedPing > 0;
+                if (_pingDivider.activeSelf != showPing)
+                {
+                    _pingDivider.SetActive(showPing);
+                }
+
+                _pingText.Visible(showPing);
+                if (showPing)
+                {
+                    _pingText.Text = $"{clampedPing}ms";
+                    _pingText.Color(p => clampedPing < 60 ? p.Success : (clampedPing < 120 ? p.Warning : p.Danger));
+                }
+
+                changed = true;
+            }
+
+            if (changed && _pillRect != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_pillRect);
+            }
+        }
 
         /// <summary>
         /// The look this player sent, to show instead of the default look. Applied right away
@@ -124,9 +177,9 @@ namespace XC.Multiplayer.Avatars
                 _head.gameObject.SetActive(visible);
             }
 
-            if (_nameScreen != null && _nameScreen.gameObject.activeSelf != visible)
+            if (_nameTagRoot != null && _nameTagRoot.activeSelf != visible)
             {
-                _nameScreen.gameObject.SetActive(visible);
+                _nameTagRoot.SetActive(visible);
             }
         }
 
@@ -186,12 +239,12 @@ namespace XC.Multiplayer.Avatars
             _leftSaber?.Update();
             _rightSaber?.Update();
 
-            // The name tag floats above the head and turns to the local player.
-            _nameScreen.transform.position = _head.position + NameOffset;
-            Vector3 lookDir = _nameScreen.transform.position - viewer.position;
+            // The pill nametag floats above the head and turns toward the viewer.
+            _nameTagRoot.transform.position = _head.position + NameOffset;
+            Vector3 lookDir = _nameTagRoot.transform.position - viewer.position;
             if (lookDir.sqrMagnitude > 0.0001f)
             {
-                _nameScreen.transform.rotation = Quaternion.LookRotation(lookDir);
+                _nameTagRoot.transform.rotation = Quaternion.LookRotation(lookDir);
             }
         }
 
@@ -204,15 +257,124 @@ namespace XC.Multiplayer.Avatars
             {
                 if (_ownedMaterials[i] != null)
                 {
-                    Object.Destroy(_ownedMaterials[i]);
+                    UnityEngine.Object.Destroy(_ownedMaterials[i]);
                 }
             }
 
             _ownedMaterials.Clear();
             if (_root != null)
             {
-                Object.Destroy(_root);
+                UnityEngine.Object.Destroy(_root);
             }
+        }
+
+        private static (GameObject Root, RectTransform PillRect, XcIcon PlatformIcon, XcText NameText, GameObject PingDivider, XcText PingText)
+            CreatePillNameTag(Transform parent)
+        {
+            XcPalette p = XcThemeManager.Current;
+
+            var tagGo = new GameObject("XC.AvatarNameTag", typeof(RectTransform));
+            tagGo.layer = 5; // UI
+            tagGo.transform.SetParent(parent, false);
+            var tagRt = (RectTransform)tagGo.transform;
+            tagRt.sizeDelta = new Vector2(64f, 10f);
+            tagRt.localScale = Vector3.one * TagWorldScale;
+
+            Canvas canvas = tagGo.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.scaleFactor = 1f;
+            canvas.referencePixelsPerUnit = 10f;
+            canvas.overrideSorting = true;
+            canvas.sortingOrder = TagSortingOrder;
+
+            tagGo.AddComponent<CanvasRenderer>();
+            CanvasScaler scaler = tagGo.AddComponent<CanvasScaler>();
+            scaler.referencePixelsPerUnit = 10f;
+            scaler.dynamicPixelsPerUnit = 3.44f;
+            CurvedCanvasSettings curved = tagGo.AddComponent<CurvedCanvasSettings>();
+            curved.SetRadius(0f);
+
+            CanvasGroup group = tagGo.AddComponent<CanvasGroup>();
+            group.blocksRaycasts = false;
+            group.interactable = false;
+
+            // Pill container hugging its contents cleanly
+            var pillGo = new GameObject("Pill", typeof(RectTransform));
+            pillGo.layer = 5;
+            pillGo.transform.SetParent(tagRt, false);
+            var pillRt = (RectTransform)pillGo.transform;
+            pillRt.anchorMin = pillRt.anchorMax = new Vector2(0.5f, 0.5f);
+            pillRt.pivot = new Vector2(0.5f, 0.5f);
+            pillRt.anchoredPosition = Vector2.zero;
+
+            ImageView bg = pillGo.AddComponent<ImageView>();
+            bg.sprite = XcUiAssets.GetRoundedRect(XcRadius.Pill);
+            bg.type = Image.Type.Sliced;
+            bg.material = XcUiAssets.NoGlowMaterial;
+            bg.color = new Color(0.10f, 0.16f, 0.25f, 0.94f);
+            bg.raycastTarget = false;
+
+            var borderGo = new GameObject("Border", typeof(RectTransform));
+            borderGo.layer = 5;
+            borderGo.transform.SetParent(pillRt, false);
+            var brt = (RectTransform)borderGo.transform;
+            brt.anchorMin = Vector2.zero;
+            brt.anchorMax = Vector2.one;
+            brt.offsetMin = Vector2.zero;
+            brt.offsetMax = Vector2.zero;
+            borderGo.AddComponent<LayoutElement>().ignoreLayout = true;
+            ImageView border = borderGo.AddComponent<ImageView>();
+            border.sprite = XcUiAssets.GetRoundedOutline(XcRadius.Pill);
+            border.type = Image.Type.Sliced;
+            border.material = XcUiAssets.NoGlowMaterial;
+            border.color = XcPalette.WithAlpha(p.AccentSecondary, 0.58f);
+            border.raycastTarget = false;
+
+            HorizontalLayoutGroup hlg = pillGo.AddComponent<HorizontalLayoutGroup>();
+            hlg.padding = new RectOffset(4, 4, 2, 2);
+            hlg.spacing = 1.8f;
+            hlg.childAlignment = TextAnchor.MiddleCenter;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = false;
+
+            ContentSizeFitter csf = pillGo.AddComponent<ContentSizeFitter>();
+            csf.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            csf.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            var platIcon = new XcIcon(XcIconId.Steam, 3.4f, pillRt).Color(p.TextSecondary);
+
+            var nameText = new XcText(string.Empty, XcTextStyle.Label, pillRt)
+                .FontSize(3.6f)
+                .Bold()
+                .Wrap(false)
+                .Align(TextAlignmentOptions.MidlineLeft)
+                .Color(p.TextPrimary);
+
+            var divGo = new GameObject("PingDivider", typeof(RectTransform));
+            divGo.layer = 5;
+            divGo.transform.SetParent(pillRt, false);
+            LayoutElement divLe = divGo.AddComponent<LayoutElement>();
+            divLe.preferredWidth = 0.35f;
+            divLe.minWidth = 0.35f;
+            divLe.preferredHeight = 3.2f;
+            divLe.minHeight = 3.2f;
+            divLe.flexibleWidth = 0f;
+            ImageView divImg = divGo.AddComponent<ImageView>();
+            divImg.sprite = XcUiAssets.WhiteSquare;
+            divImg.material = XcUiAssets.NoGlowMaterial;
+            divImg.color = XcPalette.WithAlpha(p.TextMuted, 0.45f);
+            divImg.raycastTarget = false;
+
+            var pingText = new XcText(string.Empty, XcTextStyle.Caption, pillRt)
+                .FontSize(2.9f)
+                .Bold()
+                .Wrap(false)
+                .Align(TextAlignmentOptions.MidlineLeft)
+                .Color(p.Success);
+
+            return (tagGo, pillRt, platIcon, nameText, divGo, pingText);
         }
 
         /// <summary>An empty pivot that follows one tracked point (head or hand).</summary>
@@ -223,11 +385,10 @@ namespace XC.Multiplayer.Avatars
             return pivot;
         }
 
-        /// <summary>A thin bar under <paramref name="pivot"/>, offset so it starts at the hand.</summary>
         private GameObject CreateSaberBar(Transform pivot, Material material, Color color)
         {
             GameObject bar = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            Object.Destroy(bar.GetComponent<Collider>());
+            UnityEngine.Object.Destroy(bar.GetComponent<Collider>());
             bar.transform.SetParent(pivot, false);
             bar.transform.localScale = new Vector3(SaberThicknessMetres, SaberThicknessMetres, SaberLengthMetres);
             bar.transform.localPosition = new Vector3(0f, 0f, SaberLengthMetres / 2f);

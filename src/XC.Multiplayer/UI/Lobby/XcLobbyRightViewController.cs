@@ -423,7 +423,8 @@ namespace XC.Multiplayer.UI.Lobby
             }
 
             bool isLocal = playerId == room.LocalPlayerId;
-            XcModal modal = ShowModal(isLocal ? $"{playerName} (You)" : playerName, width: 74f, icon: platformIcon);
+            float modalWidth = Mathf.Min(SafeContentWidth - 2f, 92f);
+            XcModal modal = ShowModal(isLocal ? $"{playerName} (You)" : playerName, width: modalWidth, icon: platformIcon);
 
             modal.AddBody(
                 new XcText($"{platformName}  -  {statusText}  -  {pingText}", XcTextStyle.Body)
@@ -465,6 +466,7 @@ namespace XC.Multiplayer.UI.Lobby
                         _voice.SetUserVolume(playerName, v / 100f);
                         muteToggle?.SetValue(v <= 0.1f, notify: false);
                     });
+                volSlider.Width(54f);
                 muteToggle = new XcToggle(initialMuted)
                     .OnChange(muted =>
                     {

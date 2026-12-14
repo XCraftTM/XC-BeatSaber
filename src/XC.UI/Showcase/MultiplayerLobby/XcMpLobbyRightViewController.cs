@@ -342,7 +342,8 @@ namespace XC.UI.Showcase.MultiplayerLobby
             string status,
             string ping)
         {
-            XcModal modal = ShowModal(playerName, width: 74f, icon: platformIcon);
+            float modalWidth = Mathf.Min(SafeContentWidth - 2f, 92f);
+            XcModal modal = ShowModal(playerName, width: modalWidth, icon: platformIcon);
 
             modal.AddBody(
                 new XcText($"{platform}  -  {status}  -  {ping}", XcTextStyle.Body).Color(p => p.TextSecondary));
@@ -367,6 +368,7 @@ namespace XC.UI.Showcase.MultiplayerLobby
 
             // Local voice controls (available to EVERY player, not just host!)
             var volSlider = new XcSlider(0f, 200f, 100f, step: 10f, integerOnly: true, v => $"{v:0}%");
+            volSlider.Width(54f);
             var muteToggle = new XcToggle(false);
             modal.AddBody(
                 new XcDivider("VOICE CHAT"),

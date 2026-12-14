@@ -136,6 +136,11 @@ namespace XC.Multiplayer.Avatars
         {
             bool fresh = room.Poses.TryGetValue(playerId, out (PlayerPose Pose, float ReceivedTime) sample)
                 && Time.unscaledTime - sample.ReceivedTime < StalePoseSec;
+            RoomPlayer? playerInfo = room.Players.FirstOrDefault(p => p.Info.PlayerId == playerId);
+            string displayName = playerInfo != null ? playerInfo.Info.Name : room.NameOf(playerId);
+            Platform platform = playerInfo?.Info.Platform ?? Platform.Unknown;
+            int pingMs = room.RoundTripsMs.TryGetValue(playerId, out int rtt) ? rtt : 0;
+
             if (!_avatars.TryGetValue(playerId, out RemoteAvatar? avatar))
             {
                 if (!fresh)
@@ -143,9 +148,13 @@ namespace XC.Multiplayer.Avatars
                     return;
                 }
 
-                avatar = new RemoteAvatar(room.NameOf(playerId), Material(), new Color(0.9f, 0.15f, 0.2f), new Color(0.15f, 0.4f, 1f), _inLevel);
+                avatar = new RemoteAvatar(displayName, platform, pingMs, Material(), new Color(0.9f, 0.15f, 0.2f), new Color(0.15f, 0.4f, 1f), _inLevel);
                 _avatars[playerId] = avatar;
-                _log.Info($"Avatar created for {room.NameOf(playerId)} ({(_inLevel ? "level" : "menu")}).");
+                _log.Info($"Avatar created for {displayName} ({(_inLevel ? "level" : "menu")}).");
+            }
+            else
+            {
+                avatar.UpdateTag(displayName, platform, pingMs);
             }
 
             if (_gameAvatars.IsAvailable)
