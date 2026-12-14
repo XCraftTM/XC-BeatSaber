@@ -20,7 +20,6 @@
 #include "UnityEngine/Transform.hpp"
 #include "UnityEngine/UI/HorizontalLayoutGroup.hpp"
 #include "UnityEngine/UI/LayoutElement.hpp"
-#include "UnityEngine/UI/ScrollRect.hpp"
 #include "UnityEngine/UI/Slider.hpp"
 #include "UnityEngine/UI/VerticalLayoutGroup.hpp"
 
@@ -209,6 +208,21 @@ void reset() noexcept;
 }  // namespace XcAssets
 
 // ============================================================================
+// 2b. Native Beat Saber UI Audio (1:1 parity with PC XC.UI.Core.XcUiAudio)
+// ============================================================================
+
+namespace XcUiAudio {
+/// Plays Beat Saber's native UI button click sound via BasicUIAudioManager / Signal.
+void playClick() noexcept;
+/// Plays a subtle, rate-limited high-pitched tick when hovering an interactive control.
+void playHover() noexcept;
+/// Plays a gentle pitch-scaled micro-tick as a slider steps.
+void playSliderTick(float normalizedValue) noexcept;
+/// Releases cached Unity audio references on game restart.
+void reset() noexcept;
+}  // namespace XcUiAudio
+
+// ============================================================================
 // 3. Low-Level Helpers
 // ============================================================================
 
@@ -343,7 +357,7 @@ struct XcButtonHandle {
     void setVariant(XcButtonVariant v) noexcept;
     void setInteractable(bool enabled) noexcept;
     void setTooltip(const std::string& tip) noexcept;
-    void refreshColors() noexcept;
+    void refreshColors(bool instant = false) noexcept;
 };
 
 std::shared_ptr<XcButtonHandle> createButton(UnityEngine::Transform* parent,
@@ -376,12 +390,14 @@ struct XcToggleHandle {
     SafePtrUnity<UnityEngine::RectTransform> thumbRect;
     SafePtrUnity<HMUI::ImageView> thumbImg;
     bool value = false;
+    bool hovered = false;
+    bool pressed = false;
     bool interactable = true;
     std::function<void(bool)> onChange;
 
     void setValue(bool v, bool notify = false) noexcept;
     void setInteractable(bool enabled) noexcept;
-    void refreshVisuals() noexcept;
+    void refreshVisuals(bool instant = false) noexcept;
 };
 
 std::shared_ptr<XcToggleHandle> createToggle(UnityEngine::Transform* parent,
@@ -392,6 +408,7 @@ struct XcSliderHandle {
     SafePtrUnity<UnityEngine::GameObject> go;
     SafePtrUnity<UnityEngine::UI::Slider> slider;
     SafePtrUnity<HMUI::ImageView> fillImg;
+    SafePtrUnity<UnityEngine::RectTransform> handleRect;
     SafePtrUnity<HMUI::CurvedTextMeshPro> valueText;
     std::shared_ptr<XcButtonHandle> minusBtn;
     std::shared_ptr<XcButtonHandle> plusBtn;
@@ -399,6 +416,7 @@ struct XcSliderHandle {
     float maxVal = 1.0f;
     float step = 0.1f;
     float value = 0.0f;
+    bool hovered = false;
     bool interactable = true;
     bool syncing = false;
     std::function<std::string(float)> formatter;
@@ -446,6 +464,8 @@ struct XcTextInputHandle {
     std::string value;
     std::string placeholder;
     std::string modalTitle;
+    bool hovered = false;
+    bool pressed = false;
     bool interactable = true;
     bool uppercaseOnly = false;
     int maxLength = 128;
@@ -453,7 +473,7 @@ struct XcTextInputHandle {
 
     void setValue(const std::string& v) noexcept;
     void setInteractable(bool enabled) noexcept;
-    void refreshVisuals() noexcept;
+    void refreshVisuals(bool instant = false) noexcept;
 };
 
 std::shared_ptr<XcTextInputHandle> createTextInput(UnityEngine::Transform* parent,
@@ -478,17 +498,29 @@ UnityEngine::RectTransform* createSettingRow(UnityEngine::Transform* parent,
 struct XcScrollAreaHandle {
     SafePtrUnity<UnityEngine::GameObject> go;
     SafePtrUnity<UnityEngine::RectTransform> rect;
-    SafePtrUnity<UnityEngine::UI::ScrollRect> scrollRect;
     SafePtrUnity<UnityEngine::RectTransform> viewport;
     SafePtrUnity<UnityEngine::RectTransform> content;
     SafePtrUnity<UnityEngine::GameObject> railObj;
     SafePtrUnity<UnityEngine::RectTransform> railThumb;
+    std::shared_ptr<XcButtonHandle> upBtn;
+    std::shared_ptr<XcButtonHandle> downBtn;
     float maxHeight = 52.0f;
     bool autoHeight = true;
+    bool railVisible = false;
+    bool canScroll = false;
+    bool hovered = false;
+    float currentPos = 0.0f;
+    float destinationPos = 0.0f;
+    float lastContentH = -1.0f;
+    float lastViewportW = -1.0f;
+    float lastViewportH = -1.0f;
 
+    /// Smoothly steps by ~1 row (-1 = up, +1 = down), matching PC XcSmoothScrollDriver.
+    void pageStep(int direction) noexcept;
+    /// Smoothly scrolls by delta units (+ = up, - = down).
     void scrollBy(float deltaPixels) noexcept;
-    void scrollToTop() noexcept;
-    /// Recomputes content height, adjusts auto-height, and shows/hides the scroll rail cleanly.
+    void scrollToTop(bool animated = false) noexcept;
+    /// Recomputes content height, adjusts auto-height, and updates rail & thumb indicator cleanly.
     void refreshLayout() noexcept;
 };
 
@@ -605,7 +637,10 @@ void resetCooldowns() noexcept;
 void resetAll() noexcept;
 }  // namespace XcErrorPresenter
 
-/// Clears all XC.UI assets, theme bindings, and error presenter handles on game restart.
+/// Drives zero-idle-cost XC.UI animations and smooth HMUI-style VR thumbstick scrolling (call per-frame on main thread).
+void tickXcUiKitMainThread() noexcept;
+
+/// Clears all XC.UI assets, audio handles, active animations, theme bindings, and error presenter handles on game restart.
 void resetXcUiKit() noexcept;
 
 }  // namespace xc::quest::ui

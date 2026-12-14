@@ -4,22 +4,37 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <list>
 #include <mutex>
 #include <optional>
 #include <unordered_map>
 
+#include "GlobalNamespace/BasicUIAudioManager.hpp"
 #include "GlobalNamespace/GameplayModifierInfoListItem.hpp"
 #include "GlobalNamespace/GameplayModifiersPanelController.hpp"
 #include "GlobalNamespace/GameplayModifierToggle.hpp"
+#include "GlobalNamespace/IVRPlatformHelper.hpp"
 #include "GlobalNamespace/LevelParamsPanel.hpp"
+#ifndef XC_BS_1_45_3
+#include "GlobalNamespace/OculusVRHelper.hpp"
+#endif
+#include "GlobalNamespace/Signal.hpp"
+#include "GlobalNamespace/SignalOnUIButtonClick.hpp"
+#include "GlobalNamespace/UnityXRHelper.hpp"
 #include "HMUI/HoverHint.hpp"
 #include "HMUI/HoverHintController.hpp"
 #include "HMUI/NoTransitionsButton.hpp"
+#include "HMUI/ScrollView.hpp"
 #include "System/Action_1.hpp"
 #include "TMPro/FontStyles.hpp"
 #include "TMPro/TMP_FontAsset.hpp"
 #include "TMPro/TextOverflowModes.hpp"
+#include "UnityEngine/AudioClip.hpp"
+#include "UnityEngine/AudioSource.hpp"
 #include "UnityEngine/Color32.hpp"
+#include "UnityEngine/EventSystems/BaseEventData.hpp"
+#include "UnityEngine/EventSystems/EventTrigger.hpp"
+#include "UnityEngine/EventSystems/EventTriggerType.hpp"
 #include "UnityEngine/Events/UnityAction.hpp"
 #include "UnityEngine/Events/UnityAction_1.hpp"
 #include "UnityEngine/FilterMode.hpp"
@@ -33,6 +48,7 @@
 #include "UnityEngine/Texture2D.hpp"
 #include "UnityEngine/TextureFormat.hpp"
 #include "UnityEngine/TextureWrapMode.hpp"
+#include "UnityEngine/Time.hpp"
 #include "UnityEngine/UI/ContentSizeFitter.hpp"
 #include "UnityEngine/UI/Image.hpp"
 #include "UnityEngine/UI/LayoutRebuilder.hpp"
@@ -1146,10 +1162,490 @@ std::shared_ptr<XcProgressBarHandle> createProgressBar(UnityEngine::Transform* p
 }
 
 // ============================================================================
-// 5. Interactive Controls
+// 5. Native Beat Saber UI Audio & Zero-Idle-Cost Motion Engine
 // ============================================================================
 
-void XcButtonHandle::refreshColors() noexcept {
+namespace XcUiAudio {
+namespace {
+constexpr float kHoverCooldownSeconds = 0.055f;
+constexpr float kSliderTickCooldownSeconds = 0.045f;
+constexpr float kRetryResolveIntervalSeconds = 1.5f;
+
+SafePtrUnity<GlobalNamespace::Signal> gClickSignal;
+SafePtrUnity<UnityEngine::AudioSource> gHoverSource;
+SafePtrUnity<UnityEngine::AudioClip> gHoverClip;
+float gLastResolveAttempt = -10.0f;
+float gLastHoverTime = -10.0f;
+float gLastSliderTickTime = -10.0f;
+
+void createHoverSource(UnityEngine::AudioSource* templateSrc) noexcept {
+    if (gHoverSource.isAlive()) return;
+    try {
+        auto* go = UnityEngine::GameObject::New_ctor(StringW("XcUiHoverAudioSource"));
+        UnityEngine::Object::DontDestroyOnLoad(go);
+        auto* src = go->AddComponent<UnityEngine::AudioSource*>();
+        if (!src) return;
+        src->set_playOnAwake(false);
+        src->set_loop(false);
+        src->set_spatialBlend(0.0f);
+        src->set_ignoreListenerPause(true);
+        if (templateSrc) {
+            src->set_outputAudioMixerGroup(templateSrc->get_outputAudioMixerGroup());
+            src->set_volume(templateSrc->get_volume());
+        }
+        gHoverSource = src;
+    } catch (...) {
+    }
+}
+
+void ensureResolved() noexcept {
+    if (gClickSignal.isAlive() && gHoverSource.isAlive() && gHoverClip.isAlive()) {
+        return;
+    }
+
+    float now = UnityEngine::Time::get_unscaledTime();
+    if (now - gLastResolveAttempt < kRetryResolveIntervalSeconds) {
+        return;
+    }
+    gLastResolveAttempt = now;
+
+    try {
+        auto managers = UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::BasicUIAudioManager*>();
+        if (managers) {
+            for (auto* mgr : managers) {
+                if (!mgr) continue;
+
+                if (!gClickSignal.isAlive() && mgr->_buttonClickEvents && mgr->_buttonClickEvents.size() > 0) {
+                    if (auto* sig = safePtr(mgr->_buttonClickEvents[0])) {
+                        gClickSignal = sig;
+                    }
+                }
+                if (!gHoverClip.isAlive() && mgr->_clickSounds && mgr->_clickSounds.size() > 0) {
+                    if (auto* clip = safePtr(mgr->_clickSounds[0])) {
+                        gHoverClip = clip;
+                    }
+                }
+                if (!gHoverSource.isAlive()) {
+                    UnityEngine::AudioSource* tpl = nullptr;
+#ifdef XC_BS_1_45_3
+                    if (mgr->_audioSources && mgr->_audioSources.size() > 0) {
+                        tpl = safePtr(mgr->_audioSources[0]);
+                    }
+#else
+                    tpl = safePtr(mgr->_audioSource);
+#endif
+                    createHoverSource(tpl);
+                }
+
+                if (gClickSignal.isAlive() && gHoverClip.isAlive() && gHoverSource.isAlive()) {
+                    return;
+                }
+            }
+        }
+
+        if (!gClickSignal.isAlive()) {
+            auto senders = UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::SignalOnUIButtonClick*>();
+            if (senders) {
+                for (auto* s : senders) {
+                    if (!s) continue;
+                    if (auto* sig = safePtr(s->_buttonClickedSignal)) {
+                        gClickSignal = sig;
+                        break;
+                    }
+                }
+            }
+        }
+    } catch (...) {
+        // Cosmetic audio feedback must never disrupt UI interaction.
+    }
+}
+}  // namespace
+
+void playClick() noexcept {
+    try {
+        ensureResolved();
+        if (gClickSignal.isAlive()) {
+            gClickSignal->Raise();
+            return;
+        }
+        if (gHoverSource.isAlive() && gHoverClip.isAlive()) {
+            gHoverSource->set_pitch(1.0f);
+            gHoverSource->PlayOneShot(gHoverClip.ptr(), 0.75f);
+        }
+    } catch (...) {
+    }
+}
+
+void playHover() noexcept {
+    try {
+        float now = UnityEngine::Time::get_unscaledTime();
+        if (now - gLastHoverTime < kHoverCooldownSeconds) return;
+        ensureResolved();
+        if (!gHoverSource.isAlive() || !gHoverClip.isAlive()) return;
+        gLastHoverTime = now;
+        gHoverSource->set_pitch(1.48f);
+        gHoverSource->PlayOneShot(gHoverClip.ptr(), 0.20f);
+    } catch (...) {
+    }
+}
+
+void playSliderTick(float normalizedValue) noexcept {
+    try {
+        float now = UnityEngine::Time::get_unscaledTime();
+        if (now - gLastSliderTickTime < kSliderTickCooldownSeconds) return;
+        ensureResolved();
+        if (!gHoverSource.isAlive() || !gHoverClip.isAlive()) return;
+        gLastSliderTickTime = now;
+        gHoverSource->set_pitch(1.12f + std::clamp(normalizedValue, 0.0f, 1.0f) * 0.45f);
+        gHoverSource->PlayOneShot(gHoverClip.ptr(), 0.16f);
+    } catch (...) {
+    }
+}
+
+void reset() noexcept {
+    gClickSignal = nullptr;
+    gHoverSource = nullptr;
+    gHoverClip = nullptr;
+    gLastResolveAttempt = -10.0f;
+    gLastHoverTime = -10.0f;
+    gLastSliderTickTime = -10.0f;
+}
+}  // namespace XcUiAudio
+
+namespace {
+
+inline UnityEngine::Color lerpColor(const UnityEngine::Color& a, const UnityEngine::Color& b, float t) noexcept {
+    return UnityEngine::Color(
+        a.r + (b.r - a.r) * t,
+        a.g + (b.g - a.g) * t,
+        a.b + (b.b - a.b) * t,
+        a.a + (b.a - a.a) * t);
+}
+
+inline float colorDistSq(const UnityEngine::Color& a, const UnityEngine::Color& b) noexcept {
+    float dr = a.r - b.r;
+    float dg = a.g - b.g;
+    float db = a.b - b.b;
+    float da = a.a - b.a;
+    return dr * dr + dg * dg + db * db + da * da;
+}
+
+struct VisualAnimEntry {
+    SafePtrUnity<UnityEngine::GameObject> owner;
+    SafePtrUnity<HMUI::ImageView> bg;
+    SafePtrUnity<HMUI::ImageView> border;
+    SafePtrUnity<UnityEngine::Transform> scaleTarget;
+    UnityEngine::Color targetBg{0, 0, 0, 0};
+    UnityEngine::Color targetBorder{0, 0, 0, 0};
+    float targetScale = 1.0f;
+    bool hasBg = false;
+    bool hasBorder = false;
+    bool animateScale = false;
+};
+
+struct ToggleAnimEntry {
+    SafePtrUnity<UnityEngine::GameObject> owner;
+    SafePtrUnity<UnityEngine::RectTransform> thumbRect;
+    SafePtrUnity<HMUI::ImageView> track;
+    SafePtrUnity<HMUI::ImageView> border;
+    float offX = -2.85f;
+    float onX = 2.85f;
+    float currentProgress = 0.0f;
+    float targetProgress = 0.0f;
+    float currentScale = 1.0f;
+    float targetScale = 1.0f;
+    UnityEngine::Color targetTrack{0, 0, 0, 0};
+    UnityEngine::Color targetBorder{0, 0, 0, 0};
+};
+
+struct ScaleAnimEntry {
+    SafePtrUnity<UnityEngine::GameObject> owner;
+    SafePtrUnity<UnityEngine::Transform> target;
+    float currentScale = 1.0f;
+    float targetScale = 1.0f;
+};
+
+struct ModalEntranceEntry {
+    SafePtrUnity<UnityEngine::GameObject> overlayGo;
+    SafePtrUnity<HMUI::ImageView> backdrop;
+    SafePtrUnity<UnityEngine::Transform> dialog;
+    UnityEngine::Color targetBackdrop{0, 0, 0, 0.7f};
+    float elapsed = 0.0f;
+};
+
+std::list<VisualAnimEntry> gVisualAnims;
+std::list<ToggleAnimEntry> gToggleAnims;
+std::list<ScaleAnimEntry> gScaleAnims;
+std::list<ModalEntranceEntry> gModalEntrances;
+std::vector<std::weak_ptr<XcScrollAreaHandle>> gScrollAreas;
+
+SafePtrUnity<UnityEngine::Object> gPlatformHelperOwner;
+GlobalNamespace::IVRPlatformHelper* gPlatformHelper = nullptr;
+float gLastPlatformLookupTime = -10.0f;
+
+GlobalNamespace::IVRPlatformHelper* resolvePlatformHelper() noexcept {
+    if (gPlatformHelper != nullptr) {
+        if (gPlatformHelperOwner.isAlive()) {
+            return gPlatformHelper;
+        }
+        gPlatformHelper = nullptr;
+        gPlatformHelperOwner = nullptr;
+    }
+
+    float now = UnityEngine::Time::get_unscaledTime();
+    if (now - gLastPlatformLookupTime < 1.5f) {
+        return nullptr;
+    }
+    gLastPlatformLookupTime = now;
+
+    try {
+        auto scrollViews = UnityEngine::Resources::FindObjectsOfTypeAll<HMUI::ScrollView*>();
+        if (scrollViews) {
+            for (auto* sv : scrollViews) {
+                if (!sv) continue;
+                if (sv->_platformHelper != nullptr) {
+                    gPlatformHelperOwner = sv;
+                    gPlatformHelper = sv->_platformHelper;
+                    return gPlatformHelper;
+                }
+            }
+        }
+
+        auto xrHelpers = UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::UnityXRHelper*>();
+        if (xrHelpers && xrHelpers.size() > 0) {
+            if (auto* xr = xrHelpers[0]) {
+                gPlatformHelperOwner = xr;
+                gPlatformHelper = reinterpret_cast<GlobalNamespace::IVRPlatformHelper*>(xr);
+                return gPlatformHelper;
+            }
+        }
+#ifndef XC_BS_1_45_3
+        auto oculusHelpers = UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::OculusVRHelper*>();
+        if (oculusHelpers && oculusHelpers.size() > 0) {
+            if (auto* oc = oculusHelpers[0]) {
+                gPlatformHelperOwner = oc;
+                gPlatformHelper = reinterpret_cast<GlobalNamespace::IVRPlatformHelper*>(oc);
+                return gPlatformHelper;
+            }
+        }
+#endif
+    } catch (...) {
+    }
+    return nullptr;
+}
+
+void animateVisual(UnityEngine::GameObject* owner,
+                   HMUI::ImageView* bg,
+                   bool hasBg,
+                   UnityEngine::Color targetBg,
+                   HMUI::ImageView* border,
+                   bool hasBorder,
+                   UnityEngine::Color targetBorder,
+                   bool animateScale,
+                   float targetScale,
+                   bool instant) noexcept {
+    if (!owner) return;
+    bool active = owner->get_activeInHierarchy();
+    if (instant || !active) {
+        if (hasBg && bg) bg->set_color(targetBg);
+        if (hasBorder && border) border->set_color(targetBorder);
+        if (animateScale) {
+            owner->get_transform()->set_localScale(UnityEngine::Vector3(targetScale, targetScale, 1.0f));
+        }
+        gVisualAnims.remove_if([owner](const VisualAnimEntry& e) {
+            return !e.owner.isAlive() || e.owner.ptr() == owner;
+        });
+        return;
+    }
+
+    for (auto& e : gVisualAnims) {
+        if (e.owner.isAlive() && e.owner.ptr() == owner) {
+            e.bg = bg;
+            e.border = border;
+            e.scaleTarget = owner->get_transform();
+            e.targetBg = targetBg;
+            e.targetBorder = targetBorder;
+            e.targetScale = targetScale;
+            e.hasBg = hasBg;
+            e.hasBorder = hasBorder;
+            e.animateScale = animateScale;
+            return;
+        }
+    }
+
+    auto& e = gVisualAnims.emplace_back();
+    e.owner = owner;
+    e.bg = bg;
+    e.border = border;
+    e.scaleTarget = owner->get_transform();
+    e.targetBg = targetBg;
+    e.targetBorder = targetBorder;
+    e.targetScale = targetScale;
+    e.hasBg = hasBg;
+    e.hasBorder = hasBorder;
+    e.animateScale = animateScale;
+}
+
+void animateToggle(UnityEngine::GameObject* owner,
+                   UnityEngine::RectTransform* thumbRect,
+                   HMUI::ImageView* track,
+                   HMUI::ImageView* border,
+                   bool isOn,
+                   UnityEngine::Color targetTrack,
+                   UnityEngine::Color targetBorder,
+                   float targetScale,
+                   bool instant) noexcept {
+    constexpr float kOffX = -2.85f;
+    constexpr float kOnX = 2.85f;
+    if (!owner) return;
+    float targetProg = isOn ? 1.0f : 0.0f;
+    bool active = owner->get_activeInHierarchy();
+
+    if (instant || !active) {
+        if (track) track->set_color(targetTrack);
+        if (border) border->set_color(targetBorder);
+        if (thumbRect) {
+            float x = kOffX + (kOnX - kOffX) * targetProg;
+            thumbRect->set_anchoredPosition(UnityEngine::Vector2(x, 0.0f));
+            thumbRect->set_localScale(UnityEngine::Vector3(targetScale, targetScale, 1.0f));
+        }
+        gToggleAnims.remove_if([owner](const ToggleAnimEntry& e) {
+            return !e.owner.isAlive() || e.owner.ptr() == owner;
+        });
+        return;
+    }
+
+    for (auto& e : gToggleAnims) {
+        if (e.owner.isAlive() && e.owner.ptr() == owner) {
+            e.thumbRect = thumbRect;
+            e.track = track;
+            e.border = border;
+            e.targetProgress = targetProg;
+            e.targetScale = targetScale;
+            e.targetTrack = targetTrack;
+            e.targetBorder = targetBorder;
+            return;
+        }
+    }
+
+    auto& e = gToggleAnims.emplace_back();
+    e.owner = owner;
+    e.thumbRect = thumbRect;
+    e.track = track;
+    e.border = border;
+    e.offX = kOffX;
+    e.onX = kOnX;
+    if (thumbRect) {
+        float curX = thumbRect->get_anchoredPosition().x;
+        e.currentProgress = std::clamp((curX - kOffX) / (kOnX - kOffX), 0.0f, 1.0f);
+        e.currentScale = thumbRect->get_localScale().x;
+    } else {
+        e.currentProgress = targetProg;
+        e.currentScale = targetScale;
+    }
+    e.targetProgress = targetProg;
+    e.targetScale = targetScale;
+    e.targetTrack = targetTrack;
+    e.targetBorder = targetBorder;
+}
+
+void animateScale(UnityEngine::GameObject* owner, UnityEngine::Transform* target, float targetScale, bool instant) noexcept {
+    if (!owner || !target) return;
+    if (instant || !owner->get_activeInHierarchy()) {
+        target->set_localScale(UnityEngine::Vector3(targetScale, targetScale, 1.0f));
+        gScaleAnims.remove_if([owner](const ScaleAnimEntry& e) {
+            return !e.owner.isAlive() || e.owner.ptr() == owner;
+        });
+        return;
+    }
+    for (auto& e : gScaleAnims) {
+        if (e.owner.isAlive() && e.owner.ptr() == owner) {
+            e.target = target;
+            e.targetScale = targetScale;
+            return;
+        }
+    }
+    auto& e = gScaleAnims.emplace_back();
+    e.owner = owner;
+    e.target = target;
+    e.currentScale = target->get_localScale().x;
+    e.targetScale = targetScale;
+}
+
+void startModalEntrance(UnityEngine::GameObject* overlayGo,
+                        HMUI::ImageView* backdrop,
+                        UnityEngine::Transform* dialog,
+                        UnityEngine::Color targetBackdrop) noexcept {
+    if (!overlayGo || !backdrop || !dialog) return;
+    backdrop->set_color(UnityEngine::Color(targetBackdrop.r, targetBackdrop.g, targetBackdrop.b, 0.0f));
+    dialog->set_localScale(UnityEngine::Vector3(0.93f, 0.93f, 1.0f));
+
+    auto& e = gModalEntrances.emplace_back();
+    e.overlayGo = overlayGo;
+    e.backdrop = backdrop;
+    e.dialog = dialog;
+    e.targetBackdrop = targetBackdrop;
+    e.elapsed = 0.0f;
+}
+
+void updateModalEntranceTargetBackdrop(UnityEngine::GameObject* overlayGo, UnityEngine::Color targetBackdrop) noexcept {
+    for (auto& e : gModalEntrances) {
+        if (e.overlayGo.isAlive() && e.overlayGo.ptr() == overlayGo) {
+            e.targetBackdrop = targetBackdrop;
+            return;
+        }
+    }
+}
+
+void addPointerHoverTrigger(UnityEngine::GameObject* go,
+                            std::function<void()> onEnter,
+                            std::function<void()> onExit) noexcept {
+    if (!go) return;
+    auto* trigger = go->GetComponent<UnityEngine::EventSystems::EventTrigger*>();
+    if (!trigger) {
+        trigger = go->AddComponent<UnityEngine::EventSystems::EventTrigger*>();
+    }
+    if (!trigger) return;
+    auto* list = trigger->get_triggers();
+    if (!list) return;
+
+    if (onEnter) {
+        auto* entry = UnityEngine::EventSystems::EventTrigger_Entry::New_ctor();
+        entry->eventID = UnityEngine::EventSystems::EventTriggerType::PointerEnter;
+        entry->callback->AddListener(
+            custom_types::MakeDelegate<UnityEngine::Events::UnityAction_1<UnityEngine::EventSystems::BaseEventData*>*>(
+                std::function<void(UnityEngine::EventSystems::BaseEventData*)>(
+                    [fn = std::move(onEnter)](UnityEngine::EventSystems::BaseEventData*) {
+                        try {
+                            fn();
+                        } catch (...) {
+                        }
+                    })));
+        list->Add(entry);
+    }
+    if (onExit) {
+        auto* entry = UnityEngine::EventSystems::EventTrigger_Entry::New_ctor();
+        entry->eventID = UnityEngine::EventSystems::EventTriggerType::PointerExit;
+        entry->callback->AddListener(
+            custom_types::MakeDelegate<UnityEngine::Events::UnityAction_1<UnityEngine::EventSystems::BaseEventData*>*>(
+                std::function<void(UnityEngine::EventSystems::BaseEventData*)>(
+                    [fn = std::move(onExit)](UnityEngine::EventSystems::BaseEventData*) {
+                        try {
+                            fn();
+                        } catch (...) {
+                        }
+                    })));
+        list->Add(entry);
+    }
+}
+
+}  // namespace
+
+// ============================================================================
+// 5b. Interactive Controls
+// ============================================================================
+
+void XcButtonHandle::refreshColors(bool instant) noexcept {
     const auto& p = XcTheme::current();
     UnityEngine::Color fillColor = p.controlBg;
     UnityEngine::Color borderColor = p.border;
@@ -1187,14 +1683,23 @@ void XcButtonHandle::refreshColors() noexcept {
             break;
     }
 
+    float scale = 1.0f;
     if (!interactable) {
         fillColor.a *= 0.45f;
         borderColor.a *= 0.45f;
         fgColor = p.textMuted;
+    } else if (pressed) {
+        scale = 0.97f;
+    } else if (hovered) {
+        scale = 1.022f;
     }
 
-    if (bg.isAlive()) bg->set_color(fillColor);
-    if (border.isAlive()) border->set_color(borderColor);
+    if (go.isAlive()) {
+        animateVisual(go.ptr(),
+                      bg.isAlive() ? bg.ptr() : nullptr, bg.isAlive(), fillColor,
+                      border.isAlive() ? border.ptr() : nullptr, border.isAlive(), borderColor,
+                      true, scale, instant);
+    }
     if (label.isAlive()) label->set_color(fgColor);
     if (iconImg.isAlive()) iconImg->set_color(fgColor);
 }
@@ -1316,15 +1821,23 @@ std::shared_ptr<XcButtonHandle> createButton(UnityEngine::Transform* parent,
                 std::function<void(HMUI::NoTransitionsButton_SelectionState)>(
                     [weak](HMUI::NoTransitionsButton_SelectionState st) {
                         if (auto ptr = weak.lock()) {
+                            bool wasHovered = ptr->hovered;
                             ptr->hovered = (st == HMUI::NoTransitionsButton_SelectionState::Highlighted);
                             ptr->pressed = (st == HMUI::NoTransitionsButton_SelectionState::Pressed);
-                            ptr->refreshColors();
+                            if (ptr->hovered && !wasHovered && ptr->interactable) {
+                                XcUiAudio::playHover();
+                            }
+                            ptr->refreshColors(false);
                         }
                     })));
         if (onClick) {
             btn->get_onClick()->AddListener(
                 custom_types::MakeDelegate<UnityEngine::Events::UnityAction*>(
-                    std::function<void()>([fn = std::move(onClick)]() {
+                    std::function<void()>([weak, fn = std::move(onClick)]() {
+                        if (auto ptr = weak.lock()) {
+                            if (!ptr->interactable) return;
+                        }
+                        XcUiAudio::playClick();
                         try {
                             fn();
                         } catch (const std::exception& e) {
@@ -1336,9 +1849,9 @@ std::shared_ptr<XcButtonHandle> createButton(UnityEngine::Transform* parent,
     }
 
     XcTheme::bind(go, [weak](const XcPalette&) {
-        if (auto ptr = weak.lock()) ptr->refreshColors();
+        if (auto ptr = weak.lock()) ptr->refreshColors(true);
     });
-    h->refreshColors();
+    h->refreshColors(true);
     return h;
 }
 
@@ -1416,29 +1929,36 @@ std::shared_ptr<XcSegmentedTabsHandle> createSegmentedTabs(UnityEngine::Transfor
     return h;
 }
 
-void XcToggleHandle::refreshVisuals() noexcept {
+void XcToggleHandle::refreshVisuals(bool instant) noexcept {
     const auto& p = XcTheme::current();
-    UnityEngine::Color tc = value ? p.accentPrimary : p.controlBg;
-    UnityEngine::Color bc = value ? p.accentSecondary : p.border;
+    UnityEngine::Color tc = value ? (hovered ? p.accentSecondary : p.accentPrimary)
+                                  : (hovered ? p.controlHover : p.controlBg);
+    UnityEngine::Color bc = value ? p.accentSecondary : (hovered ? p.borderHighlight : p.border);
     UnityEngine::Color knob = p.textPrimary;
+    float thumbScale = 1.0f;
     if (!interactable) {
         tc.a *= 0.45f;
         bc.a *= 0.45f;
         knob = p.textMuted;
+    } else if (pressed) {
+        thumbScale = 0.90f;
+    } else if (hovered) {
+        thumbScale = 1.10f;
     }
-    if (track.isAlive()) track->set_color(tc);
-    if (border.isAlive()) border->set_color(bc);
+
     if (thumbImg.isAlive()) thumbImg->set_color(knob);
-    if (thumbRect.isAlive()) {
-        thumbRect->set_anchorMin(UnityEngine::Vector2(value ? 1.0f : 0.0f, 0.5f));
-        thumbRect->set_anchorMax(UnityEngine::Vector2(value ? 1.0f : 0.0f, 0.5f));
-        thumbRect->set_anchoredPosition(UnityEngine::Vector2(value ? -2.7f : 2.7f, 0.0f));
+    if (go.isAlive()) {
+        animateToggle(go.ptr(),
+                      thumbRect.isAlive() ? thumbRect.ptr() : nullptr,
+                      track.isAlive() ? track.ptr() : nullptr,
+                      border.isAlive() ? border.ptr() : nullptr,
+                      value, tc, bc, thumbScale, instant);
     }
 }
 
 void XcToggleHandle::setValue(bool v, bool notify) noexcept {
     value = v;
-    refreshVisuals();
+    refreshVisuals(false);
     if (notify && onChange) {
         try {
             onChange(value);
@@ -1450,7 +1970,7 @@ void XcToggleHandle::setValue(bool v, bool notify) noexcept {
 void XcToggleHandle::setInteractable(bool enabled) noexcept {
     interactable = enabled;
     if (button.isAlive()) button->set_interactable(enabled);
-    refreshVisuals();
+    refreshVisuals(false);
 }
 
 std::shared_ptr<XcToggleHandle> createToggle(UnityEngine::Transform* parent,
@@ -1479,6 +1999,8 @@ std::shared_ptr<XcToggleHandle> createToggle(UnityEngine::Transform* parent,
     auto* thumbGo = UnityEngine::GameObject::New_ctor(StringW("Thumb"));
     auto* thumbRt = thumbGo->AddComponent<UnityEngine::RectTransform*>();
     thumbRt->SetParent(rt, false);
+    thumbRt->set_anchorMin(UnityEngine::Vector2(0.5f, 0.5f));
+    thumbRt->set_anchorMax(UnityEngine::Vector2(0.5f, 0.5f));
     thumbRt->set_sizeDelta(UnityEngine::Vector2(4.0f, 4.0f));
     h->thumbRect = thumbRt;
     h->thumbImg = addImageView(thumbGo, XcAssets::circleSprite(), XcTheme::current().textPrimary,
@@ -1490,20 +2012,35 @@ std::shared_ptr<XcToggleHandle> createToggle(UnityEngine::Transform* parent,
 
     std::weak_ptr<XcToggleHandle> weak(h);
     if (btn) {
+        btn->add_selectionStateDidChangeEvent(
+            custom_types::MakeDelegate<System::Action_1<HMUI::NoTransitionsButton_SelectionState>*>(
+                std::function<void(HMUI::NoTransitionsButton_SelectionState)>(
+                    [weak](HMUI::NoTransitionsButton_SelectionState st) {
+                        if (auto ptr = weak.lock()) {
+                            bool wasHovered = ptr->hovered;
+                            ptr->hovered = (st == HMUI::NoTransitionsButton_SelectionState::Highlighted);
+                            ptr->pressed = (st == HMUI::NoTransitionsButton_SelectionState::Pressed);
+                            if (ptr->hovered && !wasHovered && ptr->interactable) {
+                                XcUiAudio::playHover();
+                            }
+                            ptr->refreshVisuals(false);
+                        }
+                    })));
         btn->get_onClick()->AddListener(
             custom_types::MakeDelegate<UnityEngine::Events::UnityAction*>(
                 std::function<void()>([weak]() {
                     if (auto ptr = weak.lock()) {
                         if (!ptr->interactable) return;
+                        XcUiAudio::playClick();
                         ptr->setValue(!ptr->value, true);
                     }
                 })));
     }
 
     XcTheme::bind(go, [weak](const XcPalette&) {
-        if (auto ptr = weak.lock()) ptr->refreshVisuals();
+        if (auto ptr = weak.lock()) ptr->refreshVisuals(true);
     });
-    h->refreshVisuals();
+    h->refreshVisuals(true);
     return h;
 }
 
@@ -1600,6 +2137,7 @@ std::shared_ptr<XcSliderHandle> createSlider(UnityEngine::Transform* parent,
     auto* handleRt = handleGo->AddComponent<UnityEngine::RectTransform*>();
     handleRt->SetParent(handleAreaRt, false);
     handleRt->set_sizeDelta(UnityEngine::Vector2(3.6f, 3.6f));
+    h->handleRect = handleRt;
     auto* handleImg = addImageView(handleGo, XcAssets::circleSprite(), XcTheme::current().textPrimary,
                                    UnityEngine::UI::Image_Type::Simple, true);
 
@@ -1616,10 +2154,37 @@ std::shared_ptr<XcSliderHandle> createSlider(UnityEngine::Transform* parent,
                 std::function<void(float)>([weak](float nv) {
                     if (auto ptr = weak.lock()) {
                         if (ptr->syncing) return;
+                        float prev = ptr->value;
                         ptr->setValue(nv, true);
+                        if (std::fabs(ptr->value - prev) > 1e-4f) {
+                            float span = std::max(1e-5f, ptr->maxVal - ptr->minVal);
+                            XcUiAudio::playSliderTick((ptr->value - ptr->minVal) / span);
+                        }
                     }
                 })));
     }
+    addPointerHoverTrigger(
+        trackGo,
+        [weak]() {
+            if (auto ptr = weak.lock()) {
+                if (!ptr->interactable) return;
+                if (!ptr->hovered) {
+                    ptr->hovered = true;
+                    XcUiAudio::playHover();
+                    if (ptr->go.isAlive() && ptr->handleRect.isAlive()) {
+                        animateScale(ptr->go.ptr(), ptr->handleRect.ptr(), 1.18f, false);
+                    }
+                }
+            }
+        },
+        [weak]() {
+            if (auto ptr = weak.lock()) {
+                ptr->hovered = false;
+                if (ptr->go.isAlive() && ptr->handleRect.isAlive()) {
+                    animateScale(ptr->go.ptr(), ptr->handleRect.ptr(), 1.0f, false);
+                }
+            }
+        });
 
     h->plusBtn = createButton(row, "", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Plus,
                               [weak]() {
@@ -1735,10 +2300,18 @@ std::shared_ptr<XcChoiceHandle> createChoice(UnityEngine::Transform* parent,
     return h;
 }
 
-void XcTextInputHandle::refreshVisuals() noexcept {
+void XcTextInputHandle::refreshVisuals(bool instant) noexcept {
     const auto& p = XcTheme::current();
-    if (bg.isAlive()) bg->set_color(interactable ? p.controlBg : withAlpha(p.controlBg, 0.45f));
-    if (border.isAlive()) border->set_color(p.border);
+    UnityEngine::Color bgCol = !interactable ? withAlpha(p.controlBg, 0.45f)
+                                             : (pressed ? p.controlPressed : (hovered ? p.controlHover : p.controlBg));
+    UnityEngine::Color bdCol = (!interactable) ? withAlpha(p.border, 0.45f)
+                                               : (hovered ? p.borderHighlight : p.border);
+    if (go.isAlive()) {
+        animateVisual(go.ptr(),
+                      bg.isAlive() ? bg.ptr() : nullptr, bg.isAlive(), bgCol,
+                      border.isAlive() ? border.ptr() : nullptr, border.isAlive(), bdCol,
+                      false, 1.0f, instant);
+    }
     if (valueText.isAlive()) {
         bool empty = value.empty();
         valueText->set_text(StringW(sanitizeTekoText(empty ? placeholder : value)));
@@ -1748,13 +2321,13 @@ void XcTextInputHandle::refreshVisuals() noexcept {
 
 void XcTextInputHandle::setValue(const std::string& v) noexcept {
     value = v;
-    refreshVisuals();
+    refreshVisuals(true);
 }
 
 void XcTextInputHandle::setInteractable(bool enabled) noexcept {
     interactable = enabled;
     if (button.isAlive()) button->set_interactable(enabled);
-    refreshVisuals();
+    refreshVisuals(false);
 }
 
 std::shared_ptr<XcTextInputHandle> createTextInput(UnityEngine::Transform* parent,
@@ -1811,11 +2384,26 @@ std::shared_ptr<XcTextInputHandle> createTextInput(UnityEngine::Transform* paren
     SafePtrUnity<UnityEngine::Transform> hostSafe(modalHostRoot);
     std::weak_ptr<XcTextInputHandle> weak(h);
     if (btn) {
+        btn->add_selectionStateDidChangeEvent(
+            custom_types::MakeDelegate<System::Action_1<HMUI::NoTransitionsButton_SelectionState>*>(
+                std::function<void(HMUI::NoTransitionsButton_SelectionState)>(
+                    [weak](HMUI::NoTransitionsButton_SelectionState st) {
+                        if (auto ptr = weak.lock()) {
+                            bool wasHovered = ptr->hovered;
+                            ptr->hovered = (st == HMUI::NoTransitionsButton_SelectionState::Highlighted);
+                            ptr->pressed = (st == HMUI::NoTransitionsButton_SelectionState::Pressed);
+                            if (ptr->hovered && !wasHovered && ptr->interactable) {
+                                XcUiAudio::playHover();
+                            }
+                            ptr->refreshVisuals(false);
+                        }
+                    })));
         btn->get_onClick()->AddListener(
             custom_types::MakeDelegate<UnityEngine::Events::UnityAction*>(
                 std::function<void()>([weak, hostSafe]() {
                     auto ptr = weak.lock();
                     if (!ptr || !ptr->interactable || !hostSafe.isAlive()) return;
+                    XcUiAudio::playClick();
                     showKeyboardModal(
                         hostSafe.ptr(),
                         ptr->modalTitle,
@@ -1838,9 +2426,9 @@ std::shared_ptr<XcTextInputHandle> createTextInput(UnityEngine::Transform* paren
     }
 
     XcTheme::bind(go, [weak](const XcPalette&) {
-        if (auto ptr = weak.lock()) ptr->refreshVisuals();
+        if (auto ptr = weak.lock()) ptr->refreshVisuals(true);
     });
-    h->refreshVisuals();
+    h->refreshVisuals(true);
     return h;
 }
 
@@ -1885,53 +2473,134 @@ UnityEngine::RectTransform* createSettingRow(UnityEngine::Transform* parent,
     return rightCol;
 }
 
-void XcScrollAreaHandle::scrollBy(float deltaPixels) noexcept {
-    if (!scrollRect.isAlive() || !content.isAlive() || !viewport.isAlive()) return;
-    float contentH = content->get_rect().get_height();
-    float viewH = viewport->get_rect().get_height();
-    float overflow = contentH - viewH;
-    if (overflow <= 0.5f) {
-        scrollRect->set_verticalNormalizedPosition(1.0f);
-        return;
-    }
-    float cur = scrollRect->get_verticalNormalizedPosition();
-    float next = clamp01(cur + deltaPixels / overflow);
-    scrollRect->set_verticalNormalizedPosition(next);
-    refreshLayout();
+namespace {
+// 1:1 parity with PC XC.UI.Layout.XcScrollArea.XcSmoothScrollDriver:
+constexpr float kScrollSmoothRate = 10.0f;
+constexpr float kJoystickScrollSpeed = 22.0f;
+constexpr float kSingleRowStepUnits = 10.5f;
+constexpr float kScrollVerticalChrome = 2.0f;
+
+float getScrollableSize(const XcScrollAreaHandle& h) noexcept {
+    if (!h.content.isAlive() || !h.viewport.isAlive()) return 0.0f;
+    float contentH = h.content->get_rect().get_height();
+    float viewH = h.viewport->get_rect().get_height();
+    if (viewH <= 0.1f) viewH = h.maxHeight;
+    return std::max(0.0f, contentH - viewH);
 }
 
-void XcScrollAreaHandle::scrollToTop() noexcept {
-    if (scrollRect.isAlive()) {
-        scrollRect->set_verticalNormalizedPosition(1.0f);
+void applyScrollVisuals(XcScrollAreaHandle& h) noexcept {
+    float maxScroll = getScrollableSize(h);
+    bool scrollable = maxScroll > 0.25f;
+    if (h.content.isAlive()) {
+        h.content->set_anchoredPosition(UnityEngine::Vector2(0.0f, h.currentPos));
     }
-    refreshLayout();
+    if (h.upBtn) h.upBtn->setInteractable(scrollable && h.destinationPos > 0.25f);
+    if (h.downBtn) h.downBtn->setInteractable(scrollable && h.destinationPos < maxScroll - 0.25f);
+
+    if (h.railThumb.isAlive() && h.content.isAlive() && h.viewport.isAlive()) {
+        float contentH = std::max(0.1f, h.content->get_rect().get_height());
+        float viewH = h.viewport->get_rect().get_height();
+        if (viewH <= 0.1f) viewH = h.maxHeight;
+        float pageRatio = scrollable ? std::clamp(viewH / contentH, 0.14f, 1.0f) : 1.0f;
+        float progress = scrollable ? clamp01(h.currentPos / maxScroll) : 0.0f;
+        float topAnchor = 1.0f - progress * (1.0f - pageRatio);
+        float bottomAnchor = clamp01(topAnchor - pageRatio);
+        h.railThumb->set_anchorMin(UnityEngine::Vector2(0.0f, bottomAnchor));
+        h.railThumb->set_anchorMax(UnityEngine::Vector2(1.0f, topAnchor));
+        h.railThumb->set_offsetMin(UnityEngine::Vector2(0.0f, 0.0f));
+        h.railThumb->set_offsetMax(UnityEngine::Vector2(0.0f, 0.0f));
+    }
+}
+
+void syncScrollLayout(XcScrollAreaHandle& h, bool forceRebuild) noexcept {
+    if (!h.go.isAlive() || !h.content.isAlive() || !h.viewport.isAlive()) return;
+    if (forceRebuild) {
+        UnityEngine::UI::LayoutRebuilder::ForceRebuildLayoutImmediate(h.content.ptr());
+    }
+    float contentH = h.content->get_rect().get_height();
+    float viewportW = h.viewport->get_rect().get_width();
+    float viewportH = h.viewport->get_rect().get_height();
+    if (contentH <= 0.1f) return;
+
+    if (!forceRebuild
+        && std::fabs(contentH - h.lastContentH) < 0.2f
+        && std::fabs(viewportW - h.lastViewportW) < 0.2f
+        && std::fabs(viewportH - h.lastViewportH) < 0.2f) {
+        return;
+    }
+
+    h.lastContentH = contentH;
+    h.lastViewportW = viewportW;
+    h.lastViewportH = viewportH;
+
+    float neededTotalH = contentH + kScrollVerticalChrome;
+    float effectiveLimit = h.autoHeight ? h.maxHeight : ((viewportH > 0.1f ? viewportH : h.maxHeight) + kScrollVerticalChrome);
+
+    // Small hysteresis prevents rail oscillation when text wraps by one line on width change.
+    bool wantScroll = h.railVisible
+                          ? (neededTotalH > effectiveLimit - 1.8f)
+                          : (neededTotalH > effectiveLimit + 0.5f);
+
+    h.canScroll = wantScroll;
+    bool changed = false;
+
+    if (wantScroll != h.railVisible) {
+        h.railVisible = wantScroll;
+        if (h.railObj.isAlive()) {
+            h.railObj->SetActive(wantScroll);
+        }
+        changed = true;
+    }
+
+    if (h.autoHeight) {
+        float targetH = wantScroll ? h.maxHeight : std::clamp(neededTotalH, 10.0f, h.maxHeight);
+        setLayoutSize(h.go.ptr(), 0.0f, -1.0f, 1.0f, targetH, targetH, 0.0f);
+        changed = true;
+    }
+
+    float maxScroll = getScrollableSize(h);
+    h.destinationPos = std::clamp(h.destinationPos, 0.0f, maxScroll);
+    h.currentPos = std::clamp(h.currentPos, 0.0f, maxScroll);
+    applyScrollVisuals(h);
+
+    if (changed) {
+        auto* parentTr = safePtr(h.rect->get_parent());
+        auto* parentRt = parentTr ? il2cpp_utils::try_cast<UnityEngine::RectTransform>(parentTr).value_or(nullptr) : nullptr;
+        UnityEngine::UI::LayoutRebuilder::MarkLayoutForRebuild(parentRt ? parentRt : h.rect.ptr());
+    }
+}
+}  // namespace
+
+void XcScrollAreaHandle::pageStep(int direction) noexcept {
+    if (!canScroll || !viewport.isAlive()) return;
+    float viewH = viewport->get_rect().get_height();
+    if (viewH <= 0.1f) viewH = maxHeight;
+    float step = std::min(kSingleRowStepUnits, std::max(6.0f, viewH * 0.45f));
+    float maxScroll = getScrollableSize(*this);
+    destinationPos = std::clamp(destinationPos + static_cast<float>(direction) * step, 0.0f, maxScroll);
+    applyScrollVisuals(*this);
+}
+
+void XcScrollAreaHandle::scrollBy(float deltaPixels) noexcept {
+    if (!canScroll) return;
+    float maxScroll = getScrollableSize(*this);
+    // Preserve positive = up, negative = down convention while gliding smoothly.
+    destinationPos = std::clamp(destinationPos - deltaPixels, 0.0f, maxScroll);
+    applyScrollVisuals(*this);
+}
+
+void XcScrollAreaHandle::scrollToTop(bool animated) noexcept {
+    destinationPos = 0.0f;
+    if (!animated) {
+        currentPos = 0.0f;
+    }
+    applyScrollVisuals(*this);
 }
 
 void XcScrollAreaHandle::refreshLayout() noexcept {
     try {
-        if (!go.isAlive() || !content.isAlive() || !viewport.isAlive()) return;
-        UnityEngine::UI::LayoutRebuilder::ForceRebuildLayoutImmediate(content.ptr());
-        float contentH = content->get_rect().get_height();
-        float targetH = maxHeight;
-        if (autoHeight && contentH > 0.5f) {
-            targetH = std::min(maxHeight, contentH + 2.0f);
-        }
-        setLayoutSize(go.ptr(), 0.0f, -1.0f, 1.0f, std::min(targetH, 8.0f), targetH, autoHeight ? 0.0f : 1.0f);
-        bool needsScroll = (contentH > maxHeight + 1.5f);
-        if (railObj.isAlive()) {
-            railObj->SetActive(needsScroll);
-        }
-        if (scrollRect.isAlive()) {
-            scrollRect->set_vertical(needsScroll);
-        }
-        if (needsScroll && railThumb.isAlive() && scrollRect.isAlive()) {
-            float frac = clamp01(maxHeight / std::max(contentH, 1.0f));
-            float thumbFrac = std::max(0.18f, frac);
-            float pos = clamp01(scrollRect->get_verticalNormalizedPosition());
-            float minY = pos * (1.0f - thumbFrac);
-            railThumb->set_anchorMin(UnityEngine::Vector2(0.0f, minY));
-            railThumb->set_anchorMax(UnityEngine::Vector2(1.0f, minY + thumbFrac));
-        }
+        lastContentH = -1.0f;
+        syncScrollLayout(*this, true);
     } catch (...) {
     }
 }
@@ -1951,13 +2620,13 @@ std::shared_ptr<XcScrollAreaHandle> createScrollArea(UnityEngine::Transform* par
     h->rect = root;
     setLayoutSize(h->go.ptr(), 0.0f, -1.0f, 1.0f, std::min(maxHeight, 10.0f), maxHeight, autoHeight ? 0.0f : 1.0f);
 
-    // Viewport with RectMask2D + ScrollRect
+    // Masked viewport (no Unity ScrollRect — vanilla HMUI.ScrollView-faithful smooth driver!)
     auto* vpGo = UnityEngine::GameObject::New_ctor(StringW("Viewport"));
     auto* vpRt = vpGo->AddComponent<UnityEngine::RectTransform*>();
     vpRt->SetParent(root, false);
     setLayoutSize(vpGo, 0.0f, -1.0f, 1.0f, 0.0f, -1.0f, 1.0f);
     vpGo->AddComponent<UnityEngine::UI::RectMask2D*>();
-    // Transparent raycast target so laser wheel/drag hits viewport
+    // Transparent raycast target so VR laser hover activates thumbstick scrolling over empty areas too.
     addImageView(vpGo, XcAssets::whiteSquare(), UnityEngine::Color(0, 0, 0, 0), UnityEngine::UI::Image_Type::Simple, true);
     h->viewport = vpRt;
 
@@ -1965,86 +2634,66 @@ std::shared_ptr<XcScrollAreaHandle> createScrollArea(UnityEngine::Transform* par
     contentRt->set_anchorMin(UnityEngine::Vector2(0.0f, 1.0f));
     contentRt->set_anchorMax(UnityEngine::Vector2(1.0f, 1.0f));
     contentRt->set_pivot(UnityEngine::Vector2(0.5f, 1.0f));
-    contentRt->set_offsetMin(UnityEngine::Vector2(0.0f, 0.0f));
-    contentRt->set_offsetMax(UnityEngine::Vector2(0.0f, 0.0f));
+    contentRt->set_anchoredPosition(UnityEngine::Vector2(0.0f, 0.0f));
+    contentRt->set_sizeDelta(UnityEngine::Vector2(0.0f, 0.0f));
     auto* csf = contentRt->get_gameObject()->AddComponent<UnityEngine::UI::ContentSizeFitter*>();
     csf->set_verticalFit(UnityEngine::UI::ContentSizeFitter_FitMode::PreferredSize);
     h->content = contentRt;
 
-    auto* sr = vpGo->AddComponent<UnityEngine::UI::ScrollRect*>();
-    h->scrollRect = sr;
-    if (sr) {
-        sr->set_viewport(vpRt);
-        sr->set_content(contentRt);
-        sr->set_horizontal(false);
-        sr->set_vertical(true);
-        sr->set_scrollSensitivity(14.0f);
-        sr->set_movementType(UnityEngine::UI::ScrollRect_MovementType::Clamped);
-        sr->set_inertia(true);
-        sr->set_decelerationRate(0.18f);
-    }
-
-    // Subtle right-hand VR scroll rail (up button + indicator track + down button), auto-hidden when content fits!
+    // Subtle right-hand VR scroll rail (single-row up/down buttons + live thumb), auto-hidden when content fits!
     auto* railRt = createVStack(root, "ScrollRail", 1.0f, 0, 0, UnityEngine::TextAnchor::MiddleCenter, false, false);
     h->railObj = railRt->get_gameObject().ptr();
-    setLayoutSize(h->railObj.ptr(), 5.2f, 5.2f, 0.0f, 0.0f, -1.0f, 1.0f);
+    setLayoutSize(h->railObj.ptr(), 5.5f, 5.5f, 0.0f, 0.0f, -1.0f, 1.0f);
 
     std::weak_ptr<XcScrollAreaHandle> weak(h);
-    auto upBtn = createButton(railRt, "", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::ChevronUp,
-                              [weak]() {
-                                  if (auto ptr = weak.lock()) ptr->scrollBy(16.0f);
-                              });
-    setLayoutSize(upBtn->go.ptr(), 5.0f, 5.0f, 0.0f, 5.0f, 5.0f, 0.0f);
+    h->upBtn = createButton(railRt, "", XcButtonVariant::Ghost, XcButtonSize::Sm, XcIconId::ChevronUp,
+                            [weak]() {
+                                if (auto ptr = weak.lock()) ptr->pageStep(-1);
+                            });
+    setLayoutSize(h->upBtn->go.ptr(), 5.5f, 5.5f, 0.0f, 6.2f, 6.2f, 0.0f);
 
     auto* trackGo = UnityEngine::GameObject::New_ctor(StringW("RailTrack"));
     auto* trackRt = trackGo->AddComponent<UnityEngine::RectTransform*>();
     trackRt->SetParent(railRt, false);
-    setLayoutSize(trackGo, 1.4f, 1.4f, 0.0f, 4.0f, -1.0f, 1.0f);
-    auto* trackImg = addImageView(trackGo, XcAssets::filledRect(XcRadius::Pill), XcTheme::current().controlBg,
+    setLayoutSize(trackGo, 1.3f, 1.3f, 0.0f, 4.0f, -1.0f, 1.0f);
+    auto* trackImg = addImageView(trackGo, XcAssets::filledRect(XcRadius::Pill), withAlpha(XcTheme::current().controlBg, 0.72f),
                                   UnityEngine::UI::Image_Type::Sliced, false);
 
     auto* thumbGo = UnityEngine::GameObject::New_ctor(StringW("RailThumb"));
     auto* thumbRt = thumbGo->AddComponent<UnityEngine::RectTransform*>();
     thumbRt->SetParent(trackRt, false);
-    thumbRt->set_anchorMin(UnityEngine::Vector2(0.0f, 0.5f));
+    thumbRt->set_anchorMin(UnityEngine::Vector2(0.0f, 0.0f));
     thumbRt->set_anchorMax(UnityEngine::Vector2(1.0f, 1.0f));
     thumbRt->set_offsetMin(UnityEngine::Vector2(0.0f, 0.0f));
     thumbRt->set_offsetMax(UnityEngine::Vector2(0.0f, 0.0f));
-    auto* thumbImg = addImageView(thumbGo, XcAssets::filledRect(XcRadius::Pill), XcTheme::current().accentPrimary,
+    auto* thumbImg = addImageView(thumbGo, XcAssets::filledRect(XcRadius::Pill), withAlpha(XcTheme::current().accentSecondary, 0.80f),
                                   UnityEngine::UI::Image_Type::Sliced, false);
     h->railThumb = thumbRt;
 
-    auto downBtn = createButton(railRt, "", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::ChevronDown,
-                                [weak]() {
-                                    if (auto ptr = weak.lock()) ptr->scrollBy(-16.0f);
-                                });
-    setLayoutSize(downBtn->go.ptr(), 5.0f, 5.0f, 0.0f, 5.0f, 5.0f, 0.0f);
+    h->downBtn = createButton(railRt, "", XcButtonVariant::Ghost, XcButtonSize::Sm, XcIconId::ChevronDown,
+                              [weak]() {
+                                  if (auto ptr = weak.lock()) ptr->pageStep(1);
+                              });
+    setLayoutSize(h->downBtn->go.ptr(), 5.5f, 5.5f, 0.0f, 6.2f, 6.2f, 0.0f);
 
-    if (sr) {
-        sr->get_onValueChanged()->AddListener(
-            custom_types::MakeDelegate<UnityEngine::Events::UnityAction_1<UnityEngine::Vector2>*>(
-                std::function<void(UnityEngine::Vector2)>([weak](UnityEngine::Vector2) {
-                    if (auto ptr = weak.lock()) {
-                        if (ptr->railThumb.isAlive() && ptr->content.isAlive() && ptr->scrollRect.isAlive()) {
-                            float contentH = ptr->content->get_rect().get_height();
-                            float thumbFrac = std::max(0.18f, clamp01(ptr->maxHeight / std::max(contentH, 1.0f)));
-                            float pos = clamp01(ptr->scrollRect->get_verticalNormalizedPosition());
-                            float minY = pos * (1.0f - thumbFrac);
-                            ptr->railThumb->set_anchorMin(UnityEngine::Vector2(0.0f, minY));
-                            ptr->railThumb->set_anchorMax(UnityEngine::Vector2(1.0f, minY + thumbFrac));
-                        }
-                    }
-                })));
-    }
+    addPointerHoverTrigger(
+        h->go.ptr(),
+        [weak]() {
+            if (auto ptr = weak.lock()) ptr->hovered = true;
+        },
+        [weak]() {
+            if (auto ptr = weak.lock()) ptr->hovered = false;
+        });
 
     SafePtrUnity<HMUI::ImageView> trackSafe(trackImg);
     SafePtrUnity<HMUI::ImageView> thumbSafe(thumbImg);
     XcTheme::bind(h->go.ptr(), [trackSafe, thumbSafe](const XcPalette& p) {
-        if (trackSafe.isAlive()) trackSafe->set_color(p.controlBg);
-        if (thumbSafe.isAlive()) thumbSafe->set_color(p.accentPrimary);
+        if (trackSafe.isAlive()) trackSafe->set_color(withAlpha(p.controlBg, 0.72f));
+        if (thumbSafe.isAlive()) thumbSafe->set_color(withAlpha(p.accentSecondary, 0.80f));
     });
 
     h->railObj->SetActive(false);
+    gScrollAreas.push_back(weak);
     return h;
 }
 
@@ -2070,29 +2719,37 @@ std::vector<UnityEngine::RectTransform*> XcTableHandle::addRow(float rowHeight,
                                         : withAlpha(XcTheme::current().controlBg, 0.58f),
                             UnityEngine::UI::Image_Type::Sliced, onClick != nullptr);
 
+    SafePtrUnity<UnityEngine::GameObject> rowSafe(rowGo);
     SafePtrUnity<HMUI::ImageView> bgSafe(bg);
     if (onClick) {
         auto* btn = rowGo->AddComponent<HMUI::NoTransitionsButton*>();
         if (btn) {
             btn->set_targetGraphic(bg);
+            auto prevHovered = std::make_shared<bool>(false);
             btn->add_selectionStateDidChangeEvent(
                 custom_types::MakeDelegate<System::Action_1<HMUI::NoTransitionsButton_SelectionState>*>(
                     std::function<void(HMUI::NoTransitionsButton_SelectionState)>(
-                        [bgSafe, highlighted](HMUI::NoTransitionsButton_SelectionState st) {
-                            if (!bgSafe.isAlive()) return;
+                        [rowSafe, bgSafe, highlighted, prevHovered](HMUI::NoTransitionsButton_SelectionState st) {
+                            if (!rowSafe.isAlive() || !bgSafe.isAlive()) return;
                             const auto& p = XcTheme::current();
-                            if (st == HMUI::NoTransitionsButton_SelectionState::Highlighted) {
-                                bgSafe->set_color(p.controlHover);
-                            } else if (st == HMUI::NoTransitionsButton_SelectionState::Pressed) {
-                                bgSafe->set_color(p.controlPressed);
-                            } else {
-                                bgSafe->set_color(highlighted ? withAlpha(p.accentPrimary, 0.22f)
-                                                              : withAlpha(p.controlBg, 0.58f));
+                            bool isHovered = (st == HMUI::NoTransitionsButton_SelectionState::Highlighted);
+                            if (isHovered && !(*prevHovered)) {
+                                XcUiAudio::playHover();
                             }
+                            *prevHovered = isHovered;
+                            UnityEngine::Color target = highlighted ? withAlpha(p.accentPrimary, 0.22f)
+                                                                    : withAlpha(p.controlBg, 0.58f);
+                            if (isHovered) {
+                                target = p.controlHover;
+                            } else if (st == HMUI::NoTransitionsButton_SelectionState::Pressed) {
+                                target = p.controlPressed;
+                            }
+                            animateVisual(rowSafe.ptr(), bgSafe.ptr(), true, target, nullptr, false, {}, false, 1.0f, false);
                         })));
             btn->get_onClick()->AddListener(
                 custom_types::MakeDelegate<UnityEngine::Events::UnityAction*>(
                     std::function<void()>([fn = std::move(onClick)]() {
+                        XcUiAudio::playClick();
                         try {
                             fn();
                         } catch (...) {
@@ -2315,8 +2972,12 @@ std::shared_ptr<XcModalHandle> createModal(UnityEngine::Transform* hostRoot,
 
     auto* backdrop = addImageView(overlayGo, XcAssets::whiteSquare(), XcTheme::current().overlayDim,
                                   UnityEngine::UI::Image_Type::Simple, true);
+    SafePtrUnity<UnityEngine::GameObject> overlaySafe(overlayGo);
     SafePtrUnity<HMUI::ImageView> bdSafe(backdrop);
-    XcTheme::bind(overlayGo, [bdSafe](const XcPalette& p) {
+    XcTheme::bind(overlayGo, [overlaySafe, bdSafe](const XcPalette& p) {
+        if (overlaySafe.isAlive()) {
+            updateModalEntranceTargetBackdrop(overlaySafe.ptr(), p.overlayDim);
+        }
         if (bdSafe.isAlive()) bdSafe->set_color(p.overlayDim);
     });
 
@@ -2328,6 +2989,7 @@ std::shared_ptr<XcModalHandle> createModal(UnityEngine::Transform* hostRoot,
             bgBtn->get_onClick()->AddListener(
                 custom_types::MakeDelegate<UnityEngine::Events::UnityAction*>(
                     std::function<void()>([weak]() {
+                        XcUiAudio::playClick();
                         if (auto ptr = weak.lock()) ptr->close();
                     })));
         }
@@ -2344,6 +3006,9 @@ std::shared_ptr<XcModalHandle> createModal(UnityEngine::Transform* hostRoot,
     setLayoutSize(dialog.go.ptr(), width, width, 0.0f, -1.0f, -1.0f, 0.0f);
     auto* dialogCsf = dialog.go->AddComponent<UnityEngine::UI::ContentSizeFitter*>();
     dialogCsf->set_verticalFit(UnityEngine::UI::ContentSizeFitter_FitMode::PreferredSize);
+
+    // Subtle ease-out pop-in matching PC XcModalEntranceAnimator (0.14s cubic ease-out, 0.93 -> 1.0).
+    startModalEntrance(overlayGo, backdrop, dialog.rect.ptr(), XcTheme::current().overlayDim);
 
     auto* hdr = createCardHeader(dialog.rect.ptr(), title, icon, XcTextStyle::Title);
     auto closeBtn = createButton(hdr, "", XcButtonVariant::Ghost, XcButtonSize::Sm, XcIconId::Close,
@@ -2722,7 +3387,250 @@ void resetAll() noexcept {
 
 }  // namespace XcErrorPresenter
 
+void tickXcUiKitMainThread() noexcept {
+    try {
+        float dt = std::min(UnityEngine::Time::get_unscaledDeltaTime(), 0.05f);
+        if (dt <= 0.0f) return;
+
+        // 1. Visual color/border/scale transitions (0 CPU when idle — active list is empty)
+        if (!gVisualAnims.empty()) {
+            float colorT = 1.0f - std::exp(-18.0f * dt);
+            float scaleT = 1.0f - std::exp(-22.0f * dt);
+            constexpr float kColorEpsSq = 0.002f * 0.002f;
+            constexpr float kScaleEps = 0.0008f;
+
+            for (auto it = gVisualAnims.begin(); it != gVisualAnims.end();) {
+                auto& e = *it;
+                if (!e.owner.isAlive()) {
+                    it = gVisualAnims.erase(it);
+                    continue;
+                }
+                if (!e.owner->get_activeInHierarchy()) {
+                    if (e.hasBg && e.bg.isAlive()) e.bg->set_color(e.targetBg);
+                    if (e.hasBorder && e.border.isAlive()) e.border->set_color(e.targetBorder);
+                    if (e.animateScale && e.scaleTarget.isAlive()) {
+                        e.scaleTarget->set_localScale(UnityEngine::Vector3(e.targetScale, e.targetScale, 1.0f));
+                    }
+                    it = gVisualAnims.erase(it);
+                    continue;
+                }
+
+                bool stillMoving = false;
+                if (e.hasBg && e.bg.isAlive()) {
+                    UnityEngine::Color next = lerpColor(e.bg->get_color(), e.targetBg, colorT);
+                    if (colorDistSq(next, e.targetBg) <= kColorEpsSq) {
+                        e.bg->set_color(e.targetBg);
+                    } else {
+                        e.bg->set_color(next);
+                        stillMoving = true;
+                    }
+                }
+                if (e.hasBorder && e.border.isAlive()) {
+                    UnityEngine::Color next = lerpColor(e.border->get_color(), e.targetBorder, colorT);
+                    if (colorDistSq(next, e.targetBorder) <= kColorEpsSq) {
+                        e.border->set_color(e.targetBorder);
+                    } else {
+                        e.border->set_color(next);
+                        stillMoving = true;
+                    }
+                }
+                if (e.animateScale && e.scaleTarget.isAlive()) {
+                    float cur = e.scaleTarget->get_localScale().x;
+                    float next = cur + (e.targetScale - cur) * scaleT;
+                    if (std::fabs(next - e.targetScale) <= kScaleEps) {
+                        e.scaleTarget->set_localScale(UnityEngine::Vector3(e.targetScale, e.targetScale, 1.0f));
+                    } else {
+                        e.scaleTarget->set_localScale(UnityEngine::Vector3(next, next, 1.0f));
+                        stillMoving = true;
+                    }
+                }
+
+                if (!stillMoving) {
+                    it = gVisualAnims.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        }
+
+        // 2. Toggle switch sliding thumb + track/border color transitions
+        if (!gToggleAnims.empty()) {
+            float slideT = 1.0f - std::exp(-22.0f * dt);
+            float colorT = 1.0f - std::exp(-18.0f * dt);
+            for (auto it = gToggleAnims.begin(); it != gToggleAnims.end();) {
+                auto& e = *it;
+                if (!e.owner.isAlive()) {
+                    it = gToggleAnims.erase(it);
+                    continue;
+                }
+                if (!e.owner->get_activeInHierarchy()) {
+                    if (e.track.isAlive()) e.track->set_color(e.targetTrack);
+                    if (e.border.isAlive()) e.border->set_color(e.targetBorder);
+                    if (e.thumbRect.isAlive()) {
+                        float x = e.offX + (e.onX - e.offX) * e.targetProgress;
+                        e.thumbRect->set_anchoredPosition(UnityEngine::Vector2(x, 0.0f));
+                        e.thumbRect->set_localScale(UnityEngine::Vector3(e.targetScale, e.targetScale, 1.0f));
+                    }
+                    it = gToggleAnims.erase(it);
+                    continue;
+                }
+
+                bool moving = false;
+                if (std::fabs(e.currentProgress - e.targetProgress) > 0.002f) {
+                    e.currentProgress += (e.targetProgress - e.currentProgress) * slideT;
+                    moving = true;
+                } else {
+                    e.currentProgress = e.targetProgress;
+                }
+                if (std::fabs(e.currentScale - e.targetScale) > 0.002f) {
+                    e.currentScale += (e.targetScale - e.currentScale) * slideT;
+                    moving = true;
+                } else {
+                    e.currentScale = e.targetScale;
+                }
+                if (e.thumbRect.isAlive()) {
+                    float x = e.offX + (e.onX - e.offX) * e.currentProgress;
+                    e.thumbRect->set_anchoredPosition(UnityEngine::Vector2(x, 0.0f));
+                    e.thumbRect->set_localScale(UnityEngine::Vector3(e.currentScale, e.currentScale, 1.0f));
+                }
+                if (e.track.isAlive()) {
+                    UnityEngine::Color next = lerpColor(e.track->get_color(), e.targetTrack, colorT);
+                    if (colorDistSq(next, e.targetTrack) > 0.00001f) {
+                        e.track->set_color(next);
+                        moving = true;
+                    } else {
+                        e.track->set_color(e.targetTrack);
+                    }
+                }
+                if (e.border.isAlive()) {
+                    UnityEngine::Color next = lerpColor(e.border->get_color(), e.targetBorder, colorT);
+                    if (colorDistSq(next, e.targetBorder) > 0.00001f) {
+                        e.border->set_color(next);
+                        moving = true;
+                    } else {
+                        e.border->set_color(e.targetBorder);
+                    }
+                }
+
+                if (!moving) {
+                    it = gToggleAnims.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        }
+
+        // 3. Slider knob scale animations
+        if (!gScaleAnims.empty()) {
+            float t = 1.0f - std::exp(-24.0f * dt);
+            for (auto it = gScaleAnims.begin(); it != gScaleAnims.end();) {
+                auto& e = *it;
+                if (!e.owner.isAlive() || !e.target.isAlive()) {
+                    it = gScaleAnims.erase(it);
+                    continue;
+                }
+                if (!e.owner->get_activeInHierarchy() || std::fabs(e.currentScale - e.targetScale) <= 0.002f) {
+                    e.target->set_localScale(UnityEngine::Vector3(e.targetScale, e.targetScale, 1.0f));
+                    it = gScaleAnims.erase(it);
+                    continue;
+                }
+                e.currentScale += (e.targetScale - e.currentScale) * t;
+                e.target->set_localScale(UnityEngine::Vector3(e.currentScale, e.currentScale, 1.0f));
+                ++it;
+            }
+        }
+
+        // 4. Modal pop-in entrance animations (0.14s cubic ease-out)
+        if (!gModalEntrances.empty()) {
+            constexpr float kModalDuration = 0.14f;
+            for (auto it = gModalEntrances.begin(); it != gModalEntrances.end();) {
+                auto& e = *it;
+                if (!e.overlayGo.isAlive()) {
+                    it = gModalEntrances.erase(it);
+                    continue;
+                }
+                e.elapsed += dt;
+                float u = std::clamp(e.elapsed / kModalDuration, 0.0f, 1.0f);
+                float inv = 1.0f - u;
+                float eased = 1.0f - inv * inv * inv;
+                if (e.backdrop.isAlive()) {
+                    e.backdrop->set_color(UnityEngine::Color(
+                        e.targetBackdrop.r, e.targetBackdrop.g, e.targetBackdrop.b, e.targetBackdrop.a * eased));
+                }
+                if (e.dialog.isAlive()) {
+                    float s = 0.93f + (1.0f - 0.93f) * eased;
+                    e.dialog->set_localScale(UnityEngine::Vector3(s, s, 1.0f));
+                }
+                if (u >= 1.0f) {
+                    it = gModalEntrances.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        }
+
+        // 5. Smooth HMUI.ScrollView-faithful scroll areas (VR thumbstick + smooth easing + auto-height)
+        if (!gScrollAreas.empty()) {
+            float smoothT = 1.0f - std::exp(-kScrollSmoothRate * dt);
+            bool queriedAxis = false;
+            float stickY = 0.0f;
+
+            for (size_t i = 0; i < gScrollAreas.size();) {
+                auto ptr = gScrollAreas[i].lock();
+                if (!ptr || !ptr->go.isAlive()) {
+                    gScrollAreas.erase(gScrollAreas.begin() + static_cast<ptrdiff_t>(i));
+                    continue;
+                }
+                ++i;
+
+                if (!ptr->go->get_activeInHierarchy()) {
+                    ptr->hovered = false;
+                    continue;
+                }
+
+                syncScrollLayout(*ptr, false);
+
+                if (!ptr->canScroll) continue;
+
+                if (ptr->hovered) {
+                    if (!queriedAxis) {
+                        queriedAxis = true;
+                        if (auto* helper = resolvePlatformHelper()) {
+                            auto axis = helper->GetAnyJoystickMaxAxis();
+                            stickY = axis.y;
+                        }
+                    }
+                    if (std::fabs(stickY) > 0.04f) {
+                        float maxScroll = getScrollableSize(*ptr);
+                        ptr->destinationPos = std::clamp(ptr->destinationPos - stickY * dt * kJoystickScrollSpeed, 0.0f, maxScroll);
+                        applyScrollVisuals(*ptr);
+                    }
+                }
+
+                float diff = ptr->destinationPos - ptr->currentPos;
+                if (std::fabs(diff) > 0.02f) {
+                    ptr->currentPos += diff * smoothT;
+                    if (std::fabs(ptr->destinationPos - ptr->currentPos) <= 0.04f) {
+                        ptr->currentPos = ptr->destinationPos;
+                    }
+                    applyScrollVisuals(*ptr);
+                }
+            }
+        }
+    } catch (...) {
+    }
+}
+
 void resetXcUiKit() noexcept {
+    gVisualAnims.clear();
+    gToggleAnims.clear();
+    gScaleAnims.clear();
+    gModalEntrances.clear();
+    gScrollAreas.clear();
+    gPlatformHelperOwner = nullptr;
+    gPlatformHelper = nullptr;
+    gLastPlatformLookupTime = -10.0f;
+    XcUiAudio::reset();
     XcErrorPresenter::resetAll();
     XcTheme::clearBindings();
     XcAssets::reset();

@@ -2294,6 +2294,7 @@ void refreshActiveViews() noexcept {
 }
 
 void tickUiMainThread() noexcept {
+    tickXcUiKitMainThread();
     maybeDismissSongSelectorOnDisconnect();
     if (!gFlowActive || !gFlow.isAlive()) return;
     if (gPendingPage.has_value() && !gFlow->get_isInTransition()) {

@@ -80,6 +80,19 @@ for token in ("Spectate", "My Arena", "Room", "XC Settings", "Make Host", "Kick"
     if token not in quest_mp:
         errors.append(f"Quest xc_multiplayer_views.cpp missing lobby feature '{token}'")
 
+# 5b. Native Beat Saber UI audio, smooth animations, and single-row HMUI-style scroll parity.
+pc_audio = read("src/XC.UI/Core/XcUiAudio.cs")
+pc_scroll = read("src/XC.UI/Layout/XcContainers.cs")
+for token in ("BasicUIAudioManager", "PlayHover", "PlaySliderTick"):
+    if token not in pc_audio:
+        errors.append(f"PC XcUiAudio.cs missing '{token}'")
+for token in ("BasicUIAudioManager", "playHover", "playSliderTick", "startModalEntrance", "kSingleRowStepUnits = 10.5f", "kJoystickScrollSpeed = 22.0f"):
+    if token not in quest_ui:
+        errors.append(f"Quest xc_ui_kit.cpp missing '{token}'")
+for token in ("SingleRowStepUnits = 10.5f", "JoystickScrollSpeed = 22f"):
+    if token not in pc_scroll:
+        errors.append(f"PC XcContainers.cs missing '{token}'")
+
 # 6. Legacy BSML files (if still present in repo) must remain valid XML with integer RectOffset pads.
 bsml_count = 0
 for p in sorted((ROOT / "src").glob("*/UI/*.bsml")):
