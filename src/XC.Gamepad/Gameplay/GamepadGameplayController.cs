@@ -1,5 +1,7 @@
 #nullable enable
 using System;
+using System.Reflection;
+using HarmonyLib;
 using SiraUtil.Submissions;
 using UnityEngine;
 using XC.Gamepad.CameraControl;
@@ -23,10 +25,15 @@ namespace XC.Gamepad.Gameplay
     internal sealed class GamepadGameplayController : IInitializable, ITickable, IDisposable
     {
         private const string SubmissionSource = "XC.Gamepad";
-        private const float DefaultSaberZ = 0.15f;
+        private const float DefaultSaberZ = 0.22f;
         private const float RestOffsetX = 0.35f;
-        private const float RestHeightY = 1.00f;
+        private const float RestHeightY = 1.15f;
         private const float ControllableBaseMoveSpeed = 7.5f;
+
+        private static readonly FieldInfo? NoteJumpStartPosField = AccessTools.Field(typeof(NoteJump), "_startPos");
+        private static readonly FieldInfo? NoteJumpEndPosField = AccessTools.Field(typeof(NoteJump), "_endPos");
+        private static readonly FieldInfo? NoteJumpGravityField = AccessTools.Field(typeof(NoteJump), "_gravity");
+        private static readonly FieldInfo? NoteJumpHalfDurationField = AccessTools.Field(typeof(NoteJump), "_halfJumpDuration");
 
         private sealed class HandMotionState
         {
@@ -330,9 +337,10 @@ namespace XC.Gamepad.Gameplay
             {
                 if (_runtime.Config.AutoMoveSabers)
                 {
-                    // Use stable cut-plane beatPos (avoids vertical jump-arc bobbing) plus Controllable's
-                    // pre-cut approach offset opposite the note's cut arrow.
-                    Vector2 targetXY = new Vector2(nextNote.beatPos.x, nextNote.beatPos.y);
+                    // Compute the TRUE cut-plane position from NoteJump (including vertical jump apex height;
+                    // note.beatPos.y is only the floor spawn height!) plus pre-cut offset opposite the arrow.
+                    Vector3 noteLocal = nextNote.inverseWorldRotation * nextNote.noteTransform.position;
+                    Vector2 targetXY = ResolveNoteCutPlaneXY(nextNote, noteLocal);
                     NoteData data = nextNote.noteData;
                     if (data.gameplayType != NoteData.GameplayType.BurstSliderElement
                         && data.cutDirection != NoteCutDirection.Any)
@@ -346,12 +354,10 @@ namespace XC.Gamepad.Gameplay
                         targetXY -= data.cutDirection.Direction() * approachOffset;
                     }
 
-                    targetXY.x = Mathf.Clamp(targetXY.x, -1.25f, 1.25f);
-                    targetXY.y = Mathf.Clamp(targetXY.y, 0.55f, 2.15f);
+                    targetXY.x = Mathf.Clamp(targetXY.x, -1.40f, 1.40f);
+                    targetXY.y = Mathf.Clamp(targetXY.y, 0.55f, 2.30f);
 
-                    // Distance-weighted smooth glide (Controllable's (z / -50 + 1 + 0.05)^9 ramp):
-                    // gently drifts toward distant notes and smoothly arrives right as they near the cut plane.
-                    Vector3 noteLocal = nextNote.inverseWorldRotation * nextNote.noteTransform.position;
+                    // Smooth distance-weighted glide: starts gently far away and arrives cleanly before impact.
                     float distanceWeight = GamepadMath.ComputeNoteApproachWeight(noteLocal.z);
 
                     float patternBoost = 1f;
@@ -375,10 +381,10 @@ namespace XC.Gamepad.Gameplay
                 }
                 else
                 {
-                    // Manual mode: stick moves the saber handle smoothly across the grid without auto-aim.
+                    // Manual mode: stick moves the saber handle smoothly across all 4 lanes and 3 rows.
                     Vector3 manualTarget = new Vector3(
-                        Mathf.Clamp(baseX + stick.x * 0.65f, -1.15f, 1.15f),
-                        Mathf.Clamp(RestHeightY + stick.y * 0.55f, 0.55f, 2.05f),
+                        Mathf.Clamp(baseX + stick.x * 0.85f, -1.20f, 1.20f),
+                        Mathf.Clamp(1.30f + stick.y * 0.72f, 0.60f, 2.10f),
                         0f);
                     float manualLerp = GamepadMath.SmoothLerpFactor(baseMoveSpeed, dt);
                     hand.AutoPos = Vector3.Lerp(hand.AutoPos, manualTarget, manualLerp);
@@ -414,6 +420,48 @@ namespace XC.Gamepad.Gameplay
 
             float saberZ = DefaultSaberZ + _runtime.Config.SaberZOffset;
             hand.Position = hand.AutoPos + hand.PivotPos + new Vector3(0f, 0f, saberZ);
+        }
+
+        private static Vector2 ResolveNoteCutPlaneXY(NoteController note, Vector3 noteLocal)
+        {
+            NoteJump? jump = note.GetComponent<NoteJump>();
+            if (jump != null
+                && NoteJumpStartPosField != null
+                && NoteJumpEndPosField != null
+                && NoteJumpGravityField != null
+                && NoteJumpHalfDurationField != null)
+            {
+                float halfDur = (float)NoteJumpHalfDurationField.GetValue(jump);
+                if (halfDur > 0.01f)
+                {
+                    Vector3 startPos = (Vector3)NoteJumpStartPosField.GetValue(jump);
+                    Vector3 endPos = (Vector3)NoteJumpEndPosField.GetValue(jump);
+                    float gravity = (float)NoteJumpGravityField.GetValue(jump);
+                    // NoteJump.ManualUpdate at num == halfDur: y = startPos.y + 0.5 * gravity * halfDur^2
+                    float apexY = startPos.y + 0.5f * gravity * halfDur * halfDur;
+                    if (apexY > 0.4f && apexY < 2.6f)
+                    {
+                        return new Vector2(endPos.x, apexY);
+                    }
+                }
+            }
+
+            // Fallback: standard Beat Saber grid coordinates if NoteJump has not initialized yet.
+            NoteData? data = note.noteData;
+            if (data != null)
+            {
+                float gridX = (data.lineIndex - 1.5f) * 0.6f;
+                float gridY = data.noteLineLayer switch
+                {
+                    NoteLineLayer.Base => 0.85f,
+                    NoteLineLayer.Upper => 1.40f,
+                    NoteLineLayer.Top => 1.90f,
+                    _ => noteLocal.y,
+                };
+                return new Vector2(gridX, gridY);
+            }
+
+            return new Vector2(noteLocal.x, noteLocal.y);
         }
 
         private void ApplyDesktopCamera(Vector3 headPos, Quaternion headRot) =>

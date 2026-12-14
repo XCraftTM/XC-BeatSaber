@@ -204,14 +204,15 @@ namespace XC.Gamepad.Math
         }
 
         /// <summary>
-        /// Computes Controllable's distance-weighted approach factor for an upcoming note at forward distance
-        /// <paramref name="noteForwardZ"/> (meters). Returns a tiny value when the note is far away so the saber
-        /// glides smoothly instead of snapping, ramping up to ~1.0 as the note reaches the cut plane.
+        /// Computes a smooth distance-weighted approach factor for an upcoming note at forward distance
+        /// <paramref name="noteForwardZ"/> (meters). Starts gently gliding at ~26m so sabers never teleport
+        /// when notes spawn, and ramps smoothly up to ~1.9x near the cut plane so outer/top-row blocks are
+        /// always reached cleanly in time.
         /// </summary>
         public static float ComputeNoteApproachWeight(float noteForwardZ)
         {
-            float normalized = Clamp(noteForwardZ / -50f + 1f, 0f, 1f);
-            return (float)System.Math.Pow(normalized + 0.05f, 9.0);
+            float normalized = Clamp(1f - noteForwardZ / 26f, 0f, 1f);
+            return 0.06f + 1.85f * normalized * normalized;
         }
 
         /// <summary>

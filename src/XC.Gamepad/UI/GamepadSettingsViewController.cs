@@ -209,14 +209,14 @@ namespace XC.Gamepad.UI
                     _runtime.Config.SaberRotationSpeed = v;
                     _runtime.SaveConfig();
                 });
-            _addedSaberMovement = new XcSlider(0.10f, 0.65f, GamepadConfig.DefaultAddedSaberMovement, step: 0.05f, integerOnly: false, v => $"{v.ToString("0.00", CultureInfo.InvariantCulture)} m")
+            _addedSaberMovement = new XcSlider(0.05f, 0.55f, GamepadConfig.DefaultAddedSaberMovement, step: 0.05f, integerOnly: false, v => $"{v.ToString("0.00", CultureInfo.InvariantCulture)} m")
                 .OnChange(v =>
                 {
                     if (_suppressCallbacks) return;
                     _runtime.Config.AddedSaberMovement = v;
                     _runtime.SaveConfig();
                 });
-            _noteAimOffset = new XcSlider(0.00f, 0.40f, GamepadConfig.DefaultNoteAimOffset, step: 0.02f, integerOnly: false, v => $"{v.ToString("0.00", CultureInfo.InvariantCulture)} m")
+            _noteAimOffset = new XcSlider(0.00f, 0.45f, GamepadConfig.DefaultNoteAimOffset, step: 0.02f, integerOnly: false, v => $"{v.ToString("0.00", CultureInfo.InvariantCulture)} m")
                 .OnChange(v =>
                 {
                     if (_suppressCallbacks) return;
