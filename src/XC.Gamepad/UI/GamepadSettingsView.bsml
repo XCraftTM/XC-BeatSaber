@@ -92,7 +92,7 @@
                         hover-hint='Add dedicated -XC_Gamepad characteristics to custom maps' />
         <toggle-setting text='Timing-based scoring' value='use-timing-scoring' apply-on-change='true' bind-value='true'
                         hover-hint='Award accuracy from cut timing and full swing score in gamepad mode' />
-        <toggle-setting text='Allow BeatLeader test upload' value='allow-custom-upload' apply-on-change='true' bind-value='true'
+        <toggle-setting text='Submit to XC Gamepad Leaderboard' value='allow-custom-upload' apply-on-change='true' bind-value='true'
                         hover-hint='Allow BeatLeader score submission ONLY on -XC_Gamepad custom modes (normal VR modes are ALWAYS blocked)' />
         <text text='~leaderboard-note' font-size='2.9' align='Center' pref-width='92' color='#A7B4BC' rich-text='true' />
       </vertical>

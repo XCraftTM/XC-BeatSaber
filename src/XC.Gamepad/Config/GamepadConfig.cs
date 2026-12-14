@@ -83,10 +83,10 @@ namespace XC.Gamepad.Config
         public bool UseTimingScoring { get; set; } = true;
 
         /// <summary>
-        /// Allows BeatLeader submission ONLY on <c>-XC_Gamepad</c> custom characteristics for testing.
+        /// Allows BeatLeader submission ONLY on dedicated <c>-XC_Gamepad</c> custom characteristics.
         /// Standard VR characteristics ALWAYS disable score submission while gamepad mode is active.
         /// </summary>
-        public bool AllowCustomLeaderboardUpload { get; set; }
+        public bool AllowCustomLeaderboardUpload { get; set; } = true;
 
         /// <summary>Clamps every numeric field to a safe range.</summary>
         public void Clamp()

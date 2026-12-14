@@ -301,7 +301,7 @@ namespace XC.Gamepad.UI
                 _runtime.Config.UseTimingScoring = v;
                 _runtime.SaveConfig();
             });
-            _allowCustomUpload = new XcToggle(false).OnChange(v =>
+            _allowCustomUpload = new XcToggle(true).OnChange(v =>
             {
                 if (_suppressCallbacks) return;
                 _runtime.Config.AllowCustomLeaderboardUpload = v;
@@ -318,7 +318,7 @@ namespace XC.Gamepad.UI
             _leaderboardCard.Add(
                 new XcSettingRow("Use -XC_Gamepad mode", _useCustomChar, "Expose dedicated -XC_Gamepad characteristic on custom songs"),
                 new XcSettingRow("Timing-based scoring", _useTimingScoring, "Fair timing accuracy and full swing scoring in gamepad mode"),
-                new XcSettingRow("Allow BeatLeader test upload", _allowCustomUpload, "Only on -XC_Gamepad; standard VR leaderboards stay strictly blocked"),
+                new XcSettingRow("Submit to XC Gamepad Leaderboard", _allowCustomUpload, "Upload scores on -XC_Gamepad custom leaderboards; standard VR leaderboards stay strictly blocked"),
                 _noteCard);
 
             root.Add(statusCard, _tabs, _generalScroll, _gameplayScroll, _cameraScroll, _leaderboardCard);
@@ -418,9 +418,9 @@ namespace XC.Gamepad.UI
                 {
                     bool upload = _runtime.Config.AllowCustomLeaderboardUpload;
                     _noteText.Text = upload
-                        ? "Test mode: BeatLeader upload allowed on -XC_Gamepad only. Normal VR leaderboards stay strictly blocked."
-                        : "Safe default: score submission is disabled on all characteristics while XC Gamepad is active.";
-                    _noteText.Color(upload ? (Func<XcPalette, Color>)(p => p.Warning) : (p => p.TextSecondary));
+                        ? "BeatLeader upload enabled on -XC_Gamepad custom leaderboards. Standard VR leaderboards stay strictly blocked."
+                        : "Score submission is disabled on all characteristics while XC Gamepad is active.";
+                    _noteText.Color(upload ? (Func<XcPalette, Color>)(p => p.Success) : (p => p.TextSecondary));
                 }
             }
             finally
@@ -442,8 +442,8 @@ namespace XC.Gamepad.UI
                 ? "-XC_Gamepad characteristic enabled"
                 : "Standard characteristic (scores blocked)";
             string upload = _runtime.Config.AllowCustomLeaderboardUpload
-                ? " - BeatLeader custom upload ON"
-                : " - Score submission blocked";
+                ? " - BeatLeader -XC_Gamepad upload ON"
+                : " - Score submission disabled";
             return mode + upload;
         }
     }

@@ -167,9 +167,9 @@ namespace XC.Gamepad.Gameplay
             }
             else if (isGamepadActive && isCustomGamepadChar)
             {
-                // Explicit user opt-in on -XC_Gamepad custom characteristic for BeatLeader testing.
+                // Dedicated -XC_Gamepad custom characteristic leaderboard upload (VR boards remain strictly blocked).
                 _beatLeaderFpfcToken = BeatLeaderCompatPatch.TemporarilyClearForceFpfc();
-                _logger.Info($"XC.Gamepad: custom leaderboard upload test enabled for '{charName}'.");
+                _logger.Info($"XC.Gamepad: custom BeatLeader leaderboard upload enabled for '{charName}'.");
             }
         }
 
