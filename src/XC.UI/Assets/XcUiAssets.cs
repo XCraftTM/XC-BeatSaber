@@ -89,6 +89,12 @@ namespace XC.UI.Assets
 
         /// <summary>Shield / moderation.</summary>
         Shield,
+
+        /// <summary>Meta infinity loop symbol (Standalone Quest).</summary>
+        Meta,
+
+        /// <summary>Steam piston-and-wheel symbol (PCVR / Steam).</summary>
+        Steam,
     }
 
     /// <summary>
@@ -581,6 +587,62 @@ namespace XC.UI.Assets
                     float top = SdRoundedBox(x, y - 0.16f, 0.52f, 0.42f, 0.12f);
                     float tip = Mathf.Sqrt(x * x + (y + 0.14f) * (y + 0.14f)) - 0.52f;
                     d = Mathf.Min(top, tip);
+                    break;
+                }
+                case XcIconId.Meta:
+                {
+                    // Iconic Meta infinity loop (slightly fuller lower curve, crisp stroke)
+                    const int segments = 28;
+                    float minD = 1f;
+                    float prevX = 0f;
+                    float prevY = 0f;
+                    for (int i = 0; i <= segments; i++)
+                    {
+                        float t = (i / (float)segments) * Mathf.PI * 2f;
+                        float st = Mathf.Sin(t);
+                        float ct = Mathf.Cos(t);
+                        float cx = 0.74f * st;
+                        float cy = 0.52f * st * ct - 0.10f * st * st + 0.04f;
+                        if (i > 0)
+                        {
+                            minD = Mathf.Min(minD, SdSegment(x, y, prevX, prevY, cx, cy, 0.115f));
+                        }
+
+                        prevX = cx;
+                        prevY = cy;
+                    }
+
+                    d = minD;
+                    break;
+                }
+                case XcIconId.Steam:
+                {
+                    // Iconic Steam emblem: circular ring + upper-right wheel + lower joint + piston arms
+                    float outerR = Mathf.Sqrt(x * x + y * y);
+                    float outerRing = Mathf.Abs(outerR - 0.68f) - 0.095f;
+                    // Open notch on lower-left where the piston shaft enters the circle
+                    float entryNotch = SdSegment(x, y, -0.78f, -0.02f, -0.46f, -0.16f, 0.13f);
+                    outerRing = Mathf.Max(outerRing, -entryNotch);
+
+                    // Upper-right large wheel joint
+                    float dUpper = Mathf.Sqrt((x - 0.22f) * (x - 0.22f) + (y - 0.18f) * (y - 0.18f));
+                    float upperWheel = Mathf.Max(dUpper - 0.25f, -(dUpper - 0.11f));
+
+                    // Lower center-left small joint
+                    float dLower = Mathf.Sqrt((x + 0.14f) * (x + 0.14f) + (y + 0.28f) * (y + 0.28f));
+                    float lowerJoint = Mathf.Max(dLower - 0.19f, -(dLower - 0.085f));
+
+                    // Connecting diagonal crank arm between upper wheel and lower joint
+                    float crank = SdSegment(x, y, 0.06f, 0.06f, -0.08f, -0.18f, 0.115f);
+                    // Piston rod entering from the left into the lower joint
+                    float rod = SdSegment(x, y, -0.72f, -0.02f, -0.22f, -0.25f, 0.09f);
+
+                    float mech = Mathf.Min(Mathf.Min(upperWheel, lowerJoint), Mathf.Min(crank, rod));
+                    // Keep holes inside both joints clean
+                    mech = Mathf.Max(mech, -(dUpper - 0.105f));
+                    mech = Mathf.Max(mech, -(dLower - 0.08f));
+
+                    d = Mathf.Min(outerRing, mech);
                     break;
                 }
             }

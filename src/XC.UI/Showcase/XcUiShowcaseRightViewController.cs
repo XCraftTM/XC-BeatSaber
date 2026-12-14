@@ -124,16 +124,16 @@ namespace XC.UI.Showcase
 
         private void PopulateRoster(XcTable table)
         {
-            (string Name, string Platform, string Song, string Diff, string Mods, string Status, string Ping, bool Host, bool Ready, bool Downloading)[] rows =
+            (string Name, string Platform, XcIconId PlatformIcon, string Song, string Diff, string Mods, string Status, string Ping, bool Host, bool Ready, bool Downloading)[] rows =
             {
-                ("XCraftTM", "PC - Host", "As The World Caves In", "Expert+ - 184 BPM", "NF", "Ready", "18 ms", true, true, false),
-                ("NovaVR", "Quest 3", "Ghost (Camellia)", "Expert+ - 110 BPM", "—", "Ready", "24 ms", false, true, false),
-                ("Lumi", "PC", "Final Boss-Chan", "Expert - 212 BPM", "NF, FS", "DL 64%", "31 ms", false, false, true),
-                ("Kairo", "Quest 3", "—", "Spectating", "—", "Spectate", "29 ms", false, true, false),
-                ("Mira", "PC", "Reality Check", "Expert+ - 160 BPM", "—", "Ready", "22 ms", false, true, false),
-                ("SoraBeat", "Quest 2", "Light It Up", "Expert - 172 BPM", "NF", "Ready", "35 ms", false, true, false),
-                ("Vex", "PC", "Spin Eternally", "Hard - 190 BPM", "DA", "Not Ready", "19 ms", false, false, false),
-                ("Taku", "Quest 3", "Crystalized", "Expert+ - 185 BPM", "—", "Ready", "27 ms", false, true, false),
+                ("XCraftTM", "Steam PCVR - Host", XcIconId.Steam, "As The World Caves In", "Expert+ - 184 BPM", "NF", "Ready", "18 ms", true, true, false),
+                ("NovaVR", "Quest 3", XcIconId.Meta, "Ghost (Camellia)", "Expert+ - 110 BPM", "—", "Ready", "24 ms", false, true, false),
+                ("Lumi", "Gamepad", XcIconId.Gamepad, "Final Boss-Chan", "Expert - 212 BPM", "NF, FS", "DL 64%", "31 ms", false, false, true),
+                ("Kairo", "Quest 3", XcIconId.Meta, "—", "Spectating", "—", "Spectate", "29 ms", false, true, false),
+                ("Mira", "Steam PCVR", XcIconId.Steam, "Reality Check", "Expert+ - 160 BPM", "—", "Ready", "22 ms", false, true, false),
+                ("SoraBeat", "Quest 2", XcIconId.Meta, "Light It Up", "Expert - 172 BPM", "NF", "Ready", "35 ms", false, true, false),
+                ("Vex", "Gamepad", XcIconId.Gamepad, "Spin Eternally", "Hard - 190 BPM", "DA", "Not Ready", "19 ms", false, false, false),
+                ("Taku", "Quest 3", XcIconId.Meta, "Crystalized", "Expert+ - 185 BPM", "—", "Ready", "27 ms", false, true, false),
             };
 
             foreach (var r in rows)
@@ -141,23 +141,34 @@ namespace XC.UI.Showcase
                 string playerName = r.Name;
                 string playerMeta = $"{r.Platform} · {r.Status} · {r.Ping}";
 
-                // Custom Player Cell: status/host icon + name + platform caption
+                // Custom Player Cell: status/host icon + name row (with Platform icon) + platform caption
                 var playerCell = new XcHStack()
-                    .Spacing(1.5f)
+                    .Spacing(1.4f)
                     .Align(TextAnchor.MiddleLeft)
                     .ExpandChildren(width: false, height: true);
                 var nameStack = new XcVStack()
-                    .Spacing(0.1f)
+                    .Spacing(0.0f)
                     .Align(TextAnchor.MiddleLeft)
                     .ExpandChildren(width: true, height: false);
                 nameStack.ExpandWidth();
+
+                var nameRow = new XcHStack()
+                    .Spacing(1.1f)
+                    .Align(TextAnchor.MiddleLeft)
+                    .ExpandChildren(width: false, height: false);
+                nameRow.Height(4.2f);
+                nameRow.ExpandWidth();
+                var platIcon = new XcIcon(r.PlatformIcon, 2.9f)
+                    .Color(p => r.PlatformIcon == XcIconId.Meta ? p.AccentSecondary : p.TextSecondary);
                 var nameText = new XcText(r.Name, XcTextStyle.Body).Bold().Wrap(false).Color(p => p.TextPrimary);
                 nameText.ExpandWidth();
+                nameRow.Add(platIcon, nameText);
+
                 var platText = new XcText(r.Platform, XcTextStyle.Caption).FontSize(2.35f).Wrap(false).Color(p => r.Host ? p.Warning : p.TextMuted);
                 platText.ExpandWidth();
-                nameStack.Add(nameText, platText);
+                nameStack.Add(nameRow, platText);
                 playerCell.Add(
-                    new XcIcon(r.Host ? XcIconId.Crown : (r.Ready ? XcIconId.Check : XcIconId.User), 3.1f)
+                    new XcIcon(r.Host ? XcIconId.Crown : (r.Ready ? XcIconId.Check : XcIconId.User), 3.0f)
                         .Color(p => r.Host ? p.Warning : (r.Ready ? p.Success : p.TextMuted)),
                     nameStack);
 
@@ -188,21 +199,32 @@ namespace XC.UI.Showcase
 
         private void PopulateResults(XcTable table)
         {
-            (string Rank, string Player, string Score, string Acc, string Combo, string Misses, bool Highlight)[] results =
+            (string Rank, string Player, XcIconId PlatformIcon, string Score, string Acc, string Combo, string Misses, bool Highlight)[] results =
             {
-                ("#1", "XCraftTM", "1,084,210", "98.42%", "1,248", "FC", true),
-                ("#2", "NovaVR", "1,051,890", "96.88%", "1,102", "1", false),
-                ("#3", "Mira", "1,028,440", "95.30%", "894", "3", false),
-                ("#4", "Taku", "996,120", "93.15%", "712", "5", false),
-                ("#5", "SoraBeat", "942,500", "90.74%", "540", "8", false),
-                ("#6", "Lumi", "884,310", "87.92%", "412", "12", false),
-                ("#7", "Vex", "792,050", "82.10%", "280", "19", false),
-                ("—", "Kairo (Spectator)", "—", "—", "—", "—", false),
+                ("#1", "XCraftTM", XcIconId.Steam, "1,084,210", "98.42%", "1,248", "FC", true),
+                ("#2", "NovaVR", XcIconId.Meta, "1,051,890", "96.88%", "1,102", "1", false),
+                ("#3", "Mira", XcIconId.Steam, "1,028,440", "95.30%", "894", "3", false),
+                ("#4", "Taku", XcIconId.Meta, "996,120", "93.15%", "712", "5", false),
+                ("#5", "SoraBeat", XcIconId.Meta, "942,500", "90.74%", "540", "8", false),
+                ("#6", "Lumi", XcIconId.Gamepad, "884,310", "87.92%", "412", "12", false),
+                ("#7", "Vex", XcIconId.Gamepad, "792,050", "82.10%", "280", "19", false),
+                ("—", "Kairo (Spectator)", XcIconId.Meta, "—", "—", "—", "—", false),
             };
 
             foreach (var res in results)
             {
                 string summary = $"{res.Rank} {res.Player} · {res.Score} ({res.Acc})";
+
+                var playerCell = new XcHStack()
+                    .Spacing(1.2f)
+                    .Align(TextAnchor.MiddleLeft)
+                    .ExpandChildren(width: false, height: false);
+                var pIcon = new XcIcon(res.PlatformIcon, 2.9f)
+                    .Color(p => res.PlatformIcon == XcIconId.Meta ? p.AccentSecondary : p.TextSecondary);
+                var pName = new XcText(res.Player, XcTextStyle.Body).Bold().Wrap(false).Color(p => p.TextPrimary);
+                pName.ExpandWidth();
+                playerCell.Add(pIcon, pName);
+
                 var accText = new XcText(res.Acc, XcTextStyle.Body)
                     .Bold()
                     .Align(TextAlignmentOptions.MidlineRight)
@@ -216,7 +238,7 @@ namespace XC.UI.Showcase
                     .Color(p => res.Misses == "FC" ? p.Success : p.TextSecondary);
 
                 table.AddRow(
-                    new object?[] { res.Rank, res.Player, res.Score, accText, res.Combo, missText },
+                    new object?[] { res.Rank, playerCell, res.Score, accText, res.Combo, missText },
                     onClick: () => ShowToast(summary, XcBadgeVariant.Info, 2.0f),
                     highlighted: res.Highlight);
             }

@@ -248,8 +248,8 @@ namespace XC.UI.Showcase
             {
                 XcIconId.Check, XcIconId.Close, XcIconId.Gear, XcIconId.Play,
                 XcIconId.Search, XcIconId.Lock, XcIconId.Crown, XcIconId.User,
-                XcIconId.Mic, XcIconId.MicOff, XcIconId.Gamepad, XcIconId.Palette,
-                XcIconId.Keyboard, XcIconId.Sliders, XcIconId.Shield, XcIconId.Warning,
+                XcIconId.Mic, XcIconId.MicOff, XcIconId.Steam, XcIconId.Meta,
+                XcIconId.Gamepad, XcIconId.Palette, XcIconId.Keyboard, XcIconId.Shield,
             };
             foreach (XcIconId ic in showcaseIcons)
             {
