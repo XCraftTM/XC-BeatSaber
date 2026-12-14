@@ -195,6 +195,7 @@ std::shared_ptr<XcButtonHandle> gHubMpOpenBtn;
 std::shared_ptr<XcToggleHandle> gHubMpToggle;
 std::shared_ptr<XcToggleHandle> gHubVoiceToggle;
 std::shared_ptr<XcChoiceHandle> gHubThemeChoice;
+std::shared_ptr<XcBadgeHandle> gHubCountBadge;
 std::shared_ptr<XcServerHealthStripHandle> gHubHealth;
 bool gHubSyncing = false;
 
@@ -2499,6 +2500,7 @@ void resetAllUiHandles() noexcept {
     gHubMpToggle.reset();
     gHubVoiceToggle.reset();
     gHubThemeChoice.reset();
+    gHubCountBadge.reset();
     if (gHubHealth) gHubHealth->unbindLive();
     gHubHealth.reset();
 
@@ -2903,22 +2905,20 @@ void XCQuestUI::XcModuleListViewController::DidActivate(bool firstActivation, bo
         xc::quest::ServerHealthMonitor::instance().addConsumer();
 
         if (firstActivation || !gHubRoot.isAlive()) {
-            gHubRoot = createViewRoot(this, XcScreenSide::Center, 3.0f, 2.0f, 2.0f);
+            gHubRoot = createViewRoot(this, XcScreenSide::Center, 3.0f, 1.8f, 1.8f);
 
-            // Header card: XC branding + Accent Theme selector
-            auto hdrCard = createCard(gHubRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 3, 2, 0.0f, "HubHeader");
-            setLayoutSize(hdrCard.go.ptr(), 0.0f, -1.0f, 1.0f, 10.4f, 10.4f, 0.0f);
-            auto* hdrRow = createHStack(hdrCard.rect.ptr(), "Row", 2.0f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
-            setLayoutSize(hdrRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.4f, 6.4f, 0.0f);
+            // 1. Top Header Bar (1:1 PC ModuleListViewController: Sliders + XC Modules + Active Badge + Theme)
+            auto* hdrRow = createHStack(gHubRoot.ptr(), "XcHubHeader", 1.8f, 1, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(hdrRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.8f, 6.8f, 0.0f);
 
-            auto* titleCol = createVStack(hdrRow, "TitleCol", 0.3f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, true, false);
-            setLayoutSize(titleCol->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.4f, 6.4f, 0.0f);
-            createText(titleCol, "XC Mod Suite", XcTextStyle::Title, TMPro::TextAlignmentOptions::MidlineLeft,
+            createIcon(hdrRow, XcIconId::Sliders, 4.0f, [](const XcPalette& p) { return p.accentSecondary; });
+            createText(hdrRow, "XC Modules", XcTextStyle::Title, TMPro::TextAlignmentOptions::MidlineLeft,
                        [](const XcPalette& p) { return p.textPrimary; }, false, true);
-            createText(titleCol, "Crossplay Multiplayer & Voice Chat for Beat Saber", XcTextStyle::Caption,
-                       TMPro::TextAlignmentOptions::MidlineLeft, [](const XcPalette& p) { return p.textSecondary; }, false, false);
+            gHubCountBadge = createBadge(hdrRow, "2 / 2 ACTIVE", XcBadgeVariant::Success, true);
+            createSpacer(hdrRow, 1.0f, 0.0f);
+            createText(hdrRow, "Theme", XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineRight,
+                       [](const XcPalette& p) { return p.textMuted; }, false, false);
 
-            createIcon(hdrRow, XcIconId::Palette, 3.4f, [](const XcPalette& p) { return p.accentSecondary; });
             std::vector<std::string> themeNames;
             const auto& presets = XcTheme::presets();
             int curThemeIdx = 0;
@@ -2933,36 +2933,40 @@ void XCQuestUI::XcModuleListViewController::DidActivate(bool firstActivation, bo
                     xc::core::Runtime::instance().setUiTheme(ps[static_cast<size_t>(idx)].id);
                 }
             });
-            setLayoutSize(gHubThemeChoice->go.ptr(), 36.0f, 36.0f, 0.0f, 6.4f, 6.4f, 0.0f);
+            setLayoutSize(gHubThemeChoice->go.ptr(), 38.0f, 38.0f, 0.0f, 5.8f, 5.8f, 0.0f);
 
-            // Module Card 1: XC Multiplayer
-            auto mpCard = createCard(gHubRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 4, 2, 0.0f, "HubMpCard");
-            setLayoutSize(mpCard.go.ptr(), 0.0f, -1.0f, 1.0f, 18.5f, 18.5f, 0.0f);
-            auto* mpRow = createHStack(mpCard.rect.ptr(), "MpRow", 2.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
-            setLayoutSize(mpRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 14.5f, 14.5f, 0.0f);
+            // Module Card 1: XC Multiplayer (matches PC ModuleCard layout)
+            auto mpCard = createCard(gHubRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 3, 2, 0.0f, "HubMpCard");
+            setLayoutSize(mpCard.go.ptr(), 0.0f, -1.0f, 1.0f, 15.6f, 15.6f, 0.0f);
+            auto* mpRow = createHStack(mpCard.rect.ptr(), "MpRow", 2.2f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(mpRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 11.6f, 11.6f, 0.0f);
 
-            createIcon(mpRow, XcIconId::Users, 5.2f, [](const XcPalette& p) { return p.accentSecondary; });
-            auto* mpInfo = createVStack(mpRow, "MpInfo", 0.5f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, true, false);
-            setLayoutSize(mpInfo->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 14.0f, 14.0f, 0.0f);
-            createText(mpInfo, "Multiplayer", XcTextStyle::Subtitle, TMPro::TextAlignmentOptions::MidlineLeft,
+            createIcon(mpRow, XcIconId::Users, 4.6f, [](const XcPalette& p) { return p.accentSecondary; });
+            auto* mpInfo = createVStack(mpRow, "MpInfo", 0.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, true, false);
+            setLayoutSize(mpInfo->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 11.6f, 11.6f, 0.0f);
+            auto* mpTitleRow = createHStack(mpInfo, "MpTitleRow", 1.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(mpTitleRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.2f, 6.2f, 0.0f);
+            createText(mpTitleRow, "Multiplayer", XcTextStyle::Subtitle, TMPro::TextAlignmentOptions::MidlineLeft,
                        [](const XcPalette& p) { return p.textPrimary; }, false, true);
+            createBadge(mpTitleRow, "v" VERSION, XcBadgeVariant::Neutral, false);
+            gHubMpStatus = createText(mpTitleRow, "Ready", XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
+                                      [](const XcPalette& p) { return p.accentSecondary; }, false, false);
+            if (gHubMpStatus.isAlive()) setLayoutSize(gHubMpStatus->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, -1.0f, -1.0f, 0.0f);
             createText(mpInfo, "Crossplay ENet multiplayer between PC and Meta Quest", XcTextStyle::Caption,
                        TMPro::TextAlignmentOptions::MidlineLeft, [](const XcPalette& p) { return p.textSecondary; }, false, false);
-            gHubMpStatus = createText(mpInfo, "Ready", XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
-                                      [](const XcPalette& p) { return p.accentSecondary; }, false, true);
 
             gHubMpOpenBtn = createButton(mpRow, "Open", XcButtonVariant::Primary, XcButtonSize::Md, XcIconId::Play, []() {
                 auto snap = xc::quest::MultiplayerBridge::instance().roomSnapshot();
                 navigateTo(snap.inRoom ? XcPage::MpLobby : XcPage::MpHome);
             });
-            setLayoutSize(gHubMpOpenBtn->go.ptr(), 20.0f, 20.0f, 0.0f, 7.6f, 7.6f, 0.0f);
+            setLayoutSize(gHubMpOpenBtn->go.ptr(), 20.0f, 20.0f, 0.0f, 7.4f, 7.4f, 0.0f);
 
             auto mpGearBtn = createButton(mpRow, "", XcButtonVariant::Secondary, XcButtonSize::Md, XcIconId::Gear, []() {
                 gMpSettingsReturnPage = XcPage::Hub;
                 navigateTo(XcPage::MpSettings);
             });
             mpGearBtn->setTooltip("XC Multiplayer & Server settings");
-            setLayoutSize(mpGearBtn->go.ptr(), 7.8f, 7.8f, 0.0f, 7.6f, 7.6f, 0.0f);
+            setLayoutSize(mpGearBtn->go.ptr(), 7.4f, 7.4f, 0.0f, 7.4f, 7.4f, 0.0f);
 
             gHubMpToggle = createToggle(mpRow, xc::quest::MultiplayerBridge::instance().isEnabled(), [](bool en) {
                 if (gHubSyncing) return;
@@ -2971,25 +2975,29 @@ void XCQuestUI::XcModuleListViewController::DidActivate(bool firstActivation, bo
             });
 
             // Module Card 2: XC Voice Chat
-            auto vCard = createCard(gHubRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 4, 2, 0.0f, "HubVoiceCard");
-            setLayoutSize(vCard.go.ptr(), 0.0f, -1.0f, 1.0f, 18.5f, 18.5f, 0.0f);
-            auto* vRow = createHStack(vCard.rect.ptr(), "VoiceRow", 2.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
-            setLayoutSize(vRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 14.5f, 14.5f, 0.0f);
+            auto vCard = createCard(gHubRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 3, 2, 0.0f, "HubVoiceCard");
+            setLayoutSize(vCard.go.ptr(), 0.0f, -1.0f, 1.0f, 15.6f, 15.6f, 0.0f);
+            auto* vRow = createHStack(vCard.rect.ptr(), "VoiceRow", 2.2f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(vRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 11.6f, 11.6f, 0.0f);
 
-            createIcon(vRow, XcIconId::Mic, 5.2f, [](const XcPalette& p) { return p.accentSecondary; });
-            auto* vInfo = createVStack(vRow, "VoiceInfo", 0.5f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, true, false);
-            setLayoutSize(vInfo->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 14.0f, 14.0f, 0.0f);
-            createText(vInfo, "Voice Chat", XcTextStyle::Subtitle, TMPro::TextAlignmentOptions::MidlineLeft,
+            createIcon(vRow, XcIconId::Mic, 4.6f, [](const XcPalette& p) { return p.accentSecondary; });
+            auto* vInfo = createVStack(vRow, "VoiceInfo", 0.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, true, false);
+            setLayoutSize(vInfo->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 11.6f, 11.6f, 0.0f);
+            auto* vTitleRow = createHStack(vInfo, "VoiceTitleRow", 1.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(vTitleRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.2f, 6.2f, 0.0f);
+            createText(vTitleRow, "Voice Chat", XcTextStyle::Subtitle, TMPro::TextAlignmentOptions::MidlineLeft,
                        [](const XcPalette& p) { return p.textPrimary; }, false, true);
+            createBadge(vTitleRow, "v" VERSION, XcBadgeVariant::Neutral, false);
+            gHubVoiceStatus = createText(vTitleRow, "Idle", XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
+                                         [](const XcPalette& p) { return p.accentSecondary; }, false, false);
+            if (gHubVoiceStatus.isAlive()) setLayoutSize(gHubVoiceStatus->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, -1.0f, -1.0f, 0.0f);
             createText(vInfo, "Standalone Opus voice chat (Lobby Code & Multiplayer)", XcTextStyle::Caption,
                        TMPro::TextAlignmentOptions::MidlineLeft, [](const XcPalette& p) { return p.textSecondary; }, false, false);
-            gHubVoiceStatus = createText(vInfo, "Idle", XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
-                                         [](const XcPalette& p) { return p.accentSecondary; }, false, true);
 
             auto vOpenBtn = createButton(vRow, "Settings", XcButtonVariant::Secondary, XcButtonSize::Md, XcIconId::Gear, []() {
                 navigateTo(XcPage::VoiceSettings);
             });
-            setLayoutSize(vOpenBtn->go.ptr(), 22.0f, 22.0f, 0.0f, 7.6f, 7.6f, 0.0f);
+            setLayoutSize(vOpenBtn->go.ptr(), 22.0f, 22.0f, 0.0f, 7.4f, 7.4f, 0.0f);
 
             gHubVoiceToggle = createToggle(vRow, xc::quest::VoiceBridge::instance().isEnabled(), [](bool en) {
                 if (gHubSyncing) return;
@@ -2999,17 +3007,16 @@ void XCQuestUI::XcModuleListViewController::DidActivate(bool firstActivation, bo
 
             createSpacer(gHubRoot.ptr(), 0.0f, 1.0f);
 
-            // Footer strip: version info + live REST / ENet health strip
-            auto footCard = createCard(gHubRoot.ptr(), XcCardVariant::Canvas, XcRadius::Sm, 3, 1, 0.0f, "HubFooterCard");
-            setLayoutSize(footCard.go.ptr(), 0.0f, -1.0f, 1.0f, 7.4f, 7.4f, 0.0f);
-            auto* footRow = createHStack(footCard.rect.ptr(), "FootRow", 1.8f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
-            setLayoutSize(footRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.4f, 5.4f, 0.0f);
-
-            gHubFooter = createText(footRow, "XC v" VERSION " (Quest " XC_GAME_VERSION ")", XcTextStyle::Caption,
-                                    TMPro::TextAlignmentOptions::MidlineLeft,
-                                    [](const XcPalette& p) { return p.textMuted; }, false, false);
-            if (gHubFooter.isAlive()) setLayoutSize(gHubFooter->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.0f, 5.0f, 0.0f);
+            // Footer bar (1:1 PC XcHubFooter: Server + live REST/ENet health strip + version/user)
+            auto* footRow = createHStack(gHubRoot.ptr(), "XcHubFooter", 1.6f, 1, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(footRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.2f, 6.2f, 0.0f);
+            createText(footRow, "Server:", XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
+                       [](const XcPalette& p) { return p.textMuted; }, false, false);
             gHubHealth = createServerHealthStrip(footRow);
+            createSpacer(footRow, 1.0f, 0.0f);
+            gHubFooter = createText(footRow, "XC v" VERSION " (Quest " XC_GAME_VERSION ")", XcTextStyle::Caption,
+                                    TMPro::TextAlignmentOptions::MidlineRight,
+                                    [](const XcPalette& p) { return p.textMuted; }, false, false);
         }
 
         XcErrorPresenter::setActiveHostRoot(gHubRoot.ptr());
@@ -3029,6 +3036,11 @@ void XCQuestUI::XcModuleListViewController::RefreshContent() {
         using namespace xc::quest::ui;
         bool mpOn = xc::quest::MultiplayerBridge::instance().isEnabled();
         bool voiceOn = xc::quest::VoiceBridge::instance().isEnabled();
+        int activeCount = (mpOn ? 1 : 0) + (voiceOn ? 1 : 0);
+        if (gHubCountBadge) {
+            gHubCountBadge->set(std::to_string(activeCount) + " / 2 ACTIVE",
+                                activeCount > 0 ? XcBadgeVariant::Success : XcBadgeVariant::Neutral);
+        }
 
         if (gHubMpStatus.isAlive()) {
             gHubMpStatus->set_text(StringW(sanitizeTekoText(xc::quest::MultiplayerBridge::instance().statusSummary())));
@@ -3150,21 +3162,23 @@ void addModeActionCard(UnityEngine::Transform* parent,
                        XcIconId icon,
                        XcButtonVariant btnVar,
                        std::function<void()> onClick) noexcept {
-    auto card = createCard(parent, XcCardVariant::Surface, XcRadius::Md, 3, 2, 1.4f, "ModeCard");
-    setLayoutSize(card.go.ptr(), 0.0f, 0.0f, 1.0f, 21.0f, 21.0f, 0.0f);
+    auto card = createCard(parent, XcCardVariant::Surface, XcRadius::Md, 3, 2, 1.2f, "ModeCard");
+    setLayoutSize(card.go.ptr(), 0.0f, 0.0f, 1.0f, 23.0f, 23.0f, 0.0f);
 
-    auto* top = createHStack(card.rect.ptr(), "CardTop", 1.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
-    setLayoutSize(top->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.8f, 5.8f, 0.0f);
-    createIcon(top, icon, 3.8f, [](const XcPalette& p) { return p.accentSecondary; });
+    auto* top = createHStack(card.rect.ptr(), "CardTop", 1.5f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+    setLayoutSize(top->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.2f, 6.2f, 0.0f);
+    createIcon(top, icon, 4.2f, [btnVar](const XcPalette& p) {
+        return btnVar == XcButtonVariant::Primary ? p.accentPrimary : p.accentSecondary;
+    });
     createText(top, title, XcTextStyle::Subtitle, TMPro::TextAlignmentOptions::MidlineLeft,
                [](const XcPalette& p) { return p.textPrimary; }, false, true);
 
     auto* desc = createText(card.rect.ptr(), subtitle, XcTextStyle::Caption, TMPro::TextAlignmentOptions::TopLeft,
                             [](const XcPalette& p) { return p.textSecondary; }, true, false);
-    if (desc) setLayoutSize(desc->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 4.0f, -1.0f, 1.0f);
+    if (desc) setLayoutSize(desc->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.4f, -1.0f, 1.0f);
 
-    auto btn = createButton(card.rect.ptr(), buttonLabel, btnVar, XcButtonSize::Sm, icon, std::move(onClick));
-    setLayoutSize(btn->go.ptr(), 0.0f, -1.0f, 1.0f, 6.2f, 6.2f, 0.0f);
+    auto btn = createButton(card.rect.ptr(), buttonLabel, btnVar, XcButtonSize::Md, icon, std::move(onClick));
+    setLayoutSize(btn->go.ptr(), 0.0f, -1.0f, 1.0f, 6.6f, 6.6f, 0.0f);
 }
 
 }  // namespace
@@ -3176,46 +3190,55 @@ void XCQuestUI::XcModeSelectionViewController::DidActivate(bool firstActivation,
         xc::quest::ServerHealthMonitor::instance().addConsumer();
 
         if (firstActivation || !gModeSelectRoot.isAlive()) {
-            gModeSelectRoot = createViewRoot(this, XcScreenSide::Center, 3.0f, 2.0f, 1.8f);
+            gModeSelectRoot = createViewRoot(this, XcScreenSide::Center, 3.0f, 1.6f, 1.8f);
 
-            // Hero header card with live REST & ENet health strip
-            auto hero = createCard(gModeSelectRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 4, 2, 0.8f, "ModeHero");
-            setLayoutSize(hero.go.ptr(), 0.0f, -1.0f, 1.0f, 12.0f, 12.0f, 0.0f);
-            auto* heroTop = createHStack(hero.rect.ptr(), "HeroTop", 1.8f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
-            setLayoutSize(heroTop->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.6f, 5.6f, 0.0f);
-            createIcon(heroTop, XcIconId::Users, 4.2f, [](const XcPalette& p) { return p.accentSecondary; });
-            createText(heroTop, "XC Multiplayer", XcTextStyle::Title, TMPro::TextAlignmentOptions::MidlineLeft,
+            // 1. Hero Header Card (1:1 PC XcModeSelectionViewController: Play icon + Title/Server + Health Strip)
+            auto hero = createCard(gModeSelectRoot.ptr(), XcCardVariant::Surface, XcRadius::Lg, 4, 2, 0.0f, "ModeHero");
+            setLayoutSize(hero.go.ptr(), 0.0f, -1.0f, 1.0f, 14.2f, 14.2f, 0.0f);
+            auto* heroRow = createHStack(hero.rect.ptr(), "HeroRow", 2.2f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(heroRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 10.2f, 10.2f, 0.0f);
+            createIcon(heroRow, XcIconId::Play, 5.6f, [](const XcPalette& p) { return p.accentSecondary; });
+
+            auto* heroCol = createVStack(heroRow, "HeroCol", 0.3f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, true, false);
+            setLayoutSize(heroCol->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 10.2f, 10.2f, 0.0f);
+            createText(heroCol, "XC Multiplayer", XcTextStyle::Title, TMPro::TextAlignmentOptions::MidlineLeft,
                        [](const XcPalette& p) { return p.textPrimary; }, false, true);
-            createSpacer(heroTop, 1.0f, 0.0f);
-            gModeSelectHealth = createServerHealthStrip(heroTop);
-
-            createText(hero.rect.ptr(), "Create a custom room, join friends with a room code, or browse open public servers.",
+            std::string serverUrl = xc::core::Runtime::instance().configSnapshot().serverUrl;
+            createText(heroCol, "Server: " + (serverUrl.empty() ? std::string("not configured") : serverUrl),
                        XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
                        [](const XcPalette& p) { return p.textSecondary; }, false, false);
 
-            // 2x2 Action Grid (20.0f card height, 1.8f spacing - zero bottom spill!)
-            auto* row1 = createHStack(gModeSelectRoot.ptr(), "ModeRow1", 2.0f, 0, 0, UnityEngine::TextAnchor::MiddleCenter, false, false);
-            setLayoutSize(row1->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 20.0f, 20.0f, 0.0f);
-            addModeActionCard(row1, "Create Server", "Host a private or public crossplay room with full room rules.",
-                              "Create Room", XcIconId::Plus, XcButtonVariant::Primary, []() {
+            gModeSelectHealth = createServerHealthStrip(heroRow);
+
+            // 2. 2x2 Action Grid (23.0f cards with generous spacing — zero description/button collision!)
+            auto* row1 = createHStack(gModeSelectRoot.ptr(), "ModeRow1", 2.4f, 0, 0, UnityEngine::TextAnchor::MiddleCenter, false, false);
+            setLayoutSize(row1->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 23.0f, 23.0f, 0.0f);
+            addModeActionCard(row1, "Create Server", "Host a private or public lobby with your saved defaults.",
+                              "Create Server", XcIconId::Plus, XcButtonVariant::Primary, []() {
                                   gConnectingActionLabel = "Creating room";
                                   xc::quest::MultiplayerBridge::instance().createRoom();
                               });
-            addModeActionCard(row1, "Join via Code", "Enter a friend's room code using the VR keyboard.",
-                              "Enter Code", XcIconId::Keyboard, XcButtonVariant::Secondary, []() {
+            addModeActionCard(row1, "Join via Code", "Enter a friend's room code to jump straight into their lobby.",
+                              "Join via Code", XcIconId::Keyboard, XcButtonVariant::Secondary, []() {
                                   openJoinCodeModalOnModeSelect();
                               });
 
-            auto* row2 = createHStack(gModeSelectRoot.ptr(), "ModeRow2", 2.0f, 0, 0, UnityEngine::TextAnchor::MiddleCenter, false, false);
-            setLayoutSize(row2->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 20.0f, 20.0f, 0.0f);
-            addModeActionCard(row2, "Quick Play", "Automatically matchmake into an active public lobby by difficulty.",
+            auto* row2 = createHStack(gModeSelectRoot.ptr(), "ModeRow2", 2.4f, 0, 0, UnityEngine::TextAnchor::MiddleCenter, false, false);
+            setLayoutSize(row2->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 23.0f, 23.0f, 0.0f);
+            addModeActionCard(row2, "Quick Play", "Matchmake into an open public lobby at your preferred difficulty.",
                               "Quick Play", XcIconId::Play, XcButtonVariant::Secondary, []() {
                                   openQuickPlayModalOnModeSelect();
                               });
-            addModeActionCard(row2, "Server Browser", "Browse live open rooms, player counts, and current songs.",
-                              "Browse Rooms", XcIconId::Search, XcButtonVariant::Secondary, []() {
+            addModeActionCard(row2, "Server Browser", "Browse all currently open public XC rooms and join with one click.",
+                              "Server Browser", XcIconId::Search, XcButtonVariant::Secondary, []() {
                                   navigateTo(XcPage::MpBrowser);
                               });
+
+            // 3. Subtle Hint Footer (1:1 PC)
+            createText(gModeSelectRoot.ptr(),
+                       "Tip: Arena layout, compact menus, and server settings are on the left screen.",
+                       XcTextStyle::Caption, TMPro::TextAlignmentOptions::Center,
+                       [](const XcPalette& p) { return p.textMuted; }, false, false);
         }
 
         XcErrorPresenter::setActiveHostRoot(gModeSelectRoot.ptr());
@@ -3312,38 +3335,39 @@ void XCQuestUI::XcVoiceSettingsViewController::DidActivate(bool firstActivation,
         xc::quest::ServerHealthMonitor::instance().addConsumer();
 
         if (firstActivation || !gVoiceRoot.isAlive()) {
-            gVoiceRoot = createViewRoot(this, XcScreenSide::Center, 2.5f, 1.8f, 1.6f);
+            gVoiceRoot = createViewRoot(this, XcScreenSide::Center, 2.5f, 1.5f, 1.5f);
 
-            // Top status banner + live Server Health Strip + Quick Mute / Grant Mic
-            auto banner = createCard(gVoiceRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 3, 2, 0.8f, "VoiceBanner");
-            setLayoutSize(banner.go.ptr(), 0.0f, -1.0f, 1.0f, 13.4f, 13.4f, 0.0f);
+            // 1. Live Status Card (1:1 PC VoiceStatusCard: single horizontal row — zero overlap with tabs!)
+            auto banner = createCard(gVoiceRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 3, 2, 0.0f, "VoiceBanner");
+            setLayoutSize(banner.go.ptr(), 0.0f, -1.0f, 1.0f, 14.4f, 14.4f, 0.0f);
 
-            auto* bTop = createHStack(banner.rect.ptr(), "BannerTop", 1.6f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
-            setLayoutSize(bTop->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.6f, 6.6f, 0.0f);
-            createIcon(bTop, XcIconId::Mic, 3.6f, [](const XcPalette& p) { return p.accentSecondary; });
-            gVoiceStatusLine = createText(bTop, "Voice Chat", XcTextStyle::Subtitle, TMPro::TextAlignmentOptions::MidlineLeft,
+            auto* bRow = createHStack(banner.rect.ptr(), "BannerRow", 1.8f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(bRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 10.4f, 10.4f, 0.0f);
+            createIcon(bRow, XcIconId::Mic, 4.2f, [](const XcPalette& p) { return p.accentSecondary; });
+
+            auto* statusCol = createVStack(bRow, "StatusCol", 0.3f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, true, false);
+            setLayoutSize(statusCol->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 10.4f, 10.4f, 0.0f);
+            gVoiceStatusLine = createText(statusCol, "Voice Chat", XcTextStyle::Label, TMPro::TextAlignmentOptions::MidlineLeft,
                                           [](const XcPalette& p) { return p.textPrimary; }, false, true);
             if (gVoiceStatusLine.isAlive()) setLayoutSize(gVoiceStatusLine->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, -1.0f, -1.0f, 0.0f);
-            gVoiceHealth = createServerHealthStrip(bTop);
-
-            auto* bBot = createHStack(banner.rect.ptr(), "BannerBot", 1.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
-            setLayoutSize(bBot->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.6f, 5.6f, 0.0f);
-            gVoiceDetailLine = createText(bBot, "Idle", XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
+            gVoiceDetailLine = createText(statusCol, "Idle", XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
                                           [](const XcPalette& p) { return p.textSecondary; }, false, false);
-            if (gVoiceDetailLine.isAlive()) setLayoutSize(gVoiceDetailLine->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 4.8f, 4.8f, 0.0f);
+            if (gVoiceDetailLine.isAlive()) setLayoutSize(gVoiceDetailLine->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, -1.0f, -1.0f, 0.0f);
 
-            gVoicePermBtn = createButton(bBot, "Grant Mic", XcButtonVariant::Danger, XcButtonSize::Sm, XcIconId::Mic, []() {
+            gVoiceHealth = createServerHealthStrip(bRow);
+
+            gVoicePermBtn = createButton(bRow, "Grant Mic", XcButtonVariant::Danger, XcButtonSize::Sm, XcIconId::Mic, []() {
                 xc::quest::VoiceBridge::instance().requestMicPermission();
             });
-            setLayoutSize(gVoicePermBtn->go.ptr(), 20.0f, 20.0f, 0.0f, 5.4f, 5.4f, 0.0f);
+            setLayoutSize(gVoicePermBtn->go.ptr(), 20.0f, 20.0f, 0.0f, 5.8f, 5.8f, 0.0f);
 
-            gVoiceQuickMuteBtn = createButton(bBot, "Mute", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::MicOff, []() {
+            gVoiceQuickMuteBtn = createButton(bRow, "Mute", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::MicOff, []() {
                 xc::quest::VoiceBridge::instance().toggleMute();
                 refreshActiveViews();
             });
-            setLayoutSize(gVoiceQuickMuteBtn->go.ptr(), 18.0f, 18.0f, 0.0f, 5.4f, 5.4f, 0.0f);
+            setLayoutSize(gVoiceQuickMuteBtn->go.ptr(), 18.0f, 18.0f, 0.0f, 5.8f, 5.8f, 0.0f);
 
-            // 4 Pill Tabs
+            // 2. 4 Pill Tabs
             gVoiceTabBar = createSegmentedTabs(gVoiceRoot.ptr(), {"General", "Audio", "HUD", "Server"}, gVoiceActiveTab, [](int idx) {
                 gVoiceActiveTab = idx;
                 applyVoiceActiveTab();
@@ -3353,7 +3377,7 @@ void XCQuestUI::XcVoiceSettingsViewController::DidActivate(bool firstActivation,
             setLayoutSize(bodyCard.go.ptr(), 0.0f, -1.0f, 1.0f, 14.0f, -1.0f, 1.0f);
 
             for (int i = 0; i < 4; ++i) {
-                gVoiceTabScrolls[static_cast<size_t>(i)] = createScrollArea(bodyCard.rect.ptr(), 44.0f, true, 1.4f, 1, 1);
+                gVoiceTabScrolls[static_cast<size_t>(i)] = createScrollArea(bodyCard.rect.ptr(), 48.0f, true, 1.2f, 1, 1);
             }
 
             // Tab 0: General
@@ -3657,14 +3681,16 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
 
         if (needBuild) {
             gMpSettingsBuiltSide = desiredSide;
-            gMpSettingsRoot = createViewRoot(this, desiredSide, 2.2f, 1.8f, 1.6f);
+            gMpSettingsRoot = createViewRoot(this, desiredSide, 2.0f, 1.5f, 1.4f);
 
-            // Header strip
-            auto* hdrRow = createHStack(gMpSettingsRoot.ptr(), "MpSetHdr", 1.4f, 1, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
-            setLayoutSize(hdrRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.6f, 5.6f, 0.0f);
-            createIcon(hdrRow, XcIconId::Sliders, 3.6f, [](const XcPalette& p) { return p.accentSecondary; });
-            createText(hdrRow, "XC Settings", XcTextStyle::Title, TMPro::TextAlignmentOptions::MidlineLeft,
-                       [](const XcPalette& p) { return p.textPrimary; }, false, true);
+            // Heading row (shown on Left side screen where Beat Saber's TopScreen bar doesn't name it, matching PC!)
+            if (desiredSide == XcScreenSide::Left) {
+                auto* hdrRow = createHStack(gMpSettingsRoot.ptr(), "MpSetHdr", 1.4f, 1, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+                setLayoutSize(hdrRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.0f, 6.0f, 0.0f);
+                createIcon(hdrRow, XcIconId::Sliders, 3.8f, [](const XcPalette& p) { return p.accentSecondary; });
+                createText(hdrRow, "XC Settings", XcTextStyle::Subtitle, TMPro::TextAlignmentOptions::MidlineLeft,
+                           [](const XcPalette& p) { return p.textPrimary; }, false, true);
+            }
 
             // 3 Pill Tabs
             gMpTabBar = createSegmentedTabs(gMpSettingsRoot.ptr(), {"General", "Gameplay", "Server"}, gMpActiveTab, [](int idx) {
@@ -3675,15 +3701,16 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
             auto bodyCard = createCard(gMpSettingsRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 2, 2, 0.0f, "MpTabPanel");
             setLayoutSize(bodyCard.go.ptr(), 0.0f, -1.0f, 1.0f, 16.0f, -1.0f, 1.0f);
 
+            float scrollMaxH = (desiredSide == XcScreenSide::Left) ? 54.0f : 58.0f;
             for (int i = 0; i < 3; ++i) {
-                gMpTabScrolls[static_cast<size_t>(i)] = createScrollArea(bodyCard.rect.ptr(), 50.0f, true, 1.4f, 1, 1);
+                gMpTabScrolls[static_cast<size_t>(i)] = createScrollArea(bodyCard.rect.ptr(), scrollMaxH, true, 1.1f, 1, 1);
             }
 
-            // Tab 0: General
+            // Tab 0: General (concise 1:1 PC labels & descriptions so side screen fits cleanly!)
             {
                 auto* sc = gMpTabScrolls[0]->content.ptr();
                 gMpCompactToggle = createToggle(
-                    createSettingRow(sc, "Compact Menus", "Shrink multiplayer screens and bring them closer for comfort."),
+                    createSettingRow(sc, "Compact menus", "Shrink and move multiplayer screens closer"),
                     false, [](bool v) {
                         if (gMpSettingsUpdatingUi) return;
                         auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
@@ -3693,7 +3720,7 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
                     });
 
                 gMpOnlineBtnToggle = createToggle(
-                    createSettingRow(sc, "Replace Online Button", "Open XC Multiplayer directly from the main menu Online button."),
+                    createSettingRow(sc, "Online button", "Open XC Multiplayer from the main menu Online button"),
                     true, [](bool v) {
                         if (gMpSettingsUpdatingUi) return;
                         auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
@@ -3702,7 +3729,7 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
                     });
 
                 gMpShowAvatarsToggle = createToggle(
-                    createSettingRow(sc, "Show Players", "Render remote players' multiplayer avatars in lobby and songs."),
+                    createSettingRow(sc, "Show players", "Display other players' avatars in lobby and levels"),
                     true, [](bool v) {
                         if (gMpSettingsUpdatingUi) return;
                         auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
@@ -3711,7 +3738,7 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
                     });
 
                 gMpShowNotesToggle = createToggle(
-                    createSettingRow(sc, "Others' Notes", "Show remote players' lane notes and miss feedback in Lanes view."),
+                    createSettingRow(sc, "Others' notes", "Show remote players' lane notes and miss pulses"),
                     true, [](bool v) {
                         if (gMpSettingsUpdatingUi) return;
                         auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
@@ -3720,7 +3747,7 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
                     });
 
                 gMpLobbyMusicSlider = createSlider(
-                    createSettingRow(sc, "Lobby Music", "Volume of the running round's song while waiting in the lobby."),
+                    createSettingRow(sc, "Lobby music", "Play the running round's song while waiting in lobby"),
                     0.0f, 1.0f, 0.05f, 0.8f,
                     [](float v) { return std::to_string(static_cast<int>(std::lround(v * 100.0f))) + "%"; },
                     [](float v) {

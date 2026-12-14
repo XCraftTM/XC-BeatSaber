@@ -202,11 +202,24 @@ SafePtrUnity<XCQuestUI::XcServerBrowserViewController> gBrowserVc;
 SafePtrUnity<UnityEngine::RectTransform> gBrowserRoot;
 std::shared_ptr<XcServerHealthStripHandle> gBrowserHealth;
 std::shared_ptr<XcBadgeHandle> gBrowserCountBadge;
+SafePtrUnity<HMUI::CurvedTextMeshPro> gBrowserStatusText;
 std::shared_ptr<XcTableHandle> gBrowserTable;
 uint64_t gBrowserReqGen = 0;
 bool gBrowserLoading = false;
 std::string gBrowserSignature;
 std::chrono::steady_clock::time_point gBrowserLastFetch{};
+
+std::string formatDiffMaskLabel(xc::protocol::DifficultyMask mask) {
+    using xc::protocol::DifficultyMask;
+    switch (mask) {
+        case DifficultyMask::Easy: return "Easy";
+        case DifficultyMask::Normal: return "Normal";
+        case DifficultyMask::Hard: return "Hard";
+        case DifficultyMask::Expert: return "Expert";
+        case DifficultyMask::ExpertPlus: return "Expert+";
+        default: return "All";
+    }
+}
 
 void renderBrowserRooms(const std::vector<xc::multiplayer::PublicRoomInfo>& rooms, const std::string& err) noexcept {
     if (!gBrowserTable) return;
@@ -214,7 +227,8 @@ void renderBrowserRooms(const std::vector<xc::multiplayer::PublicRoomInfo>& room
     std::ostringstream sig;
     sig << err << "|";
     for (const auto& r : rooms) {
-        sig << r.code << ":" << r.name << ":" << r.playerCount << "/" << r.maxPlayers << ":" << r.songName << "|";
+        sig << r.code << ":" << r.name << ":" << r.phase << ":" << r.playerCount << "/" << r.maxPlayers
+            << ":" << (r.isQuickPlay ? 1 : 0) << ":" << static_cast<int>(r.difficulties) << ":" << r.songName << "|";
     }
     if (sig.str() == gBrowserSignature) return;
     gBrowserSignature = sig.str();
@@ -222,18 +236,27 @@ void renderBrowserRooms(const std::vector<xc::multiplayer::PublicRoomInfo>& room
     gBrowserTable->clearRows();
     if (!err.empty()) {
         gBrowserTable->setEmptyMessage("Could not load public rooms: " + err);
-        if (gBrowserCountBadge) gBrowserCountBadge->set("Offline", XcBadgeVariant::Danger);
+        if (gBrowserCountBadge) gBrowserCountBadge->set("OFFLINE", XcBadgeVariant::Danger);
+        if (gBrowserStatusText.isAlive()) {
+            gBrowserStatusText->set_text(StringW("Connection failed - press Refresh to try again."));
+        }
         gBrowserTable->finalizeRows(false);
         return;
     }
 
     if (gBrowserCountBadge) {
-        gBrowserCountBadge->set(std::to_string(rooms.size()) + (rooms.size() == 1 ? " room" : " rooms"),
-                                rooms.empty() ? XcBadgeVariant::Neutral : XcBadgeVariant::Accent);
+        gBrowserCountBadge->set(
+            rooms.size() == 1 ? "1 ROOM" : (std::to_string(rooms.size()) + " ROOMS"),
+            rooms.empty() ? XcBadgeVariant::Neutral : XcBadgeVariant::Success);
+    }
+    if (gBrowserStatusText.isAlive()) {
+        gBrowserStatusText->set_text(StringW(
+            rooms.empty() ? "No open public rooms - tap Create Server."
+                          : "Auto-refreshes every 5s - tap Join to enter."));
     }
 
     if (rooms.empty()) {
-        gBrowserTable->setEmptyMessage("No public lobbies open right now.\nTap Create Server to host a new room.");
+        gBrowserTable->setEmptyMessage("No public rooms right now.\nTap Create Server or try Quick Play.");
         gBrowserTable->finalizeRows(false);
         return;
     }
@@ -241,27 +264,46 @@ void renderBrowserRooms(const std::vector<xc::multiplayer::PublicRoomInfo>& room
     for (const auto& r : rooms) {
         std::string code = r.code;
         bool full = (r.maxPlayers > 0 && r.playerCount >= r.maxPlayers);
-        auto cols = gBrowserTable->addRow(7.6f, [code, full]() {
+        auto cols = gBrowserTable->addRow(8.2f, [code, full]() {
             if (!full && !code.empty()) {
                 MultiplayerBridge::instance().joinRoom(code);
             }
         });
-        if (cols.size() < 4) continue;
+        if (cols.size() < 5) continue;
 
-        createText(cols[0], r.name.empty() ? r.code : (r.name + " (" + r.code + ")"),
+        // Col 0: Room Name + song/code subtitle
+        auto* roomCol = createVStack(cols[0], "RoomCol", 0.1f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, true, false);
+        setLayoutSize(roomCol->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 7.2f, 7.2f, 0.0f);
+        createText(roomCol, r.name.empty() ? ("Room " + r.code) : r.name,
                    XcTextStyle::Label, TMPro::TextAlignmentOptions::MidlineLeft,
                    [](const XcPalette& p) { return p.textPrimary; }, false, true);
-        createText(cols[1], r.songName.empty() ? "No song selected" : r.songName,
-                   XcTextStyle::Body, TMPro::TextAlignmentOptions::MidlineLeft,
+        std::string sub = r.songName.empty() ? ("Code: " + r.code) : (r.songName + " - " + r.code);
+        createText(roomCol, sub, XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
                    [](const XcPalette& p) { return p.textSecondary; }, false, false);
-        createBadge(cols[2], std::to_string(r.playerCount) + "/" + std::to_string(r.maxPlayers),
-                    full ? XcBadgeVariant::Danger : XcBadgeVariant::Success, true);
-        auto joinBtn = createButton(cols[3], full ? "Full" : "Join",
-                                    full ? XcButtonVariant::Secondary : XcButtonVariant::Primary,
-                                    XcButtonSize::Sm, XcIconId::Play,
+
+        // Col 1: Mode
+        std::string modeLbl = r.isQuickPlay ? ("Quick - " + formatDiffMaskLabel(r.difficulties)) : "Custom";
+        createText(cols[1], modeLbl, XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
+                   [](const XcPalette& p) { return p.textSecondary; }, false, false);
+
+        // Col 2: Players
+        createText(cols[2], std::to_string(r.playerCount) + " / " + std::to_string(r.maxPlayers),
+                   XcTextStyle::Body, TMPro::TextAlignmentOptions::Center,
+                   [](const XcPalette& p) { return p.textPrimary; }, false, true);
+
+        // Col 3: Status badge
+        bool inLobbyPhase = (r.phase.empty() || r.phase == "Lobby");
+        std::string phaseText = full ? "FULL" : (inLobbyPhase ? "LOBBY" : "PLAYING");
+        XcBadgeVariant phaseVar = full ? XcBadgeVariant::Warning : (inLobbyPhase ? XcBadgeVariant::Success : XcBadgeVariant::Accent);
+        createBadge(cols[3], phaseText, phaseVar, false);
+
+        // Col 4: Join button
+        auto joinBtn = createButton(cols[4], full ? "Full" : "Join",
+                                    full ? XcButtonVariant::Ghost : XcButtonVariant::Primary,
+                                    XcButtonSize::Sm, XcIconId::None,
                                     [code]() { MultiplayerBridge::instance().joinRoom(code); });
         joinBtn->setInteractable(!full);
-        setLayoutSize(joinBtn->go.ptr(), 15.0f, 15.0f, 0.0f, 5.6f, 5.6f, 0.0f);
+        setLayoutSize(joinBtn->go.ptr(), 14.5f, 14.5f, 0.0f, 5.6f, 5.6f, 0.0f);
     }
     gBrowserTable->finalizeRows(true);
 }
@@ -292,7 +334,6 @@ std::shared_ptr<XcBadgeHandle> gLobbyVisibilityBadge;
 std::shared_ptr<XcButtonHandle> gLobbyCodeBtn;
 std::shared_ptr<XcButtonHandle> gLobbyEyeBtn;
 std::shared_ptr<XcButtonHandle> gLobbyLockBtn;
-std::shared_ptr<XcBadgeHandle> gLobbyPlayersPingBadge;
 std::shared_ptr<XcButtonHandle> gLobbyVoiceBtn;
 std::shared_ptr<XcButtonHandle> gLobbyRoomSettingsBtn;
 
@@ -304,6 +345,10 @@ std::shared_ptr<XcButtonHandle> gLobbySelectBtn;
 std::shared_ptr<XcChoiceHandle> gLobbyArenaChoice;
 std::shared_ptr<XcChoiceHandle> gLobbySongChoice;
 std::shared_ptr<XcToggleHandle> gLobbyOwnDiffToggle;
+std::shared_ptr<XcToggleHandle> gLobbyOwnModsToggle;
+SafePtrUnity<HMUI::CurvedTextMeshPro> gLobbyPlayersPingText;
+std::shared_ptr<XcBadgeHandle> gLobbyCharBadge;
+SafePtrUnity<HMUI::CurvedTextMeshPro> gRightPlayerCountText;
 
 SafePtrUnity<UnityEngine::GameObject> gLobbySongStageObj;
 SafePtrUnity<UnityEngine::GameObject> gLobbySettingsStageObj;
@@ -425,51 +470,64 @@ void rebuildSongStatsRow(const xc::multiplayer::RoomSnapshot& snap) noexcept {
     const auto& sel = *snap.selection;
     float bpm = 0.0f;
     int durationSec = 0;
+    float njs = 0.0f;
     int notes = -1;
     int bombs = -1;
     int walls = -1;
     float nps = -1.0f;
 
     auto* localLvl = MultiplayerBridge::instance().findLevel(sel.level.levelId);
+    GlobalNamespace::BeatmapBasicData* basic = nullptr;
     if (localLvl) {
         bpm = localLvl->beatsPerMinute;
         durationSec = static_cast<int>(std::lround(localLvl->songDuration));
         auto bd = static_cast<GlobalNamespace::BeatmapDifficulty>(static_cast<int>(sel.level.difficulty));
 #ifdef XC_BS_1_45_3
-        GlobalNamespace::BeatmapBasicData* basic = localLvl->GetDifficultyBeatmapData(
+        basic = localLvl->GetDifficultyBeatmapData(
             GlobalNamespace::GameplayType::BeatSaber,
             findBeatmapCharacteristicEnum(sel.level.characteristic),
             bd);
 #else
         auto* chSo = findBeatmapCharacteristic(sel.level.characteristic);
-        GlobalNamespace::BeatmapBasicData* basic = chSo ? localLvl->GetDifficultyBeatmapData(chSo, bd) : nullptr;
+        basic = chSo ? localLvl->GetDifficultyBeatmapData(chSo, bd) : nullptr;
 #endif
         if (basic) {
-            notes = basic->notesCount;
-            bombs = basic->bombsCount;
-            walls = basic->obstaclesCount;
-            if (durationSec > 0 && notes >= 0) {
-                nps = static_cast<float>(notes) / static_cast<float>(durationSec);
-            }
-        }
-    } else if (auto preview = MultiplayerBridge::instance().cachedPreview(sel.level.levelId)) {
-        bpm = preview->bpm;
-        durationSec = preview->durationSec;
-        for (const auto& d : preview->diffs) {
-            if (d.characteristic == sel.level.characteristic && d.difficulty == sel.level.difficulty) {
-                notes = d.notes;
-                bombs = d.bombs;
-                walls = d.obstacles;
-                nps = d.nps;
-                break;
+            if (basic->noteJumpMovementSpeed > 0.0f) njs = basic->noteJumpMovementSpeed;
+            if (basic->notesCount > 0 || basic->bombsCount > 0 || basic->obstaclesCount > 0) {
+                notes = basic->notesCount;
+                bombs = basic->bombsCount;
+                walls = basic->obstaclesCount;
+                if (durationSec > 0 && notes >= 0) {
+                    nps = static_cast<float>(notes) / static_cast<float>(durationSec);
+                }
             }
         }
     }
 
-    char sigBuf[128];
-    std::snprintf(sigBuf, sizeof(sigBuf), "%s|%d|%.1f|%d|%d|%d|%.2f",
+    // SongCore on Quest leaves custom-level BeatmapBasicData note/bomb/wall counts at 0 until played;
+    // fall back to BeatSaver preview metadata whenever local counts are missing (1:1 PC SongCard parity).
+    if (notes < 0) {
+        MultiplayerBridge::instance().requestBeatSaverPreviewForLevel(sel.level.levelId);
+        if (auto preview = MultiplayerBridge::instance().cachedPreview(sel.level.levelId)) {
+            if (bpm <= 0.5f) bpm = preview->bpm;
+            if (durationSec <= 0) durationSec = preview->durationSec;
+            for (const auto& d : preview->diffs) {
+                if (d.characteristic == sel.level.characteristic && d.difficulty == sel.level.difficulty) {
+                    if (njs <= 0.0f && d.njs > 0.0f) njs = d.njs;
+                    notes = d.notes;
+                    bombs = d.bombs;
+                    walls = d.obstacles;
+                    nps = d.nps;
+                    break;
+                }
+            }
+        }
+    }
+
+    char sigBuf[160];
+    std::snprintf(sigBuf, sizeof(sigBuf), "%s|%d|%.1f|%d|%.1f|%d|%d|%d|%.2f",
                   sel.level.levelId.c_str(), static_cast<int>(sel.level.difficulty),
-                  bpm, durationSec, notes, bombs, nps);
+                  bpm, durationSec, njs, notes, bombs, walls, nps);
     if (gLobbyLastStatsSig == sigBuf) return;
     gLobbyLastStatsSig = sigBuf;
 
@@ -484,9 +542,14 @@ void rebuildSongStatsRow(const xc::multiplayer::RoomSnapshot& snap) noexcept {
         setTooltip(chip->get_gameObject().ptr(), tip);
     };
 
-    addChip(XcIconId::StatDuration, formatDuration(durationSec), "Song Duration");
+    addChip(XcIconId::StatDuration, formatDuration(durationSec), "Song Length");
     if (bpm > 0.5f) {
         addChip(XcIconId::StatBpm, std::to_string(static_cast<int>(std::lround(bpm))), "Beats Per Minute (BPM)");
+    }
+    if (njs > 0.0f) {
+        char buf[16];
+        std::snprintf(buf, sizeof(buf), "%.0f", njs);
+        addChip(XcIconId::ModFasterSong, buf, "Note Jump Speed (NJS)");
     }
     if (nps >= 0.0f) {
         char buf[16];
@@ -495,7 +558,7 @@ void rebuildSongStatsRow(const xc::multiplayer::RoomSnapshot& snap) noexcept {
     }
     if (notes >= 0) addChip(XcIconId::StatNotes, std::to_string(notes), "Total Notes");
     if (bombs >= 0) addChip(XcIconId::StatBombs, std::to_string(bombs), "Bombs");
-    if (walls >= 0) addChip(XcIconId::StatObstacles, std::to_string(walls), "Walls / Obstacles");
+    if (walls >= 0) addChip(XcIconId::StatObstacles, std::to_string(walls), "Obstacles / Walls");
 }
 
 void rebuildDifficultyBar(const xc::multiplayer::RoomSnapshot& snap) noexcept {
@@ -533,10 +596,20 @@ void rebuildDifficultyBar(const xc::multiplayer::RoomSnapshot& snap) noexcept {
     gLobbyLastDiffSig = sig.str();
 
     clearChildren(gLobbyDiffRow.ptr());
-    for (auto d : diffs) {
+    static constexpr std::array<xc::protocol::Difficulty, 5> kAllDiffs = {
+        xc::protocol::Difficulty::Easy,
+        xc::protocol::Difficulty::Normal,
+        xc::protocol::Difficulty::Hard,
+        xc::protocol::Difficulty::Expert,
+        xc::protocol::Difficulty::ExpertPlus,
+    };
+    for (auto d : kAllDiffs) {
+        bool avail = (std::find(diffs.begin(), diffs.end(), d) != diffs.end());
         bool selected = (d == activeDiff);
+        auto variant = selected ? XcButtonVariant::Primary
+                                : (avail ? XcButtonVariant::Secondary : XcButtonVariant::Ghost);
         auto btn = createButton(gLobbyDiffRow.ptr(), difficultyName(d),
-                                selected ? XcButtonVariant::Primary : XcButtonVariant::Secondary,
+                                variant,
                                 XcButtonSize::Sm, XcIconId::None,
                                 [d]() {
                                     auto cur = MultiplayerBridge::instance().roomSnapshot();
@@ -556,8 +629,8 @@ void rebuildDifficultyBar(const xc::multiplayer::RoomSnapshot& snap) noexcept {
                                         MultiplayerBridge::instance().setPlayerOptions(opts);
                                     }
                                 });
-        btn->setInteractable(canPickDiff);
-        setLayoutSize(btn->go.ptr(), 11.0f, -1.0f, 1.0f, 5.4f, 5.4f, 0.0f);
+        btn->setInteractable(avail && canPickDiff);
+        setLayoutSize(btn->go.ptr(), 0.0f, -1.0f, 1.0f, 5.4f, 5.4f, 0.0f);
     }
 }
 
@@ -744,6 +817,7 @@ void resetMultiplayerViewsHandles() noexcept {
     if (gBrowserHealth) gBrowserHealth->unbindLive();
     gBrowserHealth.reset();
     gBrowserCountBadge.reset();
+    gBrowserStatusText = nullptr;
     gBrowserTable.reset();
     gBrowserLoading = false;
     gBrowserSignature.clear();
@@ -753,7 +827,6 @@ void resetMultiplayerViewsHandles() noexcept {
     gLobbyCodeBtn.reset();
     gLobbyEyeBtn.reset();
     gLobbyLockBtn.reset();
-    gLobbyPlayersPingBadge.reset();
     gLobbyVoiceBtn.reset();
     gLobbyRoomSettingsBtn.reset();
     gLobbyStartReadyBtn.reset();
@@ -763,6 +836,10 @@ void resetMultiplayerViewsHandles() noexcept {
     gLobbyArenaChoice.reset();
     gLobbySongChoice.reset();
     gLobbyOwnDiffToggle.reset();
+    gLobbyOwnModsToggle.reset();
+    gLobbyPlayersPingText = nullptr;
+    gLobbyCharBadge.reset();
+    gRightPlayerCountText = nullptr;
     gLobbySongStageObj = nullptr;
     gLobbySettingsStageObj = nullptr;
     gLobbySettingsScroll.reset();
@@ -826,19 +903,29 @@ void XCQuestUI::XcServerBrowserViewController::DidActivate(bool firstActivation,
         xc::quest::ServerHealthMonitor::instance().addConsumer();
 
         if (firstActivation || !gBrowserRoot.isAlive()) {
-            gBrowserRoot = createViewRoot(this, XcScreenSide::Center, 2.5f, 2.0f, 1.8f);
+            gBrowserRoot = createViewRoot(this, XcScreenSide::Center, 2.5f, 1.8f, 1.6f);
 
-            // Header bar
-            auto hdrCard = createCard(gBrowserRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 3, 2, 1.0f, "BrowserHeader");
-            setLayoutSize(hdrCard.go.ptr(), 0.0f, -1.0f, 1.0f, 9.6f, 9.6f, 0.0f);
-            auto* hdrRow = createHStack(hdrCard.rect.ptr(), "Row", 1.6f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
-            setLayoutSize(hdrRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.8f, 5.8f, 0.0f);
+            // Header bar (1:1 PC XcServerBrowserViewController: 2-line title + count badge + status + Refresh + Create Server)
+            auto hdrCard = createCard(gBrowserRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 3, 2, 0.0f, "BrowserHeader");
+            setLayoutSize(hdrCard.go.ptr(), 0.0f, -1.0f, 1.0f, 13.8f, 13.8f, 0.0f);
+            auto* hdrRow = createHStack(hdrCard.rect.ptr(), "Row", 1.8f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(hdrRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 9.8f, 9.8f, 0.0f);
 
-            createIcon(hdrRow, XcIconId::Search, 3.8f, [](const XcPalette& p) { return p.accentSecondary; });
-            createText(hdrRow, "Server Browser", XcTextStyle::Title, TMPro::TextAlignmentOptions::MidlineLeft,
+            createIcon(hdrRow, XcIconId::Search, 4.2f, [](const XcPalette& p) { return p.accentSecondary; });
+            auto* titleCol = createVStack(hdrRow, "TitleCol", 0.2f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, true, false);
+            setLayoutSize(titleCol->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 9.8f, 9.8f, 0.0f);
+            auto* titleLine = createHStack(titleCol, "TitleLine", 1.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(titleLine->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.8f, 5.8f, 0.0f);
+            createText(titleLine, "Server Browser", XcTextStyle::Subtitle, TMPro::TextAlignmentOptions::MidlineLeft,
                        [](const XcPalette& p) { return p.textPrimary; }, false, true);
-            gBrowserCountBadge = createBadge(hdrRow, "Loading...", XcBadgeVariant::Neutral, false);
-            createSpacer(hdrRow, 1.0f, 0.0f);
+            gBrowserCountBadge = createBadge(titleLine, "0 ROOMS", XcBadgeVariant::Neutral, false);
+            gBrowserStatusText = createText(titleCol, "Loading public rooms...", XcTextStyle::Caption,
+                                            TMPro::TextAlignmentOptions::MidlineLeft,
+                                            [](const XcPalette& p) { return p.textSecondary; }, false, false);
+            if (gBrowserStatusText.isAlive()) {
+                setLayoutSize(gBrowserStatusText->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, -1.0f, -1.0f, 0.0f);
+            }
+
             gBrowserHealth = createServerHealthStrip(hdrRow);
 
             auto refreshBtn = createButton(hdrRow, "Refresh", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Refresh,
@@ -855,13 +942,14 @@ void XCQuestUI::XcServerBrowserViewController::DidActivate(bool firstActivation,
             gBrowserTable = createTable(
                 gBrowserRoot.ptr(),
                 {
-                    {"Room / Host", 2.2f, TMPro::TextAlignmentOptions::MidlineLeft},
-                    {"Current Song", 2.6f, TMPro::TextAlignmentOptions::MidlineLeft},
-                    {"Players", 1.0f, TMPro::TextAlignmentOptions::Center},
-                    {"Action", 1.1f, TMPro::TextAlignmentOptions::MidlineRight},
+                    {"ROOM", 2.4f, TMPro::TextAlignmentOptions::MidlineLeft, 0.0f},
+                    {"MODE", 1.0f, TMPro::TextAlignmentOptions::MidlineLeft, 18.0f},
+                    {"PLAYERS", 1.0f, TMPro::TextAlignmentOptions::Center, 13.0f},
+                    {"STATUS", 1.0f, TMPro::TextAlignmentOptions::Center, 15.0f},
+                    {"ACTION", 1.0f, TMPro::TextAlignmentOptions::Center, 16.0f},
                 },
-                "Loading public lobbies...",
-                52.0f);
+                "Loading public rooms...",
+                48.0f);
         }
 
         XcErrorPresenter::setActiveHostRoot(gBrowserRoot.ptr());
@@ -904,16 +992,14 @@ void XCQuestUI::XcLobbyCenterViewController::DidActivate(bool firstActivation, b
     try {
         using namespace xc::quest::ui;
         if (firstActivation || !gLobbyRoot.isAlive()) {
-            gLobbyRoot = createViewRoot(this, XcScreenSide::Center, 2.0f, 1.6f, 1.5f);
+            gLobbyRoot = createViewRoot(this, XcScreenSide::Center, 2.0f, 1.4f, 1.3f);
 
-            // --- 1. Top Bar ---
-            auto topCard = createCard(gLobbyRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 2, 1, 0.0f, "LobbyTopBar");
-            setLayoutSize(topCard.go.ptr(), 0.0f, -1.0f, 1.0f, 8.0f, 8.0f, 0.0f);
-            auto* topRow = createHStack(topCard.rect.ptr(), "Row", 1.2f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
-            setLayoutSize(topRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.0f, 6.0f, 0.0f);
+            // --- 1. Top Bar (1:1 PC LobbyTopBar: Badge | Code | Players-Ping | Spacer | Lock | Eye | Mic | Room) ---
+            auto* topRow = createHStack(gLobbyRoot.ptr(), "LobbyTopBar", 1.4f, 1, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(topRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.2f, 6.2f, 0.0f);
 
-            gLobbyVisibilityBadge = createBadge(topRow, "PRIVATE", XcBadgeVariant::Neutral, true);
-            gLobbyCodeBtn = createButton(topRow, "****", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Copy,
+            gLobbyVisibilityBadge = createBadge(topRow, "PRIVATE", XcBadgeVariant::Warning, true);
+            gLobbyCodeBtn = createButton(topRow, "*****", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Copy,
                                          []() {
                                              auto snap = xc::quest::MultiplayerBridge::instance().roomSnapshot();
                                              if (!snap.roomCode.empty()) {
@@ -924,17 +1010,14 @@ void XCQuestUI::XcLobbyCenterViewController::DidActivate(bool firstActivation, b
                                              }
                                          });
             gLobbyCodeBtn->setTooltip("Copy room code");
-            setLayoutSize(gLobbyCodeBtn->go.ptr(), 16.0f, 16.0f, 0.0f, 5.8f, 5.8f, 0.0f);
+            setLayoutSize(gLobbyCodeBtn->go.ptr(), 18.0f, 18.0f, 0.0f, 5.8f, 5.8f, 0.0f);
 
-            gLobbyEyeBtn = createButton(topRow, "", XcButtonVariant::Ghost, XcButtonSize::Sm, XcIconId::Eye,
-                                        []() {
-                                            gLobbyCodeVisible = !gLobbyCodeVisible;
-                                            refreshActiveViews();
-                                        });
-            gLobbyEyeBtn->setTooltip("Show or hide room code");
-            setLayoutSize(gLobbyEyeBtn->go.ptr(), 5.8f, 5.8f, 0.0f, 5.8f, 5.8f, 0.0f);
+            gLobbyPlayersPingText = createText(topRow, "1 / 12", XcTextStyle::Body, TMPro::TextAlignmentOptions::MidlineLeft,
+                                               [](const XcPalette& p) { return p.textSecondary; }, false, false);
 
-            gLobbyLockBtn = createButton(topRow, "", XcButtonVariant::Ghost, XcButtonSize::Sm, XcIconId::Lock,
+            createSpacer(topRow, 1.0f, 0.0f);
+
+            gLobbyLockBtn = createButton(topRow, "", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Lock,
                                          []() {
                                              auto snap = xc::quest::MultiplayerBridge::instance().roomSnapshot();
                                              if (!snap.inRoom || !snap.isHost()) return;
@@ -945,8 +1028,13 @@ void XCQuestUI::XcLobbyCenterViewController::DidActivate(bool firstActivation, b
             gLobbyLockBtn->setTooltip("Toggle Public / Private room (Host)");
             setLayoutSize(gLobbyLockBtn->go.ptr(), 5.8f, 5.8f, 0.0f, 5.8f, 5.8f, 0.0f);
 
-            createSpacer(topRow, 1.0f, 0.0f);
-            gLobbyPlayersPingBadge = createBadge(topRow, "1/16 - 0ms", XcBadgeVariant::Info, true);
+            gLobbyEyeBtn = createButton(topRow, "", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Eye,
+                                        []() {
+                                            gLobbyCodeVisible = !gLobbyCodeVisible;
+                                            refreshActiveViews();
+                                        });
+            gLobbyEyeBtn->setTooltip("Show or hide room code (streamer mode)");
+            setLayoutSize(gLobbyEyeBtn->go.ptr(), 5.8f, 5.8f, 0.0f, 5.8f, 5.8f, 0.0f);
 
             gLobbyVoiceBtn = createButton(topRow, "", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Mic,
                                           []() {
@@ -954,18 +1042,20 @@ void XCQuestUI::XcLobbyCenterViewController::DidActivate(bool firstActivation, b
                                               refreshActiveViews();
                                           });
             gLobbyVoiceBtn->setTooltip("Mute / Unmute Voice Chat");
-            setLayoutSize(gLobbyVoiceBtn->go.ptr(), 6.2f, 6.2f, 0.0f, 5.8f, 5.8f, 0.0f);
+            setLayoutSize(gLobbyVoiceBtn->go.ptr(), 5.8f, 5.8f, 0.0f, 5.8f, 5.8f, 0.0f);
 
-            gLobbyRoomSettingsBtn = createButton(topRow, "Room", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Sliders,
+            gLobbyRoomSettingsBtn = createButton(topRow, "Room", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Gear,
                                                  []() {
                                                      gLobbyShowingRoomSettings = !gLobbyShowingRoomSettings;
                                                      applyRoomSettingsStageVisibility();
                                                  });
             setLayoutSize(gLobbyRoomSettingsBtn->go.ptr(), 18.0f, 18.0f, 0.0f, 5.8f, 5.8f, 0.0f);
 
-            // --- 2. Action Bar (START/READY + Spectate on Left + Search + Select) ---
-            auto* actRow = createHStack(gLobbyRoot.ptr(), "ActionBar", 1.6f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
-            setLayoutSize(actRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 8.2f, 8.2f, 0.0f);
+            // --- 2. Primary Action Bar Card (1:1 PC PrimaryActionBar: START | Eye+Spectate+Toggle | Spacer | Search | Select) ---
+            auto actCard = createCard(gLobbyRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 2, 1, 0.0f, "PrimaryActionBar");
+            setLayoutSize(actCard.go.ptr(), 0.0f, -1.0f, 1.0f, 10.6f, 10.6f, 0.0f);
+            auto* actRow = createHStack(actCard.rect.ptr(), "ActionBar", 2.0f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(actRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 8.6f, 8.6f, 0.0f);
 
             gLobbyStartReadyBtn = createButton(actRow, "START", XcButtonVariant::Primary, XcButtonSize::Lg, XcIconId::Play,
                                                []() {
@@ -989,15 +1079,14 @@ void XCQuestUI::XcLobbyCenterViewController::DidActivate(bool firstActivation, b
                                                        xc::quest::MultiplayerBridge::instance().toggleReady();
                                                    }
                                                });
-            setLayoutSize(gLobbyStartReadyBtn->go.ptr(), 24.0f, 26.0f, 0.0f, 8.0f, 8.0f, 0.0f);
+            setLayoutSize(gLobbyStartReadyBtn->go.ptr(), 23.0f, 24.0f, 0.0f, 8.4f, 8.4f, 0.0f);
 
-            // Spectate toggle positioned cleanly on the LEFT next to START/READY (matches Erik's layout!)
-            auto specCard = createCard(actRow, XcCardVariant::Surface, XcRadius::Sm, 2, 1, 0.0f, "SpectatePill");
-            setLayoutSize(specCard.go.ptr(), 31.0f, 31.0f, 0.0f, 8.0f, 8.0f, 0.0f);
-            auto* specRow = createHStack(specCard.rect.ptr(), "SpecRow", 1.2f, 0, 0, UnityEngine::TextAnchor::MiddleCenter, false, false);
-            setLayoutSize(specRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.0f, 6.0f, 0.0f);
+            // Spectate toggle on the LEFT next to START/READY with Eye icon (1:1 PC)
+            auto* specRow = createHStack(actRow, "SpectateBox", 1.4f, 1, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(specRow->get_gameObject().ptr(), -1.0f, -1.0f, 0.0f, 6.2f, 6.2f, 0.0f);
+            createIcon(specRow, XcIconId::Eye, 3.6f, [](const XcPalette& p) { return p.accentSecondary; });
             createText(specRow, "Spectate", XcTextStyle::Label, TMPro::TextAlignmentOptions::MidlineLeft,
-                       [](const XcPalette& p) { return p.textSecondary; }, false, true);
+                       [](const XcPalette& p) { return p.textPrimary; }, false, true);
             gLobbySpectateToggle = createToggle(specRow, false, [](bool v) {
                 gLobbySpectateLocal = v;
                 refreshActiveViews();
@@ -1005,33 +1094,40 @@ void XCQuestUI::XcLobbyCenterViewController::DidActivate(bool firstActivation, b
 
             createSpacer(actRow, 1.0f, 0.0f);
 
-            gLobbySearchBtn = createButton(actRow, "Search", XcButtonVariant::Secondary, XcButtonSize::Md, XcIconId::Search,
+            gLobbySearchBtn = createButton(actRow, "Search", XcButtonVariant::Secondary, XcButtonSize::Md, XcIconId::Download,
                                            []() { openBetterSongSearchOrSelector(); });
-            setLayoutSize(gLobbySearchBtn->go.ptr(), 21.0f, 22.0f, 0.0f, 8.0f, 8.0f, 0.0f);
+            setLayoutSize(gLobbySearchBtn->go.ptr(), 21.5f, 21.5f, 0.0f, 8.4f, 8.4f, 0.0f);
 
-            gLobbySelectBtn = createButton(actRow, "Select", XcButtonVariant::Primary, XcButtonSize::Md, XcIconId::Play,
+            gLobbySelectBtn = createButton(actRow, "Select", XcButtonVariant::Primary, XcButtonSize::Md, XcIconId::Search,
                                            []() { openNativeSongSelector(); });
-            setLayoutSize(gLobbySelectBtn->go.ptr(), 18.0f, 19.0f, 0.0f, 8.0f, 8.0f, 0.0f);
+            setLayoutSize(gLobbySelectBtn->go.ptr(), 21.5f, 21.5f, 0.0f, 8.4f, 8.4f, 0.0f);
 
-            // --- 3. Quick Row (My Arena | Song Choice | Own Difficulty) ---
-            auto quickCard = createCard(gLobbyRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 2, 1, 0.0f, "QuickRow");
-            setLayoutSize(quickCard.go.ptr(), 0.0f, -1.0f, 1.0f, 8.2f, 8.2f, 0.0f);
-            auto* qRow = createHStack(quickCard.rect.ptr(), "QRow", 1.8f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
-            setLayoutSize(qRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.2f, 6.2f, 0.0f);
+            // --- 3. Quick Room Controls Card (1:1 PC 2x2 Grid: My Arena | Song Choice / Own Difficulty | Own Modifiers) ---
+            auto quickCard = createCard(gLobbyRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 3, 1, 1.0f, "QuickRoomControlsCard");
+            setLayoutSize(quickCard.go.ptr(), 0.0f, -1.0f, 1.0f, 15.2f, 15.2f, 0.0f);
 
-            createText(qRow, "My Arena", XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
-                       [](const XcPalette& p) { return p.textMuted; }, false, true);
-            gLobbyArenaChoice = createChoice(qRow, {"Front", "Lanes", "Gallery"}, 0, [](int idx) {
+            auto makeQuickCell = [](UnityEngine::Transform* parent, const char* lbl) -> UnityEngine::RectTransform* {
+                auto* cell = createHStack(parent, "QuickCell", 1.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+                setLayoutSize(cell->get_gameObject().ptr(), 0.0f, 0.0f, 1.0f, 5.8f, 5.8f, 0.0f);
+                auto* t = createText(cell, lbl, XcTextStyle::Label, TMPro::TextAlignmentOptions::MidlineLeft,
+                                     [](const XcPalette& p) { return p.textPrimary; }, false, true);
+                if (t) setLayoutSize(t->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, -1.0f, -1.0f, 0.0f);
+                return cell;
+            };
+
+            auto* qRow1 = createHStack(quickCard.rect.ptr(), "QuickRow1", 4.0f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(qRow1->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.0f, 6.0f, 0.0f);
+            auto* arenaCell = makeQuickCell(qRow1, "My Arena");
+            gLobbyArenaChoice = createChoice(arenaCell, {"Front", "Lanes", "Gallery"}, 0, [](int idx) {
                 if (gLobbyUiSyncing) return;
                 auto cfg = xc::quest::MultiplayerBridge::instance().configSnapshot();
                 cfg.arenaLayout = idxToArenaLayout(idx);
                 xc::quest::MultiplayerBridge::instance().saveConfig(cfg);
             });
-            setLayoutSize(gLobbyArenaChoice->go.ptr(), 22.0f, 24.0f, 1.0f, 6.0f, 6.0f, 0.0f);
+            setLayoutSize(gLobbyArenaChoice->go.ptr(), 22.0f, 22.0f, 0.0f, 5.6f, 5.6f, 0.0f);
 
-            createText(qRow, "Song Choice", XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
-                       [](const XcPalette& p) { return p.textMuted; }, false, true);
-            gLobbySongChoice = createChoice(qRow, {"Host Picks", "Vote", "Round Robin", "Random"}, 0, [](int idx) {
+            auto* pickCell = makeQuickCell(qRow1, "Song Choice");
+            gLobbySongChoice = createChoice(pickCell, {"Host Picks", "Vote", "Round Robin", "Random"}, 0, [](int idx) {
                 if (gLobbyUiSyncing) return;
                 auto snap = xc::quest::MultiplayerBridge::instance().roomSnapshot();
                 if (!snap.inRoom || !snap.isHost()) return;
@@ -1039,11 +1135,12 @@ void XCQuestUI::XcLobbyCenterViewController::DidActivate(bool firstActivation, b
                 s.songSelection = static_cast<xc::protocol::SongPickMode>(std::clamp(idx, 0, 3));
                 xc::quest::MultiplayerBridge::instance().updateRoomSettings(s);
             });
-            setLayoutSize(gLobbySongChoice->go.ptr(), 24.0f, 26.0f, 1.0f, 6.0f, 6.0f, 0.0f);
+            setLayoutSize(gLobbySongChoice->go.ptr(), 28.0f, 28.0f, 0.0f, 5.6f, 5.6f, 0.0f);
 
-            createText(qRow, "Own Diff", XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
-                       [](const XcPalette& p) { return p.textMuted; }, false, true);
-            gLobbyOwnDiffToggle = createToggle(qRow, false, [](bool v) {
+            auto* qRow2 = createHStack(quickCard.rect.ptr(), "QuickRow2", 4.0f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(qRow2->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.8f, 5.8f, 0.0f);
+            auto* diffCell = makeQuickCell(qRow2, "Own Difficulty");
+            gLobbyOwnDiffToggle = createToggle(diffCell, false, [](bool v) {
                 if (gLobbyUiSyncing) return;
                 auto snap = xc::quest::MultiplayerBridge::instance().roomSnapshot();
                 if (!snap.inRoom || !snap.isHost()) return;
@@ -1051,20 +1148,29 @@ void XCQuestUI::XcLobbyCenterViewController::DidActivate(bool firstActivation, b
                 s.perPlayerDifficulty = v;
                 xc::quest::MultiplayerBridge::instance().updateRoomSettings(s);
             });
+            auto* modsCell = makeQuickCell(qRow2, "Own Modifiers");
+            gLobbyOwnModsToggle = createToggle(modsCell, false, [](bool v) {
+                if (gLobbyUiSyncing) return;
+                auto snap = xc::quest::MultiplayerBridge::instance().roomSnapshot();
+                if (!snap.inRoom || !snap.isHost()) return;
+                auto s = snap.settings;
+                s.perPlayerModifiers = v;
+                xc::quest::MultiplayerBridge::instance().updateRoomSettings(s);
+            });
 
-            // --- 4A. Main Stage: Song Info Card ---
-            auto songCard = createCard(gLobbyRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 3, 2, 1.6f, "SongInfoCard");
+            // --- 4A. Main Stage: Compact Song Info Card (1:1 PC BeatmapStage — hugs content, no huge empty box!) ---
+            auto songCard = createCard(gLobbyRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 3, 2, 1.3f, "SongInfoCard");
             gLobbySongStageObj = songCard.go.ptr();
-            setLayoutSize(songCard.go.ptr(), 0.0f, -1.0f, 1.0f, 28.0f, -1.0f, 1.0f);
+            setLayoutSize(songCard.go.ptr(), 0.0f, -1.0f, 1.0f, 26.0f, -1.0f, 0.0f);
 
             auto* songTop = createHStack(songCard.rect.ptr(), "SongTop", 2.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
-            setLayoutSize(songTop->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 17.5f, 17.5f, 0.0f);
+            setLayoutSize(songTop->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 15.5f, 15.5f, 0.0f);
 
-            // Cover Art Box
+            // Cover Art Box (15x15 matching PC)
             auto* coverGo = UnityEngine::GameObject::New_ctor(StringW("CoverArt"));
             auto* coverRt = coverGo->AddComponent<UnityEngine::RectTransform*>();
             coverRt->SetParent(songTop, false);
-            setLayoutSize(coverGo, 17.0f, 17.0f, 0.0f, 17.0f, 17.0f, 0.0f);
+            setLayoutSize(coverGo, 15.0f, 15.0f, 0.0f, 15.0f, 15.0f, 0.0f);
             auto* coverImg = coverGo->AddComponent<HMUI::ImageView*>();
             if (coverImg) {
                 if (auto* mat = XcAssets::noGlowMaterial()) coverImg->set_material(mat);
@@ -1075,17 +1181,24 @@ void XCQuestUI::XcLobbyCenterViewController::DidActivate(bool firstActivation, b
             }
             gLobbyCoverImage = coverImg;
 
-            auto* metaCol = createVStack(songTop, "SongMeta", 0.9f, 0, 0, UnityEngine::TextAnchor::UpperLeft, true, false);
-            setLayoutSize(metaCol->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 17.0f, 17.0f, 0.0f);
-            gLobbySongTitle = createText(metaCol, "No song selected", XcTextStyle::Title, TMPro::TextAlignmentOptions::MidlineLeft,
+            auto* metaCol = createVStack(songTop, "SongMeta", 0.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, true, false);
+            setLayoutSize(metaCol->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 15.5f, 15.5f, 0.0f);
+            auto* songTitleRow = createHStack(metaCol, "SongTitleRow", 1.2f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(songTitleRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.2f, 6.2f, 0.0f);
+            gLobbySongTitle = createText(songTitleRow, "No beatmap selected", XcTextStyle::Title, TMPro::TextAlignmentOptions::MidlineLeft,
                                          [](const XcPalette& p) { return p.textPrimary; }, false, true);
-            gLobbySongByline = createText(metaCol, "Select or search a beatmap to start playing.", XcTextStyle::Body,
+            if (gLobbySongTitle.isAlive()) setLayoutSize(gLobbySongTitle->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, -1.0f, -1.0f, 0.0f);
+            gLobbyCharBadge = createBadge(songTitleRow, "STANDARD", XcBadgeVariant::Accent, false);
+
+            gLobbySongByline = createText(metaCol, "Press Select or Search to pick a song", XcTextStyle::Body,
                                           TMPro::TextAlignmentOptions::MidlineLeft,
                                           [](const XcPalette& p) { return p.textSecondary; }, false, false);
-            gLobbyStatsRow = createHStack(metaCol, "SongStats", 1.8f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+            gLobbyStatsRow = createHStack(metaCol, "SongStats", 2.0f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
             setLayoutSize(gLobbyStatsRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 4.8f, 4.8f, 0.0f);
 
-            // Interactive Difficulty Bar
+            createDivider(songCard.rect.ptr(), 0.35f);
+
+            // Interactive 5-Difficulty Bar (Easy | Normal | Hard | Expert | Expert+)
             gLobbyDiffRow = createHStack(songCard.rect.ptr(), "DiffBar", 1.2f, 0, 0, UnityEngine::TextAnchor::MiddleCenter, false, false);
             setLayoutSize(gLobbyDiffRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.8f, 5.8f, 0.0f);
 
@@ -1242,18 +1355,20 @@ void XCQuestUI::XcLobbyCenterViewController::DidActivate(bool firstActivation, b
 
             rsCard.go->SetActive(false);
 
+            createSpacer(gLobbyRoot.ptr(), 0.0f, 1.0f);
+
             // --- 5. Footer ---
             auto* footRow = createHStack(gLobbyRoot.ptr(), "LobbyFooter", 1.6f, 1, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
-            setLayoutSize(footRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.6f, 6.6f, 0.0f);
+            setLayoutSize(footRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.2f, 6.2f, 0.0f);
 
-            auto xcSetBtn = createButton(footRow, "XC Settings", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Gear,
+            auto xcSetBtn = createButton(footRow, "XC Settings", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Sliders,
                                          []() { openXcSettingsFromLobby(); });
-            setLayoutSize(xcSetBtn->go.ptr(), 22.0f, 22.0f, 0.0f, 6.0f, 6.0f, 0.0f);
+            setLayoutSize(xcSetBtn->go.ptr(), 21.0f, 21.0f, 0.0f, 5.8f, 5.8f, 0.0f);
 
-            gLobbyFooterNotice = createText(footRow, "", XcTextStyle::Caption, TMPro::TextAlignmentOptions::Center,
-                                            [](const XcPalette& p) { return p.textSecondary; }, false, false);
+            gLobbyFooterNotice = createText(footRow, "", XcTextStyle::Body, TMPro::TextAlignmentOptions::Center,
+                                            [](const XcPalette& p) { return p.success; }, false, false);
             if (gLobbyFooterNotice.isAlive()) {
-                setLayoutSize(gLobbyFooterNotice->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.4f, 5.4f, 0.0f);
+                setLayoutSize(gLobbyFooterNotice->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, -1.0f, -1.0f, 0.0f);
             }
             gLobbyRoleBadge = createBadge(footRow, "GUEST", XcBadgeVariant::Neutral, false);
         }
@@ -1295,21 +1410,26 @@ void XCQuestUI::XcLobbyCenterViewController::RefreshContent() {
                 gLobbyVisibilityBadge->set("QUICK PLAY", XcBadgeVariant::Info);
             } else {
                 gLobbyVisibilityBadge->set(snap.settings.isPublic ? "PUBLIC" : "PRIVATE",
-                                           snap.settings.isPublic ? XcBadgeVariant::Success : XcBadgeVariant::Neutral);
+                                           snap.settings.isPublic ? XcBadgeVariant::Success : XcBadgeVariant::Warning);
             }
         }
         if (gLobbyCodeBtn) {
-            gLobbyCodeBtn->setText(gLobbyCodeVisible ? snap.roomCode : "****");
+            gLobbyCodeBtn->setText(gLobbyCodeVisible ? snap.roomCode : "*****");
+        }
+        if (gLobbyEyeBtn) {
+            gLobbyEyeBtn->setVariant(gLobbyCodeVisible ? XcButtonVariant::Primary : XcButtonVariant::Secondary);
         }
         if (gLobbyLockBtn) {
             gLobbyLockBtn->setIcon(snap.settings.isPublic ? XcIconId::Unlock : XcIconId::Lock);
             gLobbyLockBtn->setInteractable(isHost && snap.kind != xc::protocol::RoomKind::QuickPlay);
         }
-        if (gLobbyPlayersPingBadge) {
-            gLobbyPlayersPingBadge->set(
-                std::to_string(snap.players.size()) + "/" + std::to_string(snap.settings.maxPlayers) +
-                    " - " + std::to_string(snap.rttMs) + "ms",
-                snap.rttMs < 80 ? XcBadgeVariant::Success : XcBadgeVariant::Warning);
+        if (gLobbyPlayersPingText.isAlive()) {
+            std::string pp = std::to_string(snap.players.size()) + " / " + std::to_string(snap.settings.maxPlayers);
+            if (snap.rttMs > 0) pp += "  -  " + std::to_string(snap.rttMs) + " ms";
+            gLobbyPlayersPingText->set_text(StringW(pp));
+        }
+        if (gLobbyRoomSettingsBtn) {
+            gLobbyRoomSettingsBtn->setVariant(gLobbyShowingRoomSettings ? XcButtonVariant::Primary : XcButtonVariant::Secondary);
         }
         if (gLobbyVoiceBtn) {
             bool muted = voiceSnap.isMuted || voiceSnap.micPermissionDenied;
@@ -1361,6 +1481,10 @@ void XCQuestUI::XcLobbyCenterViewController::RefreshContent() {
             gLobbyOwnDiffToggle->setValue(snap.settings.perPlayerDifficulty, false);
             gLobbyOwnDiffToggle->setInteractable(isHost && inLobby && !starting);
         }
+        if (gLobbyOwnModsToggle) {
+            gLobbyOwnModsToggle->setValue(snap.settings.perPlayerModifiers, false);
+            gLobbyOwnModsToggle->setInteractable(isHost && inLobby && !starting);
+        }
 
         // Song Info Card
         if (snap.selection.has_value()) {
@@ -1369,6 +1493,12 @@ void XCQuestUI::XcLobbyCenterViewController::RefreshContent() {
             loadCoverSpriteAsync(lvl.levelId);
             if (gLobbySongTitle.isAlive()) {
                 gLobbySongTitle->set_text(StringW(sanitizeTekoText(sel.songName.empty() ? lvl.levelId : sel.songName)));
+            }
+            if (gLobbyCharBadge) {
+                std::string ch = lvl.characteristic.empty() ? "STANDARD" : lvl.characteristic;
+                for (auto& c : ch) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                gLobbyCharBadge->set(ch, XcBadgeVariant::Accent);
+                if (gLobbyCharBadge->go.isAlive()) gLobbyCharBadge->go->SetActive(true);
             }
             if (gLobbySongByline.isAlive()) {
                 std::string by = sel.songAuthor;
@@ -1408,7 +1538,8 @@ void XCQuestUI::XcLobbyCenterViewController::RefreshContent() {
             }
         } else {
             loadCoverSpriteAsync("");
-            if (gLobbySongTitle.isAlive()) gLobbySongTitle->set_text(StringW("No song selected"));
+            if (gLobbySongTitle.isAlive()) gLobbySongTitle->set_text(StringW("No beatmap selected"));
+            if (gLobbyCharBadge && gLobbyCharBadge->go.isAlive()) gLobbyCharBadge->go->SetActive(false);
             if (gLobbySongByline.isAlive()) {
                 gLobbySongByline->set_text(StringW(isHost ? "Tap Select or Search to pick a song." : "Waiting for the host to pick a song, or suggest one."));
             }
@@ -1504,30 +1635,39 @@ void XCQuestUI::XcPlayerListViewController::DidActivate(bool firstActivation, bo
     try {
         using namespace xc::quest::ui;
         if (firstActivation || !gPlayerListRoot.isAlive()) {
-            gPlayerListRoot = createViewRoot(this, XcScreenSide::Right, 2.0f, 1.8f, 1.6f);
+            gPlayerListRoot = createViewRoot(this, XcScreenSide::Right, 2.0f, 1.5f, 1.4f);
 
-            auto* topRow = createHStack(gPlayerListRoot.ptr(), "RightTopRow", 1.4f, 0, 0,
+            // Header matching PC XcLobbyRightViewController: Crown + Lobby Players + Count + Spacer + Tabs + Global btn
+            auto* topRow = createHStack(gPlayerListRoot.ptr(), "RightTopRow", 1.4f, 1, 0,
                                         UnityEngine::TextAnchor::MiddleLeft, false, false);
-            setLayoutSize(topRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 7.8f, 7.8f, 0.0f);
+            setLayoutSize(topRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.4f, 6.4f, 0.0f);
+
+            createIcon(topRow, XcIconId::Crown, 3.8f, [](const XcPalette& p) { return p.accentSecondary; });
+            createText(topRow, "Lobby Players", XcTextStyle::Subtitle, TMPro::TextAlignmentOptions::MidlineLeft,
+                       [](const XcPalette& p) { return p.textPrimary; }, false, true);
+            gRightPlayerCountText = createText(topRow, "1 / 12", XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
+                                               [](const XcPalette& p) { return p.textMuted; }, false, false);
+            createSpacer(topRow, 1.0f, 0.0f);
 
             gRightTabs = createSegmentedTabs(topRow, {"Players", "Last Results"}, gRightTabIdx, [](int idx) {
                 gRightTabIdx = idx;
                 applyRightTabVisibility();
             });
-            setLayoutSize(gRightTabs->go.ptr(), 0.0f, -1.0f, 1.0f, 7.6f, 7.6f, 0.0f);
+            setLayoutSize(gRightTabs->go.ptr(), 38.0f, 38.0f, 0.0f, 6.0f, 6.0f, 0.0f);
 
-            gRightGlobalBoardBtn = createButton(topRow, "Global", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Star,
+            gRightGlobalBoardBtn = createButton(topRow, "", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Star,
                                                 []() { toggleLobbyRightLeaderboard(); });
-            setLayoutSize(gRightGlobalBoardBtn->go.ptr(), 16.0f, 16.0f, 0.0f, 7.4f, 7.4f, 0.0f);
+            gRightGlobalBoardBtn->setTooltip("Toggle song global leaderboard");
+            setLayoutSize(gRightGlobalBoardBtn->go.ptr(), 6.2f, 6.2f, 0.0f, 6.0f, 6.0f, 0.0f);
 
             gPlayersTable = createTable(
                 gPlayerListRoot.ptr(),
                 {
-                    {"Player", 2.2f, TMPro::TextAlignmentOptions::MidlineLeft},
-                    {"Suggested Map", 2.0f, TMPro::TextAlignmentOptions::MidlineLeft},
-                    {"Modifiers", 1.4f, TMPro::TextAlignmentOptions::MidlineRight},
+                    {"Player", 2.1f, TMPro::TextAlignmentOptions::MidlineLeft, 0.0f},
+                    {"Suggested Map", 3.2f, TMPro::TextAlignmentOptions::MidlineLeft, 0.0f},
+                    {"Mods", 1.0f, TMPro::TextAlignmentOptions::Center, 13.5f},
                 },
-                "Waiting for players...",
+                "No players in lobby.",
                 52.0f);
 
             auto resCard = createCard(gPlayerListRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 2, 2, 1.2f, "LastResultsPanel");
@@ -1536,14 +1676,18 @@ void XCQuestUI::XcPlayerListViewController::DidActivate(bool firstActivation, bo
             gLastResultsTable = createTable(
                 resCard.rect.ptr(),
                 {
-                    {"#", 0.5f, TMPro::TextAlignmentOptions::Center},
-                    {"Player", 2.3f, TMPro::TextAlignmentOptions::MidlineLeft},
-                    {"Score", 1.4f, TMPro::TextAlignmentOptions::MidlineRight},
-                    {"Acc", 1.1f, TMPro::TextAlignmentOptions::MidlineRight},
+                    {"#", 1.0f, TMPro::TextAlignmentOptions::Center, 6.0f},
+                    {"Player", 2.5f, TMPro::TextAlignmentOptions::MidlineLeft, 0.0f},
+                    {"Score", 1.0f, TMPro::TextAlignmentOptions::MidlineRight, 15.0f},
+                    {"Acc", 1.0f, TMPro::TextAlignmentOptions::MidlineRight, 12.0f},
                 },
-                "No round results yet. Finish a song to see rankings here.",
+                "No round results yet.",
                 48.0f);
             resCard.go->SetActive(false);
+
+            createText(gPlayerListRoot.ptr(), "Tap a player for map pick, voice volume & moderation",
+                       XcTextStyle::Caption, TMPro::TextAlignmentOptions::Center,
+                       [](const XcPalette& p) { return p.textMuted; }, false, false);
         }
 
         applyRightTabVisibility();
@@ -1567,6 +1711,10 @@ void XCQuestUI::XcPlayerListViewController::RefreshContent() {
 
         if (gRightGlobalBoardBtn) {
             gRightGlobalBoardBtn->setInteractable(snap.selection.has_value());
+        }
+        if (gRightPlayerCountText.isAlive()) {
+            gRightPlayerCountText->set_text(
+                StringW(std::to_string(snap.players.size()) + " / " + std::to_string(snap.settings.maxPlayers)));
         }
 
         // Rebuild Players table only when content changes
@@ -1596,60 +1744,96 @@ void XCQuestUI::XcPlayerListViewController::RefreshContent() {
                     bool isSelf = (p.info.playerId == snap.localPlayerId);
                     bool isRoomHost = (p.info.playerId == snap.hostPlayerId);
 
-                    auto cols = gPlayersTable->addRow(7.8f, [snapCopy, pCopy]() {
+                    auto cols = gPlayersTable->addRow(9.2f, [snapCopy, pCopy]() {
                         openPlayerModal(snapCopy, pCopy);
-                    }, isSelf);
+                    }, isSelf || isRoomHost);
                     if (cols.size() < 3) continue;
 
-                    // Column 0: Status dot + Platform icon + Crown (if host) + Name + Ping
-                    XcBadgeVariant dotVar = p.isReady ? XcBadgeVariant::Success : XcBadgeVariant::Neutral;
-                    if (p.mapAvailability == xc::protocol::MapAvailability::Downloading) dotVar = XcBadgeVariant::Warning;
-                    else if (p.mapAvailability == xc::protocol::MapAvailability::Unavailable ||
-                             p.mapAvailability == xc::protocol::MapAvailability::MissingMods) dotVar = XcBadgeVariant::Danger;
-
-                    createIcon(cols[0], platformIcon(p.info.platform), 2.8f, [](const XcPalette& pal) { return pal.accentSecondary; });
-                    if (isRoomHost) {
-                        createIcon(cols[0], XcIconId::Crown, 2.7f, [](const XcPalette& pal) { return pal.warning; });
-                    }
-                    auto* nameTxt = createText(cols[0], p.info.name.empty() ? ("Player " + std::to_string(p.info.playerId)) : p.info.name,
-                                               XcTextStyle::Label, TMPro::TextAlignmentOptions::MidlineLeft,
-                                               [dotVar](const XcPalette& pal) {
-                                                   if (dotVar == XcBadgeVariant::Success) return pal.success;
-                                                   if (dotVar == XcBadgeVariant::Danger) return pal.danger;
-                                                   return pal.textPrimary;
-                                               },
-                                               false, isSelf || isRoomHost);
-                    if (nameTxt) setLayoutSize(nameTxt->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, -1.0f, -1.0f, 0.0f);
-
-                    if (auto pit = snap.playerPingsMs.find(p.info.playerId); pit != snap.playerPingsMs.end()) {
-                        int ms = static_cast<int>(pit->second);
-                        createText(cols[0], std::to_string(ms) + "ms", XcTextStyle::Caption,
-                                   TMPro::TextAlignmentOptions::MidlineRight,
-                                   [ms](const XcPalette& pal) {
-                                       return ms < 60 ? pal.success : (ms < 120 ? pal.warning : pal.danger);
-                                   },
-                                   false, false);
-                    }
-
-                    // Column 1: Suggested Map / Download %
-                    std::string mapCol = "-";
+                    // Column 0 (1:1 PC): Leading Status Icon + VStack( [Platform + Bold Name], [Status - Ping caption] )
+                    XcIconId statusIc = isRoomHost ? XcIconId::Crown
+                                                   : (p.isReady ? XcIconId::Check : XcIconId::User);
+                    XcBadgeVariant statusVar = isRoomHost ? XcBadgeVariant::Warning
+                                                          : (p.isReady ? XcBadgeVariant::Success : XcBadgeVariant::Neutral);
+                    std::string statusNote = isRoomHost ? "Host" : (p.isReady ? "Ready" : "Not ready");
                     if (p.mapAvailability == xc::protocol::MapAvailability::Downloading) {
+                        statusIc = XcIconId::Download;
+                        statusVar = XcBadgeVariant::Warning;
                         int pct = 0;
                         if (auto dit = snap.downloadPercent.find(p.info.playerId); dit != snap.downloadPercent.end()) pct = dit->second;
-                        mapCol = "DL " + std::to_string(pct) + "%";
-                    } else if (auto sit = snap.suggestions.find(p.info.playerId);
-                               sit != snap.suggestions.end() && sit->second.level.has_value()) {
-                        mapCol = sit->second.level->songName.empty() ? sit->second.level->level.levelId : sit->second.level->songName;
-                        mapCol += " [" + std::string(difficultyShort(sit->second.level->level.difficulty)) + "]";
-                    } else if (snap.settings.perPlayerDifficulty) {
+                        statusNote = "DL " + std::to_string(pct) + "%";
+                    } else if (p.mapAvailability == xc::protocol::MapAvailability::Unavailable ||
+                               p.mapAvailability == xc::protocol::MapAvailability::MissingMods) {
+                        statusIc = XcIconId::Warning;
+                        statusVar = XcBadgeVariant::Danger;
+                        statusNote = p.mapAvailability == xc::protocol::MapAvailability::MissingMods ? "Missing mods" : "Missing map";
+                    }
+
+                    createIcon(cols[0], statusIc, 3.2f, [statusVar](const XcPalette& pal) {
+                        if (statusVar == XcBadgeVariant::Warning) return pal.warning;
+                        if (statusVar == XcBadgeVariant::Success) return pal.success;
+                        if (statusVar == XcBadgeVariant::Danger) return pal.danger;
+                        return pal.textMuted;
+                    });
+
+                    auto* nameStack = createVStack(cols[0], "NameStack", 0.0f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, true, false);
+                    setLayoutSize(nameStack->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 8.2f, 8.2f, 0.0f);
+
+                    auto* nameRow = createHStack(nameStack, "NameRow", 0.9f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
+                    setLayoutSize(nameRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 4.6f, 4.6f, 0.0f);
+                    XcIconId platIc = platformIcon(p.info.platform);
+                    createIcon(nameRow, platIc, 2.8f, [platIc](const XcPalette& pal) {
+                        return platIc == XcIconId::Meta ? pal.accentSecondary : pal.textSecondary;
+                    });
+                    auto* nameTxt = createText(nameRow, p.info.name.empty() ? ("Player " + std::to_string(p.info.playerId)) : p.info.name,
+                                               XcTextStyle::Body, TMPro::TextAlignmentOptions::MidlineLeft,
+                                               [](const XcPalette& pal) { return pal.textPrimary; },
+                                               false, true);
+                    if (nameTxt) setLayoutSize(nameTxt->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, -1.0f, -1.0f, 0.0f);
+
+                    std::string subLine = statusNote;
+                    if (auto pit = snap.playerPingsMs.find(p.info.playerId); pit != snap.playerPingsMs.end() && pit->second > 0) {
+                        subLine += " - " + std::to_string(static_cast<int>(pit->second)) + "ms";
+                    }
+                    auto* subTxt = createText(nameStack, subLine, XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
+                                              [statusVar](const XcPalette& pal) {
+                                                  if (statusVar == XcBadgeVariant::Warning) return pal.warning;
+                                                  if (statusVar == XcBadgeVariant::Danger) return pal.danger;
+                                                  return pal.textMuted;
+                                              },
+                                              false, false);
+                    if (subTxt) setLayoutSize(subTxt->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, -1.0f, -1.0f, 0.0f);
+
+                    // Column 1 (1:1 PC): 2-line Suggested / Active Map + Difficulty subtitle
+                    std::string songLine = "-";
+                    std::string mapSub;
+                    if (auto sit = snap.suggestions.find(p.info.playerId);
+                        sit != snap.suggestions.end() && sit->second.level.has_value()) {
+                        songLine = sit->second.level->songName.empty() ? sit->second.level->level.levelId : sit->second.level->songName;
+                        mapSub = difficultyName(sit->second.level->level.difficulty);
+                    } else if (isRoomHost && snap.selection.has_value()) {
+                        songLine = snap.selection->songName.empty() ? snap.selection->level.levelId : snap.selection->songName;
+                        mapSub = difficultyName(snap.selection->level.difficulty);
+                    }
+                    if (snap.settings.perPlayerDifficulty) {
                         if (auto oit = snap.playerOptions.find(p.info.playerId);
                             oit != snap.playerOptions.end() && oit->second.hasDifficulty) {
-                            mapCol = difficultyName(oit->second.difficulty);
+                            mapSub = difficultyName(oit->second.difficulty);
                         }
                     }
-                    auto* mapTxt = createText(cols[1], mapCol, XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
-                                              [](const XcPalette& pal) { return pal.textSecondary; }, false, false);
-                    if (mapTxt) setLayoutSize(mapTxt->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.2f, 5.2f, 0.0f);
+
+                    auto* mapStack = createVStack(cols[1], "MapStack", 0.0f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, true, false);
+                    setLayoutSize(mapStack->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 8.2f, 8.2f, 0.0f);
+                    auto* songTxt = createText(mapStack, songLine, XcTextStyle::Body, TMPro::TextAlignmentOptions::MidlineLeft,
+                                               [songLine](const XcPalette& pal) {
+                                                   return songLine == "-" ? pal.textMuted : pal.textPrimary;
+                                               },
+                                               false, false);
+                    if (songTxt) setLayoutSize(songTxt->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, -1.0f, -1.0f, 0.0f);
+                    if (!mapSub.empty()) {
+                        auto* diffSubTxt = createText(mapStack, mapSub, XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
+                                                      [](const XcPalette& pal) { return pal.textMuted; }, false, false);
+                        if (diffSubTxt) setLayoutSize(diffSubTxt->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, -1.0f, -1.0f, 0.0f);
+                    }
 
                     // Column 2: Modifiers (recolored game icons + short text fallback)
                     xc::protocol::ModifierFlags mFlags = xc::protocol::ModifierFlags::None;

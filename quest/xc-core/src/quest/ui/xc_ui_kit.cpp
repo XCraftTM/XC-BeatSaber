@@ -1931,7 +1931,7 @@ std::shared_ptr<XcSegmentedTabsHandle> createSegmentedTabs(UnityEngine::Transfor
     hlg->set_childControlHeight(true);
     hlg->set_childForceExpandWidth(true);
     hlg->set_childForceExpandHeight(true);
-    setLayoutSize(go, 0.0f, -1.0f, 1.0f, 7.6f, 7.6f, 0.0f);
+    setLayoutSize(go, 0.0f, -1.0f, 1.0f, 6.4f, 6.4f, 0.0f);
 
     std::weak_ptr<XcSegmentedTabsHandle> weak(h);
     for (int i = 0; i < static_cast<int>(labels.size()); ++i) {
@@ -1941,7 +1941,7 @@ std::shared_ptr<XcSegmentedTabsHandle> createSegmentedTabs(UnityEngine::Transfor
                                 [weak, i]() {
                                     if (auto ptr = weak.lock()) ptr->select(i, true);
                                 });
-        setLayoutSize(btn->go.ptr(), 0.0f, -1.0f, 1.0f, 5.8f, 5.8f, 0.0f);
+        setLayoutSize(btn->go.ptr(), 0.0f, -1.0f, 1.0f, 5.2f, 5.2f, 0.0f);
         h->tabs.push_back(std::move(btn));
     }
 
@@ -2116,35 +2116,35 @@ std::shared_ptr<XcSliderHandle> createSlider(UnityEngine::Transform* parent,
     setLayoutSize(h->go.ptr(), 0.0f, -1.0f, 1.0f, 6.2f, 6.2f, 0.0f);
 
     std::weak_ptr<XcSliderHandle> weak(h);
-    h->minusBtn = createButton(row, "", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Minus,
+    h->minusBtn = createButton(row, "", XcButtonVariant::Ghost, XcButtonSize::Sm, XcIconId::Minus,
                                [weak]() {
                                    if (auto ptr = weak.lock()) ptr->setValue(ptr->value - ptr->step, true);
                                });
-    setLayoutSize(h->minusBtn->go.ptr(), 5.6f, 5.6f, 0.0f, 5.6f, 5.6f, 0.0f);
+    setLayoutSize(h->minusBtn->go.ptr(), 5.0f, 5.0f, 0.0f, 5.4f, 5.4f, 0.0f);
 
     // Track with Unity Slider for smooth laser drag too
     auto* trackGo = UnityEngine::GameObject::New_ctor(StringW("Track"));
     auto* trackRt = trackGo->AddComponent<UnityEngine::RectTransform*>();
     trackRt->SetParent(row, false);
-    setLayoutSize(trackGo, 14.0f, -1.0f, 1.0f, 5.2f, 5.2f, 0.0f);
+    setLayoutSize(trackGo, 14.0f, -1.0f, 1.0f, 5.4f, 5.4f, 0.0f);
 
     auto* bgBarGo = UnityEngine::GameObject::New_ctor(StringW("BgBar"));
     auto* bgBarRt = bgBarGo->AddComponent<UnityEngine::RectTransform*>();
     bgBarRt->SetParent(trackRt, false);
-    bgBarRt->set_anchorMin(UnityEngine::Vector2(0.0f, 0.35f));
-    bgBarRt->set_anchorMax(UnityEngine::Vector2(1.0f, 0.65f));
-    bgBarRt->set_offsetMin(UnityEngine::Vector2(0.0f, 0.0f));
-    bgBarRt->set_offsetMax(UnityEngine::Vector2(0.0f, 0.0f));
+    bgBarRt->set_anchorMin(UnityEngine::Vector2(0.0f, 0.5f));
+    bgBarRt->set_anchorMax(UnityEngine::Vector2(1.0f, 0.5f));
+    bgBarRt->set_offsetMin(UnityEngine::Vector2(0.0f, -0.9f));
+    bgBarRt->set_offsetMax(UnityEngine::Vector2(0.0f, 0.9f));
     auto* bgImg = addImageView(bgBarGo, XcAssets::filledRect(XcRadius::Pill), XcTheme::current().controlBg,
                                UnityEngine::UI::Image_Type::Sliced, true);
 
     auto* fillAreaGo = UnityEngine::GameObject::New_ctor(StringW("FillArea"));
     auto* fillAreaRt = fillAreaGo->AddComponent<UnityEngine::RectTransform*>();
     fillAreaRt->SetParent(trackRt, false);
-    fillAreaRt->set_anchorMin(UnityEngine::Vector2(0.0f, 0.35f));
-    fillAreaRt->set_anchorMax(UnityEngine::Vector2(1.0f, 0.65f));
-    fillAreaRt->set_offsetMin(UnityEngine::Vector2(0.0f, 0.0f));
-    fillAreaRt->set_offsetMax(UnityEngine::Vector2(0.0f, 0.0f));
+    fillAreaRt->set_anchorMin(UnityEngine::Vector2(0.0f, 0.5f));
+    fillAreaRt->set_anchorMax(UnityEngine::Vector2(1.0f, 0.5f));
+    fillAreaRt->set_offsetMin(UnityEngine::Vector2(0.0f, -0.9f));
+    fillAreaRt->set_offsetMax(UnityEngine::Vector2(0.0f, 0.9f));
 
     auto* fillGo = UnityEngine::GameObject::New_ctor(StringW("Fill"));
     auto* fillRt = fillGo->AddComponent<UnityEngine::RectTransform*>();
@@ -2153,18 +2153,24 @@ std::shared_ptr<XcSliderHandle> createSlider(UnityEngine::Transform* parent,
     h->fillImg = addImageView(fillGo, XcAssets::filledRect(XcRadius::Pill), XcTheme::current().accentPrimary,
                               UnityEngine::UI::Image_Type::Sliced, false);
 
+    // Vertically centered 3.6-tall slide area so Unity UI.Slider (which sets anchorMin.y=0, anchorMax.y=1
+    // on handleRect) renders an exact 3.6x3.6 circular knob instead of stretching it vertically!
     auto* handleAreaGo = UnityEngine::GameObject::New_ctor(StringW("HandleArea"));
     auto* handleAreaRt = handleAreaGo->AddComponent<UnityEngine::RectTransform*>();
     handleAreaRt->SetParent(trackRt, false);
-    stretchToParent(handleAreaRt, 1.5f, 0.0f, 1.5f, 0.0f);
+    handleAreaRt->set_anchorMin(UnityEngine::Vector2(0.0f, 0.5f));
+    handleAreaRt->set_anchorMax(UnityEngine::Vector2(1.0f, 0.5f));
+    handleAreaRt->set_offsetMin(UnityEngine::Vector2(1.8f, -1.8f));
+    handleAreaRt->set_offsetMax(UnityEngine::Vector2(-1.8f, 1.8f));
 
     auto* handleGo = UnityEngine::GameObject::New_ctor(StringW("Handle"));
     auto* handleRt = handleGo->AddComponent<UnityEngine::RectTransform*>();
     handleRt->SetParent(handleAreaRt, false);
-    handleRt->set_sizeDelta(UnityEngine::Vector2(3.6f, 3.6f));
+    handleRt->set_sizeDelta(UnityEngine::Vector2(3.6f, 0.0f));
     h->handleRect = handleRt;
     auto* handleImg = addImageView(handleGo, XcAssets::circleSprite(), XcTheme::current().textPrimary,
                                    UnityEngine::UI::Image_Type::Simple, true);
+    if (handleImg) handleImg->set_preserveAspect(true);
 
     auto* sl = trackGo->AddComponent<UnityEngine::UI::Slider*>();
     h->slider = sl;
@@ -2211,11 +2217,11 @@ std::shared_ptr<XcSliderHandle> createSlider(UnityEngine::Transform* parent,
             }
         });
 
-    h->plusBtn = createButton(row, "", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Plus,
+    h->plusBtn = createButton(row, "", XcButtonVariant::Ghost, XcButtonSize::Sm, XcIconId::Plus,
                               [weak]() {
                                   if (auto ptr = weak.lock()) ptr->setValue(ptr->value + ptr->step, true);
                               });
-    setLayoutSize(h->plusBtn->go.ptr(), 5.6f, 5.6f, 0.0f, 5.6f, 5.6f, 0.0f);
+    setLayoutSize(h->plusBtn->go.ptr(), 5.0f, 5.0f, 0.0f, 5.4f, 5.4f, 0.0f);
 
     h->valueText = createText(row, "", XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineRight,
                               [](const XcPalette& p) { return p.textPrimary; }, false, true);
@@ -2466,7 +2472,7 @@ UnityEngine::RectTransform* createSettingRow(UnityEngine::Transform* parent,
                                              const std::string& description) noexcept {
     auto* row = createHStack(parent, "XcSettingRow", 2.0f, 2, 1, UnityEngine::TextAnchor::MiddleLeft, false, false);
     auto* rowGo = row->get_gameObject().ptr();
-    setLayoutSize(rowGo, 0.0f, -1.0f, 1.0f, description.empty() ? 7.2f : 9.4f, -1.0f, 0.0f);
+    setLayoutSize(rowGo, 0.0f, -1.0f, 1.0f, description.empty() ? 6.4f : 8.4f, -1.0f, 0.0f);
 
     // Subtle hover/row separation background
     auto* bg = addImageView(rowGo, XcAssets::filledRect(XcRadius::Sm), withAlpha(XcTheme::current().surface, 0.42f),
@@ -2476,9 +2482,9 @@ UnityEngine::RectTransform* createSettingRow(UnityEngine::Transform* parent,
         if (bgSafe.isAlive()) bgSafe->set_color(withAlpha(p.surface, 0.42f));
     });
 
-    // Left 50%: label + multi-line wrapped description (ZERO truncation!)
-    auto* leftCol = createVStack(row, "LabelCol", 0.35f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, true, false);
-    setLayoutSize(leftCol->get_gameObject().ptr(), 0.0f, 0.0f, 1.0f, -1.0f, -1.0f, 0.0f);
+    // Left column: label + multi-line wrapped description (ZERO truncation!)
+    auto* leftCol = createVStack(row, "LabelCol", 0.25f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, true, false);
+    setLayoutSize(leftCol->get_gameObject().ptr(), 0.0f, 0.0f, 1.15f, -1.0f, -1.0f, 0.0f);
 
     auto* lbl = createText(leftCol, label, XcTextStyle::Label, TMPro::TextAlignmentOptions::MidlineLeft,
                            [](const XcPalette& p) { return p.textPrimary; }, true, true);
@@ -2492,9 +2498,9 @@ UnityEngine::RectTransform* createSettingRow(UnityEngine::Transform* parent,
         }
     }
 
-    // Right 50%: control slot (strict 50:50 split matching PC XcSettingRow!)
+    // Right column: control slot
     auto* rightCol = createHStack(row, "ControlCol", 1.2f, 0, 0, UnityEngine::TextAnchor::MiddleRight, false, false);
-    setLayoutSize(rightCol->get_gameObject().ptr(), 0.0f, 0.0f, 1.0f, -1.0f, -1.0f, 0.0f);
+    setLayoutSize(rightCol->get_gameObject().ptr(), 0.0f, 0.0f, 0.85f, -1.0f, -1.0f, 0.0f);
     return rightCol;
 }
 
@@ -2792,8 +2798,18 @@ std::vector<UnityEngine::RectTransform*> XcTableHandle::addRow(float rowHeight,
 
     cols.reserve(columns.size());
     for (const auto& c : columns) {
-        auto* cell = createHStack(rowRt, "Cell", 1.0f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
-        setLayoutSize(cell->get_gameObject().ptr(), 0.0f, 0.0f, c.flexWeight, rowHeight - 1.5f, rowHeight - 1.5f, 0.0f);
+        UnityEngine::TextAnchor anchor = UnityEngine::TextAnchor::MiddleLeft;
+        if (c.align == TMPro::TextAlignmentOptions::MidlineRight || c.align == TMPro::TextAlignmentOptions::Right) {
+            anchor = UnityEngine::TextAnchor::MiddleRight;
+        } else if (c.align == TMPro::TextAlignmentOptions::Center || c.align == TMPro::TextAlignmentOptions::Midline) {
+            anchor = UnityEngine::TextAnchor::MiddleCenter;
+        }
+        auto* cell = createHStack(rowRt, "Cell", 1.0f, 0, 0, anchor, false, false);
+        if (c.fixedWidth > 0.0f) {
+            setLayoutSize(cell->get_gameObject().ptr(), c.fixedWidth, c.fixedWidth, 0.0f, rowHeight - 1.2f, rowHeight - 1.2f, 0.0f);
+        } else {
+            setLayoutSize(cell->get_gameObject().ptr(), 0.0f, 0.0f, c.flexWeight, rowHeight - 1.2f, rowHeight - 1.2f, 0.0f);
+        }
         cols.push_back(cell);
     }
     return cols;
@@ -2821,19 +2837,31 @@ std::shared_ptr<XcTableHandle> createTable(UnityEngine::Transform* parent,
     auto h = std::make_shared<XcTableHandle>();
     h->columns = columns;
 
-    auto card = createCard(parent, XcCardVariant::Surface, XcRadius::Md, 2, 2, 1.2f, "XcTable");
+    auto card = createCard(parent, XcCardVariant::Surface, XcRadius::Md, 2, 2, 1.0f, "XcTable");
     h->go = card.go.ptr();
     setLayoutSize(card.go.ptr(), 0.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f);
 
-    // Header row
+    // Sticky header bar (subtle rounded strip matching PC XcTable._headerBg)
     auto* hdr = createHStack(card.rect.ptr(), "TableHeader", 1.5f, 2, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
-    setLayoutSize(hdr->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 4.6f, 4.6f, 0.0f);
+    auto* hdrGo = hdr->get_gameObject().ptr();
+    setLayoutSize(hdrGo, 0.0f, -1.0f, 1.0f, 5.2f, 5.2f, 0.0f);
+    auto* hdrBg = addImageView(hdrGo, XcAssets::filledRect(XcRadius::Sm), withAlpha(XcTheme::current().controlBg, 0.72f),
+                               UnityEngine::UI::Image_Type::Sliced, false);
+    SafePtrUnity<HMUI::ImageView> hdrBgSafe(hdrBg);
+    XcTheme::bind(hdrGo, [hdrBgSafe](const XcPalette& p) {
+        if (hdrBgSafe.isAlive()) hdrBgSafe->set_color(withAlpha(p.controlBg, 0.72f));
+    });
     for (const auto& c : columns) {
         auto* t = createText(hdr, c.title, XcTextStyle::Caption, c.align,
                              [](const XcPalette& p) { return p.textMuted; }, false, true);
-        if (t) setLayoutSize(t->get_gameObject().ptr(), 0.0f, 0.0f, c.flexWeight, 4.4f, 4.4f, 0.0f);
+        if (t) {
+            if (c.fixedWidth > 0.0f) {
+                setLayoutSize(t->get_gameObject().ptr(), c.fixedWidth, c.fixedWidth, 0.0f, 4.6f, 4.6f, 0.0f);
+            } else {
+                setLayoutSize(t->get_gameObject().ptr(), 0.0f, 0.0f, c.flexWeight, 4.6f, 4.6f, 0.0f);
+            }
+        }
     }
-    createDivider(card.rect.ptr(), 0.3f);
 
     // Empty state (wrapped with clean top padding, never top-clipped!)
     auto* emptyRt = createVStack(card.rect.ptr(), "EmptyState", 1.0f, 4, 4, UnityEngine::TextAnchor::MiddleCenter, true, false);

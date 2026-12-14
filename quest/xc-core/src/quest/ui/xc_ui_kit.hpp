@@ -535,6 +535,7 @@ struct XcTableColumn {
     std::string title;
     float flexWeight = 1.0f;
     TMPro::TextAlignmentOptions align = TMPro::TextAlignmentOptions::MidlineLeft;
+    float fixedWidth = 0.0f;
 };
 
 struct XcTableHandle {
