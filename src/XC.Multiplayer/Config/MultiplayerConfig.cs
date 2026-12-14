@@ -60,6 +60,9 @@ namespace XC.Multiplayer.Config
         /// <summary>Show other players as avatars (head, sabers, name).</summary>
         public bool ShowAvatars { get; set; } = true;
 
+        /// <summary>Personal arena layout during a multiplayer round (Front [default], Lanes, or Gallery).</summary>
+        public PlayerLayout ArenaLayout { get; set; } = PlayerLayout.Front;
+
         /// <summary>Lanes of the others pulse in note colours on hits (off: only the red miss flash stays off too).</summary>
         public bool ShowOtherPlayersNotes { get; set; } = true;
 

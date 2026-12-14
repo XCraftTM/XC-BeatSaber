@@ -217,6 +217,7 @@ namespace XC.Multiplayer.Session
             CloseConnection(sendLeave: true);
             Room = null;
             Round = null;
+            WantsSpectate = false;
             ClearLastError();
             _roomContext?.SetRoom(null);
             SetStatus(SessionStatus.Offline);
@@ -244,15 +245,88 @@ namespace XC.Multiplayer.Session
             connection.Dispose();
         }
 
+        /// <summary>True when the player wants to spectate the active/next round instead of playing.</summary>
+        public bool WantsSpectate { get; private set; }
+
+        /// <summary>Sets the local spectate preference. Blocked when map requirements are missing.</summary>
+        public void SetWantsSpectate(bool wantsSpectate)
+        {
+            RoomModel? room = Room;
+            if (wantsSpectate && room?.LocalPlayer?.MapAvailability == MapAvailability.MissingMods)
+            {
+                wantsSpectate = false;
+            }
+
+            if (WantsSpectate == wantsSpectate)
+            {
+                if (wantsSpectate && room?.Phase == RoomPhase.Playing && Round == null && !IsInLevel)
+                {
+                    Spectate();
+                }
+
+                return;
+            }
+
+            WantsSpectate = wantsSpectate;
+            if (wantsSpectate && room != null)
+            {
+                if (room.Phase == RoomPhase.Lobby && !room.IsHost && room.LocalPlayer?.IsReady == true)
+                {
+                    SetReady(false);
+                }
+                else if (room.Phase == RoomPhase.Playing && Round == null && !IsInLevel)
+                {
+                    Spectate();
+                }
+            }
+
+            NotifyChanged();
+        }
+
+        /// <summary>Explicitly saves the current custom room's settings and blocked mods as host defaults.</summary>
+        public void SaveCurrentRoomAsDefaults()
+        {
+            RoomModel? room = Room;
+            if (room == null || !room.IsHost || room.IsQuickPlay)
+            {
+                return;
+            }
+
+            Config.RoomDefaults = HostRoomSettingsMemory.SanitizeForStorage(room.Settings);
+            Config.RoomForbiddenMods = HostRoomSettingsMemory.NormalizeForbiddenMods(room.ForbiddenModIds);
+            SaveConfig();
+            NotifyChanged();
+        }
+
+        /// <summary>Updates the local player's personal in-level arena layout (Front / Lanes / Gallery).</summary>
+        public void SetArenaLayout(PlayerLayout layout)
+        {
+            if (Config.ArenaLayout == layout)
+            {
+                return;
+            }
+
+            Config.ArenaLayout = layout;
+            SaveConfig();
+            NotifyChanged();
+        }
+
         public void SetReady(bool ready) => SendPlayerState(ready, Room?.LocalPlayer?.MapAvailability ?? MapAvailability.Unknown);
 
         /// <summary>
         /// Reports the map state. Custom rooms: ready needs the map. Quick Play: ready means
         /// "start when you like", so it stays while the picked map downloads (the server waits).
         /// </summary>
-        public void ReportMapAvailability(MapAvailability availability) =>
+        public void ReportMapAvailability(MapAvailability availability)
+        {
+            if (availability == MapAvailability.MissingMods && WantsSpectate)
+            {
+                WantsSpectate = false;
+            }
+
             SendPlayerState(Room?.LocalPlayer?.IsReady == true
                 && (availability == MapAvailability.Ready || (Room.Kind == RoomKind.QuickPlay && availability != MapAvailability.Unavailable && availability != MapAvailability.MissingMods)), availability);
+        }
 
         public void SelectLevel(LevelSelection selection) => _connection?.Send(new SelectLevelPacket { Selection = selection });
 
@@ -325,6 +399,14 @@ namespace XC.Multiplayer.Session
             {
                 UpdateSettings(merged);
                 _log.Info("Applied saved host room settings.");
+            }
+            else if (Config.RoomDefaults == null && !room.Settings.AllowScoreSubmission)
+            {
+                // Fresh host config against an older server: enable leaderboard upload by default.
+                RoomSettings enabledDefaults = room.Settings.Copy();
+                enabledDefaults.AllowScoreSubmission = true;
+                UpdateSettings(enabledDefaults);
+                _log.Info("Enabled leaderboard score submission by default for this room.");
             }
 
             List<string>? rulesToApply = HostRoomSettingsMemory.BuildRulesToApply(room.ForbiddenModIds, Config.RoomForbiddenMods);
@@ -829,6 +911,15 @@ namespace XC.Multiplayer.Session
             }
 
             NotifyChanged();
+
+            // Auto-enter spectate mode when the player opted in and stayed out of the round.
+            if (WantsSpectate && Room != null && Round == null && !IsInLevel
+                && Room.Phase == RoomPhase.Playing
+                && Room.LocalPlayer?.MapAvailability == MapAvailability.Ready
+                && Room.CurrentParticipants.Any(id => id != Room.LocalPlayerId))
+            {
+                Spectate();
+            }
         }
 
         internal void HandleResults(ResultsPacket results)

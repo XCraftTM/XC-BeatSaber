@@ -11,6 +11,7 @@ using XC.Core.Api;
 using XC.Core.UI;
 using XC.Multiplayer.Session;
 using XC.Multiplayer.UI;
+using XC.Multiplayer.UI.Lobby;
 using XC.Protocol.Models;
 using XC.Protocol.Packets.Gameplay;
 using Zenject;
@@ -40,6 +41,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private StatusViewController _status = null!;
         private MultiplayerSettingsViewController _settings = null!;
         private RoomSettingsViewController _roomSettings = null!;
+        private XcLobbyCenterViewController _xcLobbyCenter = null!;
+        private XcLobbyRightViewController _xcLobbyRight = null!;
         private XcLevelSelectionFlowCoordinator _levelSelection = null!;
         private Multiplayer.Game.V1_40_8.LevelCatalog _catalog = null!;
         private Game.Abstractions.ILevelInfoSource _levels = null!;
@@ -53,6 +56,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private ServerCodeEntryViewController _codeEntry = null!;
         private LobbySetupViewController _lobbySetup = null!;
         private GameplaySetupViewController _gameplaySetup = null!;
+        private GameplayModifiersPanelController? _gameplayModifiersPanel;
         private ServerPlayerListViewController _playerList = null!;
         private SelectModifiersViewController _modifiers = null!;
         private MultiplayerResultsViewController _results = null!;
@@ -67,7 +71,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         [Inject]
         public void Construct(MultiplayerSession session, VanillaViews views, LobbyPresenter presenter, VanillaUiGuard guard,
-            LobbyControlsPanel controls, LobbyMultiplayerTab multiplayerTab, LobbyRightTabBar rightTabBar, StatusViewController status, MultiplayerSettingsViewController settings, RoomSettingsViewController roomSettings, XcLevelSelectionFlowCoordinator levelSelection,
+            LobbyControlsPanel controls, LobbyMultiplayerTab multiplayerTab, LobbyRightTabBar rightTabBar, StatusViewController status, MultiplayerSettingsViewController settings, RoomSettingsViewController roomSettings, XcLobbyCenterViewController xcLobbyCenter, XcLobbyRightViewController xcLobbyRight, XcLevelSelectionFlowCoordinator levelSelection,
             Multiplayer.Game.V1_40_8.LevelCatalog catalog, Game.Abstractions.ILevelInfoSource levels, Game.Abstractions.ISongBrowserMod songSearch, SongCard songCard, DifficultyPicker difficulties, PlayerInfoModal playerInfoModal, SiraLog log)
         {
             _session = session;
@@ -80,6 +84,8 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _status = status;
             _settings = settings;
             _roomSettings = roomSettings;
+            _xcLobbyCenter = xcLobbyCenter;
+            _xcLobbyRight = xcLobbyRight;
             _levelSelection = levelSelection;
             _catalog = catalog;
             _levels = levels;
@@ -190,20 +196,25 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         protected override void TopViewControllerWillChange(ViewController oldViewController, ViewController newViewController, ViewController.AnimationType animationType)
         {
-            if (newViewController == _lobbySetup)
+            if (newViewController == _xcLobbyCenter)
             {
                 _guard.XcLobbyActive = true;
 
-                _gameplaySetup.Setup(false, false, true, true, PlayerSettingsPanelController.PlayerSettingsPanelLayout.Multiplayer);
-                _multiplayerTab.SetXcActive(true);
+                // Mount Beat Saber's native Solo GameplaySetupViewController on the Left Screen
+                // (Modifiers, Environments, Color Schemes, Player Options, and compatible GameplaySetup mods).
+                _multiplayerTab.SetXcActive(false);
+                _gameplaySetup.Setup(true, true, true, false, PlayerSettingsPanelController.PlayerSettingsPanelLayout.Singleplayer);
                 SetLeftScreenViewController(_gameplaySetup, animationType);
-                _controls.ResetBoard();
-                SetRightScreenViewController(_playerList, animationType);
-                _rightTabBar.SetHost(_playerList.rectTransform);
+
+                SetRightScreenViewController(_xcLobbyRight, animationType);
                 SetBottomScreenViewController(null, animationType);
-                _controls.SetVisible(true);
-                _rightTabBar.SetVisible(true);
-                _presenter.Invalidate();
+
+                _controls.SetVisible(false);
+                _rightTabBar.SetVisible(false);
+                _songCard.Show(null, false);
+                _difficulties.Hide();
+                _playerInfoModal.Hide(immediate: true);
+
                 RefreshLobby();
                 SetTitle(LobbyTitle(), animationType);
             }
@@ -241,7 +252,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             if (isActivated)
             {
                 SyncScreens();
-                if ((_pendingRightScreenRestore || rightScreenViewController == null) && topViewController == _lobbySetup && childFlowCoordinator == null)
+                if ((_pendingRightScreenRestore || rightScreenViewController == null) && topViewController == _xcLobbyCenter && childFlowCoordinator == null)
                 {
                     _pendingRightScreenRestore = false;
                     ShowRightScreen();
@@ -251,7 +262,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         protected override void BackButtonWasPressed(ViewController topViewController)
         {
-            if (topViewController == _lobbySetup && _session.Room?.IsCountingDown == true)
+            if (topViewController == _xcLobbyCenter && _xcLobbyCenter.TryCloseRoomSettings())
+            {
+                return;
+            }
+
+            if (topViewController == _xcLobbyCenter && _session.Room?.IsCountingDown == true)
             {
                 return;   // the match starts in a few seconds; leaving is blocked like in vanilla
             }
@@ -266,7 +282,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             {
                 DismissViewController(topViewController);
             }
-            else if (topViewController == _lobbySetup)
+            else if (topViewController == _xcLobbyCenter)
             {
                 AskToLeave();
             }
@@ -286,6 +302,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             _codeEntry = _views.Get<ServerCodeEntryViewController>();
             _lobbySetup = _views.Get<LobbySetupViewController>();
             _gameplaySetup = _views.Get<GameplaySetupViewController>();
+            _gameplayModifiersPanel = FieldAccessor<GameplaySetupViewController, GameplayModifiersPanelController>.Get(_gameplaySetup, "_gameplayModifiersPanelController");
             _playerList = _views.Get<ServerPlayerListViewController>();
             _modifiers = _views.Get<SelectModifiersViewController>();
             _results = _views.Get<MultiplayerResultsViewController>();
@@ -337,6 +354,16 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _controls.LeaveRequested += AskToLeave;
                 _controls.CodeVisibilityChanged += UpdateLobbyTitle;
                 _controls.BoardToggled += ShowRightScreen;
+                _xcLobbyCenter.SelectLevelRequested += OpenLevelSelection;
+                _xcLobbyCenter.OpenXcSettingsRequested += OpenModSettings;
+                _xcLobbyCenter.CodeVisibilityChanged += UpdateLobbyTitle;
+                _xcLobbyCenter.DifficultySelected += OnLobbyDifficultySelected;
+                _xcLobbyCenter.ClearSuggestedBeatmapRequested += OnClearSuggestedBeatmap;
+                _xcLobbyRight.PickSuggestedLevelRequested += UseSuggestedSelection;
+                if (_gameplayModifiersPanel != null)
+                {
+                    _gameplayModifiersPanel.didChangeGameplayModifiersEvent += OnSoloGameplayModifiersChanged;
+                }
                 _songSearch.LevelChosen += OnSongSearchChosen;
                 _quickPlay.didFinishEvent += OnQuickPlayFinished;
                 if (_browser != null)
@@ -378,6 +405,16 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 _controls.LeaveRequested -= AskToLeave;
                 _controls.CodeVisibilityChanged -= UpdateLobbyTitle;
                 _controls.BoardToggled -= ShowRightScreen;
+                _xcLobbyCenter.SelectLevelRequested -= OpenLevelSelection;
+                _xcLobbyCenter.OpenXcSettingsRequested -= OpenModSettings;
+                _xcLobbyCenter.CodeVisibilityChanged -= UpdateLobbyTitle;
+                _xcLobbyCenter.DifficultySelected -= OnLobbyDifficultySelected;
+                _xcLobbyCenter.ClearSuggestedBeatmapRequested -= OnClearSuggestedBeatmap;
+                _xcLobbyRight.PickSuggestedLevelRequested -= UseSuggestedSelection;
+                if (_gameplayModifiersPanel != null)
+                {
+                    _gameplayModifiersPanel.didChangeGameplayModifiersEvent -= OnSoloGameplayModifiersChanged;
+                }
                 _songSearch.LevelChosen -= OnSongSearchChosen;
                 _quickPlay.didFinishEvent -= OnQuickPlayFinished;
                 if (_browser != null)
@@ -448,7 +485,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             // isActivated is false — handle leaving/disconnecting BEFORE the !isActivated check.
             if (childFlowCoordinator == _levelSelection)
             {
-                if (wanted == _lobbySetup)
+                if (wanted == _xcLobbyCenter)
                 {
                     return;
                 }
@@ -488,7 +525,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 ShowStatus(previous);
             }
 
-            bool rootIsShown = topViewController == _modeSelection || topViewController == _status || topViewController == _lobbySetup;
+            bool rootIsShown = topViewController == _modeSelection || topViewController == _status || topViewController == _xcLobbyCenter;
             if (wanted == _status && !rootIsShown)
             {
                 if (isInTransition)
@@ -521,10 +558,16 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                     return;
                 }
 
+                if (wanted == _xcLobbyCenter && previous != SessionStatus.InRoom)
+                {
+                    _xcLobbyCenter.ResetForRoom();
+                    _xcLobbyRight.ResetForRoom();
+                }
+
                 ReplaceTopViewController(wanted, null, ViewController.AnimationType.In, ViewController.AnimationDirection.Vertical);
             }
 
-            if (topViewController == _lobbySetup)
+            if (topViewController == _xcLobbyCenter)
             {
                 RefreshLobby();
                 ShowPendingResults();
@@ -535,7 +578,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         {
             if (_session.Status == SessionStatus.InRoom)
             {
-                return _lobbySetup;
+                return _xcLobbyCenter;
             }
 
             return _session.Status == SessionStatus.Connecting || !string.IsNullOrEmpty(_session.LastError)
@@ -566,79 +609,26 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         private void RefreshLobby()
         {
-            if (_session.Room != null)
-            {
-                _presenter.Refresh(_session.Room);
-            }
-
-            _controls.Refresh();
-            _multiplayerTab.Refresh();
-            _rightTabBar.Refresh();
-            _difficulties.Refresh();
-            _playerInfoModal.Refresh();
-            _songCard.Show(_session.Room?.Selection, topViewController == _lobbySetup);
+            _xcLobbyCenter.Refresh();
+            _xcLobbyRight.Refresh();
             UpdateLobbyTitle();
-            if (_controls.Right != RightPanel.Players)
-            {
-                ShowRightScreen();   // follows level and settings changes
-            }
         }
 
-        /// <summary>Right screen: the player list, or the leaderboard of the selected level.</summary>
+        /// <summary>Right screen: the XC.UI player list &amp; last results screen.</summary>
         private void ShowRightScreen()
         {
-            LevelSelection? selection = _session.Room?.Selection;
-            if (topViewController != _lobbySetup || isInTransition)
+            if (topViewController != _xcLobbyCenter || isInTransition)
             {
                 return;
             }
 
-            if (_controls.Right == RightPanel.Settings)
+            if (rightScreenViewController != _xcLobbyRight)
             {
-                if (rightScreenViewController != _roomSettings)
-                {
-                    _leaderboardLevel = string.Empty;
-                    SetRightScreenViewController(_roomSettings, ViewController.AnimationType.None);
-                }
-
-                _rightTabBar.SetVisible(false);
-                _roomSettings.Refresh();
-            }
-            else if (_controls.ShowsLeaderboard && selection != null && _presenter.ToBeatmapKey(selection.Level) is BeatmapKey key)
-            {
-                // SetData loads scores from the leaderboard services, so only when the level changed.
-                string shown = $"{selection.Level.LevelId}|{selection.Level.Characteristic}|{selection.Level.Difficulty}";
-                if (shown != _leaderboardLevel || rightScreenViewController != _leaderboard)
-                {
-                    _leaderboardLevel = shown;
-                    _leaderboard.SetData(key);
-                    SetRightScreenViewController(_leaderboard, ViewController.AnimationType.None);
-                    _log.Info($"Leaderboard shown for {selection.SongName}.");
-                }
-
-                _rightTabBar.SetHost(_leaderboard.rectTransform);
-                _rightTabBar.SetVisible(true);
-            }
-            else
-            {
-                if (rightScreenViewController != _playerList)
-                {
-                    _leaderboardLevel = string.Empty;
-                    SetRightScreenViewController(_playerList, ViewController.AnimationType.None);
-                    _rightTabBar.SetHost(_playerList.rectTransform);
-                    _rightTabBar.SetVisible(true);
-                    _presenter.Invalidate();
-                    RefreshLobby();
-                }
-                else
-                {
-                    _rightTabBar.SetHost(_playerList.rectTransform);
-                    _rightTabBar.SetVisible(true);
-                }
+                _leaderboardLevel = string.Empty;
+                SetRightScreenViewController(_xcLobbyRight, ViewController.AnimationType.None);
             }
 
-            _rightTabBar.Refresh();
-            _multiplayerTab.Refresh();
+            _xcLobbyRight.Refresh();
         }
 
         private string _leaderboardLevel = string.Empty;
@@ -651,9 +641,9 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
                 return PageTitle;
             }
 
-            // Status lives in the title bar; the code only while the player chose to show it.
-            string code = !room.IsQuickPlay && _controls.CodeVisible ? $" · {room.Code}" : string.Empty;
-            return $"{PageTitle}{code} · {_controls.RoomStatus}";
+            string status = room.IsQuickPlay ? "Quick Play" : (room.Settings.IsPublic ? "Public" : "Private");
+            string code = !room.IsQuickPlay && _xcLobbyCenter.CodeVisible ? $" - {room.Code}" : string.Empty;
+            return $"{PageTitle}{code} - {status}";
         }
 
         private string _shownLobbyTitle = string.Empty;
@@ -662,7 +652,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private void UpdateLobbyTitle()
         {
             string title = LobbyTitle();
-            if (topViewController == _lobbySetup && title != _shownLobbyTitle)
+            if (topViewController == _xcLobbyCenter && title != _shownLobbyTitle)
             {
                 _shownLobbyTitle = title;
                 SetTitle(title, ViewController.AnimationType.None);
@@ -796,12 +786,15 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
             }
 
             // Synchronously clear the right screen before presenting the child flow coordinator:
-            // otherwise HMUI.Screen's animated fade-out of _playerList is cancelled on the same
-            // frame when _leaderboard attaches, leaving _playerList active behind BeatLeader.
+            // otherwise HMUI.Screen's animated fade-out of the right lobby view can overlap BeatLeader/ScoreSaber.
             _playerInfoModal.Hide(immediate: true);
             _rightTabBar.SetVisible(false);
-            _rightTabBar.SetHost(_playerList.rectTransform);
             SetRightScreenViewController(null, ViewController.AnimationType.None);
+            if (_xcLobbyRight != null && _xcLobbyRight.gameObject.activeSelf)
+            {
+                _xcLobbyRight.gameObject.SetActive(false);
+            }
+
             if (_playerList != null && _playerList.gameObject.activeSelf)
             {
                 _playerList.gameObject.SetActive(false);
@@ -827,12 +820,12 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         {
             // BSS dismisses itself first; presenting during that transition would be ignored.
             float giveUpAt = UnityEngine.Time.unscaledTime + 3f;
-            while ((isInTransition || topViewController != _lobbySetup || childFlowCoordinator != null) && UnityEngine.Time.unscaledTime < giveUpAt)
+            while ((isInTransition || topViewController != _xcLobbyCenter || childFlowCoordinator != null) && UnityEngine.Time.unscaledTime < giveUpAt)
             {
                 yield return null;
             }
 
-            if (isInTransition || topViewController != _lobbySetup || childFlowCoordinator != null || _session.Room == null)
+            if (isInTransition || topViewController != _xcLobbyCenter || childFlowCoordinator != null || _session.Room == null)
             {
                 yield break;
             }
@@ -983,17 +976,155 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         private Suggestion OwnSuggestion(RoomModel room) =>
             room.Suggestions.TryGetValue(room.LocalPlayerId, out Suggestion? own) ? own : new Suggestion();
 
+        /// <summary>Player clicked a difficulty tab directly in the XC.UI Center beatmap card.</summary>
+        private void OnLobbyDifficultySelected(Difficulty difficulty)
+        {
+            RoomModel? room = _session.Room;
+            if (room?.Selection == null || room.Phase != RoomPhase.Lobby || room.StartStage != StartStage.None)
+            {
+                return;
+            }
+
+            if (room.CanPick)
+            {
+                var updatedLevel = new LevelRef
+                {
+                    LevelId = room.Selection.Level.LevelId,
+                    Characteristic = room.Selection.Level.Characteristic,
+                    Difficulty = difficulty,
+                };
+                var updated = new LevelSelection
+                {
+                    Level = updatedLevel,
+                    SongName = room.Selection.SongName,
+                    SongAuthor = room.Selection.SongAuthor,
+                    Mapper = room.Selection.Mapper,
+                    Modifiers = room.Selection.Modifiers,
+                    SongSpeed = room.Selection.SongSpeed,
+                    RequiredCapabilities = _levels.RequiredCapabilities(updatedLevel).ToList(),
+                };
+                _session.SelectLevel(updated);
+            }
+            else if (room.Settings.PerPlayerDifficulty)
+            {
+                PlayerOptions own = room.Options.TryGetValue(room.LocalPlayerId, out PlayerOptions? o) ? o : new PlayerOptions();
+                _session.SetOwnOptions(new PlayerOptions
+                {
+                    HasDifficulty = true,
+                    Difficulty = difficulty,
+                    HasModifiers = own.HasModifiers,
+                    Modifiers = own.Modifiers,
+                });
+            }
+        }
+
+        /// <summary>Syncs modifiers toggled on the native Solo Left Screen into the room or personal options.</summary>
+        private void OnSoloGameplayModifiersChanged()
+        {
+            RoomModel? room = _session.Room;
+            if (room == null || topViewController != _xcLobbyCenter || room.Phase != RoomPhase.Lobby || room.StartStage != StartStage.None)
+            {
+                return;
+            }
+
+            (ModifierFlags flags, SongSpeed speed) = ModifierMapper.FromGame(_gameplaySetup.gameplayModifiers);
+            if (room.IsHost && room.Selection != null)
+            {
+                if (room.Settings.PerPlayerModifiers)
+                {
+                    PlayerOptions own = room.Options.TryGetValue(room.LocalPlayerId, out PlayerOptions? o) ? o : new PlayerOptions();
+                    _session.SetOwnOptions(new PlayerOptions
+                    {
+                        HasDifficulty = own.HasDifficulty,
+                        Difficulty = own.Difficulty,
+                        HasModifiers = true,
+                        Modifiers = flags,
+                    });
+                    if (room.Selection.SongSpeed != speed)
+                    {
+                        _session.SelectLevel(WithModifiers(room.Selection, room.Selection.Modifiers, speed));
+                    }
+                }
+                else
+                {
+                    _session.SelectLevel(WithModifiers(room.Selection, flags, speed));
+                }
+            }
+            else if (!room.IsHost && room.Settings.PerPlayerModifiers && room.Selection != null)
+            {
+                PlayerOptions own = room.Options.TryGetValue(room.LocalPlayerId, out PlayerOptions? o) ? o : new PlayerOptions();
+                _session.SetOwnOptions(new PlayerOptions
+                {
+                    HasDifficulty = own.HasDifficulty,
+                    Difficulty = own.Difficulty,
+                    HasModifiers = true,
+                    Modifiers = flags,
+                });
+            }
+            else if (!room.IsHost)
+            {
+                Suggestion own = OwnSuggestion(room);
+                _session.Suggest(new Suggestion
+                {
+                    Level = own.Level,
+                    HasModifiers = true,
+                    Modifiers = flags,
+                    SongSpeed = speed,
+                });
+            }
+        }
+
+        /// <summary>Player clicked "Pick Map" inside a player's info modal on the right screen.</summary>
+        private void UseSuggestedSelection(LevelSelection matched)
+        {
+            RoomModel? room = _session.Room;
+            if (room == null || room.Phase != RoomPhase.Lobby || room.StartStage != StartStage.None)
+            {
+                return;
+            }
+
+            (ModifierFlags defaultMods, SongSpeed defaultSpeed) = room.Selection != null
+                ? (room.Selection.Modifiers, room.Selection.SongSpeed)
+                : ModifierMapper.FromGame(_gameplaySetup.gameplayModifiers);
+
+            var chosen = new LevelSelection
+            {
+                Level = matched.Level,
+                SongName = matched.SongName,
+                SongAuthor = matched.SongAuthor,
+                Mapper = matched.Mapper,
+                Modifiers = defaultMods,
+                SongSpeed = defaultSpeed,
+                RequiredCapabilities = matched.RequiredCapabilities.Count > 0
+                    ? matched.RequiredCapabilities.ToList()
+                    : _levels.RequiredCapabilities(matched.Level).ToList(),
+            };
+
+            if (room.CanPick)
+            {
+                _session.SelectLevel(chosen);
+            }
+            else
+            {
+                Suggestion own = OwnSuggestion(room);
+                _session.Suggest(new Suggestion { Level = chosen, HasModifiers = own.HasModifiers, Modifiers = own.Modifiers, SongSpeed = own.SongSpeed });
+            }
+        }
+
         private LevelSelection ToSelection(BeatmapKey key, BeatmapLevel level, LevelSelection? previous)
         {
             var levelRef = new LevelRef { LevelId = level.levelID, Characteristic = key.beatmapCharacteristic.serializedName, Difficulty = (Difficulty)(int)key.difficulty };
+            (ModifierFlags initMods, SongSpeed initSpeed) = previous != null
+                ? (previous.Modifiers, previous.SongSpeed)
+                : (_gameplaySetup != null ? ModifierMapper.FromGame(_gameplaySetup.gameplayModifiers) : (ModifierFlags.None, SongSpeed.Normal));
             return new LevelSelection
             {
                 Level = levelRef,
                 SongName = Truncate(level.songName),
                 SongAuthor = Truncate(level.songAuthorName),
                 Mapper = Truncate(string.Join(", ", level.allMappers)),
-                Modifiers = previous?.Modifiers ?? ModifierFlags.None,
-                SongSpeed = previous?.SongSpeed ?? SongSpeed.Normal,
+                Modifiers = initMods,
+                SongSpeed = initSpeed,
                 RequiredCapabilities = _levels.RequiredCapabilities(levelRef).ToList(),
             };
         }
@@ -1019,25 +1150,19 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
 
         private void RestoreRightScreenAfterLevelSelection()
         {
-            if (topViewController != _lobbySetup)
+            if (topViewController != _xcLobbyCenter)
             {
                 return;
             }
 
-            if (_controls.Right == RightPanel.Players)
+            _pendingRightScreenRestore = false;
+            if (_leaderboard != null && _leaderboard.gameObject.activeSelf)
             {
-                _pendingRightScreenRestore = false;
-                if (_leaderboard != null && _leaderboard.gameObject.activeSelf)
-                {
-                    _leaderboard.gameObject.SetActive(false);
-                }
-
-                SetRightScreenViewController(_playerList, ViewController.AnimationType.None);
-                _rightTabBar.SetHost(_playerList.rectTransform);
-                _rightTabBar.SetVisible(true);
-                _presenter.Invalidate();
-                RefreshLobby();
+                _leaderboard.gameObject.SetActive(false);
             }
+
+            SetRightScreenViewController(_xcLobbyRight, ViewController.AnimationType.None);
+            RefreshLobby();
         }
 
         /// <summary>Host: set the room modifiers. Others: suggest modifiers.</summary>
@@ -1165,7 +1290,7 @@ namespace XC.Multiplayer.Game.V1_40_8.Ui
         {
             ResultsPacket? results = _pendingResults;
             RoomModel? room = _session.Room;
-            if (results == null || room == null || _session.IsInLevel || topViewController != _lobbySetup || isInTransition)
+            if (results == null || room == null || _session.IsInLevel || topViewController != _xcLobbyCenter || isInTransition)
             {
                 return;   // shown later, once the player is back in the lobby screen
             }

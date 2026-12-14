@@ -26,11 +26,13 @@ namespace XC.Voice.Session
     /// or follows the active multiplayer room via <see cref="IXcRoomContext"/>.
     /// Main-thread only.
     /// </summary>
-    internal sealed class VoiceSession : XcModuleBehaviour<VoiceModule>, ITickable
+    internal sealed class VoiceSession : XcModuleBehaviour<VoiceModule>, ITickable, IXcVoiceControl
     {
         private const string FallbackPlayerName = "Player";
         private const float InitialReconnectDelaySec = 2f;
         private const float MaxReconnectDelaySec = 15f;
+
+        private readonly Dictionary<string, float> _unmutedUserVolumes = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
 
         private readonly SiraLog _log;
         private readonly JsonConfigStore _configStore;
@@ -95,6 +97,75 @@ namespace XC.Voice.Session
         public string ActiveChannelLabel => _desiredChannelLabel;
 
         public bool IsMuted { get; private set; }
+
+        bool IXcVoiceControl.IsAvailable => State.IsEnabled;
+
+        bool IXcVoiceControl.IsConnected => Status == VoiceConnectionStatus.Connected;
+
+        public float GetUserVolume(string displayName)
+        {
+            if (string.IsNullOrWhiteSpace(displayName))
+            {
+                return 1f;
+            }
+
+            return Config.PerUserVolume.TryGetValue(displayName, out float custom)
+                ? Clamp(custom, 0f, 2f)
+                : 1f;
+        }
+
+        public void SetUserVolume(string displayName, float volume)
+        {
+            if (string.IsNullOrWhiteSpace(displayName))
+            {
+                return;
+            }
+
+            float clamped = Clamp(volume, 0f, 2f);
+            if (clamped > 0.001f)
+            {
+                _unmutedUserVolumes[displayName] = clamped;
+            }
+
+            if (Math.Abs(clamped - 1f) < 0.001f)
+            {
+                Config.PerUserVolume.Remove(displayName);
+            }
+            else
+            {
+                Config.PerUserVolume[displayName] = clamped;
+            }
+
+            _configStore.Save(VoiceConfig.FileName, Config);
+            UpdateSpeakerGains();
+            NotifyChanged();
+        }
+
+        public bool IsUserMuted(string displayName) => GetUserVolume(displayName) <= 0.001f;
+
+        public void SetUserMuted(string displayName, bool muted)
+        {
+            if (string.IsNullOrWhiteSpace(displayName))
+            {
+                return;
+            }
+
+            if (muted)
+            {
+                float current = GetUserVolume(displayName);
+                if (current > 0.001f)
+                {
+                    _unmutedUserVolumes[displayName] = current;
+                }
+
+                SetUserVolume(displayName, 0f);
+            }
+            else
+            {
+                float restore = _unmutedUserVolumes.TryGetValue(displayName, out float prev) && prev > 0.001f ? prev : 1f;
+                SetUserVolume(displayName, restore);
+            }
+        }
 
         public bool IsPushToTalkHeld { get; private set; }
 

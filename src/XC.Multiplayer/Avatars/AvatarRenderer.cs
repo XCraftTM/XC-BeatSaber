@@ -332,7 +332,7 @@ namespace XC.Multiplayer.Avatars
             if (_inLevel)
             {
                 // One shared rigid ring for everybody (see RingLayout), so mutual looks line up.
-                return RingLayout.Anchor(room.Settings.Layout, _slotOrder, room.LocalPlayerId, playerId);
+                return RingLayout.Anchor(_session.Config.ArenaLayout, _slotOrder, room.LocalPlayerId, playerId);
             }
 
             // Lobby: shared circle in front of the player behind the menu screens (never behind).
@@ -342,7 +342,7 @@ namespace XC.Multiplayer.Avatars
         /// <summary>Lanes layout: each remote player gets a lane that flashes red on misses.</summary>
         private void UpdateLane(RoomModel room, int playerId, RemoteAvatar avatar, bool wanted)
         {
-            wanted = wanted && _inLevel && room.Settings.Layout == PlayerLayout.Lanes;
+            wanted = wanted && _inLevel && _session.Config.ArenaLayout == PlayerLayout.Lanes;
             if (!_lanes.TryGetValue(playerId, out PlayerLane? lane))
             {
                 if (!wanted)

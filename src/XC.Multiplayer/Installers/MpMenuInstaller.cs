@@ -5,6 +5,7 @@ using XC.Multiplayer.Game.V1_40_8.Patches;
 using XC.Multiplayer.Game.V1_40_8.Ui;
 using XC.Multiplayer.Lobby;
 using XC.Multiplayer.UI;
+using XC.Multiplayer.UI.Lobby;
 using Zenject;
 
 namespace XC.Multiplayer.Installers
@@ -43,6 +44,8 @@ namespace XC.Multiplayer.Installers
             Container.Bind<StatusViewController>().FromNewComponentAsViewController().AsSingle();
             Container.Bind<RoomSettingsViewController>().FromNewComponentAsViewController().AsSingle();
             Container.Bind<MultiplayerSettingsViewController>().FromNewComponentAsViewController().AsSingle();
+            Container.Bind<XcLobbyCenterViewController>().FromNewComponentAsViewController().AsSingle();
+            Container.Bind<XcLobbyRightViewController>().FromNewComponentAsViewController().AsSingle();
             Container.Bind<XcLevelSelectionFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();
             Container.Bind<XcLobbyFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();
         }

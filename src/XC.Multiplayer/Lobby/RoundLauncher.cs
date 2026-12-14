@@ -44,6 +44,26 @@ namespace XC.Multiplayer.Lobby
                 selection = round.Selection;
             }
 
+            // Safety guard: never launch or spectate a map whose SongCore mod requirements are missing.
+            System.Collections.Generic.IReadOnlyList<string> required = selection.RequiredCapabilities.Count > 0
+                ? selection.RequiredCapabilities
+                : _levels.RequiredCapabilities(selection.Level);
+            System.Collections.Generic.IReadOnlyList<string> missing = _levels.MissingCapabilities(required);
+            if (missing.Count > 0)
+            {
+                _log.Warn($"Blocked {(round.IsSpectating ? "spectating" : "launching")} {selection.SongName}: missing required mod(s): {string.Join(", ", missing)}.");
+                if (round.IsSpectating)
+                {
+                    _session.EndSpectating();
+                }
+                else
+                {
+                    _session.SendLevelLoaded(false);
+                }
+
+                return;
+            }
+
             // Spectators play the notes locally without sabers (the watched player's cuts are
             // replayed, #3 stage B) and cannot fail.
             selection = round.IsSpectating ? WithNoFail(selection) : selection;

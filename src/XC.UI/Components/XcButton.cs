@@ -183,6 +183,13 @@ namespace XC.UI.Components
             return this;
         }
 
+        /// <summary>Updates the button icon when an icon slot was created.</summary>
+        public XcButton SetIcon(XcIconId icon)
+        {
+            _icon?.SetIcon(icon);
+            return this;
+        }
+
         /// <summary>Overrides the button label font size.</summary>
         public XcButton FontSize(float size)
         {
@@ -342,6 +349,7 @@ namespace XC.UI.Components
         private readonly XcTabVariant _variant;
 
         private int _selectedIndex;
+        private bool _interactable = true;
         private Action<int>? _onSelected;
 
         /// <summary>Creates a segmented tab bar.</summary>
@@ -416,6 +424,40 @@ namespace XC.UI.Components
         /// <summary>Selects a tab by index.</summary>
         public void Select(int index) => SelectInternal(index, notify: true);
 
+        /// <summary>Selects a tab by index with optional change notification.</summary>
+        public XcSegmentedTabs Select(int index, bool notify)
+        {
+            SelectInternal(index, notify);
+            return this;
+        }
+
+        /// <summary>Enables or disables interaction for the entire tab bar.</summary>
+        public XcSegmentedTabs Interactable(bool interactable)
+        {
+            _interactable = interactable;
+            for (int i = 0; i < _slots.Count; i++)
+            {
+                _slots[i].Button.interactable = _interactable && _slots[i].Enabled;
+            }
+
+            ApplyTheme(XcThemeManager.Current);
+            return this;
+        }
+
+        /// <summary>Enables or disables an individual tab item (useful for unavailable difficulties).</summary>
+        public XcSegmentedTabs SetItemInteractable(int index, bool interactable)
+        {
+            if (index < 0 || index >= _slots.Count)
+            {
+                return this;
+            }
+
+            _slots[index].Enabled = interactable;
+            _slots[index].Button.interactable = _interactable && interactable;
+            ApplyTheme(XcThemeManager.Current);
+            return this;
+        }
+
         private void SelectInternal(int index, bool notify)
         {
             if (_slots.Count == 0)
@@ -424,6 +466,11 @@ namespace XC.UI.Components
             }
 
             int clamped = Mathf.Clamp(index, 0, _slots.Count - 1);
+            if (notify && (!_interactable || !_slots[clamped].Enabled))
+            {
+                return;
+            }
+
             if (_selectedIndex == clamped)
             {
                 return;
@@ -482,7 +529,7 @@ namespace XC.UI.Components
                 underline = CreateImageView(lineGo, XcUiAssets.WhiteSquare, Color.clear, Image.Type.Simple);
             }
 
-            var slot = new TabSlot(bg, iconEl, label, underline);
+            var slot = new TabSlot(btn, bg, iconEl, label, underline);
             btn.selectionStateDidChangeEvent += s =>
             {
                 slot.Hovered = s == NoTransitionsButton.SelectionState.Highlighted;
@@ -500,32 +547,38 @@ namespace XC.UI.Components
             {
                 TabSlot slot = _slots[i];
                 bool active = i == _selectedIndex;
+                bool enabled = _interactable && slot.Enabled;
 
                 if (_variant == XcTabVariant.Pill)
                 {
                     if (active)
                     {
-                        ClearGradient(slot.Bg, p.AccentPrimary);
-                        slot.Label.Color(p.TextPrimary);
-                        slot.Icon?.Color(p.TextPrimary);
+                        ClearGradient(slot.Bg, enabled ? p.AccentPrimary : XcPalette.WithAlpha(p.AccentPrimary, 0.45f));
+                        Color fg = enabled ? p.TextPrimary : p.TextMuted;
+                        slot.Label.Color(fg);
+                        slot.Icon?.Color(fg);
                     }
                     else
                     {
-                        ClearGradient(slot.Bg, slot.Hovered ? p.ControlHover : Color.clear);
-                        Color fg = slot.Hovered ? p.TextPrimary : p.TextSecondary;
+                        ClearGradient(slot.Bg, enabled && slot.Hovered ? p.ControlHover : Color.clear);
+                        Color fg = !enabled ? XcPalette.WithAlpha(p.TextMuted, 0.45f) : (slot.Hovered ? p.TextPrimary : p.TextSecondary);
                         slot.Label.Color(fg);
                         slot.Icon?.Color(fg);
                     }
                 }
                 else
                 {
-                    ClearGradient(slot.Bg, slot.Hovered && !active ? XcPalette.WithAlpha(p.ControlHover, 0.45f) : Color.clear);
-                    Color fg = active ? p.AccentSecondary : (slot.Hovered ? p.TextPrimary : p.TextSecondary);
+                    ClearGradient(slot.Bg, enabled && slot.Hovered && !active ? XcPalette.WithAlpha(p.ControlHover, 0.45f) : Color.clear);
+                    Color fg = active
+                        ? (enabled ? p.AccentSecondary : XcPalette.WithAlpha(p.AccentSecondary, 0.55f))
+                        : (!enabled ? XcPalette.WithAlpha(p.TextMuted, 0.40f) : (slot.Hovered ? p.TextPrimary : p.TextSecondary));
                     slot.Label.Color(fg);
                     slot.Icon?.Color(fg);
                     if (slot.Underline != null)
                     {
-                        slot.Underline.color = active ? p.AccentSecondary : Color.clear;
+                        slot.Underline.color = active
+                            ? (enabled ? p.AccentSecondary : XcPalette.WithAlpha(p.AccentSecondary, 0.45f))
+                            : Color.clear;
                     }
                 }
             }
@@ -533,18 +586,21 @@ namespace XC.UI.Components
 
         private sealed class TabSlot
         {
-            public TabSlot(ImageView bg, XcIcon? icon, XcText label, ImageView? underline)
+            public TabSlot(NoTransitionsButton button, ImageView bg, XcIcon? icon, XcText label, ImageView? underline)
             {
+                Button = button;
                 Bg = bg;
                 Icon = icon;
                 Label = label;
                 Underline = underline;
             }
 
+            public NoTransitionsButton Button { get; }
             public ImageView Bg { get; }
             public XcIcon? Icon { get; }
             public XcText Label { get; }
             public ImageView? Underline { get; }
+            public bool Enabled { get; set; } = true;
             public bool Hovered { get; set; }
         }
     }

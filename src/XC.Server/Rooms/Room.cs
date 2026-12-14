@@ -51,7 +51,11 @@ namespace XC.Server.Rooms
             _options = options;
             _sink = sink;
             _logger = logger;
-            Settings = new RoomSettings { CountdownSec = (byte)Math.Max(0, Math.Min(options.StartCountdownSec, RoomSettings.MaxCountdownSec)) }
+            Settings = new RoomSettings
+                {
+                    AllowScoreSubmission = true,
+                    CountdownSec = (byte)Math.Max(0, Math.Min(options.StartCountdownSec, RoomSettings.MaxCountdownSec)),
+                }
                 .Clamped(options.MaxPlayersPerRoom);
             Round = new RoundCoordinator(this, options, logger);
             Start = new StartSequence(this, options, logger);
