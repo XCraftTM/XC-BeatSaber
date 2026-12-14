@@ -433,8 +433,11 @@ namespace XC.UI.Components
             _valueText = new XcText(CurrentLabel, XcTextStyle.Label, Rect)
                 .FontSize(3.55f)
                 .Bold()
+                .Wrap(false)
                 .Align(TextAlignmentOptions.Midline);
             _valueText.ExpandWidth();
+            _valueText.Layout.minWidth = 0f;
+            _valueText.Layout.preferredWidth = 0f;
 
             _nextBtn = new XcButton(string.Empty, XcButtonVariant.Ghost, XcButtonSize.Sm, XcIconId.ChevronRight, Rect)
                 .OnClick(() => Step(1));
@@ -607,8 +610,10 @@ namespace XC.UI.Components
                 new XcIcon(leadingIcon, 3.2f, Rect).Color(p => p.TextMuted);
             }
 
-            _text = new XcText(string.Empty, XcTextStyle.Body, Rect);
+            _text = new XcText(string.Empty, XcTextStyle.Body, Rect).Wrap(false);
             _text.ExpandWidth();
+            _text.Layout.minWidth = 0f;
+            _text.Layout.preferredWidth = 0f;
 
             _clearBtn = new XcButton(string.Empty, XcButtonVariant.Ghost, XcButtonSize.Sm, XcIconId.Close, Rect)
                 .OnClick(() => SetValue(string.Empty, notify: true));
@@ -819,41 +824,75 @@ namespace XC.UI.Components
             _bg = CreateImageView(GameObject, XcUiAssets.GetRoundedRect(XcRadius.Sm), Color.clear, Image.Type.Sliced);
 
             HorizontalLayoutGroup hlg = GameObject.AddComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(2, 2, 1, 1);
-            hlg.spacing = 2f;
+            hlg.padding = new RectOffset(2, 2, 0, 0);
+            hlg.spacing = 2.4f;
             hlg.childAlignment = TextAnchor.MiddleLeft;
             hlg.childControlWidth = true;
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = false;
             hlg.childForceExpandHeight = false;
 
+            // Strict 50:50 split: left half holds label + optional subtitle; right half holds the
+            // control at full width (or right-aligned for compact controls like XcToggle).
             var left = new XcVStack(Rect, "Labels")
-                .Spacing(0.1f)
+                .Spacing(-0.6f)
                 .Align(TextAnchor.MiddleLeft)
                 .ExpandChildren(width: true, height: false);
-            left.ExpandWidth();
+            left.Layout.minWidth = 0f;
+            left.Layout.preferredWidth = 0f;
+            left.Layout.flexibleWidth = 1f;
 
             var titleRow = new XcHStack(left.Rect, "TitleRow")
                 .Spacing(1.4f)
                 .Align(TextAnchor.MiddleLeft);
-            titleRow.Height(4.2f);
-            titleRow.ExpandWidth();
+            titleRow.Height(5.5f);
+            titleRow.Layout.minWidth = 0f;
+            titleRow.Layout.preferredWidth = 0f;
+            titleRow.Layout.flexibleWidth = 1f;
 
             if (locked)
             {
                 _lockIcon = new XcIcon(XcIconId.Lock, 2.8f, titleRow.Rect).Color(p => p.Warning);
             }
 
-            titleRow.Add(new XcText(label, XcTextStyle.Label).Color(p => locked ? p.TextMuted : p.TextPrimary).ExpandWidth());
+            var titleText = new XcText(label, XcTextStyle.Label)
+                .Wrap(false)
+                .Color(p => locked ? p.TextMuted : p.TextPrimary);
+            titleText.ExpandWidth();
+            titleText.Layout.minWidth = 0f;
+            titleText.Layout.preferredWidth = 0f;
+            titleRow.Add(titleText);
 
             if (!string.IsNullOrWhiteSpace(subtitle))
             {
-                left.Add(new XcText(subtitle!, XcTextStyle.Caption).Color(p => p.TextMuted).ExpandWidth());
+                var subText = new XcText(subtitle!, XcTextStyle.Caption)
+                    .Wrap(false)
+                    .Color(p => p.TextMuted);
+                subText.ExpandWidth();
+                subText.Height(4.6f);
+                subText.Layout.minWidth = 0f;
+                subText.Layout.preferredWidth = 0f;
+                left.Add(subText);
             }
 
-            control.Rect.SetParent(Rect, worldPositionStays: false);
+            bool stretchControl = control is XcSlider || control is XcChoice || control is XcTextInput || control is XcButton;
+            var right = new XcHStack(Rect, "ControlSlot")
+                .Spacing(0f)
+                .Align(TextAnchor.MiddleRight)
+                .ExpandChildren(width: stretchControl, height: false);
+            right.Layout.minWidth = 0f;
+            right.Layout.preferredWidth = 0f;
+            right.Layout.flexibleWidth = 1f;
 
-            float rowH = string.IsNullOrWhiteSpace(subtitle) ? 6.8f : 8.6f;
+            control.Rect.SetParent(right.Rect, worldPositionStays: false);
+            if (stretchControl)
+            {
+                control.Layout.minWidth = 0f;
+                control.Layout.preferredWidth = 0f;
+                control.Layout.flexibleWidth = 1f;
+            }
+
+            float rowH = string.IsNullOrWhiteSpace(subtitle) ? 6.8f : 9.4f;
             Height(rowH);
             Layout.minHeight = rowH;
             Layout.flexibleHeight = 0f;
