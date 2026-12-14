@@ -390,6 +390,7 @@ bool gLobbySpectateLocal = false;
 bool gLobbyUiSyncing = false;
 std::string gLobbyLastCode;
 std::string gLoadedCoverLevelId;
+bool gLoadedCoverHasArt = false;
 std::string gLobbyLastDiffSig;
 std::string gLobbyLastStatsSig;
 
@@ -397,27 +398,33 @@ void loadCoverSpriteAsync(const std::string& levelId) noexcept {
     try {
         if (levelId.empty()) {
             gLoadedCoverLevelId.clear();
+            gLoadedCoverHasArt = false;
             if (gLobbyCoverImage.isAlive()) {
                 gLobbyCoverImage->set_sprite(XcAssets::filledRect(XcRadius::Sm));
                 gLobbyCoverImage->set_color(XcTheme::current().controlBg);
             }
             return;
         }
-        if (levelId == gLoadedCoverLevelId) return;
+        if (levelId == gLoadedCoverLevelId && gLoadedCoverHasArt) return;
+        const bool sameLevelPending = (levelId == gLoadedCoverLevelId);
         gLoadedCoverLevelId = levelId;
+        gLoadedCoverHasArt = false;
 
         if (auto preview = MultiplayerBridge::instance().cachedPreview(levelId);
             preview.has_value() && preview->coverSprite != nullptr) {
             if (gLobbyCoverImage.isAlive()) {
                 gLobbyCoverImage->set_sprite(preview->coverSprite);
                 gLobbyCoverImage->set_color(UnityEngine::Color(1, 1, 1, 1));
+                gLoadedCoverHasArt = true;
             }
             return;
         }
 
         auto* level = MultiplayerBridge::instance().findLevel(levelId);
         if (!level || !level->previewMediaData) {
-            MultiplayerBridge::instance().requestBeatSaverPreviewForLevel(levelId);
+            if (!sameLevelPending) {
+                MultiplayerBridge::instance().requestBeatSaverPreviewForLevel(levelId);
+            }
             if (gLobbyCoverImage.isAlive()) {
                 gLobbyCoverImage->set_sprite(XcAssets::filledRect(XcRadius::Sm));
                 gLobbyCoverImage->set_color(XcTheme::current().controlBg);
@@ -427,6 +434,7 @@ void loadCoverSpriteAsync(const std::string& levelId) noexcept {
 
         auto* task = level->previewMediaData->GetCoverSpriteAsync();
         if (!task) return;
+        gLoadedCoverHasArt = true;
         auto safeTask = std::make_shared<SafePtr<System::Threading::Tasks::Task_1<UnityW<UnityEngine::Sprite>>>>(task);
         std::string expectedId = levelId;
         BSML::MainThreadScheduler::ScheduleUntil(
@@ -549,7 +557,7 @@ void rebuildSongStatsRow(const xc::multiplayer::RoomSnapshot& snap) noexcept {
     if (njs > 0.0f) {
         char buf[16];
         std::snprintf(buf, sizeof(buf), "%.0f", njs);
-        addChip(XcIconId::ModFasterSong, buf, "Note Jump Speed (NJS)");
+        addChip(XcIconId::StatNjs, buf, "Note Jump Speed (NJS)");
     }
     if (nps >= 0.0f) {
         char buf[16];
@@ -872,6 +880,7 @@ void resetMultiplayerViewsHandles() noexcept {
     gLobbySpectateLocal = false;
     gLobbyLastCode.clear();
     gLoadedCoverLevelId.clear();
+    gLoadedCoverHasArt = false;
     gLobbyLastDiffSig.clear();
     gLobbyLastStatsSig.clear();
 

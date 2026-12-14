@@ -152,6 +152,7 @@ enum class XcIconId : uint8_t {
     StatNotes,
     StatBombs,
     StatObstacles,
+    StatNjs,
 };
 
 struct XcPalette {
@@ -347,6 +348,8 @@ struct XcButtonHandle {
     SafePtrUnity<HMUI::ImageView> border;
     SafePtrUnity<HMUI::ImageView> iconImg;
     SafePtrUnity<HMUI::CurvedTextMeshPro> label;
+    SafePtrUnity<UnityEngine::UI::HorizontalLayoutGroup> layoutGroup;
+    int basePadH = 3;
     XcButtonVariant variant = XcButtonVariant::Secondary;
     bool hovered = false;
     bool pressed = false;

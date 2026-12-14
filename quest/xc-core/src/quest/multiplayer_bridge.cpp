@@ -315,6 +315,8 @@ bool gSongStarted = false;
 bool gLoadedReported = false;
 bool gForcedReturnToLobby = false;
 bool gPendingForcedExit = false;
+bool gForcedExitDispatched = false;
+int64_t gSceneLoadedMonoMs = 0;
 bool gSabersDisabledByPause = false;
 bool gScoreSubmissionDisabledByXc = false;
 int32_t gLocalMisses = 0;
@@ -2712,30 +2714,38 @@ void MultiplayerBridge::tickMainThread() noexcept {
             QuestLobbyAudio::instance().syncLobbyStartStage(curSnap.startStage, curSnap.inRoom, gInGameplay);
         }
 
-        // Complete deferred forced exit once Beat Saber finishes its scene transition (matching PC RoundGameplayController).
-        if (gPendingForcedExit && gInGameplay) {
+        // Complete deferred forced exit once Beat Saber finishes its scene transition AND gameplay
+        // has initialized (gSongHeld/gSongStarted or 1.5s fallback) so ReturnToMenu() is never a no-op
+        // that leaves Quest trapped on a black StandardGameplay screen!
+        if (gPendingForcedExit && gInGameplay && !gForcedExitDispatched) {
             const bool inTransition = gGameScenesManager.isAlive() && gGameScenesManager->get_isInTransition();
-            if (!inTransition) {
+            const int64_t nowExitMs = xc::multiplayer::MultiplayerSession::nowMonoMs();
+            const bool sceneReady = gGameplaySceneLoaded && !inTransition &&
+                (gSongHeld || gSongStarted || (gSceneLoadedMonoMs > 0 && (nowExitMs - gSceneLoadedMonoMs) >= 1500));
+            if (sceneReady) {
                 gPendingForcedExit = false;
                 gForcedReturnToLobby = true;
+                gForcedExitDispatched = true;
                 detachGameplayDelegatesBeforeSceneUnload();
                 bool usedReturnCtrl = false;
                 if (gReturnToMenu.isAlive()) {
                     try {
                         gReturnToMenu->ReturnToMenu();
                         usedReturnCtrl = true;
+                        MLog.info("Deferred ReturnToMenu() dispatched cleanly (songHeld={}, songStarted={})",
+                                  gSongHeld, gSongStarted);
                     } catch (...) {
                     }
                 }
-                cleanupGameplayObjects();
-                gInGameplay = false;
-                gIsSpectating = false;
-                gSpectateTargetId = 0;
-                gSpectateParticipants.clear();
-                gWaitingForStart = false;
-                gSongHeld = false;
-                gSongStarted = false;
                 if (!usedReturnCtrl) {
+                    cleanupGameplayObjects();
+                    gInGameplay = false;
+                    gIsSpectating = false;
+                    gSpectateTargetId = 0;
+                    gSpectateParticipants.clear();
+                    gWaitingForStart = false;
+                    gSongHeld = false;
+                    gSongStarted = false;
                     if (auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator()) {
                         if (mainFlow->_menuTransitionsHelper) {
 #ifdef XC_BS_1_45_3
@@ -3294,14 +3304,22 @@ void MultiplayerBridge::onRoomStateChanged() noexcept {
     }
 
     auto exitGameplayToMenu = [&]() {
-        if (gGameScenesManager.isAlive() && gGameScenesManager->get_isInTransition()) {
-            // Defer ReturnToMenu until Beat Saber finishes its active scene transition (matches PC RoundGameplayController).
+        if (gForcedExitDispatched) return;
+        const bool inTransition = gGameScenesManager.isAlive() && gGameScenesManager->get_isInTransition();
+        const int64_t nowExitMs = xc::multiplayer::MultiplayerSession::nowMonoMs();
+        const bool sceneReady = gGameplaySceneLoaded && !inTransition &&
+            (gSongHeld || gSongStarted || (gSceneLoadedMonoMs > 0 && (nowExitMs - gSceneLoadedMonoMs) >= 1500));
+        if (!sceneReady) {
+            // Defer ReturnToMenu until Beat Saber finishes its scene transition and StartSong/Start() runs.
             gPendingForcedExit = true;
-            MLog.info("Scene transition in progress -> deferring forced return to lobby");
+            MLog.info("Gameplay scene still initializing (loaded={}, inTransition={}, held={}) -> deferring forced return to lobby",
+                      gGameplaySceneLoaded, inTransition, gSongHeld);
             return;
         }
         gPendingForcedExit = false;
         gForcedReturnToLobby = true;
+        gForcedExitDispatched = true;
+        detachGameplayDelegatesBeforeSceneUnload();
         bool usedReturnCtrl = false;
         if (gReturnToMenu.isAlive()) {
             try {
@@ -3310,15 +3328,15 @@ void MultiplayerBridge::onRoomStateChanged() noexcept {
             } catch (...) {
             }
         }
-        cleanupGameplayObjects();
-        gInGameplay = false;
-        gIsSpectating = false;
-        gSpectateTargetId = 0;
-        gSpectateParticipants.clear();
-        gWaitingForStart = false;
-        gSongHeld = false;
-        gSongStarted = false;
         if (!usedReturnCtrl) {
+            cleanupGameplayObjects();
+            gInGameplay = false;
+            gIsSpectating = false;
+            gSpectateTargetId = 0;
+            gSpectateParticipants.clear();
+            gWaitingForStart = false;
+            gSongHeld = false;
+            gSongStarted = false;
             if (auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator()) {
                 if (mainFlow->_menuTransitionsHelper) {
 #ifdef XC_BS_1_45_3
@@ -5046,6 +5064,8 @@ void MultiplayerBridge::launchSynchronizedLevel(float joinOffsetSec,
         gLoadedReported = false;
         gForcedReturnToLobby = false;
         gPendingForcedExit = false;
+        gForcedExitDispatched = false;
+        gSceneLoadedMonoMs = 0;
         gSabersDisabledByPause = false;
         gLocalMisses = 0;
         gLastLocalAccuracyBp = 10000;
@@ -5067,6 +5087,7 @@ void MultiplayerBridge::launchSynchronizedLevel(float joinOffsetSec,
                 try {
                     MLog.info("Gameplay scene loaded (spectating={}) -> resolving controllers, sabers, lane notes & HUD", gIsSpectating);
                     gGameplaySceneLoaded = true;
+                    gSceneLoadedMonoMs = xc::multiplayer::MultiplayerSession::nowMonoMs();
                     if (container) {
                         gAudioSync = container->TryResolve<GlobalNamespace::AudioTimeSyncController*>();
                         gGameSongController = container->TryResolve<GlobalNamespace::GameSongController*>();
@@ -5649,6 +5670,8 @@ void MultiplayerBridge::cleanupGameplayObjects() noexcept {
     gSabersDisabledByPause = false;
     gCountdownTriggered = false;
     gPendingForcedExit = false;
+    gForcedExitDispatched = false;
+    gSceneLoadedMonoMs = 0;
 }
 
 namespace {

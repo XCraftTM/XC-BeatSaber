@@ -2941,7 +2941,7 @@ void XCQuestUI::XcModuleListViewController::DidActivate(bool firstActivation, bo
             auto* mpRow = createHStack(mpCard.rect.ptr(), "MpRow", 2.2f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
             setLayoutSize(mpRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 11.6f, 11.6f, 0.0f);
 
-            createIcon(mpRow, XcIconId::Users, 4.6f, [](const XcPalette& p) { return p.accentSecondary; });
+            createIcon(mpRow, XcIconId::Crown, 4.6f, [](const XcPalette& p) { return p.accentSecondary; });
             auto* mpInfo = createVStack(mpRow, "MpInfo", 0.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, true, false);
             setLayoutSize(mpInfo->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 11.6f, 11.6f, 0.0f);
             auto* mpTitleRow = createHStack(mpInfo, "MpTitleRow", 1.4f, 0, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
@@ -3361,7 +3361,7 @@ void XCQuestUI::XcVoiceSettingsViewController::DidActivate(bool firstActivation,
             });
             setLayoutSize(gVoicePermBtn->go.ptr(), 20.0f, 20.0f, 0.0f, 5.8f, 5.8f, 0.0f);
 
-            gVoiceQuickMuteBtn = createButton(bRow, "Mute", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::MicOff, []() {
+            gVoiceQuickMuteBtn = createButton(bRow, "Mute", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Mic, []() {
                 xc::quest::VoiceBridge::instance().toggleMute();
                 refreshActiveViews();
             });
@@ -3447,7 +3447,7 @@ void XCQuestUI::XcVoiceSettingsViewController::DidActivate(bool firstActivation,
                     });
 
                 auto* reconSlot = createSettingRow(sc, "Voice Connection", "Restart the voice session if audio feels stuck.");
-                auto reconBtn = createButton(reconSlot, "Reconnect", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Refresh,
+                auto reconBtn = createButton(reconSlot, "Reconnect", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Play,
                                              []() { xc::quest::VoiceBridge::instance().reconnect(); });
                 setLayoutSize(reconBtn->go.ptr(), 24.0f, 24.0f, 0.0f, 6.0f, 6.0f, 0.0f);
             }
@@ -3660,7 +3660,7 @@ void XCQuestUI::XcVoiceSettingsViewController::RefreshStatus() {
         }
         if (gVoiceQuickMuteBtn) {
             gVoiceQuickMuteBtn->setText(snap.isMuted ? "Unmute" : "Mute");
-            gVoiceQuickMuteBtn->setIcon(snap.isMuted ? XcIconId::Mic : XcIconId::MicOff);
+            gVoiceQuickMuteBtn->setIcon(snap.isMuted ? XcIconId::MicOff : XcIconId::Mic);
             gVoiceQuickMuteBtn->setVariant(snap.isMuted ? XcButtonVariant::Danger : XcButtonVariant::Secondary);
         }
     } catch (...) {
@@ -3866,7 +3866,7 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
 
                 auto* probeRow = createHStack(sc, "ProbeBtns", 1.8f, 1, 1, UnityEngine::TextAnchor::MiddleCenter, false, false);
                 setLayoutSize(probeRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.8f, 6.8f, 0.0f);
-                auto restBtn = createButton(probeRow, "Test REST", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Refresh, []() {
+                auto restBtn = createButton(probeRow, "Test REST", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Search, []() {
                     xc::quest::ServerHealthMonitor::instance().probeNow();
                     if (gRestProbeCb) {
                         gLastRestProbe = "REST /status: checking...";
@@ -3879,7 +3879,7 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
                 });
                 setLayoutSize(restBtn->go.ptr(), 0.0f, -1.0f, 1.0f, 6.2f, 6.2f, 0.0f);
 
-                auto enetBtn = createButton(probeRow, "Test ENet", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Refresh, []() {
+                auto enetBtn = createButton(probeRow, "Test ENet", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Play, []() {
                     xc::quest::ServerHealthMonitor::instance().probeNow();
                     if (gEnetProbeCb) {
                         gLastEnetProbe = "ENet UDP: checking...";

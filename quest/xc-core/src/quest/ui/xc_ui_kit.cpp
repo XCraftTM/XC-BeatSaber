@@ -9,8 +9,10 @@
 #include <optional>
 #include <unordered_map>
 
+#include "GlobalNamespace/BasicLevelParamsPanel.hpp"
 #include "GlobalNamespace/BasicUIAudioManager.hpp"
 #include "GlobalNamespace/GameplayModifierInfoListItem.hpp"
+#include "GlobalNamespace/GameplayModifierParamsSO.hpp"
 #include "GlobalNamespace/GameplayModifiersPanelController.hpp"
 #include "GlobalNamespace/GameplayModifierToggle.hpp"
 #include "GlobalNamespace/IVRPlatformHelper.hpp"
@@ -236,7 +238,9 @@ SafePtrUnity<UnityEngine::Sprite> gCircleSprite;
 std::unordered_map<uint8_t, SafePtrUnity<UnityEngine::Sprite>> gFilledRects;
 std::unordered_map<uint8_t, SafePtrUnity<UnityEngine::Sprite>> gOutlineRects;
 std::unordered_map<uint8_t, SafePtrUnity<UnityEngine::Sprite>> gIconSprites;
-bool gNativeIconsScanned = false;
+std::unordered_map<uint8_t, SafePtrUnity<UnityEngine::Sprite>> gNativeIconSprites;
+bool gNativeModifiersScanned = false;
+bool gNativeStatsScanned = false;
 
 inline float clamp01(float v) noexcept { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
 
@@ -333,266 +337,613 @@ UnityEngine::Sprite* buildRoundedRectSprite(XcRadius radius, bool outlineOnly) n
 }
 
 float evalIconSdf(XcIconId id, float x, float y) noexcept {
-    // Coordinates in [-1, 1], +y is UP.
-    constexpr float kW = 0.11f;
-    float d = 1e6f;
-    auto seg = [&](float ax, float ay, float bx, float by, float w = kW) {
-        d = std::min(d, sdfSegment(x, y, ax, ay, bx, by) - w);
+    // Coordinates in [-1, 1], +y is UP. 1:1 port of PC XC.UI.Assets.XcUiAssets.SampleIconAlpha.
+    float d = 1.0f;
+    auto seg = [&](float ax, float ay, float bx, float by, float r) noexcept {
+        return sdfSegment(x, y, ax, ay, bx, by) - r;
     };
-    auto ring = [&](float cx, float cy, float r, float w = kW) {
-        d = std::min(d, std::fabs(sdfCircle(x, y, cx, cy, r)) - w);
+    auto rbox = [&](float px, float py, float bx, float by, float r) noexcept {
+        return sdfRoundedBox(px, py, bx, by, r);
     };
-    auto disc = [&](float cx, float cy, float r) {
-        d = std::min(d, sdfCircle(x, y, cx, cy, r));
+    auto circ = [&](float cx, float cy, float r) noexcept {
+        return sdfCircle(x, y, cx, cy, r);
     };
 
     switch (id) {
         case XcIconId::Check:
-            seg(-0.58f, -0.05f, -0.15f, -0.48f, 0.12f);
-            seg(-0.15f, -0.48f, 0.62f, 0.48f, 0.12f);
+            d = std::min(seg(-0.58f, -0.02f, -0.16f, -0.44f, 0.13f),
+                         seg(-0.16f, -0.44f, 0.62f, 0.44f, 0.13f));
             break;
         case XcIconId::Close:
-            seg(-0.52f, -0.52f, 0.52f, 0.52f, 0.11f);
-            seg(-0.52f, 0.52f, 0.52f, -0.52f, 0.11f);
+            d = std::min(seg(-0.50f, -0.50f, 0.50f, 0.50f, 0.12f),
+                         seg(-0.50f, 0.50f, 0.50f, -0.50f, 0.12f));
             break;
         case XcIconId::ChevronLeft:
-            seg(0.25f, 0.55f, -0.30f, 0.0f, 0.11f);
-            seg(-0.30f, 0.0f, 0.25f, -0.55f, 0.11f);
+            d = std::min(seg(0.25f, 0.55f, -0.32f, 0.0f, 0.12f),
+                         seg(-0.32f, 0.0f, 0.25f, -0.55f, 0.12f));
             break;
         case XcIconId::ChevronRight:
-            seg(-0.25f, 0.55f, 0.30f, 0.0f, 0.11f);
-            seg(0.30f, 0.0f, -0.25f, -0.55f, 0.11f);
+            d = std::min(seg(-0.25f, 0.55f, 0.32f, 0.0f, 0.12f),
+                         seg(0.32f, 0.0f, -0.25f, -0.55f, 0.12f));
             break;
         case XcIconId::ChevronUp:
-            seg(-0.55f, -0.25f, 0.0f, 0.30f, 0.11f);
-            seg(0.0f, 0.30f, 0.55f, -0.25f, 0.11f);
+            d = std::min(seg(-0.52f, -0.20f, 0.0f, 0.34f, 0.12f),
+                         seg(0.0f, 0.34f, 0.52f, -0.20f, 0.12f));
             break;
         case XcIconId::ChevronDown:
-            seg(-0.55f, 0.25f, 0.0f, -0.30f, 0.11f);
-            seg(0.0f, -0.30f, 0.55f, 0.25f, 0.11f);
+            d = std::min(seg(-0.52f, 0.20f, 0.0f, -0.34f, 0.12f),
+                         seg(0.0f, -0.34f, 0.52f, 0.20f, 0.12f));
             break;
         case XcIconId::Plus:
-            seg(-0.55f, 0.0f, 0.55f, 0.0f, 0.11f);
-            seg(0.0f, -0.55f, 0.0f, 0.55f, 0.11f);
+            d = std::min(seg(-0.52f, 0.0f, 0.52f, 0.0f, 0.12f),
+                         seg(0.0f, -0.52f, 0.0f, 0.52f, 0.12f));
             break;
         case XcIconId::Minus:
-            seg(-0.55f, 0.0f, 0.55f, 0.0f, 0.11f);
+            d = seg(-0.52f, 0.0f, 0.52f, 0.0f, 0.12f);
             break;
-        case XcIconId::Play: {
-            // Solid right-pointing triangle
-            float a1 = sdfSegment(x, y, -0.38f, -0.58f, -0.38f, 0.58f);
-            float a2 = sdfSegment(x, y, -0.38f, 0.58f, 0.58f, 0.0f);
-            float a3 = sdfSegment(x, y, 0.58f, 0.0f, -0.38f, -0.58f);
-            float edge = std::min({a1, a2, a3});
-            bool inside = (x >= -0.38f) && (y <= 0.58f * (0.58f - x) / 0.96f) && (y >= -0.58f * (0.58f - x) / 0.96f);
-            d = inside ? -edge : edge;
-            d -= 0.04f;
+        case XcIconId::Gear: {
+            float r = std::sqrt(x * x + y * y);
+            float a = std::atan2(y, x);
+            float teeth = 0.62f + 0.15f * std::cos(a * 8.0f);
+            float outer = r - teeth;
+            float hole = 0.26f - r;
+            d = std::max(outer, hole);
             break;
         }
-        case XcIconId::Search:
-            ring(-0.14f, 0.14f, 0.44f, 0.10f);
-            seg(0.18f, -0.18f, 0.65f, -0.65f, 0.12f);
+        case XcIconId::Play: {
+            float e1 = -x - 0.38f;
+            float e2 = (y - 0.52f * (0.55f - x)) / 1.13f;
+            float e3 = (-y - 0.52f * (0.55f - x)) / 1.13f;
+            d = std::max(e1, std::max(e2, e3)) - 0.06f;
             break;
-        case XcIconId::Lock:
-            d = std::min(d, sdfRoundedBox(x, y + 0.22f, 0.52f, 0.40f, 0.12f));
-            ring(0.0f, 0.24f, 0.30f, 0.09f);
-            if (y < 0.12f) {
-                d = sdfRoundedBox(x, y + 0.22f, 0.52f, 0.40f, 0.12f);
-            }
+        }
+        case XcIconId::Search: {
+            float ring = std::fabs(std::sqrt((x + 0.14f) * (x + 0.14f) + (y - 0.14f) * (y - 0.14f)) - 0.38f) - 0.10f;
+            float handle = seg(0.16f, -0.16f, 0.62f, -0.62f, 0.11f);
+            d = std::min(ring, handle);
             break;
-        case XcIconId::Unlock:
-            d = sdfRoundedBox(x, y + 0.24f, 0.52f, 0.38f, 0.12f);
-            if (y > 0.10f) {
-                float r = std::fabs(sdfCircle(x - 0.18f, y - 0.24f, 0.0f, 0.0f, 0.28f)) - 0.09f;
-                if (x < 0.20f || y > 0.24f) d = std::min(d, r);
-            }
+        }
+        case XcIconId::Lock: {
+            float body = rbox(x, y + 0.24f, 0.46f, 0.36f, 0.10f);
+            float shackle = std::fabs(std::sqrt(x * x + (y - 0.22f) * (y - 0.22f)) - 0.28f) - 0.09f;
+            shackle = std::max(shackle, -(y - 0.12f));
+            d = std::min(body, shackle);
             break;
-        case XcIconId::Crown:
-            seg(-0.62f, -0.40f, 0.62f, -0.40f, 0.10f);
-            seg(-0.62f, -0.40f, -0.68f, 0.32f, 0.09f);
-            seg(-0.68f, 0.32f, -0.22f, -0.04f, 0.09f);
-            seg(-0.22f, -0.04f, 0.0f, 0.46f, 0.09f);
-            seg(0.0f, 0.46f, 0.22f, -0.04f, 0.09f);
-            seg(0.22f, -0.04f, 0.68f, 0.32f, 0.09f);
-            seg(0.68f, 0.32f, 0.62f, -0.40f, 0.09f);
+        }
+        case XcIconId::Unlock: {
+            float body = rbox(x, y + 0.20f, 0.48f, 0.36f, 0.10f);
+            float shackleOuter = std::sqrt((x - 0.18f) * (x - 0.18f) + (y - 0.22f) * (y - 0.22f)) - 0.34f;
+            float shackleInner = std::sqrt((x - 0.18f) * (x - 0.18f) + (y - 0.22f) * (y - 0.22f)) - 0.18f;
+            float shackle = std::max(std::max(shackleOuter, -shackleInner), -(y - 0.12f));
+            d = std::min(body, shackle);
             break;
-        case XcIconId::User:
-            disc(0.0f, 0.36f, 0.28f);
-            d = std::min(d, sdfRoundedBox(x, y + 0.42f, 0.54f, 0.30f, 0.26f));
+        }
+        case XcIconId::Crown: {
+            float baseBar = rbox(x, y + 0.38f, 0.60f, 0.16f, 0.06f);
+            float left = seg(-0.56f, -0.28f, -0.62f, 0.36f, 0.10f);
+            float right = seg(0.56f, -0.28f, 0.62f, 0.36f, 0.10f);
+            float midL = seg(-0.62f, 0.36f, -0.22f, -0.02f, 0.10f);
+            float midR = seg(0.62f, 0.36f, 0.22f, -0.02f, 0.10f);
+            float peakL = seg(-0.22f, -0.02f, 0.0f, 0.48f, 0.10f);
+            float peakR = seg(0.22f, -0.02f, 0.0f, 0.48f, 0.10f);
+            d = std::min(baseBar, std::min(std::min(left, right), std::min(std::min(midL, midR), std::min(peakL, peakR))));
             break;
-        case XcIconId::Users:
-            disc(-0.24f, 0.34f, 0.23f);
-            d = std::min(d, sdfRoundedBox(x + 0.24f, y + 0.40f, 0.40f, 0.24f, 0.20f));
-            disc(0.32f, 0.30f, 0.19f);
-            d = std::min(d, sdfRoundedBox(x - 0.32f, y + 0.42f, 0.32f, 0.20f, 0.16f));
+        }
+        case XcIconId::User: {
+            float head = circ(0.0f, 0.36f, 0.26f);
+            float shoulders = rbox(x, y + 0.38f, 0.54f, 0.30f, 0.26f);
+            d = std::min(head, shoulders);
             break;
+        }
+        case XcIconId::Users: {
+            float h1 = circ(-0.24f, 0.34f, 0.23f);
+            float s1 = rbox(x + 0.24f, y + 0.40f, 0.40f, 0.24f, 0.20f);
+            float h2 = circ(0.32f, 0.30f, 0.19f);
+            float s2 = rbox(x - 0.32f, y + 0.42f, 0.32f, 0.20f, 0.16f);
+            d = std::min(std::min(h1, s1), std::min(h2, s2));
+            break;
+        }
         case XcIconId::Mic:
-            d = std::min(d, sdfRoundedBox(x, y - 0.22f, 0.22f, 0.40f, 0.20f));
-            if (y < 0.18f) ring(0.0f, 0.12f, 0.42f, 0.08f);
-            seg(0.0f, -0.30f, 0.0f, -0.65f, 0.08f);
-            seg(-0.28f, -0.65f, 0.28f, -0.65f, 0.08f);
-            break;
-        case XcIconId::MicOff:
-            d = std::min(d, sdfRoundedBox(x, y - 0.22f, 0.22f, 0.40f, 0.20f));
-            if (y < 0.18f) ring(0.0f, 0.12f, 0.42f, 0.08f);
-            seg(0.0f, -0.30f, 0.0f, -0.65f, 0.08f);
-            seg(-0.62f, -0.62f, 0.62f, 0.62f, 0.10f);
-            break;
-        case XcIconId::Info:
-            ring(0.0f, 0.0f, 0.72f, 0.09f);
-            disc(0.0f, 0.34f, 0.10f);
-            seg(0.0f, 0.08f, 0.0f, -0.40f, 0.09f);
-            break;
-        case XcIconId::Warning:
-            seg(0.0f, 0.68f, -0.72f, -0.56f, 0.09f);
-            seg(-0.72f, -0.56f, 0.72f, -0.56f, 0.09f);
-            seg(0.72f, -0.56f, 0.0f, 0.68f, 0.09f);
-            seg(0.0f, 0.26f, 0.0f, -0.14f, 0.09f);
-            disc(0.0f, -0.36f, 0.09f);
-            break;
-        case XcIconId::Gear:
-        case XcIconId::Sliders:
-            ring(0.0f, 0.0f, 0.46f, 0.14f);
-            for (int i = 0; i < 6; ++i) {
-                float a = static_cast<float>(i) * 1.0471975f;
-                seg(std::cos(a) * 0.48f, std::sin(a) * 0.48f, std::cos(a) * 0.72f, std::sin(a) * 0.72f, 0.10f);
+        case XcIconId::MicOff: {
+            float capsule = rbox(x, y - 0.18f, 0.22f, 0.40f, 0.20f);
+            float cup = std::fabs(std::sqrt(x * x + (y - 0.02f) * (y - 0.02f)) - 0.38f) - 0.07f;
+            cup = std::max(cup, y - 0.06f);
+            float stem = seg(0.0f, -0.38f, 0.0f, -0.66f, 0.07f);
+            float foot = seg(-0.26f, -0.66f, 0.26f, -0.66f, 0.07f);
+            d = std::min(std::min(capsule, cup), std::min(stem, foot));
+            if (id == XcIconId::MicOff) {
+                d = std::min(d, seg(-0.62f, -0.58f, 0.62f, 0.58f, 0.09f));
             }
             break;
-        case XcIconId::Palette:
-            ring(0.0f, 0.0f, 0.66f, 0.10f);
-            disc(-0.24f, 0.22f, 0.12f);
-            disc(0.24f, 0.22f, 0.12f);
-            disc(-0.22f, -0.22f, 0.12f);
+        }
+        case XcIconId::Info: {
+            float ring = std::fabs(std::sqrt(x * x + y * y) - 0.68f) - 0.09f;
+            float dot = circ(0.0f, 0.30f, 0.10f);
+            float bar = seg(0.0f, 0.06f, 0.0f, -0.36f, 0.09f);
+            d = std::min(ring, std::min(dot, bar));
             break;
-        case XcIconId::Keyboard:
-            d = std::fabs(sdfRoundedBox(x, y, 0.76f, 0.46f, 0.12f)) - 0.08f;
-            seg(-0.46f, 0.16f, -0.22f, 0.16f, 0.07f);
-            seg(-0.08f, 0.16f, 0.16f, 0.16f, 0.07f);
-            seg(0.30f, 0.16f, 0.48f, 0.16f, 0.07f);
-            seg(-0.36f, -0.18f, 0.36f, -0.18f, 0.08f);
+        }
+        case XcIconId::Warning: {
+            float e1 = -y - 0.56f;
+            float e2 = (x * 0.87f + y * 0.5f) - 0.35f;
+            float e3 = (-x * 0.87f + y * 0.5f) - 0.35f;
+            float tri = std::max(e1, std::max(e2, e3)) - 0.08f;
+            float excl = std::min(seg(0.0f, 0.24f, 0.0f, -0.10f, 0.08f), circ(0.0f, -0.32f, 0.08f));
+            d = std::max(tri, -excl);
             break;
-        case XcIconId::Copy:
-            d = std::min(d, std::fabs(sdfRoundedBox(x - 0.16f, y - 0.16f, 0.42f, 0.48f, 0.10f)) - 0.08f);
-            d = std::min(d, std::fabs(sdfRoundedBox(x + 0.18f, y + 0.18f, 0.42f, 0.48f, 0.10f)) - 0.08f);
+        }
+        case XcIconId::Gamepad: {
+            float bridge = rbox(x, y - 0.08f, 0.50f, 0.28f, 0.16f);
+            float leftG = seg(-0.44f, 0.06f, -0.60f, -0.44f, 0.21f);
+            float rightG = seg(0.44f, 0.06f, 0.60f, -0.44f, 0.21f);
+            float body = std::min(bridge, std::min(leftG, rightG));
+            float dpad = std::min(rbox(x + 0.34f, y - 0.08f, 0.14f, 0.045f, 0.02f),
+                                  rbox(x + 0.34f, y - 0.08f, 0.045f, 0.14f, 0.02f));
+            float btns = std::min(circ(0.34f, 0.18f, 0.06f), circ(0.34f, -0.02f, 0.06f));
+            d = std::max(body, -std::min(dpad, btns));
             break;
-        case XcIconId::Trash:
-            seg(-0.56f, 0.48f, 0.56f, 0.48f, 0.09f);
-            seg(-0.22f, 0.64f, 0.22f, 0.64f, 0.08f);
-            d = std::min(d, std::fabs(sdfRoundedBox(x, y + 0.12f, 0.42f, 0.52f, 0.08f)) - 0.08f);
-            seg(-0.14f, 0.22f, -0.14f, -0.44f, 0.07f);
-            seg(0.14f, 0.22f, 0.14f, -0.44f, 0.07f);
+        }
+        case XcIconId::Palette: {
+            float disc = circ(0.0f, 0.0f, 0.68f);
+            float bite = circ(0.38f, -0.34f, 0.30f);
+            float body = std::max(disc, -bite);
+            float dots = std::min(
+                std::min(circ(-0.26f, 0.22f, 0.10f), circ(0.08f, 0.34f, 0.10f)),
+                std::min(circ(-0.30f, -0.14f, 0.10f), circ(0.30f, 0.14f, 0.10f)));
+            d = std::max(body, -dots);
             break;
-        case XcIconId::Shield:
-        case XcIconId::ModNoFail:
-            seg(0.0f, 0.72f, -0.58f, 0.44f, 0.09f);
-            seg(0.0f, 0.72f, 0.58f, 0.44f, 0.09f);
-            seg(-0.58f, 0.44f, -0.48f, -0.22f, 0.09f);
-            seg(0.58f, 0.44f, 0.48f, -0.22f, 0.09f);
-            seg(-0.48f, -0.22f, 0.0f, -0.72f, 0.09f);
-            seg(0.48f, -0.22f, 0.0f, -0.72f, 0.09f);
+        }
+        case XcIconId::Keyboard: {
+            float frame = std::fabs(rbox(x, y, 0.72f, 0.44f, 0.10f)) - 0.07f;
+            float space = rbox(x, y + 0.22f, 0.36f, 0.06f, 0.02f);
+            float row = std::min(
+                rbox(x + 0.36f, y - 0.14f, 0.10f, 0.08f, 0.02f),
+                std::min(rbox(x, y - 0.14f, 0.10f, 0.08f, 0.02f),
+                         rbox(x - 0.36f, y - 0.14f, 0.10f, 0.08f, 0.02f)));
+            d = std::min(frame, std::min(space, row));
             break;
-        case XcIconId::Meta:
-            // Meta infinity loop
-            ring(-0.34f, 0.0f, 0.34f, 0.11f);
-            ring(0.34f, 0.0f, 0.34f, 0.11f);
+        }
+        case XcIconId::Trash: {
+            float lid = seg(-0.52f, 0.44f, 0.52f, 0.44f, 0.08f);
+            float knob = seg(-0.18f, 0.60f, 0.18f, 0.60f, 0.07f);
+            float bin = std::fabs(rbox(x, y + 0.12f, 0.38f, 0.44f, 0.06f)) - 0.07f;
+            d = std::min(bin, std::min(lid, knob));
             break;
-        case XcIconId::Steam:
-            // Steam crank/piston emblem
-            ring(0.26f, 0.24f, 0.28f, 0.10f);
-            ring(-0.28f, -0.26f, 0.24f, 0.10f);
-            seg(-0.28f, -0.26f, 0.26f, 0.24f, 0.10f);
-            seg(-0.74f, -0.02f, -0.28f, -0.26f, 0.09f);
+        }
+        case XcIconId::Copy: {
+            float front = std::fabs(rbox(x - 0.12f, y + 0.12f, 0.38f, 0.44f, 0.08f)) - 0.07f;
+            float back = std::fabs(rbox(x + 0.16f, y - 0.16f, 0.38f, 0.44f, 0.08f)) - 0.07f;
+            d = std::min(front, back);
             break;
-        case XcIconId::Gamepad:
-            d = std::min(d, sdfRoundedBox(x, y, 0.74f, 0.38f, 0.28f));
+        }
+        case XcIconId::Sliders: {
+            float l1 = seg(-0.58f, 0.42f, 0.58f, 0.42f, 0.06f);
+            float l2 = seg(-0.58f, 0.0f, 0.58f, 0.0f, 0.06f);
+            float l3 = seg(-0.58f, -0.42f, 0.58f, -0.42f, 0.06f);
+            float k1 = circ(-0.22f, 0.42f, 0.15f);
+            float k2 = circ(0.26f, 0.0f, 0.15f);
+            float k3 = circ(-0.04f, -0.42f, 0.15f);
+            d = std::min(std::min(l1, std::min(l2, l3)), std::min(k1, std::min(k2, k3)));
             break;
-        case XcIconId::Eye:
-            ring(0.0f, 0.0f, 0.24f, 0.10f);
-            seg(-0.74f, 0.0f, 0.0f, 0.42f, 0.08f);
-            seg(0.0f, 0.42f, 0.74f, 0.0f, 0.08f);
-            seg(-0.74f, 0.0f, 0.0f, -0.42f, 0.08f);
-            seg(0.0f, -0.42f, 0.74f, 0.0f, 0.08f);
+        }
+        case XcIconId::Shield: {
+            float top = rbox(x, y - 0.16f, 0.52f, 0.42f, 0.12f);
+            float tip = circ(0.0f, -0.14f, 0.52f);
+            d = std::min(top, tip);
             break;
-        case XcIconId::Download:
-            seg(0.0f, 0.64f, 0.0f, -0.24f, 0.10f);
-            seg(-0.36f, 0.08f, 0.0f, -0.28f, 0.10f);
-            seg(0.36f, 0.08f, 0.0f, -0.28f, 0.10f);
-            seg(-0.56f, -0.58f, 0.56f, -0.58f, 0.10f);
-            break;
-        case XcIconId::Refresh:
-            if (x < 0.35f || y < 0.35f) ring(0.0f, 0.0f, 0.56f, 0.10f);
-            seg(0.28f, 0.66f, 0.56f, 0.34f, 0.09f);
-            seg(0.56f, 0.34f, 0.22f, 0.28f, 0.09f);
-            break;
-        case XcIconId::Star:
-            for (int i = 0; i < 5; ++i) {
-                float a = 1.570796f + static_cast<float>(i) * 1.256637f;
-                seg(0.0f, 0.0f, std::cos(a) * 0.68f, std::sin(a) * 0.68f, 0.13f);
+        }
+        case XcIconId::Meta: {
+            constexpr int kSegments = 28;
+            constexpr float kTwoPi = 6.28318530718f;
+            float minD = 1.0f;
+            float prevX = 0.0f;
+            float prevY = 0.0f;
+            for (int i = 0; i <= kSegments; ++i) {
+                float t = (static_cast<float>(i) / static_cast<float>(kSegments)) * kTwoPi;
+                float st = std::sin(t);
+                float ct = std::cos(t);
+                float cx = 0.74f * st;
+                float cy = 0.52f * st * ct - 0.10f * st * st + 0.04f;
+                if (i > 0) {
+                    minD = std::min(minD, seg(prevX, prevY, cx, cy, 0.115f));
+                }
+                prevX = cx;
+                prevY = cy;
             }
+            d = minD;
             break;
+        }
+        case XcIconId::Steam: {
+            float outerR = std::sqrt(x * x + y * y);
+            float outerRing = std::fabs(outerR - 0.68f) - 0.095f;
+            float entryNotch = seg(-0.78f, -0.02f, -0.46f, -0.16f, 0.13f);
+            outerRing = std::max(outerRing, -entryNotch);
+
+            float dUpper = std::sqrt((x - 0.22f) * (x - 0.22f) + (y - 0.18f) * (y - 0.18f));
+            float upperWheel = std::max(dUpper - 0.25f, -(dUpper - 0.11f));
+
+            float dLower = std::sqrt((x + 0.14f) * (x + 0.14f) + (y + 0.28f) * (y + 0.28f));
+            float lowerJoint = std::max(dLower - 0.19f, -(dLower - 0.085f));
+
+            float crank = seg(0.06f, 0.06f, -0.08f, -0.18f, 0.115f);
+            float rod = seg(-0.72f, -0.02f, -0.22f, -0.25f, 0.09f);
+
+            float mech = std::min(std::min(upperWheel, lowerJoint), std::min(crank, rod));
+            mech = std::max(mech, -(dUpper - 0.105f));
+            mech = std::max(mech, -(dLower - 0.08f));
+            d = std::min(outerRing, mech);
+            break;
+        }
+        case XcIconId::Eye: {
+            float upperArc = std::sqrt(x * x + (y + 0.52f) * (y + 0.52f)) - 0.90f;
+            float lowerArc = std::sqrt(x * x + (y - 0.52f) * (y - 0.52f)) - 0.90f;
+            float almond = std::max(upperArc, lowerArc);
+            float outline = std::fabs(almond) - 0.085f;
+            float pupil = std::sqrt(x * x + y * y) - 0.21f;
+            d = std::min(outline, pupil);
+            break;
+        }
+        case XcIconId::Download: {
+            float shaft = seg(0.0f, 0.56f, 0.0f, -0.14f, 0.10f);
+            float leftWing = seg(-0.34f, 0.14f, 0.0f, -0.20f, 0.10f);
+            float rightWing = seg(0.34f, 0.14f, 0.0f, -0.20f, 0.10f);
+            float tray = std::min(
+                seg(-0.56f, -0.52f, 0.56f, -0.52f, 0.09f),
+                std::min(seg(-0.56f, -0.26f, -0.56f, -0.52f, 0.09f),
+                         seg(0.56f, -0.26f, 0.56f, -0.52f, 0.09f)));
+            d = std::min(std::min(shaft, tray), std::min(leftWing, rightWing));
+            break;
+        }
+        case XcIconId::Refresh: {
+            float ring = std::fabs(std::sqrt(x * x + y * y) - 0.56f) - 0.10f;
+            if (x > 0.35f && y > 0.35f) ring = 1.0f;
+            float head1 = seg(0.28f, 0.66f, 0.56f, 0.34f, 0.09f);
+            float head2 = seg(0.56f, 0.34f, 0.22f, 0.28f, 0.09f);
+            d = std::min(ring, std::min(head1, head2));
+            break;
+        }
+        case XcIconId::ModNoFail: {
+            float top = rbox(x, y - 0.14f, 0.54f, 0.44f, 0.12f);
+            float tip = circ(0.0f, -0.14f, 0.54f);
+            float shield = std::min(top, tip);
+            float outline = std::fabs(shield) - 0.095f;
+            float core = seg(-0.20f, -0.02f, 0.22f, 0.18f, 0.075f);
+            float core2 = seg(-0.20f, -0.02f, -0.04f, -0.22f, 0.075f);
+            d = std::min(outline, std::min(core, core2));
+            break;
+        }
+        case XcIconId::ModFasterSong:
+        case XcIconId::ModSuperFastSong: {
+            float c1 = std::min(seg(-0.52f, 0.44f, -0.08f, 0.0f, 0.105f),
+                                seg(-0.08f, 0.0f, -0.52f, -0.44f, 0.105f));
+            float c2 = std::min(seg(0.04f, 0.44f, 0.48f, 0.0f, 0.105f),
+                                seg(0.48f, 0.0f, 0.04f, -0.44f, 0.105f));
+            d = std::min(c1, c2);
+            break;
+        }
+        case XcIconId::ModSlowerSong: {
+            float c1 = std::min(seg(0.52f, 0.44f, 0.08f, 0.0f, 0.105f),
+                                seg(0.08f, 0.0f, 0.52f, -0.44f, 0.105f));
+            float c2 = std::min(seg(-0.04f, 0.44f, -0.48f, 0.0f, 0.105f),
+                                seg(-0.48f, 0.0f, -0.04f, -0.44f, 0.105f));
+            d = std::min(c1, c2);
+            break;
+        }
+        case XcIconId::ModDisappearingArrows: {
+            float box = std::fabs(rbox(x, y, 0.58f, 0.58f, 0.14f)) - 0.085f;
+            float arr = std::min(seg(-0.26f, -0.08f, 0.0f, 0.24f, 0.085f),
+                                 seg(0.0f, 0.24f, 0.26f, -0.08f, 0.085f));
+            d = std::min(box, arr);
+            break;
+        }
+        case XcIconId::ModGhostNotes: {
+            float head = circ(0.0f, 0.16f, 0.46f);
+            float body = rbox(x, y + 0.16f, 0.46f, 0.34f, 0.08f);
+            float ghost = std::min(head, body);
+            float eyeL = circ(-0.17f, 0.16f, 0.10f);
+            float eyeR = circ(0.17f, 0.16f, 0.10f);
+            d = std::max(ghost, -std::min(eyeL, eyeR));
+            break;
+        }
+        case XcIconId::ModNoBombs: {
+            float bomb = circ(0.0f, -0.08f, 0.42f);
+            float fuse = seg(0.12f, 0.34f, 0.34f, 0.54f, 0.07f);
+            float slash = seg(-0.60f, -0.58f, 0.60f, 0.58f, 0.095f);
+            d = std::min(std::min(bomb, fuse), slash);
+            break;
+        }
+        case XcIconId::ModNoWalls: {
+            float wall = std::fabs(rbox(x, y, 0.44f, 0.56f, 0.08f)) - 0.085f;
+            float slash = seg(-0.60f, -0.58f, 0.60f, 0.58f, 0.095f);
+            d = std::min(wall, slash);
+            break;
+        }
+        case XcIconId::StatDuration: {
+            float ring = std::fabs(std::sqrt(x * x + y * y) - 0.62f) - 0.09f;
+            float hand1 = seg(0.0f, 0.0f, 0.0f, 0.38f, 0.08f);
+            float hand2 = seg(0.0f, 0.0f, 0.28f, -0.14f, 0.08f);
+            d = std::min(ring, std::min(hand1, hand2));
+            break;
+        }
+        case XcIconId::StatBpm: {
+            float e1 = -y - 0.56f;
+            float e2 = (x * 0.90f + y * 0.44f) - 0.34f;
+            float e3 = (-x * 0.90f + y * 0.44f) - 0.34f;
+            float body = std::fabs(std::max(e1, std::max(e2, e3))) - 0.08f;
+            float arm = seg(0.0f, -0.44f, 0.36f, 0.46f, 0.08f);
+            d = std::min(body, arm);
+            break;
+        }
+        case XcIconId::StatNps: {
+            float b1 = seg(0.16f, 0.60f, -0.26f, 0.02f, 0.10f);
+            float b2 = seg(-0.26f, 0.02f, 0.26f, -0.02f, 0.10f);
+            float b3 = seg(0.26f, -0.02f, -0.16f, -0.60f, 0.10f);
+            d = std::min(b1, std::min(b2, b3));
+            break;
+        }
+        case XcIconId::StatNotes: {
+            float cube = rbox(x, y, 0.56f, 0.56f, 0.14f);
+            float cut = std::min(seg(-0.24f, 0.06f, 0.0f, -0.20f, 0.085f),
+                                 seg(0.0f, -0.20f, 0.24f, 0.06f, 0.085f));
+            d = std::max(cube, -cut);
+            break;
+        }
+        case XcIconId::StatBombs: {
+            float sphere = circ(0.0f, -0.10f, 0.44f);
+            float fuse = seg(0.14f, 0.32f, 0.38f, 0.56f, 0.08f);
+            d = std::min(sphere, fuse);
+            break;
+        }
+        case XcIconId::StatObstacles: {
+            d = std::fabs(rbox(x, y, 0.46f, 0.58f, 0.08f)) - 0.095f;
+            break;
+        }
+        case XcIconId::StatNjs: {
+            float line = seg(0.48f, -0.52f, 0.48f, 0.52f, 0.09f);
+            float shaft = seg(-0.58f, 0.0f, 0.20f, 0.0f, 0.095f);
+            float topW = seg(-0.06f, 0.34f, 0.24f, 0.0f, 0.095f);
+            float botW = seg(-0.06f, -0.34f, 0.24f, 0.0f, 0.095f);
+            d = std::min(std::min(line, shaft), std::min(topW, botW));
+            break;
+        }
+        case XcIconId::Star: {
+            constexpr float kPi = 3.14159265359f;
+            constexpr float kSector = (kPi * 2.0f) / 5.0f;
+            float angle = std::atan2(y, x);
+            float rad = std::sqrt(x * x + y * y);
+            float a = angle - kPi * 0.5f;
+            float m = std::fmod(a, kSector);
+            if (m < 0.0f) m += kSector;
+            float local = std::fabs(m - kSector * 0.5f);
+            float t = local / (kSector * 0.5f);
+            float targetR = 0.31f + (0.72f - 0.31f) * t;
+            d = rad - targetR;
+            break;
+        }
         default:
-            // Clean diamond fallback for any unmapped modifier/stat icon
-            seg(0.0f, 0.60f, 0.60f, 0.0f, 0.10f);
-            seg(0.60f, 0.0f, 0.0f, -0.60f, 0.10f);
-            seg(0.0f, -0.60f, -0.60f, 0.0f, 0.10f);
-            seg(-0.60f, 0.0f, 0.0f, 0.60f, 0.10f);
+            d = std::min(std::min(seg(0.0f, 0.60f, 0.60f, 0.0f, 0.10f),
+                                  seg(0.60f, 0.0f, 0.0f, -0.60f, 0.10f)),
+                         std::min(seg(0.0f, -0.60f, -0.60f, 0.0f, 0.10f),
+                                  seg(-0.60f, 0.0f, 0.0f, 0.60f, 0.10f)));
             break;
     }
     return d;
 }
 
 UnityEngine::Sprite* buildProceduralIcon(XcIconId id) noexcept {
-    constexpr int kSize = 48;
+    constexpr int kSize = 64;
+    constexpr float kEdge = 0.045f;
     std::vector<uint8_t> alphas(kSize * kSize, 0);
-    float aa = 2.4f / static_cast<float>(kSize);
     for (int y = 0; y < kSize; ++y) {
+        float ny = ((static_cast<float>(y) + 0.5f) / static_cast<float>(kSize)) * 2.0f - 1.0f;
         for (int x = 0; x < kSize; ++x) {
             float nx = ((static_cast<float>(x) + 0.5f) / static_cast<float>(kSize)) * 2.0f - 1.0f;
-            float ny = ((static_cast<float>(y) + 0.5f) / static_cast<float>(kSize)) * 2.0f - 1.0f;
             float d = evalIconSdf(id, nx, ny);
-            float a = clamp01(0.5f - d / aa);
+            float a = 1.0f - clamp01((d + kEdge) / (2.0f * kEdge));
             alphas[static_cast<size_t>(y * kSize + x)] = static_cast<uint8_t>(std::lround(a * 255.0f));
         }
     }
     return buildSpriteFromAlpha(kSize, alphas, 100.0f, UnityEngine::Vector4(0, 0, 0, 0));
 }
 
-void scanNativeIconsOnce() noexcept {
-    if (gNativeIconsScanned) return;
-    gNativeIconsScanned = true;
+bool isNativeModifierIcon(XcIconId id) noexcept {
+    switch (id) {
+        case XcIconId::ModNoFail:
+        case XcIconId::ModFasterSong:
+        case XcIconId::ModSlowerSong:
+        case XcIconId::ModSuperFastSong:
+        case XcIconId::ModDisappearingArrows:
+        case XcIconId::ModGhostNotes:
+        case XcIconId::ModNoBombs:
+        case XcIconId::ModNoWalls:
+        case XcIconId::ModStrictAngles:
+        case XcIconId::ModSmallNotes:
+        case XcIconId::ModProMode:
+        case XcIconId::ModOneLife:
+        case XcIconId::ModFourLives:
+        case XcIconId::ModNoArrows:
+        case XcIconId::ModZenMode:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool isNativeStatIcon(XcIconId id) noexcept {
+    switch (id) {
+        case XcIconId::StatDuration:
+        case XcIconId::StatBpm:
+        case XcIconId::StatNps:
+        case XcIconId::StatNotes:
+        case XcIconId::StatBombs:
+        case XcIconId::StatObstacles:
+            return true;
+        default:
+            return false;
+    }
+}
+
+XcIconId mapModifierKey(const std::string& lower) noexcept {
+    if (lower.find("no_fail") != std::string::npos || lower.find("nofail") != std::string::npos) return XcIconId::ModNoFail;
+    if (lower.find("super_fast") != std::string::npos || lower.find("superfast") != std::string::npos) return XcIconId::ModSuperFastSong;
+    if (lower.find("faster_song") != std::string::npos || lower.find("fastersong") != std::string::npos) return XcIconId::ModFasterSong;
+    if (lower.find("slower_song") != std::string::npos || lower.find("slowersong") != std::string::npos) return XcIconId::ModSlowerSong;
+    if (lower.find("disappearing") != std::string::npos || lower.find("da_modifier") != std::string::npos) return XcIconId::ModDisappearingArrows;
+    if (lower.find("ghost_notes") != std::string::npos || lower.find("ghostnotes") != std::string::npos) return XcIconId::ModGhostNotes;
+    if (lower.find("no_bombs") != std::string::npos || lower.find("nobombs") != std::string::npos) return XcIconId::ModNoBombs;
+    if (lower.find("no_obstacles") != std::string::npos || lower.find("no_walls") != std::string::npos ||
+        lower.find("noobstacles") != std::string::npos || lower.find("nowalls") != std::string::npos) return XcIconId::ModNoWalls;
+    if (lower.find("strict_angles") != std::string::npos || lower.find("strictangles") != std::string::npos) return XcIconId::ModStrictAngles;
+    if (lower.find("small_notes") != std::string::npos || lower.find("smallnotes") != std::string::npos ||
+        lower.find("small_cubes") != std::string::npos) return XcIconId::ModSmallNotes;
+    if (lower.find("pro_mode") != std::string::npos || lower.find("promode") != std::string::npos) return XcIconId::ModProMode;
+    if (lower.find("insta_fail") != std::string::npos || lower.find("instafail") != std::string::npos ||
+        lower.find("one_life") != std::string::npos || lower.find("1_life") != std::string::npos ||
+        lower.find("1life") != std::string::npos) return XcIconId::ModOneLife;
+    if (lower.find("battery_energy") != std::string::npos || lower.find("batteryenergy") != std::string::npos ||
+        lower.find("four_lives") != std::string::npos || lower.find("4_lives") != std::string::npos ||
+        lower.find("4lives") != std::string::npos) return XcIconId::ModFourLives;
+    if (lower.find("no_arrows") != std::string::npos || lower.find("noarrows") != std::string::npos) return XcIconId::ModNoArrows;
+    if (lower.find("zen_mode") != std::string::npos || lower.find("zenmode") != std::string::npos) return XcIconId::ModZenMode;
+    return XcIconId::None;
+}
+
+void storeNativeIcon(XcIconId id, UnityEngine::Sprite* sp) noexcept {
+    if (!sp || id == XcIconId::None) return;
+    uint8_t key = static_cast<uint8_t>(id);
+    if (!gNativeIconSprites[key].isAlive()) {
+        gNativeIconSprites[key] = sp;
+    }
+}
+
+void extractSiblingPanelIcon(TMPro::TextMeshProUGUI* textComp, XcIconId targetId) noexcept {
+    if (!textComp) return;
+    uint8_t key = static_cast<uint8_t>(targetId);
+    if (gNativeIconSprites[key].isAlive()) return;
     try {
-        auto sprites = UnityEngine::Resources::FindObjectsOfTypeAll<UnityEngine::Sprite*>();
-        if (!sprites) return;
-        for (int i = 0; i < static_cast<int>(sprites.size()); ++i) {
-            auto* sp = sprites[i];
-            if (!sp || !sp->get_name()) continue;
-            std::string n = lowerAscii(static_cast<std::string>(sp->get_name()));
-            auto store = [&](XcIconId id) {
-                if (!gIconSprites[static_cast<uint8_t>(id)].isAlive()) {
-                    gIconSprites[static_cast<uint8_t>(id)] = sp;
+        auto tf = textComp->get_transform();
+        auto container = tf ? tf->get_parent() : UnityW<UnityEngine::Transform>(nullptr);
+        if (!container) return;
+        auto* textGo = textComp->get_gameObject().ptr();
+        auto imgs = container->GetComponentsInChildren<UnityEngine::UI::Image*>(true);
+        if (!imgs) return;
+        for (int i = 0; i < static_cast<int>(imgs.size()); ++i) {
+            auto* img = imgs[i];
+            if (!img || img->get_gameObject().ptr() == textGo) continue;
+            auto sp = img->get_sprite();
+            if (sp) {
+                storeNativeIcon(targetId, sp.ptr());
+                return;
+            }
+        }
+    } catch (...) {
+    }
+}
+
+void scanNativeModifierIconsOnce() noexcept {
+    if (gNativeModifiersScanned) return;
+    int foundCount = 0;
+    try {
+        auto params = UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::GameplayModifierParamsSO*>();
+        if (params) {
+            for (int i = 0; i < static_cast<int>(params.size()); ++i) {
+                auto* so = params[i];
+                if (!so) continue;
+                auto sp = so->get_icon();
+                if (!sp) continue;
+                std::string key;
+                if (auto lk = so->get_modifierNameLocalizationKey()) key += static_cast<std::string>(lk);
+                key += " ";
+                if (auto nm = so->get_name()) key += static_cast<std::string>(nm);
+                XcIconId mapped = mapModifierKey(lowerAscii(key));
+                if (mapped != XcIconId::None) {
+                    storeNativeIcon(mapped, sp.ptr());
+                    ++foundCount;
                 }
-            };
-            if (n.find("nofail") != std::string::npos) store(XcIconId::ModNoFail);
-            else if (n.find("superfast") != std::string::npos) store(XcIconId::ModSuperFastSong);
-            else if (n.find("fastersong") != std::string::npos) store(XcIconId::ModFasterSong);
-            else if (n.find("slowersong") != std::string::npos) store(XcIconId::ModSlowerSong);
-            else if (n.find("disappearingarrows") != std::string::npos) store(XcIconId::ModDisappearingArrows);
-            else if (n.find("ghostnotes") != std::string::npos) store(XcIconId::ModGhostNotes);
-            else if (n.find("nobombs") != std::string::npos) store(XcIconId::ModNoBombs);
-            else if (n.find("noobstacles") != std::string::npos || n.find("nowalls") != std::string::npos) store(XcIconId::ModNoWalls);
-            else if (n.find("strictangles") != std::string::npos) store(XcIconId::ModStrictAngles);
-            else if (n.find("smallnotes") != std::string::npos) store(XcIconId::ModSmallNotes);
-            else if (n.find("promode") != std::string::npos) store(XcIconId::ModProMode);
-            else if (n.find("instafail") != std::string::npos || n.find("1life") != std::string::npos) store(XcIconId::ModOneLife);
-            else if (n.find("batteryenergy") != std::string::npos || n.find("4lives") != std::string::npos) store(XcIconId::ModFourLives);
-            else if (n.find("noarrows") != std::string::npos) store(XcIconId::ModNoArrows);
-            else if (n.find("zenmode") != std::string::npos) store(XcIconId::ModZenMode);
-            else if (n == "clockicon" || n.find("durationicon") != std::string::npos) store(XcIconId::StatDuration);
-            else if (n == "metronomeicon" || n.find("bpmicon") != std::string::npos) store(XcIconId::StatBpm);
-            else if (n == "npsicon") store(XcIconId::StatNps);
-            else if (n == "notesicon") store(XcIconId::StatNotes);
-            else if (n == "bombsicon") store(XcIconId::StatBombs);
-            else if (n == "obstaclesicon") store(XcIconId::StatObstacles);
+            }
+        }
+        if (foundCount < 10) {
+            auto sprites = UnityEngine::Resources::FindObjectsOfTypeAll<UnityEngine::Sprite*>();
+            if (sprites) {
+                for (int i = 0; i < static_cast<int>(sprites.size()); ++i) {
+                    auto* sp = sprites[i];
+                    if (!sp || !sp->get_name()) continue;
+                    XcIconId mapped = mapModifierKey(lowerAscii(static_cast<std::string>(sp->get_name())));
+                    if (mapped != XcIconId::None) {
+                        storeNativeIcon(mapped, sp);
+                        ++foundCount;
+                    }
+                }
+            }
+        }
+    } catch (...) {
+    }
+    if (foundCount > 0) {
+        gNativeModifiersScanned = true;
+    }
+}
+
+void scanNativeStatIconsOnce() noexcept {
+    if (gNativeStatsScanned) return;
+    try {
+        // 1. Extract directly from Beat Saber's own BasicLevelParamsPanel & LevelParamsPanel (1:1 PC parity)
+        auto basicPanels = UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::BasicLevelParamsPanel*>();
+        if (basicPanels) {
+            for (int i = 0; i < static_cast<int>(basicPanels.size()); ++i) {
+                auto* panel = basicPanels[i];
+                if (!panel) continue;
+                extractSiblingPanelIcon(panel->_durationText.ptr(), XcIconId::StatDuration);
+                extractSiblingPanelIcon(panel->_bpmText.ptr(), XcIconId::StatBpm);
+            }
+        }
+        auto levelPanels = UnityEngine::Resources::FindObjectsOfTypeAll<GlobalNamespace::LevelParamsPanel*>();
+        if (levelPanels) {
+            for (int i = 0; i < static_cast<int>(levelPanels.size()); ++i) {
+                auto* panel = levelPanels[i];
+                if (!panel) continue;
+                extractSiblingPanelIcon(panel->_notesPerSecondText.ptr(), XcIconId::StatNps);
+                extractSiblingPanelIcon(panel->_notesCountText.ptr(), XcIconId::StatNotes);
+                extractSiblingPanelIcon(panel->_bombsCountText.ptr(), XcIconId::StatBombs);
+                extractSiblingPanelIcon(panel->_obstaclesCountText.ptr(), XcIconId::StatObstacles);
+            }
+        }
+
+        // 2. Fallback: match loaded sprite assets by Beat Saber's standard icon names
+        auto hasStat = [](XcIconId id) {
+            auto it = gNativeIconSprites.find(static_cast<uint8_t>(id));
+            return it != gNativeIconSprites.end() && it->second.isAlive();
+        };
+        int statCount = (hasStat(XcIconId::StatDuration) ? 1 : 0) + (hasStat(XcIconId::StatBpm) ? 1 : 0) +
+                        (hasStat(XcIconId::StatNps) ? 1 : 0) + (hasStat(XcIconId::StatNotes) ? 1 : 0) +
+                        (hasStat(XcIconId::StatBombs) ? 1 : 0) + (hasStat(XcIconId::StatObstacles) ? 1 : 0);
+        if (statCount < 6) {
+            auto sprites = UnityEngine::Resources::FindObjectsOfTypeAll<UnityEngine::Sprite*>();
+            if (sprites) {
+                for (int i = 0; i < static_cast<int>(sprites.size()); ++i) {
+                    auto* sp = sprites[i];
+                    if (!sp || !sp->get_name()) continue;
+                    std::string n = lowerAscii(static_cast<std::string>(sp->get_name()));
+                    if (n == "clockicon" || n.find("durationicon") != std::string::npos) {
+                        storeNativeIcon(XcIconId::StatDuration, sp);
+                    } else if (n == "metronomeicon" || n == "bpmicon") {
+                        storeNativeIcon(XcIconId::StatBpm, sp);
+                    } else if (n.find("notespersecond") != std::string::npos || n == "npsicon") {
+                        storeNativeIcon(XcIconId::StatNps, sp);
+                    } else if (n == "notesicon" || n == "noteicon" || n == "notescounticon") {
+                        storeNativeIcon(XcIconId::StatNotes, sp);
+                    } else if (n == "bombsicon" || n == "bombicon" || n == "bombscounticon") {
+                        storeNativeIcon(XcIconId::StatBombs, sp);
+                    } else if (n == "obstaclesicon" || n == "obstacleicon" || n == "wallsicon") {
+                        storeNativeIcon(XcIconId::StatObstacles, sp);
+                    }
+                }
+            }
+            statCount = (hasStat(XcIconId::StatDuration) ? 1 : 0) + (hasStat(XcIconId::StatBpm) ? 1 : 0) +
+                        (hasStat(XcIconId::StatNps) ? 1 : 0) + (hasStat(XcIconId::StatNotes) ? 1 : 0) +
+                        (hasStat(XcIconId::StatBombs) ? 1 : 0) + (hasStat(XcIconId::StatObstacles) ? 1 : 0);
+        }
+        if (statCount >= 6) {
+            gNativeStatsScanned = true;
         }
     } catch (...) {
     }
@@ -703,10 +1054,20 @@ UnityEngine::Sprite* outlineRect(XcRadius radius) noexcept {
 
 UnityEngine::Sprite* icon(XcIconId id) noexcept {
     if (id == XcIconId::None) return nullptr;
-    if (static_cast<uint8_t>(id) >= static_cast<uint8_t>(XcIconId::ModNoFail)) {
-        scanNativeIconsOnce();
-    }
     uint8_t key = static_cast<uint8_t>(id);
+    if (isNativeModifierIcon(id)) {
+        auto nit = gNativeIconSprites.find(key);
+        if (nit != gNativeIconSprites.end() && nit->second.isAlive()) return nit->second.ptr();
+        scanNativeModifierIconsOnce();
+        nit = gNativeIconSprites.find(key);
+        if (nit != gNativeIconSprites.end() && nit->second.isAlive()) return nit->second.ptr();
+    } else if (isNativeStatIcon(id)) {
+        auto nit = gNativeIconSprites.find(key);
+        if (nit != gNativeIconSprites.end() && nit->second.isAlive()) return nit->second.ptr();
+        scanNativeStatIconsOnce();
+        nit = gNativeIconSprites.find(key);
+        if (nit != gNativeIconSprites.end() && nit->second.isAlive()) return nit->second.ptr();
+    }
     auto it = gIconSprites.find(key);
     if (it != gIconSprites.end() && it->second.isAlive()) return it->second.ptr();
     auto* sp = buildProceduralIcon(id);
@@ -722,7 +1083,9 @@ void reset() noexcept {
     gFilledRects.clear();
     gOutlineRects.clear();
     gIconSprites.clear();
-    gNativeIconsScanned = false;
+    gNativeIconSprites.clear();
+    gNativeModifiersScanned = false;
+    gNativeStatsScanned = false;
 }
 
 }  // namespace XcAssets
@@ -1734,6 +2097,11 @@ void XcButtonHandle::setText(const std::string& text) noexcept {
         label->set_text(StringW(sanitizeTekoText(text)));
         label->get_gameObject()->SetActive(!text.empty());
     }
+    if (layoutGroup.isAlive()) {
+        int ph = text.empty() ? 0 : basePadH;
+        layoutGroup->set_padding(UnityEngine::RectOffset::New_ctor(ph, ph, 0, 0));
+        layoutGroup->set_spacing(text.empty() ? 0.0f : 1.4f);
+    }
 }
 
 void XcButtonHandle::setIcon(XcIconId id) noexcept {
@@ -1801,8 +2169,12 @@ std::shared_ptr<XcButtonHandle> createButton(UnityEngine::Transform* parent,
                              UnityEngine::UI::Image_Type::Sliced, false);
 
     auto* hlg = go->AddComponent<UnityEngine::UI::HorizontalLayoutGroup*>();
-    hlg->set_padding(UnityEngine::RectOffset::New_ctor(padH, padH, 0, 0));
-    hlg->set_spacing(1.4f);
+    h->layoutGroup = hlg;
+    h->basePadH = padH;
+    const bool iconOnly = label.empty();
+    const int effPadH = iconOnly ? 0 : padH;
+    hlg->set_padding(UnityEngine::RectOffset::New_ctor(effPadH, effPadH, 0, 0));
+    hlg->set_spacing(iconOnly ? 0.0f : 1.4f);
     hlg->set_childAlignment(UnityEngine::TextAnchor::MiddleCenter);
     hlg->set_childControlWidth(true);
     hlg->set_childControlHeight(true);
