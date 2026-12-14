@@ -183,7 +183,14 @@ namespace XC.UI.Components
             hlg.childForceExpandWidth = false;
             hlg.childForceExpandHeight = true;
 
-            var visual = new RowVisual(rowIndex, rowGo, rowBg, highlighted);
+            XcVisualAnimator? rowAnimator = null;
+            if (onClick != null)
+            {
+                rowAnimator = rowGo.AddComponent<XcVisualAnimator>();
+                rowAnimator.Bind(rowBg, null, animateScale: false);
+            }
+
+            var visual = new RowVisual(rowIndex, rowGo, rowBg, rowAnimator, highlighted);
             _rows.Add(visual);
 
             if (onClick != null)
@@ -193,13 +200,20 @@ namespace XC.UI.Components
                 btn.targetGraphic = rowBg;
                 btn.onClick.AddListener(() =>
                 {
+                    XcUiAudio.PlayClick();
                     _selectedRow = rowIndex;
                     ApplyTheme(XcThemeManager.Current);
                     onClick();
                 });
                 btn.selectionStateDidChangeEvent += s =>
                 {
-                    visual.Hovered = s == NoTransitionsButton.SelectionState.Highlighted;
+                    bool nowHover = s == NoTransitionsButton.SelectionState.Highlighted;
+                    if (nowHover && !visual.Hovered)
+                    {
+                        XcUiAudio.PlayHover();
+                    }
+
+                    visual.Hovered = nowHover;
                     ApplyRowColor(visual, XcThemeManager.Current);
                 };
             }
@@ -279,37 +293,51 @@ namespace XC.UI.Components
                 return;
             }
 
+            Color target;
             if (row.Index == _selectedRow || row.Highlighted)
             {
-                row.RowBg.color = XcPalette.WithAlpha(p.AccentPrimary, row.Hovered ? 0.30f : 0.20f);
+                target = XcPalette.WithAlpha(p.AccentPrimary, row.Hovered ? 0.30f : 0.20f);
             }
             else if (row.Hovered)
             {
-                row.RowBg.color = XcPalette.WithAlpha(p.ControlHover, 0.55f);
+                target = XcPalette.WithAlpha(p.ControlHover, 0.55f);
             }
             else
             {
-                row.RowBg.color = (row.Index % 2 == 0)
+                target = (row.Index % 2 == 0)
                     ? XcPalette.WithAlpha(p.SurfaceElevated, 0.22f)
                     : XcPalette.WithAlpha(p.Canvas, 0.12f);
+            }
+
+            if (row.Animator != null)
+            {
+                row.Animator.SetTargets(target, null, 1f, instant: !row.HasRenderedOnce);
+                row.HasRenderedOnce = true;
+            }
+            else
+            {
+                row.RowBg.color = target;
             }
         }
 
         private sealed class RowVisual
         {
-            public RowVisual(int index, GameObject rowGo, ImageView rowBg, bool highlighted)
+            public RowVisual(int index, GameObject rowGo, ImageView rowBg, XcVisualAnimator? animator, bool highlighted)
             {
                 Index = index;
                 RowGo = rowGo;
                 RowBg = rowBg;
+                Animator = animator;
                 Highlighted = highlighted;
             }
 
             public int Index { get; }
             public GameObject RowGo { get; }
             public ImageView RowBg { get; }
+            public XcVisualAnimator? Animator { get; }
             public bool Highlighted { get; }
             public bool Hovered { get; set; }
+            public bool HasRenderedOnce { get; set; }
         }
     }
 }

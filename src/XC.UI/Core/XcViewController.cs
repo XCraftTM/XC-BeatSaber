@@ -6,6 +6,7 @@ using UnityEngine.UI;
 using XC.UI.Components;
 using XC.UI.Layout;
 using XC.UI.Overlays;
+using Zenject;
 
 namespace XC.UI.Core
 {
@@ -24,6 +25,15 @@ namespace XC.UI.Core
 
         private XcVStack? _root;
         private XcToastHost? _toastHost;
+
+        [Inject]
+        private void InjectPlatformHelper([InjectOptional] IVRPlatformHelper? platformHelper)
+        {
+            if (platformHelper != null)
+            {
+                XcScrollArea.RegisterPlatformHelper(platformHelper);
+            }
+        }
 
         /// <summary>
         /// Returns the best currently active <see cref="XcViewController"/> to host a floating modal,

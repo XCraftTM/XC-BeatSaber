@@ -28,6 +28,7 @@ namespace XC.Gamepad.Menu
 
         private float _yaw;
         private float _pitch;
+        private float _wheelScrollRemaining;
         private bool _drivingMenu;
         private bool _ownsCursorLock;
         private bool _cursorReleasedByUser;
@@ -128,7 +129,20 @@ namespace XC.Gamepad.Menu
             _runtime.LeftTriggerValue = 0f;
 
             // Scroll lists using D-pad up/down, secondary stick when both are used, or captured mouse wheel.
-            float scrollY = mouseCaptured ? input.MouseScroll * 6f : 0f;
+            // Smoothly spread single-frame mouse wheel notches over ~160 ms so both vanilla HMUI.ScrollView
+            // and XcScrollArea glide ~10 UI units per notch instead of barely nudging on a single frame.
+            if (mouseCaptured && Mathf.Abs(input.MouseScroll) > 1e-4f)
+            {
+                _wheelScrollRemaining = Mathf.Clamp(_wheelScrollRemaining + input.MouseScroll * 0.16f, -0.45f, 0.45f);
+            }
+
+            float scrollY = 0f;
+            if (Mathf.Abs(_wheelScrollRemaining) > 1e-4f)
+            {
+                scrollY += Mathf.Clamp(_wheelScrollRemaining * 10f, -1f, 1f);
+                _wheelScrollRemaining = Mathf.MoveTowards(_wheelScrollRemaining, 0f, dt);
+            }
+
             if (input.IsHeld(XInputButtons.DPadUp))
             {
                 scrollY += ScrollSensitivity;
@@ -235,6 +249,7 @@ namespace XC.Gamepad.Menu
 
             _cursorReleasedByUser = false;
             _suppressMouseClickUntilRelease = false;
+            _wheelScrollRemaining = 0f;
             _wasFocused = Application.isFocused;
 
             if (!_drivingMenu)

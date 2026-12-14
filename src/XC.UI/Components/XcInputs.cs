@@ -23,9 +23,11 @@ namespace XC.UI.Components
         private readonly ImageView _border;
         private readonly RectTransform _thumbRect;
         private readonly ImageView _thumb;
+        private readonly XcToggleAnimator _animator;
 
         private bool _value;
         private bool _hovered;
+        private bool _hasRenderedOnce;
         private Action<bool>? _onChanged;
 
         /// <summary>Creates a pill toggle switch.</summary>
@@ -51,15 +53,31 @@ namespace XC.UI.Components
             thumbGo.layer = 5;
             thumbGo.transform.SetParent(Rect, false);
             _thumbRect = (RectTransform)thumbGo.transform;
+            _thumbRect.anchorMin = new Vector2(0f, 0.5f);
+            _thumbRect.anchorMax = new Vector2(0f, 0.5f);
+            _thumbRect.pivot = new Vector2(0.5f, 0.5f);
             _thumbRect.sizeDelta = new Vector2(3.8f, 3.8f);
             _thumb = CreateImageView(thumbGo, XcUiAssets.Circle, Color.white, Image.Type.Simple);
 
+            _animator = GameObject.AddComponent<XcToggleAnimator>();
+            _animator.Bind(_thumbRect, _track, _border, offX: 2.75f, onX: 8.75f, initialOn: initialValue);
+
             _button = GameObject.AddComponent<NoTransitionsButton>();
             _button.targetGraphic = _track;
-            _button.onClick.AddListener(() => SetValue(!_value, notify: true));
+            _button.onClick.AddListener(() =>
+            {
+                XcUiAudio.PlayClick();
+                SetValue(!_value, notify: true);
+            });
             _button.selectionStateDidChangeEvent += s =>
             {
-                _hovered = s == NoTransitionsButton.SelectionState.Highlighted;
+                bool nowHover = s == NoTransitionsButton.SelectionState.Highlighted;
+                if (nowHover && !_hovered && _button.interactable)
+                {
+                    XcUiAudio.PlayHover();
+                }
+
+                _hovered = nowHover;
                 ApplyVisual(XcThemeManager.Current);
             };
 
@@ -118,36 +136,58 @@ namespace XC.UI.Components
         {
             bool disabled = !_button.interactable;
             float alpha = disabled ? 0.42f : 1f;
+            _track.gradient = false;
 
-            if (_value)
-            {
-                ClearGradient(_track, disabled ? XcPalette.WithAlpha(p.AccentPrimary, 0.35f) : p.AccentPrimary);
-                _border.color = _hovered ? XcPalette.WithAlpha(Color.white, 0.45f) : Color.clear;
-                _thumbRect.anchorMin = new Vector2(1f, 0.5f);
-                _thumbRect.anchorMax = new Vector2(1f, 0.5f);
-                _thumbRect.pivot = new Vector2(1f, 0.5f);
-                _thumbRect.anchoredPosition = new Vector2(-0.85f, 0f);
-            }
-            else
-            {
-                ClearGradient(_track, XcPalette.WithAlpha(_hovered ? p.ControlHover : p.ControlBg, alpha));
-                _border.color = XcPalette.WithAlpha(_hovered ? p.BorderHighlight : p.Border, alpha);
-                _thumbRect.anchorMin = new Vector2(0f, 0.5f);
-                _thumbRect.anchorMax = new Vector2(0f, 0.5f);
-                _thumbRect.pivot = new Vector2(0f, 0.5f);
-                _thumbRect.anchoredPosition = new Vector2(0.85f, 0f);
-            }
+            Color trackTarget = _value
+                ? (disabled ? XcPalette.WithAlpha(p.AccentPrimary, 0.35f) : p.AccentPrimary)
+                : XcPalette.WithAlpha(_hovered ? p.ControlHover : p.ControlBg, alpha);
+            Color borderTarget = _value
+                ? (_hovered && !disabled ? XcPalette.WithAlpha(Color.white, 0.45f) : Color.clear)
+                : XcPalette.WithAlpha(_hovered && !disabled ? p.BorderHighlight : p.Border, alpha);
+            float thumbScale = !disabled && _hovered ? 1.10f : 1f;
 
+            _animator.SetTargets(_value, trackTarget, borderTarget, thumbScale, instant: !_hasRenderedOnce);
+            _hasRenderedOnce = true;
             _thumb.color = XcPalette.WithAlpha(p.TextPrimary, alpha);
         }
     }
 
-    /// <summary>Internal drag/click handler for <see cref="XcSlider"/> track.</summary>
-    internal sealed class XcSliderTrackHandler : MonoBehaviour, IPointerDownHandler, IDragHandler
+    /// <summary>Internal drag/click/hover handler for <see cref="XcSlider"/> track.</summary>
+    internal sealed class XcSliderTrackHandler : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IDragHandler, IPointerEnterHandler, IPointerExitHandler
     {
         public Action<float>? OnNormalizedInput;
+        public Action<bool>? OnHoverOrDragChanged;
 
-        public void OnPointerDown(PointerEventData eventData) => Emit(eventData);
+        private bool _hovered;
+        private bool _dragging;
+
+        public void OnPointerEnter(PointerEventData eventData)
+        {
+            _hovered = true;
+            OnHoverOrDragChanged?.Invoke(true);
+        }
+
+        public void OnPointerExit(PointerEventData eventData)
+        {
+            _hovered = false;
+            if (!_dragging)
+            {
+                OnHoverOrDragChanged?.Invoke(false);
+            }
+        }
+
+        public void OnPointerDown(PointerEventData eventData)
+        {
+            _dragging = true;
+            OnHoverOrDragChanged?.Invoke(true);
+            Emit(eventData);
+        }
+
+        public void OnPointerUp(PointerEventData eventData)
+        {
+            _dragging = false;
+            OnHoverOrDragChanged?.Invoke(_hovered);
+        }
 
         public void OnDrag(PointerEventData eventData) => Emit(eventData);
 
@@ -189,9 +229,12 @@ namespace XC.UI.Components
         private readonly XcButton _decBtn;
         private readonly XcButton _incBtn;
         private readonly XcSliderTrackHandler _trackHandler;
+        private readonly XcSliderAnimator _sliderAnimator;
 
         private float _value;
         private bool _interactable = true;
+        private bool _trackActive;
+        private bool _hasRenderedOnce;
         private Func<float, string>? _formatter;
         private Action<float>? _onChanged;
 
@@ -241,8 +284,23 @@ namespace XC.UI.Components
             {
                 if (_interactable)
                 {
+                    float prev = _value;
                     SetValue(XcUiMath.NormalizedToValue(norm, _min, _max, _step, _integerOnly), notify: true);
+                    if (Mathf.Abs(_value - prev) > 1e-5f)
+                    {
+                        XcUiAudio.PlaySliderTick(XcUiMath.ValueToNormalized(_value, _min, _max));
+                    }
                 }
+            };
+            _trackHandler.OnHoverOrDragChanged = active =>
+            {
+                if (active && !_trackActive && _interactable)
+                {
+                    XcUiAudio.PlayHover();
+                }
+
+                _trackActive = active;
+                UpdateGeometry();
             };
 
             var barGo = new GameObject("Bar", typeof(RectTransform));
@@ -270,6 +328,9 @@ namespace XC.UI.Components
             _knobRect = (RectTransform)knobGo.transform;
             _knobRect.sizeDelta = new Vector2(3.6f, 3.6f);
             _knob = CreateImageView(knobGo, XcUiAssets.Circle, Color.white, Image.Type.Simple);
+
+            _sliderAnimator = GameObject.AddComponent<XcSliderAnimator>();
+            _sliderAnimator.Bind(_fillRect, _knobRect, XcUiMath.ValueToNormalized(_value, _min, _max));
 
             _incBtn = new XcButton(string.Empty, XcButtonVariant.Ghost, XcButtonSize.Sm, XcIconId.Plus, Rect)
                 .OnClick(() => StepBy(1));
@@ -365,10 +426,9 @@ namespace XC.UI.Components
         private void UpdateGeometry()
         {
             float norm = XcUiMath.ValueToNormalized(_value, _min, _max);
-            _fillRect.anchorMax = new Vector2(norm, 1f);
-            _knobRect.anchorMin = new Vector2(norm, 0.5f);
-            _knobRect.anchorMax = new Vector2(norm, 0.5f);
-            _knobRect.anchoredPosition = Vector2.zero;
+            float knobScale = _interactable && _trackActive ? 1.18f : 1f;
+            _sliderAnimator.SetTarget(norm, knobScale, instant: !_hasRenderedOnce);
+            _hasRenderedOnce = true;
             _valueText.Text = FormatValue(_value);
         }
 
@@ -592,7 +652,13 @@ namespace XC.UI.Components
             _button.onClick.AddListener(TriggerKeyboard);
             _button.selectionStateDidChangeEvent += s =>
             {
-                _hovered = s == NoTransitionsButton.SelectionState.Highlighted;
+                bool nowHover = s == NoTransitionsButton.SelectionState.Highlighted;
+                if (nowHover && !_hovered && _interactable)
+                {
+                    XcUiAudio.PlayHover();
+                }
+
+                _hovered = nowHover;
                 ApplyTheme(XcThemeManager.Current);
             };
 
@@ -688,6 +754,7 @@ namespace XC.UI.Components
         {
             if (_interactable)
             {
+                XcUiAudio.PlayClick();
                 _openKeyboard?.Invoke(_keyboardTitle, _value, _maxLength, submitted => SetValue(submitted, notify: true));
             }
         }
@@ -758,7 +825,18 @@ namespace XC.UI.Components
 
                 NoTransitionsButton btn = go.AddComponent<NoTransitionsButton>();
                 btn.targetGraphic = dot;
-                btn.onClick.AddListener(() => Select(idx, notify: true));
+                btn.onClick.AddListener(() =>
+                {
+                    XcUiAudio.PlayClick();
+                    Select(idx, notify: true);
+                });
+                btn.selectionStateDidChangeEvent += s =>
+                {
+                    if (s == NoTransitionsButton.SelectionState.Highlighted)
+                    {
+                        XcUiAudio.PlayHover();
+                    }
+                };
 
                 _swatches.Add((swatchColor, ring));
             }

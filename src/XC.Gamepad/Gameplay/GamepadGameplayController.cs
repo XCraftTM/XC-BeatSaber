@@ -23,12 +23,26 @@ namespace XC.Gamepad.Gameplay
     internal sealed class GamepadGameplayController : IInitializable, ITickable, IDisposable
     {
         private const string SubmissionSource = "XC.Gamepad";
-        private const float DefaultSaberZ = 0.42f;
-        private const float RestOffsetX = 0.42f;
-        private const float RestHeightY = 1.05f;
-        private const float StickReachX = 0.62f;
-        private const float StickReachY = 0.56f;
-        private const float BaseInterpRate = 22f;
+        private const float DefaultSaberZ = 0.15f;
+        private const float RestOffsetX = 0.35f;
+        private const float RestHeightY = 1.00f;
+        private const float ControllableBaseMoveSpeed = 7.5f;
+
+        private sealed class HandMotionState
+        {
+            public Vector3 AutoPos;
+            public Vector3 PivotPos;
+            public Vector3 Position;
+            public Quaternion Rotation = Quaternion.identity;
+
+            public void Reset(Vector3 restPos, float saberZ, float pivotReach)
+            {
+                AutoPos = new Vector3(restPos.x, restPos.y, 0f);
+                PivotPos = new Vector3(0f, 0f, pivotReach);
+                Position = new Vector3(restPos.x, restPos.y, saberZ + pivotReach);
+                Rotation = Quaternion.identity;
+            }
+        }
 
         private readonly GamepadRuntime _runtime;
         private readonly NoteTracker _noteTracker;
@@ -40,14 +54,12 @@ namespace XC.Gamepad.Gameplay
         private readonly SettingsManager? _settingsManager;
         private readonly IPALogger _logger;
         private readonly GamepadCameraBridge _cameraBridge = new GamepadCameraBridge();
+        private readonly HandMotionState _leftHand = new HandMotionState();
+        private readonly HandMotionState _rightHand = new HandMotionState();
 
         private IDisposable? _beatLeaderFpfcToken;
         private bool _isOneSaber;
 
-        private Vector3 _leftPos = new Vector3(-RestOffsetX, RestHeightY, DefaultSaberZ);
-        private Quaternion _leftRot = Quaternion.identity;
-        private Vector3 _rightPos = new Vector3(RestOffsetX, RestHeightY, DefaultSaberZ);
-        private Quaternion _rightRot = Quaternion.identity;
         private Vector3 _headOffset = Vector3.zero;
         private float _pauseYaw;
         private float _pausePitch;
@@ -98,10 +110,9 @@ namespace XC.Gamepad.Gameplay
             _cameraBridge.SuspendFpfcAndEnableControllers(_mainCamera);
 
             float z = DefaultSaberZ + _runtime.Config.SaberZOffset;
-            _leftPos = new Vector3(-RestOffsetX, RestHeightY, z);
-            _rightPos = new Vector3(RestOffsetX, RestHeightY, z);
-            _leftRot = Quaternion.identity;
-            _rightRot = Quaternion.identity;
+            float pivotReach = _runtime.Config.AddedSaberMovement;
+            _leftHand.Reset(new Vector3(-RestOffsetX, RestHeightY, 0f), z, pivotReach);
+            _rightHand.Reset(new Vector3(RestOffsetX, RestHeightY, 0f), z, pivotReach);
             _headOffset = Vector3.zero;
             _pauseYaw = 0f;
             _pausePitch = 0f;
@@ -207,7 +218,6 @@ namespace XC.Gamepad.Gameplay
         private void UpdateGameplayPoses(GamepadSnapshot input)
         {
             float dt = Time.deltaTime;
-            float lerpFactor = 1f - Mathf.Exp(-BaseInterpRate * _runtime.Config.SaberMovementSpeed * dt);
             float songTime = _audioTimeSync != null ? _audioTimeSync.songTime : 0f;
 
             // Head lean & crouch from triggers (or Q/E/C keys).
@@ -236,7 +246,7 @@ namespace XC.Gamepad.Gameplay
                 targetHeadOffset = new Vector3(ox, oy, 0f);
             }
 
-            _headOffset = Vector3.Lerp(_headOffset, targetHeadOffset, 1f - Mathf.Exp(-14f * dt));
+            _headOffset = Vector3.Lerp(_headOffset, targetHeadOffset, GamepadMath.SmoothLerpFactor(12f, dt));
 
             // Derive per-hand stick vectors (supports dual-stick gamepad AND mouse fallback).
             Vector2 leftStick = input.LeftStick;
@@ -261,21 +271,8 @@ namespace XC.Gamepad.Gameplay
                 }
             }
 
-            UpdateHand(
-                isLeft: true,
-                stick: leftStick,
-                songTime: songTime,
-                lerpFactor: lerpFactor,
-                ref _leftPos,
-                ref _leftRot);
-
-            UpdateHand(
-                isLeft: false,
-                stick: rightStick,
-                songTime: songTime,
-                lerpFactor: lerpFactor,
-                ref _rightPos,
-                ref _rightRot);
+            UpdateHand(isLeft: true, stick: leftStick, songTime: songTime, dt: dt, _leftHand);
+            UpdateHand(isLeft: false, stick: rightStick, songTime: songTime, dt: dt, _rightHand);
 
             // Subtle camera motion follows the midpoint of both sabers slightly for natural depth perception.
             Vector3 headPos = new Vector3(
@@ -286,18 +283,18 @@ namespace XC.Gamepad.Gameplay
 
             if (_runtime.Config.SubtleCameraMotion)
             {
-                Vector3 saberMid = (_leftPos + _rightPos) * 0.5f;
+                Vector3 saberMid = (_leftHand.Position + _rightHand.Position) * 0.5f;
                 float swayYaw = Mathf.Clamp(saberMid.x * 4.5f, -5f, 5f);
-                float swayPitch = Mathf.Clamp((1.2f - saberMid.y) * 5.0f, -5f, 5f);
+                float swayPitch = Mathf.Clamp((1.15f - saberMid.y) * 4.5f, -5f, 5f);
                 headRot = Quaternion.Euler(swayPitch, swayYaw, 0f);
             }
 
             _runtime.HeadPosition = headPos;
             _runtime.HeadRotation = headRot;
-            _runtime.LeftHandPosition = _leftPos;
-            _runtime.LeftHandRotation = _leftRot;
-            _runtime.RightHandPosition = _rightPos;
-            _runtime.RightHandRotation = _rightRot;
+            _runtime.LeftHandPosition = _leftHand.Position;
+            _runtime.LeftHandRotation = _leftHand.Rotation;
+            _runtime.RightHandPosition = _rightHand.Position;
+            _runtime.RightHandRotation = _rightHand.Rotation;
             _runtime.LeftTriggerValue = 0f;
             _runtime.RightTriggerValue = 0f;
             _runtime.MenuScrollValue = Vector2.zero;
@@ -309,55 +306,114 @@ namespace XC.Gamepad.Gameplay
             bool isLeft,
             Vector2 stick,
             float songTime,
-            float lerpFactor,
-            ref Vector3 currentPos,
-            ref Quaternion currentRot)
+            float dt,
+            HandMotionState hand)
         {
+            ColorType color = isLeft ? ColorType.ColorA : ColorType.ColorB;
             float baseX = isLeft ? -RestOffsetX : RestOffsetX;
-            float baseY = RestHeightY;
-            float baseZ = DefaultSaberZ + _runtime.Config.SaberZOffset;
+            Vector3 restAutoPos = new Vector3(baseX, RestHeightY, 0f);
+            float baseMoveSpeed = ControllableBaseMoveSpeed * _runtime.Config.SaberMovementSpeed;
+            float stickMag = Mathf.Clamp01(stick.magnitude);
+            float forwardZ = 1f - stickMag;
 
-            bool hasInput = stick.sqrMagnitude > 0.0025f;
-            Vector3 anchor = new Vector3(baseX, baseY, baseZ);
+            // Controllable-style 3D hemisphere aim vector: stick points the blade cleanly in XY while
+            // resting smoothly forward when neutral.
+            Vector3 aimDir = new Vector3(stick.x, stick.y, forwardZ);
+            Quaternion targetRot = aimDir.sqrMagnitude > 1e-4f
+                ? Quaternion.LookRotation(aimDir, Vector3.up)
+                : Quaternion.identity;
 
-            // Optional note-assist smoothly guides the saber handle toward the next note of its color.
-            if (_runtime.Config.AutoMoveSabers && (!_runtime.Config.OnlyMoveOnInput || hasInput))
+            Vector3 targetPivot = aimDir * _runtime.Config.AddedSaberMovement;
+
+            NoteController? nextNote = _noteTracker.GetNextNote(color, songTime);
+            if (nextNote != null && nextNote.noteTransform != null && nextNote.noteData != null)
             {
-                NoteController? nextNote = _noteTracker.GetNextNote(isLeft ? ColorType.ColorA : ColorType.ColorB, songTime);
-                if (nextNote != null && nextNote.noteTransform != null)
+                if (_runtime.Config.AutoMoveSabers)
                 {
-                    // Convert world note position into local track space (handles 90/360° rotation cleanly).
+                    // Use stable cut-plane beatPos (avoids vertical jump-arc bobbing) plus Controllable's
+                    // pre-cut approach offset opposite the note's cut arrow.
+                    Vector2 targetXY = new Vector2(nextNote.beatPos.x, nextNote.beatPos.y);
+                    NoteData data = nextNote.noteData;
+                    if (data.gameplayType != NoteData.GameplayType.BurstSliderElement
+                        && data.cutDirection != NoteCutDirection.Any)
+                    {
+                        float approachOffset = _runtime.Config.NoteAimOffset;
+                        if (!data.cutDirection.IsMainDirection())
+                        {
+                            approachOffset *= 0.70710677f;
+                        }
+
+                        targetXY -= data.cutDirection.Direction() * approachOffset;
+                    }
+
+                    targetXY.x = Mathf.Clamp(targetXY.x, -1.25f, 1.25f);
+                    targetXY.y = Mathf.Clamp(targetXY.y, 0.55f, 2.15f);
+
+                    // Distance-weighted smooth glide (Controllable's (z / -50 + 1 + 0.05)^9 ramp):
+                    // gently drifts toward distant notes and smoothly arrives right as they near the cut plane.
                     Vector3 noteLocal = nextNote.inverseWorldRotation * nextNote.noteTransform.position;
-                    anchor.x = Mathf.Clamp(noteLocal.x, -1.05f, 1.05f);
-                    anchor.y = Mathf.Clamp(noteLocal.y + _runtime.Config.NoteAimOffset, 0.72f, 2.05f);
+                    float distanceWeight = GamepadMath.ComputeNoteApproachWeight(noteLocal.z);
+
+                    float patternBoost = 1f;
+                    if (Mathf.Abs(nextNote.noteTime - _noteTracker.GetLastCutNoteTime(color)) < 0.005f)
+                    {
+                        patternBoost = 4.5f;
+                    }
+                    else if (data.gameplayType == NoteData.GameplayType.BurstSliderElement)
+                    {
+                        patternBoost = 1.5f;
+                    }
+
+                    float inputScale = _runtime.Config.OnlyMoveOnInput
+                        ? Mathf.Clamp01(stickMag * 2f)
+                        : 1f;
+
+                    float autoLerp = GamepadMath.SmoothLerpFactor(
+                        baseMoveSpeed * distanceWeight * patternBoost * inputScale,
+                        dt);
+                    hand.AutoPos = Vector3.Lerp(hand.AutoPos, new Vector3(targetXY.x, targetXY.y, 0f), autoLerp);
+                }
+                else
+                {
+                    // Manual mode: stick moves the saber handle smoothly across the grid without auto-aim.
+                    Vector3 manualTarget = new Vector3(
+                        Mathf.Clamp(baseX + stick.x * 0.65f, -1.15f, 1.15f),
+                        Mathf.Clamp(RestHeightY + stick.y * 0.55f, 0.55f, 2.05f),
+                        0f);
+                    float manualLerp = GamepadMath.SmoothLerpFactor(baseMoveSpeed, dt);
+                    hand.AutoPos = Vector3.Lerp(hand.AutoPos, manualTarget, manualLerp);
+                }
+            }
+            else if (!_runtime.Config.OnlyMoveOnInput || stickMag > 0.1f)
+            {
+                // No upcoming note in range: glide calmly back toward neutral rest position.
+                float restLerp = GamepadMath.SmoothLerpFactor(baseMoveSpeed * 0.65f, dt);
+                hand.AutoPos = Vector3.Lerp(hand.AutoPos, restAutoPos, restLerp);
+            }
+
+            // Gently nudge AutoPos away from imminent bombs when the player isn't actively swinging.
+            if (stickMag < 0.08f)
+            {
+                Vector2 avoid = _noteTracker.ComputeBombAvoidance(hand.AutoPos, songTime);
+                if (avoid.sqrMagnitude > 1e-5f)
+                {
+                    Vector3 safePos = new Vector3(
+                        Mathf.Clamp(hand.AutoPos.x + avoid.x, -1.25f, 1.25f),
+                        Mathf.Clamp(hand.AutoPos.y + avoid.y, 0.55f, 2.15f),
+                        0f);
+                    hand.AutoPos = Vector3.Lerp(hand.AutoPos, safePos, GamepadMath.SmoothLerpFactor(baseMoveSpeed, dt));
                 }
             }
 
-            // Deflecting the stick sweeps the saber through the note along the chosen cut direction.
-            Vector3 targetPos = new Vector3(
-                Mathf.Clamp(anchor.x + stick.x * StickReachX, -1.25f, 1.25f),
-                Mathf.Clamp(anchor.y + stick.y * StickReachY, 0.55f, 2.25f),
-                baseZ);
+            // Smooth stick pivot & wrist rotation (separately tunable so cuts look fluid and never teleport).
+            float pivotLerp = GamepadMath.SmoothLerpFactor(baseMoveSpeed * 2.2f, dt);
+            hand.PivotPos = Vector3.Lerp(hand.PivotPos, targetPivot, pivotLerp);
 
-            // Gently nudge away from immediate bombs when idle.
-            if (!hasInput)
-            {
-                Vector2 avoid = _noteTracker.ComputeBombAvoidance(targetPos, songTime);
-                targetPos.x = Mathf.Clamp(targetPos.x + avoid.x, -1.25f, 1.25f);
-                targetPos.y = Mathf.Clamp(targetPos.y + avoid.y, 0.55f, 2.25f);
-            }
+            float rotLerp = GamepadMath.SmoothLerpFactor(_runtime.Config.SaberRotationSpeed, dt);
+            hand.Rotation = Quaternion.Slerp(hand.Rotation, targetRot, rotLerp);
 
-            // Build a crisp swing rotation aligned with stick input so Beat Saber registers full directional cuts.
-            float swingDeg = 55f + _runtime.Config.AddedSaberSwing;
-            float pitch = -stick.y * swingDeg;
-            float yaw = stick.x * swingDeg;
-            float roll = -stick.x * 20f;
-            Quaternion targetRot = hasInput
-                ? Quaternion.Euler(pitch, yaw, roll)
-                : Quaternion.Euler(12f, isLeft ? 8f : -8f, 0f);
-
-            currentPos = Vector3.Lerp(currentPos, targetPos, lerpFactor);
-            currentRot = Quaternion.Slerp(currentRot, targetRot, lerpFactor);
+            float saberZ = DefaultSaberZ + _runtime.Config.SaberZOffset;
+            hand.Position = hand.AutoPos + hand.PivotPos + new Vector3(0f, 0f, saberZ);
         }
 
         private void ApplyDesktopCamera(Vector3 headPos, Quaternion headRot) =>

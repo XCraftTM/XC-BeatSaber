@@ -2,6 +2,7 @@
 using System;
 using HMUI;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using XC.UI.Assets;
 using XC.UI.Components;
@@ -486,20 +487,83 @@ namespace XC.UI.Layout
     }
 
     /// <summary>
-    /// Smooth masked vertical scroll container with built-in up/down step controls and calm wheel/drag scrolling.
-    /// Automatically hides its scroll rail when content fits, and optionally hugs content height up to a max
-    /// height before seamlessly becoming scrollable (<c>autoHeight: true</c>).
-    /// Zero BSML dependency and never clips horizontal content.
+    /// Vanilla-faithful smooth masked vertical scroll container modeled after Beat Saber's native
+    /// <see cref="HMUI.ScrollView"/>: supports VR thumbsticks and Gamepad D-pad via <see cref="IVRPlatformHelper"/>,
+    /// smooth mouse-wheel scrolling, animated Up/Down page buttons with a live scroll position indicator,
+    /// and optional <c>autoHeight</c> content hugging. Zero BSML dependency and never interferes with clicks/sliders.
     /// </summary>
     public sealed class XcScrollArea : XcElement
     {
-        private readonly ScrollRect _scrollRect;
+        private static IVRPlatformHelper? _sharedPlatformHelper;
+        private static float _lastPlatformLookupTime = -10f;
+
         private readonly XcVStack _content;
         private readonly ImageView _bg;
         private readonly ImageView _border;
         private readonly XcVStack _rail;
         private readonly XcButton _upButton;
         private readonly XcButton _downButton;
+        private readonly ImageView _indicatorTrack;
+        private readonly ImageView _indicatorThumb;
+        private readonly XcSmoothScrollDriver _driver;
+
+        /// <summary>Registers Beat Saber's active <see cref="IVRPlatformHelper"/> for native VR/gamepad thumbstick scrolling.</summary>
+        public static void RegisterPlatformHelper(IVRPlatformHelper platformHelper)
+        {
+            if (platformHelper != null)
+            {
+                _sharedPlatformHelper = platformHelper;
+            }
+        }
+
+        internal static IVRPlatformHelper? ResolvePlatformHelper()
+        {
+            if (_sharedPlatformHelper != null)
+            {
+                if (_sharedPlatformHelper is UnityEngine.Object uo && uo == null)
+                {
+                    _sharedPlatformHelper = null;
+                }
+                else
+                {
+                    return _sharedPlatformHelper;
+                }
+            }
+
+            float now = Time.unscaledTime;
+            if (now - _lastPlatformLookupTime < 1.5f)
+            {
+                return null;
+            }
+
+            _lastPlatformLookupTime = now;
+            try
+            {
+                MonoBehaviour[] all = UnityEngine.Object.FindObjectsOfType<MonoBehaviour>(includeInactive: true);
+                IVRPlatformHelper? fallback = null;
+                for (int i = 0; i < all.Length; i++)
+                {
+                    if (all[i] is IVRPlatformHelper helper)
+                    {
+                        if (all[i].isActiveAndEnabled)
+                        {
+                            _sharedPlatformHelper = helper;
+                            return helper;
+                        }
+
+                        fallback ??= helper;
+                    }
+                }
+
+                _sharedPlatformHelper = fallback;
+            }
+            catch
+            {
+                // Keep mouse-wheel and button scrolling functional even if platform helper lookup fails.
+            }
+
+            return _sharedPlatformHelper;
+        }
 
         /// <summary>Inner vertical stack where scrollable children are added.</summary>
         public XcVStack Content => _content;
@@ -560,49 +624,71 @@ namespace XC.UI.Layout
             _content.Rect.anchoredPosition = Vector2.zero;
             _content.Rect.sizeDelta = Vector2.zero;
 
-            _scrollRect = GameObject.AddComponent<ScrollRect>();
-            _scrollRect.viewport = vpRt;
-            _scrollRect.content = _content.Rect;
-            _scrollRect.horizontal = false;
-            _scrollRect.vertical = true;
-            _scrollRect.movementType = ScrollRect.MovementType.Clamped;
-            _scrollRect.scrollSensitivity = 14f;
-            _scrollRect.inertia = true;
-            _scrollRect.decelerationRate = 0.08f;
-
-            // Compact right-hand scroll rail with calm up/down step buttons (ideal for VR laser pointers)
+            // Right-hand scroll rail: smooth Up/Down page buttons + vanilla-style vertical progress indicator
             _rail = new XcVStack(Rect, "ScrollRail")
-                .Spacing(1f)
+                .Spacing(1.2f)
                 .Align(TextAnchor.MiddleCenter);
             _rail.Width(5.5f);
             _rail.Layout.minWidth = 5.5f;
             _rail.Layout.flexibleWidth = 0f;
 
+            _driver = GameObject.AddComponent<XcSmoothScrollDriver>();
+
             _upButton = new XcButton(string.Empty, XcButtonVariant.Ghost, XcButtonSize.Sm, XcIconId.ChevronUp)
-                .OnClick(() => StepScroll(0.28f));
-            _upButton.Size(5.5f, 6.5f);
+                .OnClick(() => _driver.PageStep(-1));
+            _upButton.Size(5.5f, 6.2f);
+
+            // Vertical scroll indicator track + dynamic thumb
+            var indicatorGo = new GameObject("ScrollIndicator", typeof(RectTransform));
+            indicatorGo.layer = 5;
+            indicatorGo.transform.SetParent(_rail.Rect, false);
+            LayoutElement indLe = indicatorGo.AddComponent<LayoutElement>();
+            indLe.minWidth = 1.3f;
+            indLe.preferredWidth = 1.3f;
+            indLe.flexibleWidth = 0f;
+            indLe.flexibleHeight = 1f;
+            _indicatorTrack = CreateImageView(indicatorGo, XcUiAssets.GetRoundedRect(XcRadius.Pill), Color.white, Image.Type.Sliced);
+
+            var thumbGo = new GameObject("Thumb", typeof(RectTransform));
+            thumbGo.layer = 5;
+            thumbGo.transform.SetParent(indicatorGo.transform, false);
+            var thumbRt = (RectTransform)thumbGo.transform;
+            thumbRt.anchorMin = new Vector2(0f, 0f);
+            thumbRt.anchorMax = new Vector2(1f, 1f);
+            thumbRt.offsetMin = Vector2.zero;
+            thumbRt.offsetMax = Vector2.zero;
+            _indicatorThumb = CreateImageView(thumbGo, XcUiAssets.GetRoundedRect(XcRadius.Pill), Color.white, Image.Type.Sliced);
 
             _downButton = new XcButton(string.Empty, XcButtonVariant.Ghost, XcButtonSize.Sm, XcIconId.ChevronDown)
-                .OnClick(() => StepScroll(-0.28f));
-            _downButton.Size(5.5f, 6.5f);
+                .OnClick(() => _driver.PageStep(1));
+            _downButton.Size(5.5f, 6.2f);
 
-            var vSpacer = new XcSpacer();
-            vSpacer.Flexible(0f, 1f);
-            _rail.Add(_upButton, vSpacer, _downButton);
+            _upButton.Rect.SetParent(_rail.Rect, false);
+            indicatorGo.transform.SetParent(_rail.Rect, false);
+            _downButton.Rect.SetParent(_rail.Rect, false);
+            _upButton.Rect.SetSiblingIndex(0);
+            indicatorGo.transform.SetSiblingIndex(1);
+            _downButton.Rect.SetSiblingIndex(2);
 
             Height(height);
             ExpandWidth();
 
-            if (!alwaysShowRail || autoHeight)
+            if (!alwaysShowRail)
             {
-                if (!alwaysShowRail)
-                {
-                    _rail.GameObject.SetActive(false);
-                }
-
-                XcScrollAutoFitter fitter = GameObject.AddComponent<XcScrollAutoFitter>();
-                fitter.Init(_scrollRect, vpRt, _content.Rect, _rail.GameObject, Layout, height, autoHeight, alwaysShowRail);
+                _rail.GameObject.SetActive(false);
             }
+
+            _driver.Init(
+                vpRt,
+                _content.Rect,
+                _rail.GameObject,
+                _upButton,
+                _downButton,
+                thumbRt,
+                Layout,
+                height,
+                autoHeight,
+                alwaysShowRail);
 
             RegisterTheme(ApplyTheme);
         }
@@ -615,12 +701,7 @@ namespace XC.UI.Layout
         }
 
         /// <summary>Scrolls cleanly back to the top.</summary>
-        public void ScrollToTop() => _scrollRect.verticalNormalizedPosition = 1f;
-
-        private void StepScroll(float deltaNormalized)
-        {
-            _scrollRect.verticalNormalizedPosition = Mathf.Clamp01(_scrollRect.verticalNormalizedPosition + deltaNormalized);
-        }
+        public void ScrollToTop(bool animated = false) => _driver.ScrollToTop(animated);
 
         private void ApplyTheme(XcPalette p)
         {
@@ -629,38 +710,64 @@ namespace XC.UI.Layout
                 ClearGradient(_bg, p.Surface);
                 _border.color = p.Border;
             }
+
+            _indicatorTrack.color = XcPalette.WithAlpha(p.ControlBg, 0.72f);
+            _indicatorThumb.color = XcPalette.WithAlpha(p.AccentSecondary, 0.80f);
         }
 
-        private sealed class XcScrollAutoFitter : MonoBehaviour
+        /// <summary>
+        /// Drives vanilla Beat Saber <c>HMUI.ScrollView</c>-style smooth scrolling (damping rate 8,
+        /// joystick scroll speed 60 units/s, 70% page button step, smooth mouse wheel, live thumb indicator,
+        /// and automatic rail visibility / auto-height sizing).
+        /// </summary>
+        private sealed class XcSmoothScrollDriver : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IScrollHandler
         {
             private const float VerticalChrome = 4f; // Root HLG top + bottom padding (2 + 2)
+            private const float SmoothRate = 8f; // Matches HMUI.ScrollView._smooth
+            private const float JoystickScrollSpeed = 60f; // Matches HMUI.ScrollView._joystickScrollSpeed
+            private const float PageStepNormalized = 0.70f; // Matches HMUI.ScrollView._pageStepNormalizedSize
+            private const float MouseWheelStepUnits = 11f;
 
-            private ScrollRect? _scrollRect;
             private RectTransform? _viewport;
             private RectTransform? _content;
             private GameObject? _rail;
+            private XcButton? _upButton;
+            private XcButton? _downButton;
+            private RectTransform? _thumbRect;
             private LayoutElement? _layout;
+
             private float _maxHeight;
             private bool _autoHeight;
             private bool _alwaysShowRail;
+            private bool _railVisible;
+            private bool _canScroll;
+            private bool _hovered;
+
+            private float _currentPos;
+            private float _destinationPos;
             private float _lastContentH = -1f;
             private float _lastViewportW = -1f;
-            private bool _railVisible;
+            private float _lastViewportH = -1f;
+            private int _lastJoystickScrollFrame = -1;
 
             public void Init(
-                ScrollRect scrollRect,
                 RectTransform viewport,
                 RectTransform content,
                 GameObject rail,
+                XcButton upButton,
+                XcButton downButton,
+                RectTransform thumbRect,
                 LayoutElement layout,
                 float maxHeight,
                 bool autoHeight,
                 bool alwaysShowRail)
             {
-                _scrollRect = scrollRect;
                 _viewport = viewport;
                 _content = content;
                 _rail = rail;
+                _upButton = upButton;
+                _downButton = downButton;
+                _thumbRect = thumbRect;
                 _layout = layout;
                 _maxHeight = maxHeight;
                 _autoHeight = autoHeight;
@@ -668,59 +775,145 @@ namespace XC.UI.Layout
                 _railVisible = rail.activeSelf;
             }
 
+            public void ScrollToTop(bool animated)
+            {
+                _destinationPos = 0f;
+                if (!animated)
+                {
+                    _currentPos = 0f;
+                    ApplyContentPosition();
+                }
+
+                RefreshButtonsAndIndicator();
+            }
+
+            public void PageStep(int direction)
+            {
+                if (!_canScroll || _viewport == null)
+                {
+                    return;
+                }
+
+                float page = Mathf.Max(8f, _viewport.rect.height);
+                SetDestination(_destinationPos + direction * page * PageStepNormalized);
+            }
+
+            public void OnPointerEnter(PointerEventData eventData) => _hovered = true;
+
+            public void OnPointerExit(PointerEventData eventData) => _hovered = false;
+
+            public void OnScroll(PointerEventData eventData)
+            {
+                if (!_canScroll)
+                {
+                    return;
+                }
+
+                // Avoid double-scrolling when XC.Gamepad already forwarded mouse wheel via IVRPlatformHelper.
+                if (_lastJoystickScrollFrame == Time.frameCount)
+                {
+                    return;
+                }
+
+                float dy = eventData.scrollDelta.y;
+                if (Mathf.Abs(dy) > 1e-4f)
+                {
+                    SetDestination(_destinationPos - dy * MouseWheelStepUnits);
+                }
+            }
+
             private void OnEnable()
             {
                 _lastContentH = -1f;
                 _lastViewportW = -1f;
+                _lastViewportH = -1f;
+            }
+
+            private void OnDisable()
+            {
+                _hovered = false;
+            }
+
+            private void Update()
+            {
+                if (!_canScroll || _content == null || _viewport == null)
+                {
+                    return;
+                }
+
+                float dt = Time.unscaledDeltaTime;
+
+                if (_hovered)
+                {
+                    IVRPlatformHelper? helper = ResolvePlatformHelper();
+                    if (helper != null && helper.hasInputFocus)
+                    {
+                        Vector2 axis = helper.GetAnyJoystickMaxAxis();
+                        if (Mathf.Abs(axis.y) > 0.04f)
+                        {
+                            _lastJoystickScrollFrame = Time.frameCount;
+                            SetDestination(_destinationPos - axis.y * dt * JoystickScrollSpeed);
+                        }
+                    }
+                }
+
+                float diff = _destinationPos - _currentPos;
+                if (Mathf.Abs(diff) > 0.02f)
+                {
+                    float t = 1f - Mathf.Exp(-SmoothRate * dt);
+                    _currentPos = Mathf.Lerp(_currentPos, _destinationPos, t);
+                    if (Mathf.Abs(_destinationPos - _currentPos) <= 0.04f)
+                    {
+                        _currentPos = _destinationPos;
+                    }
+
+                    ApplyContentPosition();
+                    RefreshButtonsAndIndicator();
+                }
             }
 
             private void LateUpdate()
             {
-                if (_scrollRect == null || _viewport == null || _content == null || _rail == null || _layout == null)
+                if (_viewport == null || _content == null || _rail == null || _layout == null)
                 {
                     return;
                 }
 
                 float contentH = _content.rect.height;
                 float viewportW = _viewport.rect.width;
+                float viewportH = _viewport.rect.height;
                 if (contentH <= 0.1f)
                 {
                     return;
                 }
 
-                if (Mathf.Abs(contentH - _lastContentH) < 0.2f && Mathf.Abs(viewportW - _lastViewportW) < 0.2f)
+                if (Mathf.Abs(contentH - _lastContentH) < 0.2f
+                    && Mathf.Abs(viewportW - _lastViewportW) < 0.2f
+                    && Mathf.Abs(viewportH - _lastViewportH) < 0.2f)
                 {
                     return;
                 }
 
                 _lastContentH = contentH;
                 _lastViewportW = viewportW;
+                _lastViewportH = viewportH;
 
                 float neededTotalH = contentH + VerticalChrome;
-                float effectiveLimit = _autoHeight ? _maxHeight : (_viewport.rect.height + VerticalChrome);
+                float effectiveLimit = _autoHeight ? _maxHeight : (viewportH + VerticalChrome);
 
                 // Small hysteresis prevents rail toggle oscillation when narrowing wraps text onto one extra line.
                 bool wantScroll = _railVisible
                     ? neededTotalH > effectiveLimit - 1.8f
                     : neededTotalH > effectiveLimit + 0.5f;
 
+                _canScroll = wantScroll;
                 bool changed = false;
 
                 if (!_alwaysShowRail && wantScroll != _railVisible)
                 {
                     _railVisible = wantScroll;
                     _rail.SetActive(wantScroll);
-                    _scrollRect.vertical = wantScroll;
-                    if (!wantScroll)
-                    {
-                        _scrollRect.verticalNormalizedPosition = 1f;
-                    }
-
                     changed = true;
-                }
-                else if (_alwaysShowRail)
-                {
-                    _scrollRect.vertical = wantScroll;
                 }
 
                 if (_autoHeight)
@@ -734,10 +927,64 @@ namespace XC.UI.Layout
                     }
                 }
 
+                // Re-clamp current scroll position against updated scrollable range.
+                float maxScroll = GetScrollableSize();
+                _destinationPos = Mathf.Clamp(_destinationPos, 0f, maxScroll);
+                _currentPos = Mathf.Clamp(_currentPos, 0f, maxScroll);
+                ApplyContentPosition();
+                RefreshButtonsAndIndicator();
+
                 if (changed)
                 {
                     RectTransform? parentRt = transform.parent as RectTransform;
                     LayoutRebuilder.MarkLayoutForRebuild(parentRt != null ? parentRt : (RectTransform)transform);
+                }
+            }
+
+            private float GetScrollableSize()
+            {
+                if (_content == null || _viewport == null)
+                {
+                    return 0f;
+                }
+
+                return Mathf.Max(0f, _content.rect.height - _viewport.rect.height);
+            }
+
+            private void SetDestination(float value)
+            {
+                _destinationPos = Mathf.Clamp(value, 0f, GetScrollableSize());
+                RefreshButtonsAndIndicator();
+            }
+
+            private void ApplyContentPosition()
+            {
+                if (_content != null)
+                {
+                    _content.anchoredPosition = new Vector2(0f, _currentPos);
+                }
+            }
+
+            private void RefreshButtonsAndIndicator()
+            {
+                float maxScroll = GetScrollableSize();
+                bool scrollable = maxScroll > 0.25f;
+
+                _upButton?.Interactable(scrollable && _destinationPos > 0.25f);
+                _downButton?.Interactable(scrollable && _destinationPos < maxScroll - 0.25f);
+
+                if (_thumbRect != null && _content != null && _viewport != null)
+                {
+                    float contentH = Mathf.Max(0.1f, _content.rect.height);
+                    float pageRatio = scrollable ? Mathf.Clamp(_viewport.rect.height / contentH, 0.14f, 1f) : 1f;
+                    float progress = scrollable ? Mathf.Clamp01(_currentPos / maxScroll) : 0f;
+                    float topAnchor = 1f - progress * (1f - pageRatio);
+                    float bottomAnchor = Mathf.Clamp01(topAnchor - pageRatio);
+
+                    _thumbRect.anchorMin = new Vector2(0f, bottomAnchor);
+                    _thumbRect.anchorMax = new Vector2(1f, topAnchor);
+                    _thumbRect.offsetMin = Vector2.zero;
+                    _thumbRect.offsetMax = Vector2.zero;
                 }
             }
         }

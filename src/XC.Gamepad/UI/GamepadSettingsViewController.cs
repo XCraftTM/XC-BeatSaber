@@ -53,7 +53,9 @@ namespace XC.Gamepad.UI
         private XcToggle? _onlyMoveOnInput;
         private XcToggle? _moveWithTriggers;
         private XcSlider? _saberSpeed;
-        private XcSlider? _addedSwing;
+        private XcSlider? _saberRotationSpeed;
+        private XcSlider? _addedSaberMovement;
+        private XcSlider? _noteAimOffset;
         private XcSlider? _saberZOffset;
 
         // Camera controls
@@ -193,21 +195,35 @@ namespace XC.Gamepad.UI
                 _runtime.Config.MovePlayerWithTriggers = v;
                 _runtime.SaveConfig();
             });
-            _saberSpeed = new XcSlider(0.4f, 3.0f, 1.2f, step: 0.1f, integerOnly: false, v => $"{v.ToString("0.0", CultureInfo.InvariantCulture)}x")
+            _saberSpeed = new XcSlider(0.2f, 2.5f, GamepadConfig.DefaultSaberMovementSpeed, step: 0.1f, integerOnly: false, v => $"{v.ToString("0.0", CultureInfo.InvariantCulture)}x")
                 .OnChange(v =>
                 {
                     if (_suppressCallbacks) return;
                     _runtime.Config.SaberMovementSpeed = v;
                     _runtime.SaveConfig();
                 });
-            _addedSwing = new XcSlider(0f, 45f, 15f, step: 1f, integerOnly: true, v => $"{v:0}°")
+            _saberRotationSpeed = new XcSlider(5f, 45f, GamepadConfig.DefaultSaberRotationSpeed, step: 1f, integerOnly: true, v => $"{v:0}")
                 .OnChange(v =>
                 {
                     if (_suppressCallbacks) return;
-                    _runtime.Config.AddedSaberSwing = v;
+                    _runtime.Config.SaberRotationSpeed = v;
                     _runtime.SaveConfig();
                 });
-            _saberZOffset = new XcSlider(-0.40f, 0.40f, 0f, step: 0.02f, integerOnly: false, v => $"{v.ToString("0.00", CultureInfo.InvariantCulture)} m")
+            _addedSaberMovement = new XcSlider(0.10f, 0.65f, GamepadConfig.DefaultAddedSaberMovement, step: 0.05f, integerOnly: false, v => $"{v.ToString("0.00", CultureInfo.InvariantCulture)} m")
+                .OnChange(v =>
+                {
+                    if (_suppressCallbacks) return;
+                    _runtime.Config.AddedSaberMovement = v;
+                    _runtime.SaveConfig();
+                });
+            _noteAimOffset = new XcSlider(0.00f, 0.40f, GamepadConfig.DefaultNoteAimOffset, step: 0.02f, integerOnly: false, v => $"{v.ToString("0.00", CultureInfo.InvariantCulture)} m")
+                .OnChange(v =>
+                {
+                    if (_suppressCallbacks) return;
+                    _runtime.Config.NoteAimOffset = v;
+                    _runtime.SaveConfig();
+                });
+            _saberZOffset = new XcSlider(-0.40f, 0.40f, GamepadConfig.DefaultSaberZOffset, step: 0.02f, integerOnly: false, v => $"{v.ToString("0.00", CultureInfo.InvariantCulture)} m")
                 .OnChange(v =>
                 {
                     if (_suppressCallbacks) return;
@@ -215,13 +231,32 @@ namespace XC.Gamepad.UI
                     _runtime.SaveConfig();
                 });
 
+            var resetMovementBtn = new XcButton("Reset Movement", XcButtonVariant.Secondary, XcButtonSize.Sm)
+                .OnClick(() =>
+                {
+                    _runtime.Config.AutoMoveSabers = true;
+                    _runtime.Config.OnlyMoveOnInput = false;
+                    _runtime.Config.SaberMovementSpeed = GamepadConfig.DefaultSaberMovementSpeed;
+                    _runtime.Config.SaberRotationSpeed = GamepadConfig.DefaultSaberRotationSpeed;
+                    _runtime.Config.AddedSaberMovement = GamepadConfig.DefaultAddedSaberMovement;
+                    _runtime.Config.NoteAimOffset = GamepadConfig.DefaultNoteAimOffset;
+                    _runtime.Config.SaberZOffset = GamepadConfig.DefaultSaberZOffset;
+                    _runtime.SaveConfig();
+                    RefreshVisuals();
+                    ShowToast("Reset saber movement to smooth defaults", XcBadgeVariant.Info, 1.5f);
+                });
+            resetMovementBtn.Width(28f);
+
             _gameplayScroll.Add(
-                new XcSettingRow("Auto-aim sabers", _autoMoveSabers, "Guide sabers toward upcoming notes while sticks cut"),
-                new XcSettingRow("Aim only on stick input", _onlyMoveOnInput, "Track notes only while a stick is deflected"),
+                new XcSettingRow("Auto-aim sabers", _autoMoveSabers, "Smoothly glide sabers toward upcoming notes"),
+                new XcSettingRow("Aim only on stick input", _onlyMoveOnInput, "Glide toward notes only while a stick is deflected"),
                 new XcSettingRow("Dodge walls with triggers", _moveWithTriggers, "LT/RT lean, both crouch (off disables head-wall hits)"),
-                new XcSettingRow("Saber swing speed", _saberSpeed),
-                new XcSettingRow("Extra swing angle", _addedSwing),
-                new XcSettingRow("Saber Z offset", _saberZOffset));
+                new XcSettingRow("Saber glide speed", _saberSpeed, "Smooth approach & pivot speed (lower = calmer, 1.0x = Controllable default)"),
+                new XcSettingRow("Saber rotation speed", _saberRotationSpeed, "Blade turn smoothness (lower = silkier, higher = snappier)"),
+                new XcSettingRow("Stick swing reach", _addedSaberMovement, "3D stick pivot sweep distance around the note"),
+                new XcSettingRow("Pre-cut note offset", _noteAimOffset, "Offset opposite the cut arrow so swings slice cleanly through"),
+                new XcSettingRow("Saber Z offset", _saberZOffset),
+                new XcSettingRow("Movement defaults", resetMovementBtn));
 
             // TAB 2: CAMERA
             _cameraScroll = new XcScrollArea(height: 50f, showBackground: true, autoHeight: true);
@@ -400,7 +435,9 @@ namespace XC.Gamepad.UI
                 _onlyMoveOnInput?.SetValue(_runtime.Config.OnlyMoveOnInput, notify: false);
                 _moveWithTriggers?.SetValue(_runtime.Config.MovePlayerWithTriggers, notify: false);
                 _saberSpeed?.SetValue(_runtime.Config.SaberMovementSpeed, notify: false);
-                _addedSwing?.SetValue(Mathf.Round(_runtime.Config.AddedSaberSwing), notify: false);
+                _saberRotationSpeed?.SetValue(Mathf.Round(_runtime.Config.SaberRotationSpeed), notify: false);
+                _addedSaberMovement?.SetValue(_runtime.Config.AddedSaberMovement, notify: false);
+                _noteAimOffset?.SetValue(_runtime.Config.NoteAimOffset, notify: false);
                 _saberZOffset?.SetValue(_runtime.Config.SaberZOffset, notify: false);
 
                 // Camera

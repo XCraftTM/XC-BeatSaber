@@ -11,13 +11,16 @@ namespace XC.Gamepad.Gameplay
     /// </summary>
     internal sealed class NoteTracker : IDisposable
     {
-        private const float PastToleranceSeconds = 0.08f;
-        private const float LookaheadSeconds = 0.75f;
+        private const float PastToleranceSeconds = 0.06f;
+        private const float LookaheadSeconds = 2.5f;
 
         private readonly BeatmapObjectManager _objectManager;
         private readonly List<NoteController> _leftNotes = new List<NoteController>(16);
         private readonly List<NoteController> _rightNotes = new List<NoteController>(16);
         private readonly List<NoteController> _bombs = new List<NoteController>(8);
+
+        private float _lastLeftCutTime = float.NegativeInfinity;
+        private float _lastRightCutTime = float.NegativeInfinity;
 
         public NoteTracker(BeatmapObjectManager objectManager)
         {
@@ -63,6 +66,10 @@ namespace XC.Gamepad.Gameplay
             return best;
         }
 
+        /// <summary>Returns the beat time of the most recently cut note for <paramref name="color"/>.</summary>
+        public float GetLastCutNoteTime(ColorType color) =>
+            color == ColorType.ColorA ? _lastLeftCutTime : _lastRightCutTime;
+
         /// <summary>
         /// Checks whether any active bomb is dangerously close to <paramref name="localTarget"/> right now
         /// and returns a gentle repulsion offset in XY if so.
@@ -91,7 +98,7 @@ namespace XC.Gamepad.Gameplay
                     continue;
                 }
 
-                Vector3 bombPos = bomb.noteTransform.position;
+                Vector3 bombPos = bomb.inverseWorldRotation * bomb.noteTransform.position;
                 Vector2 delta = new Vector2(localTarget.x - bombPos.x, localTarget.y - bombPos.y);
                 float dist = delta.magnitude;
                 if (dist < 0.42f)
@@ -138,7 +145,27 @@ namespace XC.Gamepad.Gameplay
             }
         }
 
-        private void OnNoteCut(NoteController note, in NoteCutInfo _) => OnNoteRemoved(note);
+        private void OnNoteCut(NoteController note, in NoteCutInfo _)
+        {
+            if (note == null)
+            {
+                return;
+            }
+
+            if (note.noteData != null)
+            {
+                if (note.noteData.colorType == ColorType.ColorA)
+                {
+                    _lastLeftCutTime = note.noteTime;
+                }
+                else if (note.noteData.colorType == ColorType.ColorB)
+                {
+                    _lastRightCutTime = note.noteTime;
+                }
+            }
+
+            OnNoteRemoved(note);
+        }
 
         private void OnNoteRemoved(NoteController note)
         {

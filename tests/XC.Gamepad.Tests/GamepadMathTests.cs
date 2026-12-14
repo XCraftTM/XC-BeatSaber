@@ -114,5 +114,22 @@ namespace XC.Gamepad.Tests
             Assert.Equal(ushort.MaxValue, GamepadMath.ToXInputMotorSpeed(1f, 1f));
             Assert.Equal(ushort.MaxValue, GamepadMath.ToXInputMotorSpeed(2.5f, 1.5f));
         }
+
+        [Fact]
+        public void NoteApproachWeightRampsSmoothlyAsNoteApproaches()
+        {
+            float far = GamepadMath.ComputeNoteApproachWeight(25f);
+            float mid = GamepadMath.ComputeNoteApproachWeight(10f);
+            float near = GamepadMath.ComputeNoteApproachWeight(2f);
+            float hit = GamepadMath.ComputeNoteApproachWeight(0f);
+
+            Assert.True(far < 0.02f);
+            Assert.True(far < mid && mid < near && near < hit);
+            Assert.InRange(hit, 1.4f, 1.6f);
+
+            Assert.Equal(0f, GamepadMath.SmoothLerpFactor(0f, 0.016f));
+            Assert.Equal(0f, GamepadMath.SmoothLerpFactor(10f, 0f));
+            Assert.InRange(GamepadMath.SmoothLerpFactor(10f, 0.016f), 0.14f, 0.16f);
+        }
     }
 }

@@ -11,10 +11,12 @@ namespace XC.Gamepad.Config
         public const float DefaultDeadzone = 0.15f;
         public const float DefaultLookSpeed = 1.0f;
         public const float DefaultRumbleStrength = 0.75f;
-        public const float DefaultSaberMovementSpeed = 1.2f;
+        public const float DefaultSaberMovementSpeed = 1.0f;
+        public const float DefaultSaberRotationSpeed = 18f;
+        public const float DefaultAddedSaberMovement = 0.35f;
         public const float DefaultAddedSaberSwing = 15f;
-        public const float DefaultNoteAimOffset = 0.0f;
-        public const float DefaultSaberZOffset = 0.0f;
+        public const float DefaultNoteAimOffset = 0.20f;
+        public const float DefaultSaberZOffset = 0.10f;
         public const float DefaultCameraHeight = 1.65f;
         public const float DefaultCameraZOffset = -0.55f;
         public const float DefaultCameraFov = 90f;
@@ -49,13 +51,19 @@ namespace XC.Gamepad.Config
         /// <summary>Use LT/RT to lean left/right and both triggers to crouch; disabling turns off head-wall collision.</summary>
         public bool MovePlayerWithTriggers { get; set; } = true;
 
-        /// <summary>Saber position and swing interpolation speed multiplier (0.4..3.0).</summary>
+        /// <summary>Saber auto-glide &amp; pivot interpolation speed multiplier (0.2..2.5; 1.0x = Controllable 7.5 base).</summary>
         public float SaberMovementSpeed { get; set; } = DefaultSaberMovementSpeed;
+
+        /// <summary>Saber wrist/blade rotation smoothing rate (5..45; lower = silkier, higher = snappier).</summary>
+        public float SaberRotationSpeed { get; set; } = DefaultSaberRotationSpeed;
+
+        /// <summary>Stick-driven 3D pivot swing reach in meters (0.10..0.65; Controllable default 0.35).</summary>
+        public float AddedSaberMovement { get; set; } = DefaultAddedSaberMovement;
 
         /// <summary>Extra swing rotation in degrees added along the stick cut direction (0..45).</summary>
         public float AddedSaberSwing { get; set; } = DefaultAddedSaberSwing;
 
-        /// <summary>Vertical/radial offset applied to note-assist saber targeting (-0.25..0.25).</summary>
+        /// <summary>Pre-cut approach offset opposite the note's cut arrow in meters (0.00..0.40; Controllable default 0.20).</summary>
         public float NoteAimOffset { get; set; } = DefaultNoteAimOffset;
 
         /// <summary>Forward/backward offset of saber handles in meters (-0.40..0.40).</summary>
@@ -96,9 +104,11 @@ namespace XC.Gamepad.Config
             JoystickLookSpeed = ClampFloat(JoystickLookSpeed, 0.2f, 3.0f);
             MouseLookSpeed = ClampFloat(MouseLookSpeed, 0.2f, 3.0f);
             RumbleStrength = ClampFloat(RumbleStrength, 0f, 1f);
-            SaberMovementSpeed = ClampFloat(SaberMovementSpeed, 0.4f, 3.0f);
+            SaberMovementSpeed = ClampFloat(SaberMovementSpeed, 0.2f, 2.5f);
+            SaberRotationSpeed = ClampFloat(SaberRotationSpeed, 5f, 45f);
+            AddedSaberMovement = ClampFloat(AddedSaberMovement, 0.10f, 0.65f);
             AddedSaberSwing = ClampFloat(AddedSaberSwing, 0f, 45f);
-            NoteAimOffset = ClampFloat(NoteAimOffset, -0.25f, 0.25f);
+            NoteAimOffset = ClampFloat(NoteAimOffset, 0.0f, 0.40f);
             SaberZOffset = ClampFloat(SaberZOffset, -0.40f, 0.40f);
             CameraHeight = ClampFloat(CameraHeight, 1.20f, 2.10f);
             CameraZOffset = ClampFloat(CameraZOffset, -1.50f, 0.40f);

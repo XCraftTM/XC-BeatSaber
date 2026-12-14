@@ -25,6 +25,7 @@ namespace XC.UI.Overlays
         private readonly XcCard _dialog;
         private readonly XcVStack _body;
         private readonly XcHStack _footer;
+        private readonly XcModalEntranceAnimator _entranceAnimator;
         private Action? _onDismiss;
 
         /// <summary>Body container where arbitrary modal content is added.</summary>
@@ -53,7 +54,11 @@ namespace XC.UI.Overlays
             {
                 NoTransitionsButton bgBtn = GameObject.AddComponent<NoTransitionsButton>();
                 bgBtn.targetGraphic = _backdrop;
-                bgBtn.onClick.AddListener(Close);
+                bgBtn.onClick.AddListener(() =>
+                {
+                    XcUiAudio.PlayClick();
+                    Close();
+                });
             }
 
             // Center the dialog card cleanly
@@ -97,7 +102,9 @@ namespace XC.UI.Overlays
             _footer.Height(7.8f);
             _footer.ExpandWidth();
 
+            _entranceAnimator = GameObject.AddComponent<XcModalEntranceAnimator>();
             RegisterTheme(ApplyTheme);
+            _entranceAnimator.Play(_backdrop, _dialog.Rect, XcThemeManager.Current.OverlayDim);
         }
 
         /// <summary>Registers a callback invoked when the modal is dismissed.</summary>
@@ -134,7 +141,7 @@ namespace XC.UI.Overlays
             cb?.Invoke();
         }
 
-        private void ApplyTheme(XcPalette p) => _backdrop.color = p.OverlayDim;
+        private void ApplyTheme(XcPalette p) => _entranceAnimator.SetTargetBackdropColor(p.OverlayDim);
     }
 
     /// <summary>One-line confirmation dialog builder (Info / Warning / Danger).</summary>

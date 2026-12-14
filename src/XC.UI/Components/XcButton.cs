@@ -65,12 +65,14 @@ namespace XC.UI.Components
         private readonly NoTransitionsButton _button;
         private readonly ImageView _bg;
         private readonly ImageView _border;
+        private readonly XcVisualAnimator _animator;
         private readonly XcIcon? _icon;
         private readonly XcText? _label;
 
         private XcButtonVariant _variant;
         private XcRadius _radius;
         private NoTransitionsButton.SelectionState _state = NoTransitionsButton.SelectionState.Normal;
+        private bool _hasRenderedOnce;
         private Action? _onClick;
 
         /// <summary>Creates a styled XC button.</summary>
@@ -103,6 +105,9 @@ namespace XC.UI.Components
             _button.targetGraphic = _bg;
             _button.onClick.AddListener(HandleClick);
             _button.selectionStateDidChangeEvent += HandleStateChanged;
+
+            _animator = GameObject.AddComponent<XcVisualAnimator>();
+            _animator.Bind(_bg, _border, animateScale: true);
 
             HorizontalLayoutGroup hlg = GameObject.AddComponent<HorizontalLayoutGroup>();
             bool iconOnly = string.IsNullOrEmpty(text);
@@ -238,11 +243,23 @@ namespace XC.UI.Components
             return this;
         }
 
-        private void HandleClick() => _onClick?.Invoke();
+        private void HandleClick()
+        {
+            XcUiAudio.PlayClick();
+            _onClick?.Invoke();
+        }
 
         private void HandleStateChanged(NoTransitionsButton.SelectionState state)
         {
+            bool enteringHover = state == NoTransitionsButton.SelectionState.Highlighted
+                && _state != NoTransitionsButton.SelectionState.Highlighted
+                && _button.interactable;
             _state = state;
+            if (enteringHover)
+            {
+                XcUiAudio.PlayHover();
+            }
+
             ApplyVisualState(XcThemeManager.Current);
         }
 
@@ -254,60 +271,67 @@ namespace XC.UI.Components
 
             float fgAlpha = disabled ? 0.42f : 1f;
             Color fg = XcPalette.WithAlpha(p.TextPrimary, fgAlpha);
+            Color bgTarget;
+            Color borderTarget;
 
             switch (_variant)
             {
                 case XcButtonVariant.Primary:
                     if (disabled)
                     {
-                        ClearGradient(_bg, XcPalette.WithAlpha(p.AccentPrimary, 0.25f));
-                        _border.color = XcPalette.WithAlpha(p.Border, 0.4f);
+                        bgTarget = XcPalette.WithAlpha(p.AccentPrimary, 0.25f);
+                        borderTarget = XcPalette.WithAlpha(p.Border, 0.4f);
                     }
                     else
                     {
                         float mult = pressed ? 0.80f : (hovered ? 1.14f : 1f);
-                        ClearGradient(_bg, ScaleRgb(p.AccentPrimary, mult));
-                        _border.color = hovered ? XcPalette.WithAlpha(Color.white, 0.45f) : Color.clear;
+                        bgTarget = ScaleRgb(p.AccentPrimary, mult);
+                        borderTarget = hovered ? XcPalette.WithAlpha(Color.white, 0.45f) : Color.clear;
                     }
 
                     break;
 
                 case XcButtonVariant.Danger:
-                    ApplySolidVariant(p.Danger, hovered, pressed, disabled, p);
+                    ComputeSolidVariant(p.Danger, hovered, pressed, disabled, p, out bgTarget, out borderTarget);
                     break;
 
                 case XcButtonVariant.Success:
-                    ApplySolidVariant(p.Success, hovered, pressed, disabled, p);
+                    ComputeSolidVariant(p.Success, hovered, pressed, disabled, p, out bgTarget, out borderTarget);
                     break;
 
                 case XcButtonVariant.Outline:
-                    ClearGradient(_bg, disabled
+                    bgTarget = disabled
                         ? XcPalette.WithAlpha(p.Surface, 0.2f)
                         : (pressed ? XcPalette.WithAlpha(p.AccentPrimary, 0.28f)
-                            : (hovered ? XcPalette.WithAlpha(p.AccentPrimary, 0.16f) : XcPalette.WithAlpha(p.ControlBg, 0.45f))));
-                    _border.color = disabled
+                            : (hovered ? XcPalette.WithAlpha(p.AccentPrimary, 0.16f) : XcPalette.WithAlpha(p.ControlBg, 0.45f)));
+                    borderTarget = disabled
                         ? XcPalette.WithAlpha(p.Border, 0.4f)
                         : (hovered ? p.AccentSecondary : XcPalette.WithAlpha(p.AccentPrimary, 0.72f));
                     fg = XcPalette.WithAlpha(hovered ? p.TextPrimary : p.AccentSecondary, fgAlpha);
                     break;
 
                 case XcButtonVariant.Ghost:
-                    ClearGradient(_bg, disabled
+                    bgTarget = disabled
                         ? Color.clear
-                        : (pressed ? p.ControlPressed : (hovered ? p.ControlHover : Color.clear)));
-                    _border.color = Color.clear;
+                        : (pressed ? p.ControlPressed : (hovered ? p.ControlHover : Color.clear));
+                    borderTarget = Color.clear;
                     fg = XcPalette.WithAlpha(hovered ? p.TextPrimary : p.TextSecondary, fgAlpha);
                     break;
 
                 default: // Secondary
-                    ClearGradient(_bg, disabled
+                    bgTarget = disabled
                         ? XcPalette.WithAlpha(p.ControlBg, 0.45f)
-                        : (pressed ? p.ControlPressed : (hovered ? p.ControlHover : p.ControlBg)));
-                    _border.color = disabled
+                        : (pressed ? p.ControlPressed : (hovered ? p.ControlHover : p.ControlBg));
+                    borderTarget = disabled
                         ? Color.clear
                         : (hovered ? p.BorderHighlight : p.Border);
                     break;
             }
+
+            _bg.gradient = false;
+            float scale = disabled ? 1f : (pressed ? 0.968f : (hovered ? 1.028f : 1f));
+            _animator.SetTargets(bgTarget, borderTarget, scale, instant: !_hasRenderedOnce);
+            _hasRenderedOnce = true;
 
             if (_label != null)
             {
@@ -320,18 +344,25 @@ namespace XC.UI.Components
             }
         }
 
-        private void ApplySolidVariant(Color baseColor, bool hovered, bool pressed, bool disabled, XcPalette p)
+        private static void ComputeSolidVariant(
+            Color baseColor,
+            bool hovered,
+            bool pressed,
+            bool disabled,
+            XcPalette p,
+            out Color bgTarget,
+            out Color borderTarget)
         {
             if (disabled)
             {
-                ClearGradient(_bg, XcPalette.WithAlpha(baseColor, 0.22f));
-                _border.color = XcPalette.WithAlpha(p.Border, 0.4f);
+                bgTarget = XcPalette.WithAlpha(baseColor, 0.22f);
+                borderTarget = XcPalette.WithAlpha(p.Border, 0.4f);
                 return;
             }
 
             float mult = pressed ? 0.78f : (hovered ? 1.15f : 0.92f);
-            ClearGradient(_bg, ScaleRgb(baseColor, mult));
-            _border.color = XcPalette.WithAlpha(Color.white, hovered ? 0.55f : 0.22f);
+            bgTarget = ScaleRgb(baseColor, mult);
+            borderTarget = XcPalette.WithAlpha(Color.white, hovered ? 0.55f : 0.22f);
         }
 
         private static Color ScaleRgb(Color c, float factor) =>
@@ -350,6 +381,7 @@ namespace XC.UI.Components
 
         private int _selectedIndex;
         private bool _interactable = true;
+        private bool _hasRenderedOnce;
         private Action<int>? _onSelected;
 
         /// <summary>Creates a segmented tab bar.</summary>
@@ -496,7 +528,11 @@ namespace XC.UI.Components
 
             NoTransitionsButton btn = go.AddComponent<NoTransitionsButton>();
             btn.targetGraphic = bg;
-            btn.onClick.AddListener(() => onClick());
+            btn.onClick.AddListener(() =>
+            {
+                XcUiAudio.PlayClick();
+                onClick();
+            });
 
             HorizontalLayoutGroup hlg = go.AddComponent<HorizontalLayoutGroup>();
             hlg.padding = new RectOffset(2, 2, 0, 0);
@@ -529,10 +565,19 @@ namespace XC.UI.Components
                 underline = CreateImageView(lineGo, XcUiAssets.WhiteSquare, Color.clear, Image.Type.Simple);
             }
 
-            var slot = new TabSlot(btn, bg, iconEl, label, underline);
+            XcVisualAnimator animator = go.AddComponent<XcVisualAnimator>();
+            animator.Bind(bg, underline, animateScale: true);
+
+            var slot = new TabSlot(btn, bg, iconEl, label, underline, animator);
             btn.selectionStateDidChangeEvent += s =>
             {
-                slot.Hovered = s == NoTransitionsButton.SelectionState.Highlighted;
+                bool nowHover = s == NoTransitionsButton.SelectionState.Highlighted;
+                if (nowHover && !slot.Hovered && btn.interactable)
+                {
+                    XcUiAudio.PlayHover();
+                }
+
+                slot.Hovered = nowHover;
                 ApplyTheme(XcThemeManager.Current);
             };
             return slot;
@@ -542,57 +587,57 @@ namespace XC.UI.Components
         {
             _bg.color = p.Canvas;
             _border.color = p.Border;
+            bool instant = !_hasRenderedOnce;
 
             for (int i = 0; i < _slots.Count; i++)
             {
                 TabSlot slot = _slots[i];
                 bool active = i == _selectedIndex;
                 bool enabled = _interactable && slot.Enabled;
+                slot.Bg.gradient = false;
 
                 if (_variant == XcTabVariant.Pill)
                 {
-                    if (active)
-                    {
-                        ClearGradient(slot.Bg, enabled ? p.AccentPrimary : XcPalette.WithAlpha(p.AccentPrimary, 0.45f));
-                        Color fg = enabled ? p.TextPrimary : p.TextMuted;
-                        slot.Label.Color(fg);
-                        slot.Icon?.Color(fg);
-                    }
-                    else
-                    {
-                        ClearGradient(slot.Bg, enabled && slot.Hovered ? p.ControlHover : Color.clear);
-                        Color fg = !enabled ? XcPalette.WithAlpha(p.TextMuted, 0.45f) : (slot.Hovered ? p.TextPrimary : p.TextSecondary);
-                        slot.Label.Color(fg);
-                        slot.Icon?.Color(fg);
-                    }
+                    Color bgTarget = active
+                        ? (enabled ? p.AccentPrimary : XcPalette.WithAlpha(p.AccentPrimary, 0.45f))
+                        : (enabled && slot.Hovered ? p.ControlHover : Color.clear);
+                    Color fg = active
+                        ? (enabled ? p.TextPrimary : p.TextMuted)
+                        : (!enabled ? XcPalette.WithAlpha(p.TextMuted, 0.45f) : (slot.Hovered ? p.TextPrimary : p.TextSecondary));
+                    float scale = enabled && slot.Hovered && !active ? 1.022f : 1f;
+                    slot.Animator.SetTargets(bgTarget, null, scale, instant);
+                    slot.Label.Color(fg);
+                    slot.Icon?.Color(fg);
                 }
                 else
                 {
-                    ClearGradient(slot.Bg, enabled && slot.Hovered && !active ? XcPalette.WithAlpha(p.ControlHover, 0.45f) : Color.clear);
+                    Color bgTarget = enabled && slot.Hovered && !active ? XcPalette.WithAlpha(p.ControlHover, 0.45f) : Color.clear;
                     Color fg = active
                         ? (enabled ? p.AccentSecondary : XcPalette.WithAlpha(p.AccentSecondary, 0.55f))
                         : (!enabled ? XcPalette.WithAlpha(p.TextMuted, 0.40f) : (slot.Hovered ? p.TextPrimary : p.TextSecondary));
+                    Color underlineTarget = active
+                        ? (enabled ? p.AccentSecondary : XcPalette.WithAlpha(p.AccentSecondary, 0.45f))
+                        : Color.clear;
+                    float scale = enabled && slot.Hovered && !active ? 1.022f : 1f;
+                    slot.Animator.SetTargets(bgTarget, underlineTarget, scale, instant);
                     slot.Label.Color(fg);
                     slot.Icon?.Color(fg);
-                    if (slot.Underline != null)
-                    {
-                        slot.Underline.color = active
-                            ? (enabled ? p.AccentSecondary : XcPalette.WithAlpha(p.AccentSecondary, 0.45f))
-                            : Color.clear;
-                    }
                 }
             }
+
+            _hasRenderedOnce = true;
         }
 
         private sealed class TabSlot
         {
-            public TabSlot(NoTransitionsButton button, ImageView bg, XcIcon? icon, XcText label, ImageView? underline)
+            public TabSlot(NoTransitionsButton button, ImageView bg, XcIcon? icon, XcText label, ImageView? underline, XcVisualAnimator animator)
             {
                 Button = button;
                 Bg = bg;
                 Icon = icon;
                 Label = label;
                 Underline = underline;
+                Animator = animator;
             }
 
             public NoTransitionsButton Button { get; }
@@ -600,6 +645,7 @@ namespace XC.UI.Components
             public XcIcon? Icon { get; }
             public XcText Label { get; }
             public ImageView? Underline { get; }
+            public XcVisualAnimator Animator { get; }
             public bool Enabled { get; set; } = true;
             public bool Hovered { get; set; }
         }

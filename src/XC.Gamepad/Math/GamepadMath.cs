@@ -182,6 +182,30 @@ namespace XC.Gamepad.Math
             return (ushort)System.Math.Round(scaled * ushort.MaxValue);
         }
 
+        /// <summary>
+        /// Computes Controllable's distance-weighted approach factor for an upcoming note at forward distance
+        /// <paramref name="noteForwardZ"/> (meters). Returns a tiny value when the note is far away so the saber
+        /// glides smoothly instead of snapping, ramping up to ~1.0 as the note reaches the cut plane.
+        /// </summary>
+        public static float ComputeNoteApproachWeight(float noteForwardZ)
+        {
+            float normalized = Clamp(noteForwardZ / -50f + 1f, 0f, 1f);
+            return (float)System.Math.Pow(normalized + 0.05f, 9.0);
+        }
+
+        /// <summary>
+        /// Frame-rate-independent exponential smoothing factor <c>1 - exp(-rate * dt)</c> clamped to <c>[0, 1]</c>.
+        /// </summary>
+        public static float SmoothLerpFactor(float rate, float deltaTime)
+        {
+            if (rate <= 0f || deltaTime <= 0f)
+            {
+                return 0f;
+            }
+
+            return Clamp(1f - (float)System.Math.Exp(-rate * deltaTime), 0f, 1f);
+        }
+
         /// <summary>Clamps <paramref name="value"/> to <c>[min, max]</c>.</summary>
         public static float Clamp(float value, float min, float max) =>
             value < min ? min : (value > max ? max : value);
