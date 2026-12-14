@@ -3,7 +3,7 @@
   "id": "XC.TestHarness",
   "name": "XC Test Harness (DEV ONLY)",
   "author": "XC",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "gameVersion": "1.40.8",
   "description": "Development tool: executes test commands from UserData/XC.TestHarness. Do not install for normal play.",
   "dependsOn": {

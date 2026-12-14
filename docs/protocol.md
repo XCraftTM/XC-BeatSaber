@@ -1,7 +1,7 @@
 # XC Protocol
 
 > The source of truth is the code in `src/XC.Protocol/`. This file describes it for humans and AIs.
-> **Protocol version:** `ProtocolInfo.ProtocolVersion = 1` · **As of:** 0.2.1
+> **Protocol version:** `ProtocolInfo.ProtocolVersion = 1` · **As of:** 0.3.0
 
 ## 1. Transport
 

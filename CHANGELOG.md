@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## [0.3.0] – 2026-12-14
+
+- **Update all XC files together (and redeploy `XC.Server` for Sticky Ready).** PC modules now require `XC.Core` `^0.3.0` and ship with `Libs/XC.UI.dll` and `Plugins/XC.Gamepad.dll`. The network protocol remains compatible (`ProtocolVersion = 1`).
+- **Sticky Custom-Room Ready & Crossplay Hardening (`XC.Server`, PC & Quest):**
+  - Custom lobbies now keep players' `Ready` state across host song/difficulty changes and between rounds (`RoundCoordinator.cs`), verified live in 2-player PC ↔ Quest 3 crossplay.
+  - Fixed Quest mid-load forced-exit black-screen bug (`multiplayer_bridge.cpp`): `ReturnToMenu()` is now guarded until `StandardGameplay` finishes initializing and scene transitions settle.
+  - Fixed Quest OST entitlement (`BeatmapLevelsModel::get_entitlements()`), soft lobby rejection notices (`MapNotReady`/`RateLimited` no longer trigger a `"Connection Error"` modal on PC or Quest), and BeatSaver cover art refresh for remote custom maps (`xc_multiplayer_views.cpp`).
+  - Full 1:1 PC ↔ Quest icon parity & icon-button centering (`xc_ui_kit.hpp/.cpp`, `xc_hub_and_settings.cpp`, `xc_multiplayer_views.cpp`): separated `Sliders` from 8-tooth `Gear`, ported all PC SDF icons (`StatNjs`, almond `Eye`, 28-segment `Meta`, `Steam`, `Star`, `Gamepad`, etc.), extracted native Beat Saber stat & modifier sprites from `BasicLevelParamsPanel`/`LevelParamsPanel`/`GameplayModifierParamsSO`, and fixed `HorizontalLayoutGroup` padding/spacing for pixel-centered icon-only buttons.
+  - **XC.Gamepad Rotational Swing Smoothing & PlayerData Deduplication (`src/XC.Gamepad`):** Added critically-damped rotational swing smoothing with full 176° Beat Saber scoring arc, pre-registered `-XC_Gamepad` characteristics, and deduplicated `PlayerData` on load.
 - Restored full **1:1 PC ↔ Meta Quest (`1.40.8` & `1.45.3`) `XC.UI` parity** with a native, BSML-free C++ UI Kit (`quest/xc-core/src/quest/ui/xc_ui_kit.*`), keeping Beat Saber's native in-game Pause Menu, Solo Left Screen, SongCore Song Selector, and native Multiplayer Results Screen untouched:
   - **Native C++ `XC.UI` Kit (`xc_ui_kit.hpp/.cpp`):** Exact same 5 live-switchable solid accent themes (`Beat Saber Blue`, `Steel Cyan`, `Saber Red`, `Emerald`, `Graphite`, persisted in `XC.Core.json` `UiTheme`), procedural SDF 9-slice rounded panels/outlines/circle dots and vector SDF icons (`UINoGlow`), `kSideScreenGutter = 18.0f`, strict 50:50 `XcSettingRow` with multi-line wrapped descriptions (zero truncation), auto-height / auto-rail `XcScrollArea`, `XcTable`, `XcServerHealthStrip`, `XcModal`, `XcConfirmDialog`, `XcErrorModal`, and clean-room `XcKeyboardModal` (QWERTZ/QWERTY + German umlauts + `!?#` symbols).
   - **Live Automatic 12s REST & ENet Health Monitor (`server_health.hpp/.cpp`):** Reference-counted background REST (`GET /status`) and non-blocking main-thread ENet handshake probes that run every 12 seconds ONLY while a screen showing `XcServerHealthStrip` is open (Hub, Mode Selection, Voice Settings, Multiplayer Settings, Server Browser).

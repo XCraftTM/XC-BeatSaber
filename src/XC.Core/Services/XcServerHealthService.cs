@@ -354,7 +354,7 @@ namespace XC.Core.Networking
                     Platform = Platform.Unknown,
                     UserId = "health-" + Guid.NewGuid().ToString("N"),
                     UserName = "XCHealthProbe",
-                    ModVersion = "0.2.1",
+                    ModVersion = typeof(XcServerHealthService).Assembly.GetName().Version?.ToString(3) ?? "0.3.0",
                 };
                 probe.Connect(host, udpPort, hello);
                 _activeEnetProbe = probe;
