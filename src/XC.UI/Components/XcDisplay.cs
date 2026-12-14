@@ -372,7 +372,9 @@ namespace XC.UI.Components
             if (showPercent)
             {
                 _caption = new XcText($"{Mathf.RoundToInt(_progress * 100f)}%", XcTextStyle.Caption, Rect)
+                    .FontSize(2.85f)
                     .Bold()
+                    .Color(UnityEngine.Color.white)
                     .Align(TextAlignmentOptions.Center);
                 _caption.FillParent();
             }
