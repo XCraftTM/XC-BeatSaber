@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using HMUI;
 using TMPro;
 using UnityEngine;
@@ -123,8 +124,32 @@ namespace XC.UI.Assets
         /// <summary>Modifier icon: No Bombs (crossed bomb).</summary>
         ModNoBombs,
 
-        /// <summary>Modifier icon: No Walls (crossed barrier).</summary>
+        /// <summary>Modifier icon: No Walls (native game icon).</summary>
         ModNoWalls,
+
+        /// <summary>Modifier icon: Super Fast Song (native game icon).</summary>
+        ModSuperFastSong,
+
+        /// <summary>Modifier icon: Strict Angles (native game icon).</summary>
+        ModStrictAngles,
+
+        /// <summary>Modifier icon: Small Notes (native game icon).</summary>
+        ModSmallNotes,
+
+        /// <summary>Modifier icon: Pro Mode (native game icon).</summary>
+        ModProMode,
+
+        /// <summary>Modifier icon: 1 Life / Insta Fail (native game icon).</summary>
+        ModOneLife,
+
+        /// <summary>Modifier icon: 4 Lives / Battery Energy (native game icon).</summary>
+        ModFourLives,
+
+        /// <summary>Modifier icon: No Arrows (native game icon).</summary>
+        ModNoArrows,
+
+        /// <summary>Modifier icon: Zen Mode (native game icon).</summary>
+        ModZenMode,
     }
 
     /// <summary>
@@ -141,6 +166,8 @@ namespace XC.UI.Assets
         private static readonly Dictionary<XcRadius, Sprite> _filledRects = new Dictionary<XcRadius, Sprite>();
         private static readonly Dictionary<XcRadius, Sprite> _outlineRects = new Dictionary<XcRadius, Sprite>();
         private static readonly Dictionary<XcIconId, Sprite> _icons = new Dictionary<XcIconId, Sprite>();
+        private static readonly Dictionary<XcIconId, Sprite> _nativeModifierIcons = new Dictionary<XcIconId, Sprite>();
+        private static bool _nativeModifiersScanned;
         private static Sprite? _circleSprite;
         private static Sprite? _ringSprite;
         private static Sprite? _whiteSquareSprite;
@@ -317,12 +344,24 @@ namespace XC.UI.Assets
             return sprite;
         }
 
-        /// <summary>Crisp procedural white 64×64 icon sprite for <paramref name="id"/>.</summary>
+        /// <summary>
+        /// Crisp white icon sprite for <paramref name="id"/> (automatically reuses Beat Saber's native
+        /// modifier sprites for <c>Mod*</c> icons so they match the base game 1:1 when recolored).
+        /// </summary>
         public static Sprite? GetIcon(XcIconId id)
         {
             if (id == XcIconId.None)
             {
                 return null;
+            }
+
+            if (IsModifierIcon(id))
+            {
+                Sprite? native = TryGetNativeModifierIcon(id);
+                if (native != null)
+                {
+                    return native;
+                }
             }
 
             if (_icons.TryGetValue(id, out Sprite? cached) && cached != null)
@@ -333,6 +372,156 @@ namespace XC.UI.Assets
             Sprite sprite = CreateSdfSprite($"XC_UI_Icon_{id}", 64, (x, y) => SampleIconAlpha(id, x, y));
             _icons[id] = sprite;
             return sprite;
+        }
+
+        private static bool IsModifierIcon(XcIconId id) => id switch
+        {
+            XcIconId.ModNoFail => true,
+            XcIconId.ModFasterSong => true,
+            XcIconId.ModSlowerSong => true,
+            XcIconId.ModDisappearingArrows => true,
+            XcIconId.ModGhostNotes => true,
+            XcIconId.ModNoBombs => true,
+            XcIconId.ModNoWalls => true,
+            XcIconId.ModSuperFastSong => true,
+            XcIconId.ModStrictAngles => true,
+            XcIconId.ModSmallNotes => true,
+            XcIconId.ModProMode => true,
+            XcIconId.ModOneLife => true,
+            XcIconId.ModFourLives => true,
+            XcIconId.ModNoArrows => true,
+            XcIconId.ModZenMode => true,
+            _ => false,
+        };
+
+        private static Sprite? TryGetNativeModifierIcon(XcIconId id)
+        {
+            if (_nativeModifierIcons.TryGetValue(id, out Sprite? found) && found != null)
+            {
+                return found;
+            }
+
+            if (_nativeModifiersScanned && _nativeModifierIcons.Count > 0)
+            {
+                return null;
+            }
+
+            ScanNativeModifierIcons();
+            return _nativeModifierIcons.TryGetValue(id, out found) && found != null ? found : null;
+        }
+
+        private static void ScanNativeModifierIcons()
+        {
+            ScriptableObject[] allObjects = Resources.FindObjectsOfTypeAll<ScriptableObject>();
+            foreach (ScriptableObject so in allObjects)
+            {
+                if (so == null || !string.Equals(so.GetType().Name, "GameplayModifierParamsSO", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                Type t = so.GetType();
+                PropertyInfo? iconProp = t.GetProperty("icon", BindingFlags.Instance | BindingFlags.Public);
+                if (!(iconProp?.GetValue(so) is Sprite sprite) || sprite == null)
+                {
+                    continue;
+                }
+
+                PropertyInfo? keyProp = t.GetProperty("modifierNameLocalizationKey", BindingFlags.Instance | BindingFlags.Public);
+                string key = ((keyProp?.GetValue(so) as string) ?? string.Empty) + " " + (so.name ?? string.Empty);
+                string upper = key.ToUpperInvariant();
+
+                XcIconId mapped = MapModifierKey(upper);
+                if (mapped != XcIconId.None && !_nativeModifierIcons.ContainsKey(mapped))
+                {
+                    _nativeModifierIcons[mapped] = sprite;
+                }
+            }
+
+            if (_nativeModifierIcons.Count > 0)
+            {
+                _nativeModifiersScanned = true;
+            }
+        }
+
+        private static XcIconId MapModifierKey(string key)
+        {
+            if (key.Contains("NO_FAIL") || key.Contains("NOFAIL"))
+            {
+                return XcIconId.ModNoFail;
+            }
+
+            if (key.Contains("SUPER_FAST") || key.Contains("SUPERFAST"))
+            {
+                return XcIconId.ModSuperFastSong;
+            }
+
+            if (key.Contains("FASTER_SONG") || key.Contains("FASTERSONG"))
+            {
+                return XcIconId.ModFasterSong;
+            }
+
+            if (key.Contains("SLOWER_SONG") || key.Contains("SLOWERSONG"))
+            {
+                return XcIconId.ModSlowerSong;
+            }
+
+            if (key.Contains("DISAPPEARING") || key.Contains("DA_MODIFIER"))
+            {
+                return XcIconId.ModDisappearingArrows;
+            }
+
+            if (key.Contains("GHOST_NOTES") || key.Contains("GHOSTNOTES"))
+            {
+                return XcIconId.ModGhostNotes;
+            }
+
+            if (key.Contains("NO_BOMBS") || key.Contains("NOBOMBS"))
+            {
+                return XcIconId.ModNoBombs;
+            }
+
+            if (key.Contains("NO_OBSTACLES") || key.Contains("NO_WALLS") || key.Contains("NOWALLS"))
+            {
+                return XcIconId.ModNoWalls;
+            }
+
+            if (key.Contains("STRICT_ANGLES") || key.Contains("STRICTANGLES"))
+            {
+                return XcIconId.ModStrictAngles;
+            }
+
+            if (key.Contains("SMALL_NOTES") || key.Contains("SMALLNOTES") || key.Contains("SMALL_CUBES"))
+            {
+                return XcIconId.ModSmallNotes;
+            }
+
+            if (key.Contains("PRO_MODE") || key.Contains("PROMODE"))
+            {
+                return XcIconId.ModProMode;
+            }
+
+            if (key.Contains("INSTA_FAIL") || key.Contains("ONE_LIFE") || key.Contains("1_LIFE"))
+            {
+                return XcIconId.ModOneLife;
+            }
+
+            if (key.Contains("BATTERY_ENERGY") || key.Contains("FOUR_LIVES") || key.Contains("4_LIVES"))
+            {
+                return XcIconId.ModFourLives;
+            }
+
+            if (key.Contains("NO_ARROWS") || key.Contains("NOARROWS"))
+            {
+                return XcIconId.ModNoArrows;
+            }
+
+            if (key.Contains("ZEN_MODE") || key.Contains("ZENMODE"))
+            {
+                return XcIconId.ModZenMode;
+            }
+
+            return XcIconId.None;
         }
 
         private static (float RadiusPx, float BorderPx) RadiusSpec(XcRadius radius) => radius switch
