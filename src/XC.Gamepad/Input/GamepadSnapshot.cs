@@ -17,10 +17,12 @@ namespace XC.Gamepad.Input
             XInputButtons previousButtons,
             bool keyboardPauseHeld,
             bool keyboardPauseDown,
+            bool keyboardEscapeDown,
             bool keyboardLeanLeft,
             bool keyboardLeanRight,
             bool keyboardCrouch,
             bool mouseLeftHeld,
+            bool mouseLeftDown,
             bool mouseRightHeld,
             Vector2 mouseDelta,
             float mouseScroll)
@@ -35,10 +37,12 @@ namespace XC.Gamepad.Input
             PreviousButtons = previousButtons;
             KeyboardPauseHeld = keyboardPauseHeld;
             KeyboardPauseDown = keyboardPauseDown;
+            KeyboardEscapeDown = keyboardEscapeDown;
             KeyboardLeanLeft = keyboardLeanLeft;
             KeyboardLeanRight = keyboardLeanRight;
             KeyboardCrouch = keyboardCrouch;
             MouseLeftHeld = mouseLeftHeld;
+            MouseLeftDown = mouseLeftDown;
             MouseRightHeld = mouseRightHeld;
             MouseDelta = mouseDelta;
             MouseScroll = mouseScroll;
@@ -64,6 +68,8 @@ namespace XC.Gamepad.Input
 
         public bool KeyboardPauseDown { get; }
 
+        public bool KeyboardEscapeDown { get; }
+
         public bool KeyboardLeanLeft { get; }
 
         public bool KeyboardLeanRight { get; }
@@ -71,6 +77,8 @@ namespace XC.Gamepad.Input
         public bool KeyboardCrouch { get; }
 
         public bool MouseLeftHeld { get; }
+
+        public bool MouseLeftDown { get; }
 
         public bool MouseRightHeld { get; }
 

@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.XR;
 using XC.Gamepad.Config;
 using XC.Gamepad.Math;
@@ -22,6 +23,8 @@ namespace XC.Gamepad.Input
         private float _rightMotorEndTime;
         private ushort _appliedLeftMotor;
         private ushort _appliedRightMotor;
+        private bool _legacyMouseAxesFailed;
+        private bool _legacyScrollAxisFailed;
 
         /// <summary>Most recently polled input snapshot.</summary>
         public GamepadSnapshot Current { get; private set; }
@@ -85,18 +88,51 @@ namespace XC.Gamepad.Input
                 buttons = (XInputButtons)selectedState.Gamepad.Buttons;
             }
 
-            bool pauseHeld = UnityEngine.Input.GetKey(KeyCode.P) || UnityEngine.Input.GetKey(KeyCode.Escape);
-            bool pauseDown = UnityEngine.Input.GetKeyDown(KeyCode.P) || UnityEngine.Input.GetKeyDown(KeyCode.Escape);
-            bool leanLeft = UnityEngine.Input.GetKey(KeyCode.Q);
-            bool leanRight = UnityEngine.Input.GetKey(KeyCode.E);
-            bool crouch = UnityEngine.Input.GetKey(KeyCode.C) || UnityEngine.Input.GetKey(KeyCode.LeftControl);
+            Keyboard? kb = Keyboard.current;
+            Mouse? mouse = Mouse.current;
 
-            bool mouseLeft = UnityEngine.Input.GetMouseButton(0);
-            bool mouseRight = UnityEngine.Input.GetMouseButton(1);
-            Vector2 mouseDelta = new Vector2(
-                UnityEngine.Input.GetAxis("Mouse X"),
-                UnityEngine.Input.GetAxis("Mouse Y"));
-            float mouseScroll = UnityEngine.Input.GetAxis("Mouse ScrollWheel");
+            bool escapeDown = (kb != null && kb.escapeKey.wasPressedThisFrame)
+                || TryLegacyKeyDown(KeyCode.Escape);
+            bool pauseHeld = (kb != null && (kb.pKey.isPressed || kb.escapeKey.isPressed))
+                || TryLegacyKey(KeyCode.P) || TryLegacyKey(KeyCode.Escape);
+            bool pauseDown = (kb != null && (kb.pKey.wasPressedThisFrame || kb.escapeKey.wasPressedThisFrame))
+                || TryLegacyKeyDown(KeyCode.P) || escapeDown;
+            bool leanLeft = (kb != null && kb.qKey.isPressed) || TryLegacyKey(KeyCode.Q);
+            bool leanRight = (kb != null && kb.eKey.isPressed) || TryLegacyKey(KeyCode.E);
+            bool crouch = (kb != null && (kb.cKey.isPressed || kb.leftCtrlKey.isPressed))
+                || TryLegacyKey(KeyCode.C) || TryLegacyKey(KeyCode.LeftControl);
+
+            bool mouseLeft = (mouse != null && mouse.leftButton.isPressed) || TryLegacyMouseButton(0);
+            bool mouseLeftDown = (mouse != null && mouse.leftButton.wasPressedThisFrame) || TryLegacyMouseButtonDown(0);
+            bool mouseRight = (mouse != null && mouse.rightButton.isPressed) || TryLegacyMouseButton(1);
+
+            // Beat Saber natively uses UnityEngine.InputSystem (Mouse.current.delta in pixels) and its legacy
+            // InputManager defines "MouseX" / "MouseY" (without spaces). Support both seamlessly.
+            Vector2 mouseDelta = mouse != null ? mouse.delta.ReadValue() : Vector2.zero;
+            if (mouseDelta.sqrMagnitude < 1e-6f)
+            {
+                Vector2 legacyDelta = TryReadLegacyMouseDelta();
+                if (legacyDelta.sqrMagnitude > 0f)
+                {
+                    mouseDelta = legacyDelta * 15f;
+                }
+            }
+
+            float mouseScroll = 0f;
+            if (mouse != null)
+            {
+                float rawScroll = mouse.scroll.ReadValue().y;
+                if (Mathf.Abs(rawScroll) > 1e-4f)
+                {
+                    // Windows InputSystem reports ±120 per wheel notch; newer profiles may report ±1.
+                    mouseScroll = Mathf.Abs(rawScroll) > 5f ? rawScroll / 120f : rawScroll;
+                }
+            }
+
+            if (Mathf.Abs(mouseScroll) < 1e-4f)
+            {
+                mouseScroll = TryReadLegacyMouseScroll();
+            }
 
             var snapshot = new GamepadSnapshot(
                 connected,
@@ -109,10 +145,12 @@ namespace XC.Gamepad.Input
                 _previousButtons,
                 pauseHeld,
                 pauseDown,
+                escapeDown,
                 leanLeft,
                 leanRight,
                 crouch,
                 mouseLeft,
+                mouseLeftDown,
                 mouseRight,
                 mouseDelta,
                 mouseScroll);
@@ -216,6 +254,93 @@ namespace XC.Gamepad.Input
                 _appliedLeftMotor = 0;
                 _appliedRightMotor = 0;
                 XInputNative.SetVibration((uint)slot, 0, 0);
+            }
+        }
+
+        private static bool TryLegacyKey(KeyCode key)
+        {
+            try
+            {
+                return UnityEngine.Input.GetKey(key);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool TryLegacyKeyDown(KeyCode key)
+        {
+            try
+            {
+                return UnityEngine.Input.GetKeyDown(key);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool TryLegacyMouseButton(int button)
+        {
+            try
+            {
+                return UnityEngine.Input.GetMouseButton(button);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool TryLegacyMouseButtonDown(int button)
+        {
+            try
+            {
+                return UnityEngine.Input.GetMouseButtonDown(button);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private Vector2 TryReadLegacyMouseDelta()
+        {
+            if (_legacyMouseAxesFailed)
+            {
+                return Vector2.zero;
+            }
+
+            try
+            {
+                // Beat Saber's InputManager defines "MouseX" and "MouseY" (without spaces).
+                return new Vector2(
+                    UnityEngine.Input.GetAxisRaw("MouseX"),
+                    UnityEngine.Input.GetAxisRaw("MouseY"));
+            }
+            catch
+            {
+                _legacyMouseAxesFailed = true;
+                return Vector2.zero;
+            }
+        }
+
+        private float TryReadLegacyMouseScroll()
+        {
+            if (_legacyScrollAxisFailed)
+            {
+                return 0f;
+            }
+
+            try
+            {
+                return UnityEngine.Input.GetAxis("Mouse ScrollWheel");
+            }
+            catch
+            {
+                _legacyScrollAxisFailed = true;
+                return 0f;
             }
         }
     }

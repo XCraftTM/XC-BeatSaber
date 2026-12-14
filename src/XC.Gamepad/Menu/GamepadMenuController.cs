@@ -18,7 +18,7 @@ namespace XC.Gamepad.Menu
         private const float MaxYawDegrees = 120f;
         private const float MaxPitchDegrees = 70f;
         private const float BaseStickDegPerSec = 115f;
-        private const float BaseMouseDegPerUnit = 2.4f;
+        private const float BaseMouseDegPerPixel = 0.18f;
         private const float ScrollSensitivity = 1.6f;
 
         private readonly GamepadRuntime _runtime;
@@ -82,7 +82,7 @@ namespace XC.Gamepad.Menu
             _runtime.OverridePoses = true;
             _cameraBridge.EnsureControllersEnabled();
 
-            bool mouseCaptured = UpdateCursorCapture();
+            bool mouseCaptured = UpdateCursorCapture(input);
             float dt = Time.unscaledDeltaTime;
 
             // Aim with left or right stick (whichever is deflected more), plus captured mouse as an always-ready fallback.
@@ -95,8 +95,8 @@ namespace XC.Gamepad.Menu
 
             if (mouseCaptured)
             {
-                _yaw += input.MouseDelta.x * BaseMouseDegPerUnit * _runtime.Config.MouseLookSpeed;
-                _pitch -= input.MouseDelta.y * BaseMouseDegPerUnit * _runtime.Config.MouseLookSpeed;
+                _yaw += input.MouseDelta.x * BaseMouseDegPerPixel * _runtime.Config.MouseLookSpeed;
+                _pitch -= input.MouseDelta.y * BaseMouseDegPerPixel * _runtime.Config.MouseLookSpeed;
             }
 
             // Pressing B or R3 re-centers the menu camera quickly.
@@ -156,9 +156,9 @@ namespace XC.Gamepad.Menu
         private void ApplyDesktopCamera(Vector3 headPos, Quaternion lookRot) =>
             _cameraBridge.ApplyCamera(_mainCamera, headPos, lookRot, _runtime.Config, settingsManager: null, isGameplay: false);
 
-        private bool UpdateCursorCapture()
+        private bool UpdateCursorCapture(GamepadSnapshot input)
         {
-            if (!UnityEngine.Input.GetMouseButton(0))
+            if (!input.MouseLeftHeld)
             {
                 _suppressMouseClickUntilRelease = false;
             }
@@ -178,7 +178,7 @@ namespace XC.Gamepad.Menu
                 return false;
             }
 
-            if (UnityEngine.Input.GetKeyDown(KeyCode.Escape))
+            if (input.KeyboardEscapeDown)
             {
                 _cursorReleasedByUser = true;
                 if (Cursor.lockState != CursorLockMode.None || !Cursor.visible)
@@ -192,7 +192,7 @@ namespace XC.Gamepad.Menu
 
             if (_cursorReleasedByUser)
             {
-                if (UnityEngine.Input.GetMouseButtonDown(0))
+                if (input.MouseLeftDown)
                 {
                     _cursorReleasedByUser = false;
                     _suppressMouseClickUntilRelease = true;
@@ -202,18 +202,19 @@ namespace XC.Gamepad.Menu
                 return false;
             }
 
-            if (justRegainedFocus && UnityEngine.Input.GetMouseButton(0))
+            if (justRegainedFocus && input.MouseLeftHeld)
             {
                 _suppressMouseClickUntilRelease = true;
             }
 
-            if (Cursor.lockState != CursorLockMode.Locked || Cursor.visible)
+            bool wasLocked = Cursor.lockState == CursorLockMode.Locked;
+            if (!wasLocked || Cursor.visible)
             {
                 LockCursor();
-                return false;
             }
 
-            return true;
+            // Skip only the single frame where we transitioned from unlocked -> locked to avoid OS warp spikes.
+            return wasLocked;
         }
 
         private void LockCursor()

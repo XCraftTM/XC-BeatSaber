@@ -185,8 +185,8 @@ namespace XC.Gamepad.Gameplay
 
             if (Application.isFocused)
             {
-                _pauseYaw = Mathf.Clamp(_pauseYaw + input.MouseDelta.x * 2.2f * _runtime.Config.MouseLookSpeed, -90f, 90f);
-                _pausePitch = Mathf.Clamp(_pausePitch - input.MouseDelta.y * 2.2f * _runtime.Config.MouseLookSpeed, -55f, 55f);
+                _pauseYaw = Mathf.Clamp(_pauseYaw + input.MouseDelta.x * 0.18f * _runtime.Config.MouseLookSpeed, -90f, 90f);
+                _pausePitch = Mathf.Clamp(_pausePitch - input.MouseDelta.y * 0.18f * _runtime.Config.MouseLookSpeed, -55f, 55f);
             }
 
             Quaternion rot = Quaternion.Euler(_pausePitch, _pauseYaw, 0f);
@@ -244,8 +244,8 @@ namespace XC.Gamepad.Gameplay
 
             if (!input.IsControllerConnected || _runtime.Config.UseMouseMode)
             {
-                _mouseSaberCursor.x = Mathf.Clamp(_mouseSaberCursor.x + input.MouseDelta.x * 0.08f * _runtime.Config.MouseLookSpeed, -1f, 1f);
-                _mouseSaberCursor.y = Mathf.Clamp(_mouseSaberCursor.y + input.MouseDelta.y * 0.08f * _runtime.Config.MouseLookSpeed, -1f, 1f);
+                _mouseSaberCursor.x = Mathf.Clamp(_mouseSaberCursor.x + input.MouseDelta.x * 0.005f * _runtime.Config.MouseLookSpeed, -1f, 1f);
+                _mouseSaberCursor.y = Mathf.Clamp(_mouseSaberCursor.y + input.MouseDelta.y * 0.005f * _runtime.Config.MouseLookSpeed, -1f, 1f);
 
                 if (input.MouseLeftHeld && !input.MouseRightHeld)
                 {
