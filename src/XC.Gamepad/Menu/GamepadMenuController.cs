@@ -15,9 +15,9 @@ namespace XC.Gamepad.Menu
     /// </summary>
     internal sealed class GamepadMenuController : IInitializable, ITickable, IDisposable
     {
-        private const float MaxYawDegrees = 65f;
-        private const float MaxPitchDegrees = 45f;
-        private const float BaseStickDegPerSec = 95f;
+        private const float MaxYawDegrees = 120f;
+        private const float MaxPitchDegrees = 70f;
+        private const float BaseStickDegPerSec = 115f;
         private const float BaseMouseDegPerUnit = 2.4f;
         private const float ScrollSensitivity = 1.6f;
 
@@ -29,6 +29,10 @@ namespace XC.Gamepad.Menu
         private float _yaw;
         private float _pitch;
         private bool _drivingMenu;
+        private bool _ownsCursorLock;
+        private bool _cursorReleasedByUser;
+        private bool _suppressMouseClickUntilRelease;
+        private bool _wasFocused = true;
 
         public GamepadMenuController(
             GamepadRuntime runtime,
@@ -70,17 +74,18 @@ namespace XC.Gamepad.Menu
                 return;
             }
 
-            // Always ensure FPFC camera scripts are suspended (if present) and VRController laser pointers are active,
-            // both when launched with fpfc AND when launched directly without a VR headset.
-            _cameraBridge.SuspendFpfcAndEnableControllers(_mainCamera);
+            // Always ensure FPFC camera scripts are suspended (if present), right VRController laser pointer is active,
+            // and the unused red left-hand menu pointer is hidden.
+            _cameraBridge.SuspendFpfcAndEnableControllers(_mainCamera, hideLeftController: true);
 
             _drivingMenu = true;
             _runtime.OverridePoses = true;
             _cameraBridge.EnsureControllersEnabled();
 
+            bool mouseCaptured = UpdateCursorCapture();
             float dt = Time.unscaledDeltaTime;
 
-            // Aim with left or right stick (whichever is deflected more) plus optional mouse delta.
+            // Aim with left or right stick (whichever is deflected more), plus captured mouse as an always-ready fallback.
             Vector2 aimStick = input.LeftStick.sqrMagnitude >= input.RightStick.sqrMagnitude
                 ? input.LeftStick
                 : input.RightStick;
@@ -88,14 +93,14 @@ namespace XC.Gamepad.Menu
             _yaw += aimStick.x * BaseStickDegPerSec * _runtime.Config.JoystickLookSpeed * dt;
             _pitch -= aimStick.y * BaseStickDegPerSec * _runtime.Config.JoystickLookSpeed * dt;
 
-            if (_runtime.Config.UseMouseMode || !input.IsControllerConnected)
+            if (mouseCaptured)
             {
                 _yaw += input.MouseDelta.x * BaseMouseDegPerUnit * _runtime.Config.MouseLookSpeed;
                 _pitch -= input.MouseDelta.y * BaseMouseDegPerUnit * _runtime.Config.MouseLookSpeed;
             }
 
             // Pressing B or R3 re-centers the menu camera quickly.
-            if (input.WasPressed(XInputButtons.B))
+            if (input.WasPressed(XInputButtons.B) || input.WasPressed(XInputButtons.RightThumb))
             {
                 _yaw = 0f;
                 _pitch = 0f;
@@ -110,18 +115,20 @@ namespace XC.Gamepad.Menu
             _runtime.HeadPosition = headPos;
             _runtime.HeadRotation = lookRot;
 
-            // Right hand acts as the menu laser pointer anchored cleanly below eye level.
-            _runtime.RightHandPosition = headPos + new Vector3(0.08f, -0.14f, 0.25f);
+            // Right hand acts as the menu laser pointer anchored cleanly in camera-local space so it stays
+            // centered in view when looking far left/right. Left hand is hidden in menus and parked off-screen.
+            _runtime.RightHandPosition = headPos + (lookRot * new Vector3(0.08f, -0.14f, 0.25f));
             _runtime.RightHandRotation = lookRot;
-            _runtime.LeftHandPosition = headPos + new Vector3(-0.35f, -0.45f, 0.20f);
-            _runtime.LeftHandRotation = Quaternion.Euler(25f, 0f, 0f);
+            _runtime.LeftHandPosition = new Vector3(0f, -100f, 0f);
+            _runtime.LeftHandRotation = Quaternion.identity;
 
-            bool selectHeld = input.MenuSelectHeld || input.MouseLeftHeld;
+            bool mouseSelectHeld = mouseCaptured && input.MouseLeftHeld && !_suppressMouseClickUntilRelease;
+            bool selectHeld = input.MenuSelectHeld || mouseSelectHeld;
             _runtime.RightTriggerValue = selectHeld ? 1f : 0f;
             _runtime.LeftTriggerValue = 0f;
 
-            // Scroll lists using D-pad up/down, secondary stick when both are used, or mouse wheel.
-            float scrollY = input.MouseScroll * 6f;
+            // Scroll lists using D-pad up/down, secondary stick when both are used, or captured mouse wheel.
+            float scrollY = mouseCaptured ? input.MouseScroll * 6f : 0f;
             if (input.IsHeld(XInputButtons.DPadUp))
             {
                 scrollY += ScrollSensitivity;
@@ -149,8 +156,86 @@ namespace XC.Gamepad.Menu
         private void ApplyDesktopCamera(Vector3 headPos, Quaternion lookRot) =>
             _cameraBridge.ApplyCamera(_mainCamera, headPos, lookRot, _runtime.Config, settingsManager: null, isGameplay: false);
 
+        private bool UpdateCursorCapture()
+        {
+            if (!UnityEngine.Input.GetMouseButton(0))
+            {
+                _suppressMouseClickUntilRelease = false;
+            }
+
+            bool focused = Application.isFocused;
+            bool justRegainedFocus = focused && !_wasFocused;
+            _wasFocused = focused;
+
+            if (!focused)
+            {
+                if (_ownsCursorLock && (Cursor.lockState != CursorLockMode.None || !Cursor.visible))
+                {
+                    Cursor.lockState = CursorLockMode.None;
+                    Cursor.visible = true;
+                }
+
+                return false;
+            }
+
+            if (UnityEngine.Input.GetKeyDown(KeyCode.Escape))
+            {
+                _cursorReleasedByUser = true;
+                if (Cursor.lockState != CursorLockMode.None || !Cursor.visible)
+                {
+                    Cursor.lockState = CursorLockMode.None;
+                    Cursor.visible = true;
+                }
+
+                return false;
+            }
+
+            if (_cursorReleasedByUser)
+            {
+                if (UnityEngine.Input.GetMouseButtonDown(0))
+                {
+                    _cursorReleasedByUser = false;
+                    _suppressMouseClickUntilRelease = true;
+                    LockCursor();
+                }
+
+                return false;
+            }
+
+            if (justRegainedFocus && UnityEngine.Input.GetMouseButton(0))
+            {
+                _suppressMouseClickUntilRelease = true;
+            }
+
+            if (Cursor.lockState != CursorLockMode.Locked || Cursor.visible)
+            {
+                LockCursor();
+                return false;
+            }
+
+            return true;
+        }
+
+        private void LockCursor()
+        {
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+            _ownsCursorLock = true;
+        }
+
         private void ReleaseMenuControl()
         {
+            if (_ownsCursorLock)
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+                _ownsCursorLock = false;
+            }
+
+            _cursorReleasedByUser = false;
+            _suppressMouseClickUntilRelease = false;
+            _wasFocused = Application.isFocused;
+
             if (!_drivingMenu)
             {
                 return;

@@ -6,6 +6,7 @@ using BeatSaber.Settings;
 using HarmonyLib;
 using IPA.Loader;
 using UnityEngine;
+using UnityEngine.XR;
 using XC.Gamepad.Config;
 
 namespace XC.Gamepad.CameraControl
@@ -24,8 +25,8 @@ namespace XC.Gamepad.CameraControl
 
         private readonly List<(Behaviour Component, bool WasEnabled)> _suspendedFpfc =
             new List<(Behaviour, bool)>();
-        private readonly List<(VRController Controller, bool WasEnabled, bool WasMouseMode)> _restorableControllers =
-            new List<(VRController, bool, bool)>();
+        private readonly List<(VRController Controller, bool WasEnabled, bool WasMouseMode, bool WasActive)> _restorableControllers =
+            new List<(VRController, bool, bool, bool)>();
 
         private SmoothCamera? _smoothCamera;
         private Camera? _smoothCameraCamera;
@@ -34,6 +35,7 @@ namespace XC.Gamepad.CameraControl
         private float _appliedFov = -1f;
         private bool _appliedUseSmooth;
         private bool _suspended;
+        private bool _hideLeftController;
 
         /// <summary>True when the Camera2 plugin is loaded in BSIPA.</summary>
         public static bool IsCamera2Installed
@@ -65,10 +67,14 @@ namespace XC.Gamepad.CameraControl
         /// <summary>
         /// Suspends SiraUtil's <c>SimpleCameraController</c> / vanilla <c>FirstPersonFlyingController</c>
         /// without toggling <c>IFPFCSettings.Enabled</c> (which would trigger an XR loader error),
-        /// and ensures both <see cref="VRController"/> components stay active for Deviceless pose updates.
+        /// and configures <see cref="VRController"/> components for Deviceless pose updates.
+        /// When <paramref name="hideLeftController"/> is <c>true</c> (used in menus), the left-hand
+        /// controller/pointer is cleanly hidden and restored on <see cref="Dispose"/>.
         /// </summary>
-        public void SuspendFpfcAndEnableControllers(MainCamera? mainCamera)
+        public void SuspendFpfcAndEnableControllers(MainCamera? mainCamera, bool hideLeftController = false)
         {
+            _hideLeftController = hideLeftController;
+
             if (_suspended)
             {
                 EnsureControllersEnabled();
@@ -104,6 +110,29 @@ namespace XC.Gamepad.CameraControl
                 vanillaFpfc.enabled = false;
             }
 
+            CaptureAndConfigureControllers();
+        }
+
+        /// <summary>Keeps VRControllers in the desired enabled/hidden state in case another script toggled them mid-scene.</summary>
+        public void EnsureControllersEnabled()
+        {
+            if (_restorableControllers.Count == 0)
+            {
+                CaptureAndConfigureControllers();
+                return;
+            }
+
+            foreach ((VRController controller, _, _, _) in _restorableControllers)
+            {
+                if (controller != null)
+                {
+                    ApplyControllerState(controller);
+                }
+            }
+        }
+
+        private void CaptureAndConfigureControllers()
+        {
             foreach (VRController controller in UnityEngine.Object.FindObjectsOfType<VRController>(includeInactive: true))
             {
                 if (controller == null)
@@ -111,28 +140,41 @@ namespace XC.Gamepad.CameraControl
                     continue;
                 }
 
-                _restorableControllers.Add((controller, controller.enabled, controller.mouseMode));
-                controller.mouseMode = false;
-                controller.enabled = true;
+                _restorableControllers.Add((controller, controller.enabled, controller.mouseMode, controller.gameObject.activeSelf));
+                ApplyControllerState(controller);
             }
         }
 
-        /// <summary>Keeps VRControllers enabled in case another script toggled them mid-scene.</summary>
-        public void EnsureControllersEnabled()
+        private void ApplyControllerState(VRController controller)
         {
-            foreach ((VRController controller, _, _) in _restorableControllers)
+            if (controller.mouseMode)
             {
-                if (controller != null)
-                {
-                    if (controller.mouseMode)
-                    {
-                        controller.mouseMode = false;
-                    }
+                controller.mouseMode = false;
+            }
 
-                    if (!controller.enabled)
-                    {
-                        controller.enabled = true;
-                    }
+            bool shouldHide = _hideLeftController && controller.node == XRNode.LeftHand;
+            if (shouldHide)
+            {
+                if (controller.enabled)
+                {
+                    controller.enabled = false;
+                }
+
+                if (controller.gameObject.activeSelf)
+                {
+                    controller.gameObject.SetActive(false);
+                }
+            }
+            else
+            {
+                if (!controller.gameObject.activeSelf)
+                {
+                    controller.gameObject.SetActive(true);
+                }
+
+                if (!controller.enabled)
+                {
+                    controller.enabled = true;
                 }
             }
         }
@@ -193,16 +235,18 @@ namespace XC.Gamepad.CameraControl
                 _hadSmoothCameraState = false;
             }
 
-            foreach ((VRController controller, bool wasEnabled, bool wasMouseMode) in _restorableControllers)
+            foreach ((VRController controller, bool wasEnabled, bool wasMouseMode, bool wasActive) in _restorableControllers)
             {
                 if (controller != null)
                 {
+                    controller.gameObject.SetActive(wasActive);
                     controller.mouseMode = wasMouseMode;
                     controller.enabled = wasEnabled;
                 }
             }
 
             _restorableControllers.Clear();
+            _hideLeftController = false;
 
             foreach ((Behaviour component, bool wasEnabled) in _suspendedFpfc)
             {

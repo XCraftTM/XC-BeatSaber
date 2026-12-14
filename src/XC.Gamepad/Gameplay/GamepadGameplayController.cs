@@ -180,22 +180,24 @@ namespace XC.Gamepad.Gameplay
                 ? input.RightStick
                 : input.LeftStick;
 
-            _pauseYaw = Mathf.Clamp(_pauseYaw + stick.x * 85f * _runtime.Config.JoystickLookSpeed * dt, -55f, 55f);
-            _pausePitch = Mathf.Clamp(_pausePitch - stick.y * 85f * _runtime.Config.JoystickLookSpeed * dt, -40f, 40f);
+            _pauseYaw = Mathf.Clamp(_pauseYaw + stick.x * 105f * _runtime.Config.JoystickLookSpeed * dt, -90f, 90f);
+            _pausePitch = Mathf.Clamp(_pausePitch - stick.y * 105f * _runtime.Config.JoystickLookSpeed * dt, -55f, 55f);
 
-            if (_runtime.Config.UseMouseMode || !input.IsControllerConnected)
+            if (Application.isFocused)
             {
-                _pauseYaw = Mathf.Clamp(_pauseYaw + input.MouseDelta.x * 2.2f * _runtime.Config.MouseLookSpeed, -55f, 55f);
-                _pausePitch = Mathf.Clamp(_pausePitch - input.MouseDelta.y * 2.2f * _runtime.Config.MouseLookSpeed, -40f, 40f);
+                _pauseYaw = Mathf.Clamp(_pauseYaw + input.MouseDelta.x * 2.2f * _runtime.Config.MouseLookSpeed, -90f, 90f);
+                _pausePitch = Mathf.Clamp(_pausePitch - input.MouseDelta.y * 2.2f * _runtime.Config.MouseLookSpeed, -55f, 55f);
             }
 
             Quaternion rot = Quaternion.Euler(_pausePitch, _pauseYaw, 0f);
             Vector3 headPos = new Vector3(0f, _runtime.Config.CameraHeight, _runtime.Config.CameraZOffset);
             _runtime.HeadPosition = headPos;
             _runtime.HeadRotation = rot;
-            _runtime.RightHandPosition = headPos + new Vector3(0.08f, -0.14f, 0.25f);
+            _runtime.RightHandPosition = headPos + (rot * new Vector3(0.08f, -0.14f, 0.25f));
             _runtime.RightHandRotation = rot;
-            _runtime.RightTriggerValue = (input.MenuSelectHeld || input.MouseLeftHeld) ? 1f : 0f;
+            _runtime.LeftHandPosition = new Vector3(0f, -100f, 0f);
+            _runtime.LeftHandRotation = Quaternion.identity;
+            _runtime.RightTriggerValue = (input.MenuSelectHeld || (Application.isFocused && input.MouseLeftHeld)) ? 1f : 0f;
             _runtime.LeftTriggerValue = 0f;
             _runtime.MenuScrollValue = Vector2.zero;
 
