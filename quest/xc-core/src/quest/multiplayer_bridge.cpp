@@ -57,6 +57,7 @@
 #include "GlobalNamespace/GameplayModifiers.hpp"
 #include "GlobalNamespace/IAdditionalContentEntitlementModel.hpp"
 #include "GlobalNamespace/IAdditionalContentModel.hpp"
+#include "GlobalNamespace/IEntitlementModel.hpp"
 #include "GlobalNamespace/IPreviewMediaData.hpp"
 #include "GlobalNamespace/IReadonlyBeatmapData.hpp"
 #include "GlobalNamespace/LevelCompletionResults.hpp"
@@ -104,6 +105,7 @@
 #include "GlobalNamespace/StandardLevelScenesTransitionSetupDataSO.hpp"
 #endif
 #include "GlobalNamespace/VRController.hpp"
+#include "HMUI/CurvedCanvasSettings.hpp"
 #include "HMUI/CurvedTextMeshPro.hpp"
 #include "HMUI/ImageView.hpp"
 #include "System/Action.hpp"
@@ -126,6 +128,8 @@
 #include "UnityEngine/Camera.hpp"
 #include "UnityEngine/LayerMask.hpp"
 #include "UnityEngine/Canvas.hpp"
+#include "UnityEngine/CanvasGroup.hpp"
+#include "UnityEngine/CanvasRenderer.hpp"
 #include "UnityEngine/RaycastHit.hpp"
 #include "UnityEngine/Physics.hpp"
 #include "UnityEngine/Collider.hpp"
@@ -146,7 +150,9 @@
 #include "UnityEngine/Quaternion.hpp"
 #include "UnityEngine/Random.hpp"
 #include "UnityEngine/Rect.hpp"
+#include "UnityEngine/RectOffset.hpp"
 #include "UnityEngine/RectTransform.hpp"
+#include "UnityEngine/RenderMode.hpp"
 #include "UnityEngine/ResourceManagement/AsyncOperations/AsyncOperationHandle_1.hpp"
 #include "UnityEngine/ResourceManagement/AsyncOperations/AsyncOperationStatus.hpp"
 #include "UnityEngine/Resources.hpp"
@@ -159,6 +165,11 @@
 #include "UnityEngine/Time.hpp"
 #include "UnityEngine/Transform.hpp"
 #include "UnityEngine/UI/Button.hpp"
+#include "UnityEngine/UI/CanvasScaler.hpp"
+#include "UnityEngine/UI/ContentSizeFitter.hpp"
+#include "UnityEngine/UI/HorizontalLayoutGroup.hpp"
+#include "UnityEngine/UI/LayoutElement.hpp"
+#include "UnityEngine/UI/LayoutRebuilder.hpp"
 #include "UnityEngine/Vector2.hpp"
 #include "UnityEngine/Vector3.hpp"
 #include "UnityEngine/XR/XRNode.hpp"
@@ -521,6 +532,8 @@ struct RemoteAvatarObjects {
     uint64_t appliedLookHash = 0;
     std::string playerName;
     SafePtrUnity<UnityEngine::GameObject> nameScreenRoot;
+    SafePtrUnity<UnityEngine::RectTransform> namePillRect;
+    SafePtrUnity<UnityEngine::GameObject> pingDivider;
     SafePtrUnity<HMUI::CurvedTextMeshPro> nameTag;
     SafePtrUnity<HMUI::CurvedTextMeshPro> pingTag;
     int lastPingShown = -1;
@@ -1626,7 +1639,18 @@ void MultiplayerBridge::registerModule(const std::string& configDir) noexcept {
         cbs.onError = [](const std::string& err) {
             MLog.warn("MultiplayerSession error: {}", err);
             gUiNotice = "Error: " + err;
-            ui::XcErrorPresenter::report(xc::core::XcErrorCatalog::fromMessage(err, false));
+            // Soft lobby validation rejections belong in the inline lobby status notice,
+            // not in a blocking "Connection Error" modal popup.
+            const bool isSoftLobbyRejection =
+                err.rfind("MapNotReady", 0) == 0 ||
+                err.rfind("RateLimited", 0) == 0 ||
+                err.rfind("NotAllReady", 0) == 0 ||
+                err.rfind("NoLevelSelected", 0) == 0 ||
+                err.rfind("InvalidState", 0) == 0 ||
+                err.rfind("NotHost", 0) == 0;
+            if (!isSoftLobbyRejection) {
+                ui::XcErrorPresenter::report(xc::core::XcErrorCatalog::fromMessage(err, false));
+            }
             MultiplayerBridge::instance().notifyUiChanged();
         };
         gMpSession->setCallbacks(std::move(cbs));
@@ -3444,7 +3468,9 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
             return;
         }
 
-        // For non-custom (OST/DLC) maps, verify ownership entitlement via Beat Saber's AdditionalContentModel!
+        // For non-custom (OST/DLC) maps, verify ownership via BeatmapLevelsModel.entitlements
+        // (matching PC LevelCatalog.cs: returns Owned for built-in OST/Extras packs AND checks DLC ownership;
+        // AdditionalContentModel alone only knows paid DLC packs and rejects built-in OST songs like 100Bills!).
         const bool isCustom = !extractCustomHash(levelId).empty();
         if (!isCustom) {
             if (selKey == gLastCheckedSelectionKey &&
@@ -3452,18 +3478,11 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
                  gLastReportedAvail == xc::protocol::MapAvailability::Unavailable)) {
                 return;
             }
-            GlobalNamespace::IAdditionalContentEntitlementModel* entModel = nullptr;
+            GlobalNamespace::IEntitlementModel* entModel = nullptr;
             try {
                 if (auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator()) {
-                    if (auto* acm = mainFlow->_additionalContentModel) {
-                        if (auto concrete = il2cpp_utils::try_cast<GlobalNamespace::AdditionalContentModel>(acm)) {
-                            entModel = concrete.value()->i___GlobalNamespace__IAdditionalContentEntitlementModel();
-                        }
-                    }
-                }
-                if (!entModel) {
-                    if (auto* container = BSML::Helpers::GetDiContainer()) {
-                        entModel = container->TryResolve<GlobalNamespace::IAdditionalContentEntitlementModel*>();
+                    if (auto* blm = mainFlow->_beatmapLevelsModel) {
+                        entModel = blm->get_entitlements();
                     }
                 }
             } catch (...) {
@@ -3490,16 +3509,20 @@ void MultiplayerBridge::ensureMapAvailability() noexcept {
                                 auto curSnap = gMpSession->snapshot();
                                 if (!curSnap.inRoom || curSnap.selectionKey() != expectKey) return;
                                 bool owned = true;
+                                int rawStatus = -1;
                                 try {
                                     if (safeTask && safeTask->isHandleValid() && safeTask->ptr() &&
                                         safeTask->ptr()->get_IsCompletedSuccessfully()) {
                                         auto status = safeTask->ptr()->get_Result();
+                                        rawStatus = static_cast<int>(status);
                                         owned = (status == GlobalNamespace::EntitlementStatus::Owned);
                                     }
                                 } catch (...) {
                                 }
                                 auto avail = owned ? xc::protocol::MapAvailability::Ready
                                                    : xc::protocol::MapAvailability::Unavailable;
+                                MLog.info("Map {} entitlement status={} -> avail={}", expectLid, rawStatus,
+                                          static_cast<int>(avail));
                                 gLastCheckedSelectionKey = expectKey;
                                 gLastReportedSelectionKey = expectKey;
                                 gLastReportedAvail = avail;
@@ -6265,54 +6288,134 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
                 }
             }
 
-            // Occluded XC.UI WorldSpace Pill nametag (sortingOrder = -50 so menus stay cleanly in front,
-            // translucent dark pill + hairline border + Platform icon + Player Name + color-coded Ping — 1:1 PC!).
-            auto* nameScreen = BSML::FloatingScreen::CreateFloatingScreen(
-                UnityEngine::Vector2(62.0f, 8.6f),
-                false,
-                UnityEngine::Vector3(0.0f, 2.15f, 0.0f),
-                UnityEngine::Quaternion::get_identity(),
-                0.0f,
-                false);
-            if (nameScreen) {
-                nameScreen->get_gameObject()->set_name("NameTagScreen");
-                nameScreen->get_transform()->SetParent(root->get_transform(), false);
-                if (auto* canvas = nameScreen->GetComponent<UnityEngine::Canvas*>()) {
+            // Occluded XC.UI WorldSpace Pill nametag — exact 1:1 port of PC RemoteAvatar.cs:
+            // Plain WorldSpace Canvas with sortingOrder = -50 (NOT BSML::FloatingScreen which overrides sorting above menus),
+            // ContentSizeFitter hugging [Platform Icon] [Name] | [Ping] cleanly behind all lobby menus & modals!
+            auto* tagGo = UnityEngine::GameObject::New_ctor(StringW("XC.AvatarNameTag"));
+            if (tagGo) {
+                tagGo->set_layer(5);  // UI
+                auto* tagRt = tagGo->AddComponent<UnityEngine::RectTransform*>();
+                tagRt->SetParent(root->get_transform(), false);
+                tagRt->set_sizeDelta(UnityEngine::Vector2(64.0f, 10.0f));
+                tagRt->set_localScale(UnityEngine::Vector3(0.026f, 0.026f, 0.026f));
+
+                if (auto* canvas = tagGo->AddComponent<UnityEngine::Canvas*>()) {
+                    canvas->set_renderMode(UnityEngine::RenderMode::WorldSpace);
+                    canvas->set_scaleFactor(1.0f);
+                    canvas->set_referencePixelsPerUnit(10.0f);
                     canvas->set_overrideSorting(true);
                     canvas->set_sortingOrder(-50);
                 }
-                auto pill = ui::createCard(nameScreen->get_transform().ptr(),
-                                           ui::XcCardVariant::Surface, ui::XcRadius::Pill,
-                                           3, 1, 0.0f, "NameTagPill");
-                ui::stretchToParent(pill.rect.ptr(), 0.0f, 0.0f, 0.0f, 0.0f);
-                if (pill.bg.isAlive()) {
-                    pill.bg->set_color(ui::withAlpha(ui::XcTheme::current().surfaceElevated, 0.86f));
+                tagGo->AddComponent<UnityEngine::CanvasRenderer*>();
+                if (auto* scaler = tagGo->AddComponent<UnityEngine::UI::CanvasScaler*>()) {
+                    scaler->set_referencePixelsPerUnit(10.0f);
+                    scaler->set_dynamicPixelsPerUnit(3.44f);
                 }
-                auto* row = ui::createHStack(pill.rect.ptr(), "PillRow", 1.4f, 0, 0,
-                                             UnityEngine::TextAnchor::MiddleCenter, false, false);
-                ui::setLayoutSize(row->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 6.2f, 6.2f, 0.0f);
+                if (auto* curved = tagGo->AddComponent<HMUI::CurvedCanvasSettings*>()) {
+                    curved->SetRadius(0.0f);
+                }
+                if (auto* group = tagGo->AddComponent<UnityEngine::CanvasGroup*>()) {
+                    group->set_blocksRaycasts(false);
+                    group->set_interactable(false);
+                }
+
+                const auto& pal = ui::XcTheme::current();
+                auto* pillGo = UnityEngine::GameObject::New_ctor(StringW("Pill"));
+                pillGo->set_layer(5);
+                auto* pillRt = pillGo->AddComponent<UnityEngine::RectTransform*>();
+                pillRt->SetParent(tagRt, false);
+                pillRt->set_anchorMin(UnityEngine::Vector2(0.5f, 0.5f));
+                pillRt->set_anchorMax(UnityEngine::Vector2(0.5f, 0.5f));
+                pillRt->set_pivot(UnityEngine::Vector2(0.5f, 0.5f));
+                pillRt->set_anchoredPosition(UnityEngine::Vector2(0.0f, 0.0f));
+
+                if (auto* bg = pillGo->AddComponent<HMUI::ImageView*>()) {
+                    if (auto* mat = ui::XcAssets::noGlowMaterial()) bg->set_material(mat);
+                    bg->set_sprite(ui::XcAssets::filledRect(ui::XcRadius::Pill));
+                    bg->set_type(UnityEngine::UI::Image_Type::Sliced);
+                    bg->set_pixelsPerUnitMultiplier(1.0f);
+                    bg->set_color(UnityEngine::Color(0.10f, 0.16f, 0.25f, 0.94f));
+                    bg->set_raycastTarget(false);
+                }
+
+                auto* borderGo = UnityEngine::GameObject::New_ctor(StringW("Border"));
+                borderGo->set_layer(5);
+                auto* borderRt = borderGo->AddComponent<UnityEngine::RectTransform*>();
+                borderRt->SetParent(pillRt, false);
+                ui::stretchToParent(borderRt, 0.0f, 0.0f, 0.0f, 0.0f);
+                if (auto* bLe = borderGo->AddComponent<UnityEngine::UI::LayoutElement*>()) {
+                    bLe->set_ignoreLayout(true);
+                }
+                if (auto* border = borderGo->AddComponent<HMUI::ImageView*>()) {
+                    if (auto* mat = ui::XcAssets::noGlowMaterial()) border->set_material(mat);
+                    border->set_sprite(ui::XcAssets::outlineRect(ui::XcRadius::Pill));
+                    border->set_type(UnityEngine::UI::Image_Type::Sliced);
+                    border->set_pixelsPerUnitMultiplier(1.0f);
+                    border->set_color(ui::withAlpha(pal.accentSecondary, 0.58f));
+                    border->set_raycastTarget(false);
+                }
+
+                if (auto* hlg = pillGo->AddComponent<UnityEngine::UI::HorizontalLayoutGroup*>()) {
+                    hlg->set_padding(UnityEngine::RectOffset::New_ctor(4, 4, 2, 2));
+                    hlg->set_spacing(1.8f);
+                    hlg->set_childAlignment(UnityEngine::TextAnchor::MiddleCenter);
+                    hlg->set_childControlWidth(true);
+                    hlg->set_childControlHeight(true);
+                    hlg->set_childForceExpandWidth(false);
+                    hlg->set_childForceExpandHeight(false);
+                }
+                if (auto* csf = pillGo->AddComponent<UnityEngine::UI::ContentSizeFitter*>()) {
+                    csf->set_horizontalFit(UnityEngine::UI::ContentSizeFitter_FitMode::PreferredSize);
+                    csf->set_verticalFit(UnityEngine::UI::ContentSizeFitter_FitMode::PreferredSize);
+                }
 
                 ui::XcIconId platIcon = ui::XcIconId::User;
-                if (p.info.platform == xc::protocol::Platform::Oculus) platIcon = ui::XcIconId::Meta;
+                const bool isOculus = (p.info.platform == xc::protocol::Platform::Oculus);
+                if (isOculus) platIcon = ui::XcIconId::Meta;
                 else if (p.info.platform == xc::protocol::Platform::Steam) platIcon = ui::XcIconId::Steam;
-                ui::createIcon(row, platIcon, 3.2f, [](const ui::XcPalette& pal) { return pal.accentSecondary; });
+                ui::createIcon(pillRt, platIcon, 3.4f, [isOculus](const ui::XcPalette& tp) {
+                    return isOculus ? tp.accentSecondary : tp.textSecondary;
+                });
 
-                auto* txt = ui::createText(row, p.info.name.empty() ? ("Player " + std::to_string(pid)) : p.info.name,
+                auto* txt = ui::createText(pillRt, p.info.name.empty() ? ("Player " + std::to_string(pid)) : p.info.name,
                                            ui::XcTextStyle::Label, TMPro::TextAlignmentOptions::MidlineLeft,
-                                           [](const ui::XcPalette& pal) { return pal.textPrimary; }, false, true);
+                                           [](const ui::XcPalette& tp) { return tp.textPrimary; }, false, false);
                 if (txt) {
-                    ui::setLayoutSize(txt->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 5.4f, 5.4f, 0.0f);
+                    txt->set_fontSize(3.6f);
+                    txt->set_fontStyle(TMPro::FontStyles::Bold);
+                    txt->set_enableWordWrapping(false);
+                    txt->set_overflowMode(TMPro::TextOverflowModes::Overflow);
                     av.nameTag = txt;
                 }
 
-                auto* pTxt = ui::createText(row, "", ui::XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineRight,
-                                            [](const ui::XcPalette& pal) { return pal.textSecondary; }, false, true);
+                auto* divGo = UnityEngine::GameObject::New_ctor(StringW("PingDivider"));
+                divGo->set_layer(5);
+                auto* divRt = divGo->AddComponent<UnityEngine::RectTransform*>();
+                divRt->SetParent(pillRt, false);
+                ui::setLayoutSize(divGo, 0.35f, 0.35f, 0.0f, 3.4f, 3.4f, 0.0f);
+                if (auto* divImg = divGo->AddComponent<HMUI::ImageView*>()) {
+                    if (auto* mat = ui::XcAssets::noGlowMaterial()) divImg->set_material(mat);
+                    divImg->set_sprite(ui::XcAssets::whiteSquare());
+                    divImg->set_color(ui::withAlpha(pal.border, 0.65f));
+                    divImg->set_raycastTarget(false);
+                }
+                divGo->SetActive(false);
+                av.pingDivider = divGo;
+
+                auto* pTxt = ui::createText(pillRt, "", ui::XcTextStyle::Caption, TMPro::TextAlignmentOptions::MidlineLeft,
+                                            [](const ui::XcPalette& tp) { return tp.textSecondary; }, false, false);
                 if (pTxt) {
-                    ui::setLayoutSize(pTxt->get_gameObject().ptr(), 10.5f, 10.5f, 0.0f, 5.4f, 5.4f, 0.0f);
+                    pTxt->set_fontSize(3.2f);
+                    pTxt->set_enableWordWrapping(false);
+                    pTxt->set_overflowMode(TMPro::TextOverflowModes::Overflow);
+                    pTxt->get_gameObject()->SetActive(false);
                     av.pingTag = pTxt;
                 }
+
+                UnityEngine::UI::LayoutRebuilder::ForceRebuildLayoutImmediate(pillRt);
+                av.namePillRect = pillRt;
                 av.lastPingShown = -1;
-                av.nameScreenRoot = nameScreen->get_gameObject();
+                av.nameScreenRoot = tagGo;
             }
 
             av.root = root;
@@ -6440,18 +6543,26 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
         }
 
         if (av.pingTag.isAlive()) {
-            int pingVal = -1;
+            int pingVal = 0;
             if (auto pit = snap.playerPingsMs.find(pid); pit != snap.playerPingsMs.end()) {
                 pingVal = static_cast<int>(pit->second);
             }
             if (pingVal != av.lastPingShown) {
                 av.lastPingShown = pingVal;
+                const bool showPing = pingVal > 0;
                 const auto& pal = ui::XcTheme::current();
-                if (pingVal >= 0) {
+                if (av.pingDivider.isAlive() && av.pingDivider->get_activeSelf() != showPing) {
+                    av.pingDivider->SetActive(showPing);
+                }
+                if (av.pingTag->get_gameObject()->get_activeSelf() != showPing) {
+                    av.pingTag->get_gameObject()->SetActive(showPing);
+                }
+                if (showPing) {
                     av.pingTag->set_text(StringW(std::to_string(pingVal) + "ms"));
                     av.pingTag->set_color(pingVal < 60 ? pal.success : (pingVal < 120 ? pal.warning : pal.danger));
-                } else {
-                    av.pingTag->set_text(StringW(""));
+                }
+                if (av.namePillRect.isAlive()) {
+                    UnityEngine::UI::LayoutRebuilder::ForceRebuildLayoutImmediate(av.namePillRect.ptr());
                 }
             }
         }
@@ -6459,7 +6570,7 @@ void MultiplayerBridge::updateRemoteAvatars(bool inLevel) noexcept {
         if (av.nameScreenRoot.isAlive() && av.head.isAlive()) {
             auto headWorld = av.head->get_position();
             auto nameTr = av.nameScreenRoot->get_transform();
-            nameTr->set_position(UnityEngine::Vector3(headWorld.x, headWorld.y + 0.50f, headWorld.z));
+            nameTr->set_position(UnityEngine::Vector3(headWorld.x, headWorld.y + 0.56f, headWorld.z));
             if (mainCam) {
                 auto camPos = mainCam->get_transform()->get_position();
                 auto tagPos = nameTr->get_position();

@@ -1014,7 +1014,16 @@ namespace XC.Multiplayer.Session
             (string title, string message, bool forceExitLevel) = DescribeDisconnect(error);
             LastDisconnectTitle = title;
             LastError = message;
-            _errors?.Report(XcErrorCatalog.FromServerError(error.Code, error.Message));
+            bool isSoftLobbyRejection = error.Code == ErrorCode.MapNotReady
+                || error.Code == ErrorCode.RateLimited
+                || error.Code == ErrorCode.NotAllReady
+                || error.Code == ErrorCode.NoLevelSelected
+                || error.Code == ErrorCode.InvalidState
+                || error.Code == ErrorCode.NotHost;
+            if (!isSoftLobbyRejection)
+            {
+                _errors?.Report(XcErrorCatalog.FromServerError(error.Code, error.Message));
+            }
             if (error.Code == ErrorCode.Kicked || error.Code == ErrorCode.Banned
                 || error.Code == ErrorCode.Timeout || error.Code == ErrorCode.RoomNotFound
                 || error.Code == ErrorCode.RoomFull || error.Code == ErrorCode.Replaced)

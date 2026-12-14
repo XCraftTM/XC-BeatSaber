@@ -1079,7 +1079,7 @@ void XCQuestUI::XcLobbyCenterViewController::DidActivate(bool firstActivation, b
                                                        xc::quest::MultiplayerBridge::instance().toggleReady();
                                                    }
                                                });
-            setLayoutSize(gLobbyStartReadyBtn->go.ptr(), 23.0f, 24.0f, 0.0f, 8.4f, 8.4f, 0.0f);
+            setLayoutSize(gLobbyStartReadyBtn->go.ptr(), 27.5f, 28.5f, 0.0f, 8.4f, 8.4f, 0.0f);
 
             // Spectate toggle on the LEFT next to START/READY with Eye icon (1:1 PC)
             auto* specRow = createHStack(actRow, "SpectateBox", 1.4f, 1, 0, UnityEngine::TextAnchor::MiddleLeft, false, false);
