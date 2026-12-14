@@ -123,9 +123,9 @@ namespace XC.UI.Components
             };
             float fontSize = size switch
             {
-                XcButtonSize.Sm => 2.85f,
-                XcButtonSize.Lg => 3.9f,
-                _ => 3.35f,
+                XcButtonSize.Sm => 3.45f,
+                XcButtonSize.Lg => 4.45f,
+                _ => 3.90f,
             };
             float iconSize = size switch
             {
@@ -453,7 +453,7 @@ namespace XC.UI.Components
 
             XcIcon? iconEl = icon != XcIconId.None ? new XcIcon(icon, 3.2f, go.transform) : null;
             XcText label = new XcText(text, XcTextStyle.Label, go.transform)
-                .FontSize(3.15f)
+                .FontSize(3.55f)
                 .Bold()
                 .Align(TextAlignmentOptions.Midline);
 

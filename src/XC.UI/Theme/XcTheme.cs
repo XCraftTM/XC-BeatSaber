@@ -192,12 +192,12 @@ namespace XC.UI.Theme
         public static float FontSizeFor(XcTextStyle style) => style switch
         {
             XcTextStyle.Hero => 5.6f,
-            XcTextStyle.Title => 4.5f,
-            XcTextStyle.Subtitle => 3.8f,
-            XcTextStyle.Label => 3.4f,
-            XcTextStyle.Body => 3.1f,
-            XcTextStyle.Caption => 2.7f,
-            _ => 3.2f,
+            XcTextStyle.Title => 4.7f,
+            XcTextStyle.Subtitle => 4.1f,
+            XcTextStyle.Label => 3.7f,
+            XcTextStyle.Body => 3.45f,
+            XcTextStyle.Caption => 3.05f,
+            _ => 3.45f,
         };
     }
 

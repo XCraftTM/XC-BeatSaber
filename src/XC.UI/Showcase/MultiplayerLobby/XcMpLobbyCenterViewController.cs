@@ -2,7 +2,6 @@
 using System;
 using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 using XC.UI.Assets;
 using XC.UI.Components;
 using XC.UI.Core;
@@ -13,10 +12,12 @@ namespace XC.UI.Showcase.MultiplayerLobby
 {
     /// <summary>
     /// Center screen of the redesigned XC Multiplayer Lobby UI:
-    /// inspired by BeatSaberPlus Multiplayer+ (header + prominent START/READY, compact 3-column Quick Controls,
-    /// and Select Level / BetterSongSearch on top) with the entire lower stage freed up for the active Beatmap
-    /// card, Difficulty selector, optional Download progress / Own Suggestion strip, and toggleable Room Settings
-    /// (because the Player List lives in full size on the Right Screen).
+    /// - Top header bar (Public/Private badge, copyable/hideable room code, player count/ping, quick icon actions)
+    /// - Main Action Bar: single large START button (Host) or READY button (Guest) on the left,
+    ///   Spectate &amp; Score Sub. quick toggles in the middle, and large Select Level on the right
+    /// - Spacious 2-column Quick Room Controls panel below the action bar and above the compact Song Info card
+    /// - Compact, crisp Song Info + Difficulty selector card below (toggles cleanly into full Room Settings)
+    /// - Clean bottom bar with BetterSongSearch, XC Settings, live status, and Host/Guest preview switcher.
     /// </summary>
     public sealed class XcMpLobbyCenterViewController : XcViewController
     {
@@ -24,7 +25,7 @@ namespace XC.UI.Showcase.MultiplayerLobby
 
         private XcMpLobbyPreviewState _state = new XcMpLobbyPreviewState();
 
-        // Dynamic controls updated by state changes
+        // Header controls
         private XcBadge? _visibilityBadge;
         private XcButton? _codeBtn;
         private XcButton? _lockBtn;
@@ -32,23 +33,28 @@ namespace XC.UI.Showcase.MultiplayerLobby
         private XcButton? _micBtn;
         private XcButton? _settingsBtn;
 
-        private XcButton? _startBtn;
-        private XcButton? _readyBtn;
+        // Primary action button (Host = START only; Guest = READY toggle)
+        private XcButton? _primaryActionBtn;
+        private XcButton? _rolePreviewBtn;
 
+        // Quick controls
+        private XcToggle? _quickScoreSub;
         private XcChoice? _quickLayout;
         private XcChoice? _quickSongPick;
         private XcToggle? _quickFreeDiff;
         private XcToggle? _quickFreeMods;
-        private XcToggle? _quickScoreSub;
 
+        // Main stages
+        private XcCard? _quickRoomCard;
         private XcCard? _beatmapStage;
         private XcCard? _roomSettingsStage;
         private XcCard? _downloadBox;
         private XcCard? _suggestionBox;
         private XcText? _suggestionLabel;
         private XcText? _guestBanner;
+        private XcText? _inlineStatsText;
 
-        // Room settings host-only rows
+        // Full room settings controls
         private XcToggle? _rsPublic;
         private XcChoice? _rsLayout;
         private XcChoice? _rsSongPick;
@@ -60,11 +66,6 @@ namespace XC.UI.Showcase.MultiplayerLobby
         private XcSlider? _rsResultsWait;
         private XcTextInput? _rsBlockedMods;
 
-        private XcStatTile? _bpmTile;
-        private XcStatTile? _lenTile;
-        private XcStatTile? _npsTile;
-        private XcStatTile? _notesTile;
-
         /// <summary>Binds the shared 3-screen lobby preview state.</summary>
         public void BindState(XcMpLobbyPreviewState state) => _state = state;
 
@@ -73,21 +74,21 @@ namespace XC.UI.Showcase.MultiplayerLobby
         {
             root.Spacing(1.3f).Padding(0, 0, 1, 0);
 
-            // 1. TOP HEADER BAR (Room visibility, code, count, ping + MP+-style icon actions)
+            // 1. TOP HEADER BAR
             var topBar = new XcHStack(name: "LobbyTopBar")
-                .Spacing(1.4f)
+                .Spacing(1.5f)
                 .Align(TextAnchor.MiddleLeft);
-            topBar.Size(PageWidth, 5.8f);
-            topBar.Layout.minHeight = 5.8f;
+            topBar.Size(PageWidth, 6.2f);
+            topBar.Layout.minHeight = 6.2f;
             topBar.Layout.flexibleHeight = 0f;
 
             _visibilityBadge = new XcBadge("PUBLIC", XcBadgeVariant.Success, showDot: true);
 
             _codeBtn = new XcButton("XK94M", XcButtonVariant.Secondary, XcButtonSize.Sm, XcIconId.Copy)
                 .OnClick(() => ShowToast(_state.CodeHidden.Value ? "Hidden room code copied" : "Room code XK94M copied", XcBadgeVariant.Info, 1.5f));
-            _codeBtn.Width(18f);
+            _codeBtn.Width(19f);
 
-            var playersText = new XcText("8 / 12  -  18 ms", XcTextStyle.Caption).Color(p => p.TextSecondary);
+            var playersText = new XcText("8 / 12  -  18 ms", XcTextStyle.Body).Color(p => p.TextSecondary);
 
             _lockBtn = new XcButton(string.Empty, XcButtonVariant.Secondary, XcButtonSize.Sm, XcIconId.Unlock)
                 .OnClick(() =>
@@ -115,7 +116,7 @@ namespace XC.UI.Showcase.MultiplayerLobby
 
             _settingsBtn = new XcButton("Room", XcButtonVariant.Secondary, XcButtonSize.Sm, XcIconId.Gear)
                 .OnClick(() => _state.ShowRoomSettings.Value = !_state.ShowRoomSettings.Value);
-            _settingsBtn.Width(15f);
+            _settingsBtn.Width(16f);
 
             topBar.Add(
                 _visibilityBadge,
@@ -127,30 +128,21 @@ namespace XC.UI.Showcase.MultiplayerLobby
                 _micBtn,
                 _settingsBtn);
 
-            // 2. MP+-STYLE QUICK CONTROLS BAR (Start/Ready left | 3x2 Quick Toggles center | Select Level / BSS right)
-            var quickBar = new XcCard(XcCardVariant.Default, XcRadius.Md, name: "QuickControlsCard")
+            // 2. PRIMARY ACTION BAR (Single START for Host / READY for Guest | Spectate & Score Sub. | Select Level)
+            var actionBar = new XcCard(XcCardVariant.Default, XcRadius.Md, name: "PrimaryActionBar")
                 .Padding(2, 1)
                 .Spacing(0f)
                 .FitVertical();
-            quickBar.Width(PageWidth);
+            actionBar.Width(PageWidth);
 
-            var quickRow = new XcHStack()
-                .Spacing(2.0f)
+            var actionRow = new XcHStack()
+                .Spacing(2.5f)
                 .Align(TextAnchor.MiddleCenter)
                 .ExpandChildren(width: false, height: false);
-            quickRow.Height(13.2f);
-            quickRow.ExpandWidth();
+            actionRow.Height(9.6f);
+            actionRow.ExpandWidth();
 
-            // Left primary action column (START + READY)
-            var leftActions = new XcVStack()
-                .Spacing(1.0f)
-                .Align(TextAnchor.MiddleCenter)
-                .ExpandChildren(width: true, height: false);
-            leftActions.Width(17.5f);
-            leftActions.Layout.minWidth = 17.5f;
-            leftActions.Layout.flexibleWidth = 0f;
-
-            _startBtn = new XcButton("START", XcButtonVariant.Primary, XcButtonSize.Sm, XcIconId.Play)
+            _primaryActionBtn = new XcButton("START", XcButtonVariant.Primary, XcButtonSize.Lg, XcIconId.Play)
                 .OnClick(() =>
                 {
                     if (_state.IsHost.Value)
@@ -161,117 +153,110 @@ namespace XC.UI.Showcase.MultiplayerLobby
                     else
                     {
                         _state.IsReady.Value = !_state.IsReady.Value;
+                        ShowToast(_state.IsReady.Value ? "Marked Ready" : "Marked Not Ready",
+                            _state.IsReady.Value ? XcBadgeVariant.Success : XcBadgeVariant.Neutral, 1.3f);
                     }
                 });
-            _startBtn.Height(6.8f);
-            _startBtn.Layout.minHeight = 6.8f;
+            _primaryActionBtn.Size(24f, 8.8f);
+            _primaryActionBtn.Layout.minWidth = 24f;
+            _primaryActionBtn.Layout.minHeight = 8.8f;
+            _primaryActionBtn.Layout.flexibleWidth = 0f;
 
-            _readyBtn = new XcButton("READY", XcButtonVariant.Success, XcButtonSize.Sm, XcIconId.Check)
-                .OnClick(() =>
-                {
-                    _state.IsReady.Value = !_state.IsReady.Value;
-                    ShowToast(_state.IsReady.Value ? "Marked Ready" : "Marked Not Ready",
-                        _state.IsReady.Value ? XcBadgeVariant.Success : XcBadgeVariant.Neutral, 1.3f);
-                });
-            _readyBtn.Height(5.4f);
-            _readyBtn.Layout.minHeight = 5.4f;
-
-            leftActions.Add(_startBtn, _readyBtn);
-
-            // Center 3x2 quick controls grid (clean, airy, zero cramped text)
-            var quickCols = new XcHStack()
-                .Spacing(2.0f)
+            // Airy center pair: Spectate + Score Sub. (big, legible VR labels!)
+            var playerToggles = new XcHStack()
+                .Spacing(3.5f)
                 .Align(TextAnchor.MiddleCenter)
                 .ExpandChildren(width: true, height: false);
-            quickCols.ExpandWidth();
+            playerToggles.ExpandWidth();
 
-            // Col 1: Player toggles (Spectate + Score Sub.)
-            var col1 = new XcVStack().Spacing(1.2f).ExpandChildren(width: true, height: false);
             var spectateToggle = new XcToggle(_state.IsSpectating.Value).Bind(_state.IsSpectating);
             _quickScoreSub = new XcToggle(_state.LeaderboardUpload.Value).Bind(_state.LeaderboardUpload);
-            col1.Add(
-                BuildQuickToggleRow("Spectate", spectateToggle),
-                BuildQuickToggleRow("Score Sub.", _quickScoreSub));
 
-            // Col 2: Layout + Free Diff (host-only)
-            var col2 = new XcVStack().Spacing(1.2f).ExpandChildren(width: true, height: false);
+            playerToggles.Add(
+                BuildQuickRow("Spectate", spectateToggle),
+                BuildQuickRow("Score Sub.", _quickScoreSub));
+
+            var selectLevelBtn = new XcButton("Select Level", XcButtonVariant.Primary, XcButtonSize.Md, XcIconId.Search)
+                .OnClick(() => ShowToast("Opens native SongCore Song Selector", XcBadgeVariant.Info, 1.8f));
+            selectLevelBtn.Size(25f, 8.8f);
+            selectLevelBtn.Layout.minWidth = 25f;
+            selectLevelBtn.Layout.minHeight = 8.8f;
+            selectLevelBtn.Layout.flexibleWidth = 0f;
+
+            actionRow.Add(_primaryActionBtn, playerToggles, selectLevelBtn);
+            actionBar.Add(actionRow);
+
+            // 3. QUICK ROOM CONTROLS CARD (distributed across full width BELOW the Action Bar & ABOVE Song Info!)
+            _quickRoomCard = new XcCard(XcCardVariant.Default, XcRadius.Md, name: "QuickRoomControlsCard")
+                .Padding(3, 1)
+                .Spacing(1.2f)
+                .FitVertical();
+            _quickRoomCard.Width(PageWidth);
+
+            var quickGridRow1 = new XcHStack().Spacing(4.0f).ExpandChildren(width: true, height: false);
+            quickGridRow1.Height(6.0f);
+            quickGridRow1.ExpandWidth();
+
             _quickLayout = new XcChoice(new[] { "Lanes", "Front", "Gallery" }, _state.LayoutIndex.Value)
                 .BindIndex(_state.LayoutIndex);
-            _quickLayout.Size(15.5f, 5.2f);
-            _quickFreeDiff = new XcToggle(_state.FreeDiff.Value).Bind(_state.FreeDiff);
-            col2.Add(
-                BuildQuickControlRow("Layout", _quickLayout),
-                BuildQuickToggleRow("Free Diff", _quickFreeDiff));
+            _quickLayout.Size(22f, 5.6f);
 
-            // Col 3: Song Pick + Free Mods (host-only)
-            var col3 = new XcVStack().Spacing(1.2f).ExpandChildren(width: true, height: false);
-            _quickSongPick = new XcChoice(new[] { "Host", "Vote", "Queue", "Rand" }, _state.SongPickIndex.Value)
+            _quickSongPick = new XcChoice(new[] { "Host picks", "Vote", "Round robin", "Random" }, _state.SongPickIndex.Value)
                 .BindIndex(_state.SongPickIndex);
-            _quickSongPick.Size(15.5f, 5.2f);
+            _quickSongPick.Size(24f, 5.6f);
+
+            quickGridRow1.Add(
+                BuildQuickRow("Players in Song", _quickLayout),
+                BuildQuickRow("Song Choice", _quickSongPick));
+
+            var quickGridRow2 = new XcHStack().Spacing(4.0f).ExpandChildren(width: true, height: false);
+            quickGridRow2.Height(5.8f);
+            quickGridRow2.ExpandWidth();
+
+            _quickFreeDiff = new XcToggle(_state.FreeDiff.Value).Bind(_state.FreeDiff);
             _quickFreeMods = new XcToggle(_state.FreeMods.Value).Bind(_state.FreeMods);
-            col3.Add(
-                BuildQuickControlRow("Song Pick", _quickSongPick),
-                BuildQuickToggleRow("Free Mods", _quickFreeMods));
 
-            quickCols.Add(col1, col2, col3);
+            quickGridRow2.Add(
+                BuildQuickRow("Own Difficulty", _quickFreeDiff),
+                BuildQuickRow("Own Modifiers", _quickFreeMods));
 
-            // Right action column (Select Level + BetterSongSearch)
-            var rightActions = new XcVStack()
-                .Spacing(1.0f)
-                .Align(TextAnchor.MiddleCenter)
-                .ExpandChildren(width: true, height: false);
-            rightActions.Width(19.5f);
-            rightActions.Layout.minWidth = 19.5f;
-            rightActions.Layout.flexibleWidth = 0f;
+            _quickRoomCard.Add(quickGridRow1, quickGridRow2);
 
-            var selectLevelBtn = new XcButton("Select Level", XcButtonVariant.Primary, XcButtonSize.Sm, XcIconId.Search)
-                .OnClick(() => ShowToast("Opens native SongCore Song Selector", XcBadgeVariant.Info, 1.8f));
-            selectLevelBtn.Height(6.8f);
-            selectLevelBtn.Layout.minHeight = 6.8f;
-
-            var bssBtn = new XcButton("BetterSongSearch", XcButtonVariant.Outline, XcButtonSize.Sm)
-                .FontSize(2.45f)
-                .OnClick(() => ShowToast("Opens BetterSongSearch directly", XcBadgeVariant.Info, 1.8f));
-            bssBtn.Height(5.4f);
-            bssBtn.Layout.minHeight = 5.4f;
-
-            rightActions.Add(selectLevelBtn, bssBtn);
-
-            quickRow.Add(leftActions, quickCols, rightActions);
-            quickBar.Add(quickRow);
-
-            // 3A. MAIN STAGE: SELECTED BEATMAP (uses all the freed space because Player List is on the Right!)
+            // 4A. COMPACT, HIGH-LEGIBILITY SONG INFO + DIFFICULTY CARD
             _beatmapStage = BuildBeatmapStage();
 
-            // 3B. ALTERNATE STAGE: FULL ROOM SETTINGS (toggled via Gear button)
+            // 4B. ALTERNATE STAGE: FULL ROOM SETTINGS (toggled via Gear button)
             _roomSettingsStage = BuildRoomSettingsStage();
 
-            // 4. BOTTOM STATUS BAR (clean single strip like MP+'s bottom bar)
+            // 5. BOTTOM BAR (BetterSongSearch + XC Settings | Live Status | Host/Guest Preview Toggle)
             var bottomBar = new XcHStack(name: "LobbyBottomBar")
-                .Spacing(2f)
+                .Spacing(1.6f)
                 .Align(TextAnchor.MiddleLeft);
-            bottomBar.Size(PageWidth, 5.4f);
-            bottomBar.Layout.minHeight = 5.4f;
+            bottomBar.Size(PageWidth, 6.2f);
+            bottomBar.Layout.minHeight = 6.2f;
             bottomBar.Layout.flexibleHeight = 0f;
+
+            var bssBtn = new XcButton("BetterSongSearch", XcButtonVariant.Secondary, XcButtonSize.Sm, XcIconId.Search)
+                .OnClick(() => ShowToast("Opens BetterSongSearch directly", XcBadgeVariant.Info, 1.6f));
+            bssBtn.Width(27f);
 
             var xcSettingsBtn = new XcButton("XC Settings", XcButtonVariant.Ghost, XcButtonSize.Sm, XcIconId.Sliders)
                 .OnClick(() => ShowToast("Opens XC Multiplayer & Voice Settings", XcBadgeVariant.Info, 1.6f));
-            xcSettingsBtn.Width(21f);
+            xcSettingsBtn.Width(20f);
 
-            var statusText = new XcText(string.Empty, XcTextStyle.Caption)
+            var statusText = new XcText(string.Empty, XcTextStyle.Body)
                 .Align(TextAlignmentOptions.Midline)
                 .Color(p => p.Success)
                 .Bind(_state.StatusMessage);
             statusText.ExpandWidth();
 
-            var rightHint = new XcText("Player List -> Right Screen", XcTextStyle.Caption)
-                .Align(TextAlignmentOptions.MidlineRight)
-                .Color(p => p.TextMuted);
-            rightHint.Width(24f);
+            _rolePreviewBtn = new XcButton("Role: Host", XcButtonVariant.Ghost, XcButtonSize.Sm, XcIconId.User)
+                .OnClick(() => _state.IsHost.Value = !_state.IsHost.Value);
+            _rolePreviewBtn.Width(19f);
 
-            bottomBar.Add(xcSettingsBtn, statusText, rightHint);
+            bottomBar.Add(bssBtn, xcSettingsBtn, statusText, _rolePreviewBtn);
 
-            root.Add(topBar, quickBar, _beatmapStage, _roomSettingsStage, bottomBar);
+            root.Add(topBar, actionBar, _quickRoomCard, _beatmapStage, _roomSettingsStage, bottomBar);
 
             // Subscribe reactive updates
             _state.IsHost.Changed += OnRoleOrRoomChanged;
@@ -308,23 +293,12 @@ namespace XC.UI.Showcase.MultiplayerLobby
             base.OnDestroy();
         }
 
-        private static XcHStack BuildQuickToggleRow(string label, XcToggle toggle)
+        private static XcHStack BuildQuickRow(string label, XcElement control)
         {
-            var row = new XcHStack().Spacing(1.2f).Align(TextAnchor.MiddleLeft);
-            row.Height(5.4f);
+            var row = new XcHStack().Spacing(1.5f).Align(TextAnchor.MiddleLeft);
+            row.Height(5.8f);
             row.ExpandWidth();
-            var lbl = new XcText(label, XcTextStyle.Caption).Bold().Wrap(false).Color(p => p.TextSecondary);
-            lbl.ExpandWidth();
-            row.Add(lbl, toggle);
-            return row;
-        }
-
-        private static XcHStack BuildQuickControlRow(string label, XcElement control)
-        {
-            var row = new XcHStack().Spacing(1.0f).Align(TextAnchor.MiddleLeft);
-            row.Height(5.4f);
-            row.ExpandWidth();
-            var lbl = new XcText(label, XcTextStyle.Caption).Bold().Wrap(false).Color(p => p.TextSecondary);
+            var lbl = new XcText(label, XcTextStyle.Label).Bold().Wrap(false).Color(p => p.TextPrimary);
             lbl.ExpandWidth();
             row.Add(lbl, control);
             return row;
@@ -334,27 +308,27 @@ namespace XC.UI.Showcase.MultiplayerLobby
         {
             var card = new XcCard(XcCardVariant.Default, XcRadius.Md, name: "BeatmapStage")
                 .Padding(3, 2)
-                .Spacing(1.6f)
+                .Spacing(1.4f)
                 .FitVertical();
             card.Width(PageWidth);
 
-            // Top section: Large cover art + Song title / artist + 4 crisp metric tiles
-            var heroRow = new XcHStack().Spacing(3.0f).Align(TextAnchor.MiddleLeft);
-            heroRow.ExpandWidth();
+            // Compact, crisp Song Info row (cover + title/artist + inline stats)
+            var songRow = new XcHStack().Spacing(2.5f).Align(TextAnchor.MiddleLeft);
+            songRow.ExpandWidth();
 
-            var cover = new XcCard(XcCardVariant.Elevated, XcRadius.Md).Align(TextAnchor.MiddleCenter);
-            cover.Size(18f, 18f);
-            cover.Layout.minWidth = 18f;
-            cover.Layout.minHeight = 18f;
+            var cover = new XcCard(XcCardVariant.Elevated, XcRadius.Sm).Align(TextAnchor.MiddleCenter);
+            cover.Size(13.5f, 13.5f);
+            cover.Layout.minWidth = 13.5f;
+            cover.Layout.minHeight = 13.5f;
             cover.Layout.flexibleWidth = 0f;
-            cover.Add(new XcIcon(XcIconId.Play, 7.0f).Color(p => p.AccentSecondary));
+            cover.Add(new XcIcon(XcIconId.Play, 5.5f).Color(p => p.AccentSecondary));
 
-            var infoCol = new XcVStack().Spacing(0.8f).Align(TextAnchor.MiddleLeft).ExpandChildren(width: true, height: false);
+            var infoCol = new XcVStack().Spacing(0.4f).Align(TextAnchor.MiddleLeft).ExpandChildren(width: true, height: false);
             infoCol.ExpandWidth();
 
-            var titleRow = new XcHStack().Spacing(1.5f).Align(TextAnchor.MiddleLeft);
+            var titleRow = new XcHStack().Spacing(1.6f).Align(TextAnchor.MiddleLeft);
             titleRow.ExpandWidth();
-            var titleText = new XcText(string.Empty, XcTextStyle.Hero).FontSize(4.6f).Bold().Bind(_state.SongTitle);
+            var titleText = new XcText(string.Empty, XcTextStyle.Title).Bold().Bind(_state.SongTitle);
             titleText.ExpandWidth();
             var charBadge = new XcBadge("STANDARD", XcBadgeVariant.Accent);
             titleRow.Add(titleText, charBadge);
@@ -364,16 +338,13 @@ namespace XC.UI.Showcase.MultiplayerLobby
                 .Bind(_state.SongAuthor);
             authorText.ExpandWidth();
 
-            var tiles = new XcHStack().Spacing(1.5f).ExpandChildren(width: true, height: false);
-            tiles.ExpandWidth();
-            _bpmTile = new XcStatTile("BPM", _state.SongBpm.Value, p => p.TextPrimary);
-            _lenTile = new XcStatTile("LENGTH", _state.SongLength.Value, p => p.TextPrimary);
-            _npsTile = new XcStatTile("NPS", _state.SongNps.Value, p => p.AccentSecondary);
-            _notesTile = new XcStatTile("NOTES", _state.SongNotes.Value, p => p.TextSecondary);
-            tiles.Add(_bpmTile, _lenTile, _npsTile, _notesTile);
+            _inlineStatsText = new XcText(FormatInlineStats(), XcTextStyle.Body)
+                .Bold()
+                .Color(p => p.AccentSecondary);
+            _inlineStatsText.ExpandWidth();
 
-            infoCol.Add(titleRow, authorText, tiles);
-            heroRow.Add(cover, infoCol);
+            infoCol.Add(titleRow, authorText, _inlineStatsText);
+            songRow.Add(cover, infoCol);
 
             // Full-width Difficulty Picker Bar
             var diffTabs = new XcSegmentedTabs(
@@ -381,28 +352,28 @@ namespace XC.UI.Showcase.MultiplayerLobby
                     _state.SelectedDiffIndex.Value,
                     XcTabVariant.Underline)
                 .Bind(_state.SelectedDiffIndex);
-            diffTabs.Height(5.8f);
+            diffTabs.Height(6.0f);
             diffTabs.ExpandWidth();
 
             // Optional Download Progress Strip (visible during BeatSaver download)
-            _downloadBox = new XcCard(XcCardVariant.Elevated, XcRadius.Sm).Padding(2, 1).Spacing(0.6f).FitVertical();
+            _downloadBox = new XcCard(XcCardVariant.Elevated, XcRadius.Sm).Padding(2, 1).Spacing(0.5f).FitVertical();
             _downloadBox.ExpandWidth();
             var dlRow = new XcHStack().Spacing(2f).Align(TextAnchor.MiddleLeft);
             dlRow.ExpandWidth();
-            var dlLbl = new XcText("Downloading map from BeatSaver...", XcTextStyle.Caption).Color(p => p.TextSecondary);
-            dlLbl.Width(34f);
+            var dlLbl = new XcText("Downloading map...", XcTextStyle.Body).Color(p => p.TextSecondary);
+            dlLbl.Width(28f);
             var dlBar = new XcProgressBar(_state.DownloadProgress.Value, XcBadgeVariant.Accent, showPercent: true)
                 .Bind(_state.DownloadProgress);
             dlRow.Add(dlLbl, dlBar);
             _downloadBox.Add(dlRow);
 
-            // Optional "Your Suggestion" Strip (ONLY visible when the player actually suggested their own map!)
+            // Optional "Your Suggestion" Strip (ONLY visible when the player actually suggested their own map)
             _suggestionBox = new XcCard(XcCardVariant.Outlined, XcRadius.Sm).Padding(2, 1).FitVertical();
             _suggestionBox.ExpandWidth();
             var sugRow = new XcHStack().Spacing(1.5f).Align(TextAnchor.MiddleLeft);
             sugRow.Height(5.4f);
             sugRow.ExpandWidth();
-            _suggestionLabel = new XcText(string.Empty, XcTextStyle.Caption).Color(p => p.TextSecondary);
+            _suggestionLabel = new XcText(string.Empty, XcTextStyle.Body).Color(p => p.TextSecondary);
             _suggestionLabel.ExpandWidth();
             var clearSugBtn = new XcButton(string.Empty, XcButtonVariant.Ghost, XcButtonSize.Sm, XcIconId.Close)
                 .OnClick(() =>
@@ -410,11 +381,11 @@ namespace XC.UI.Showcase.MultiplayerLobby
                     _state.OwnSuggestion.Value = string.Empty;
                     ShowToast("Removed your song suggestion", XcBadgeVariant.Neutral, 1.4f);
                 });
-            clearSugBtn.Size(5.0f, 5.0f);
+            clearSugBtn.Size(5.2f, 5.2f);
             sugRow.Add(new XcBadge("YOUR SUGGESTION", XcBadgeVariant.Info), _suggestionLabel, clearSugBtn);
             _suggestionBox.Add(sugRow);
 
-            card.Add(heroRow, new XcDivider(), diffTabs, _downloadBox, _suggestionBox);
+            card.Add(songRow, new XcDivider(), diffTabs, _downloadBox, _suggestionBox);
             return card;
         }
 
@@ -429,26 +400,26 @@ namespace XC.UI.Showcase.MultiplayerLobby
             var headerActions = new XcHStack().Spacing(1.2f).Align(TextAnchor.MiddleRight);
             var saveDefaultsBtn = new XcButton("Save as Defaults", XcButtonVariant.Secondary, XcButtonSize.Sm, XcIconId.Check)
                 .OnClick(() => ShowToast("Saved as your default host room settings!", XcBadgeVariant.Success, 1.8f));
-            saveDefaultsBtn.Width(24f);
+            saveDefaultsBtn.Width(26f);
             var backLobbyBtn = new XcButton("Back to Lobby", XcButtonVariant.Primary, XcButtonSize.Sm)
                 .OnClick(() => _state.ShowRoomSettings.Value = false);
-            backLobbyBtn.Width(19f);
+            backLobbyBtn.Width(22f);
             headerActions.Add(saveDefaultsBtn, backLobbyBtn);
 
             card.Header("Room Settings", XcIconId.Gear, headerActions);
 
-            _guestBanner = new XcText("Host-only room settings (read-only as Guest)", XcTextStyle.Caption)
+            _guestBanner = new XcText("Host-only room settings (read-only as Guest)", XcTextStyle.Body)
                 .Align(TextAlignmentOptions.Midline)
                 .Color(p => p.Warning);
             _guestBanner.ExpandWidth();
 
-            var scroll = new XcScrollArea(height: 35f, showBackground: false);
+            var scroll = new XcScrollArea(height: 39f, showBackground: false);
 
             _rsPublic = new XcToggle(_state.IsPublic.Value).Bind(_state.IsPublic);
             _rsLayout = new XcChoice(new[] { "Lanes", "Front", "Gallery" }, _state.LayoutIndex.Value).BindIndex(_state.LayoutIndex);
-            _rsLayout.Width(28f);
+            _rsLayout.Width(30f);
             _rsSongPick = new XcChoice(new[] { "Host picks", "Vote", "Round robin", "Random" }, _state.SongPickIndex.Value).BindIndex(_state.SongPickIndex);
-            _rsSongPick.Width(28f);
+            _rsSongPick.Width(30f);
             _rsFreeDiff = new XcToggle(_state.FreeDiff.Value).Bind(_state.FreeDiff);
             _rsFreeMods = new XcToggle(_state.FreeMods.Value).Bind(_state.FreeMods);
             _rsScoreSub = new XcToggle(_state.LeaderboardUpload.Value).Bind(_state.LeaderboardUpload);
@@ -477,6 +448,9 @@ namespace XC.UI.Showcase.MultiplayerLobby
             return card;
         }
 
+        private string FormatInlineStats() =>
+            $"{_state.SongBpm.Value} BPM   -   {_state.SongLength.Value}   -   {_state.SongNps.Value} NPS   -   {_state.SongNotes.Value} Notes";
+
         private void OnRoleOrRoomChanged(bool _) => SyncAllVisuals();
         private void OnCodeHiddenChanged(bool _) => SyncAllVisuals();
         private void OnReadyChanged(bool _) => SyncAllVisuals();
@@ -484,37 +458,36 @@ namespace XC.UI.Showcase.MultiplayerLobby
         private void OnShowRoomSettingsChanged(bool _) => SyncAllVisuals();
         private void OnDownloadVisibleChanged(bool _) => SyncAllVisuals();
         private void OnSuggestionChanged(string _) => SyncAllVisuals();
+
         private void OnStatsChanged(string _)
         {
-            _bpmTile?.SetValue(_state.SongBpm.Value);
-            _lenTile?.SetValue(_state.SongLength.Value);
-            _npsTile?.SetValue(_state.SongNps.Value);
-            _notesTile?.SetValue(_state.SongNotes.Value);
+            if (_inlineStatsText != null)
+            {
+                _inlineStatsText.Text = FormatInlineStats();
+            }
         }
 
         private void SyncAllVisuals()
         {
             bool host = _state.IsHost.Value;
             bool pub = _state.IsPublic.Value;
+            bool showSettings = _state.ShowRoomSettings.Value;
 
+            _rolePreviewBtn?.SetText(host ? "Role: Host" : "Role: Guest");
             _visibilityBadge?.Set(pub ? "PUBLIC" : "PRIVATE", pub ? XcBadgeVariant.Success : XcBadgeVariant.Warning);
             _codeBtn?.SetText(_state.CodeHidden.Value ? "*****" : "XK94M");
             _lockBtn?.Interactable(host);
             _eyeBtn?.Variant(_state.CodeHidden.Value ? XcButtonVariant.Primary : XcButtonVariant.Secondary);
             _micBtn?.Variant(_state.VoiceMuted.Value ? XcButtonVariant.Danger : XcButtonVariant.Secondary);
-            _settingsBtn?.Variant(_state.ShowRoomSettings.Value ? XcButtonVariant.Primary : XcButtonVariant.Secondary);
+            _settingsBtn?.Variant(showSettings ? XcButtonVariant.Primary : XcButtonVariant.Secondary);
 
-            if (_startBtn != null)
+            // Host = START only (no pointless Ready button); Guest = READY toggle
+            if (_primaryActionBtn != null)
             {
-                _startBtn.SetText(host ? "START" : (_state.IsReady.Value ? "READY" : "NOT READY"));
-                _startBtn.Variant(host ? XcButtonVariant.Primary : (_state.IsReady.Value ? XcButtonVariant.Success : XcButtonVariant.Secondary));
-            }
-
-            if (_readyBtn != null)
-            {
-                _readyBtn.Visible(host);
-                _readyBtn.SetText(_state.IsReady.Value ? "READY" : "NOT READY");
-                _readyBtn.Variant(_state.IsReady.Value ? XcButtonVariant.Success : XcButtonVariant.Secondary);
+                _primaryActionBtn.SetText(host ? "START" : (_state.IsReady.Value ? "READY" : "NOT READY"));
+                _primaryActionBtn.Variant(host
+                    ? XcButtonVariant.Primary
+                    : (_state.IsReady.Value ? XcButtonVariant.Success : XcButtonVariant.Secondary));
             }
 
             // Lock host-only controls cleanly when viewing as Guest
@@ -536,8 +509,9 @@ namespace XC.UI.Showcase.MultiplayerLobby
             _rsBlockedMods?.Interactable(host);
             _guestBanner?.Visible(!host);
 
-            _beatmapStage?.Visible(!_state.ShowRoomSettings.Value);
-            _roomSettingsStage?.Visible(_state.ShowRoomSettings.Value);
+            _quickRoomCard?.Visible(!showSettings);
+            _beatmapStage?.Visible(!showSettings);
+            _roomSettingsStage?.Visible(showSettings);
             _downloadBox?.Visible(_state.IsDownloading.Value);
 
             bool hasSuggestion = !string.IsNullOrEmpty(_state.OwnSuggestion.Value);

@@ -23,12 +23,21 @@ namespace XC.Core.UI
             ModuleListViewController moduleList,
             XcPageNavigator navigator,
             XcUiShowcaseFlowCoordinator showcaseFlow,
-            XcMpLobbyPreviewFlowCoordinator mpPreviewFlow)
+            XcMpLobbyPreviewFlowCoordinator mpPreviewFlow,
+            GameplaySetupViewController gameplaySetup)
         {
             _moduleList = moduleList;
             _navigator = navigator;
             _showcaseFlow = showcaseFlow;
             _mpPreviewFlow = mpPreviewFlow;
+            _mpPreviewFlow.UseNativeLeftScreen(
+                gameplaySetup,
+                () => gameplaySetup.Setup(
+                    showModifiers: true,
+                    showEnvironmentOverrideSettings: true,
+                    showColorSchemesSettings: true,
+                    showMultiplayer: false,
+                    playerSettingsPanelLayout: PlayerSettingsPanelController.PlayerSettingsPanelLayout.Singleplayer));
             _moduleList.PageRequested += OpenPage;
             _moduleList.SettingsRequested += OpenSettings;
             _moduleList.ShowcaseRequested += OpenShowcase;

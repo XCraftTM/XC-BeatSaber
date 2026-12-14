@@ -60,7 +60,7 @@ namespace XC.UI.Showcase.MultiplayerLobby
                     new XcTableColumn("Ping", width: 9.5f, alignment: TextAlignmentOptions.MidlineRight),
                 },
                 bodyHeight: 54f,
-                rowHeight: 8.2f,
+                rowHeight: 9.0f,
                 emptyMessage: "No players in lobby.");
             _rosterTable.Width(contentWidth);
             PopulateRoster(_rosterTable);
@@ -138,19 +138,19 @@ namespace XC.UI.Showcase.MultiplayerLobby
                     .Spacing(1.0f)
                     .Align(TextAnchor.MiddleLeft)
                     .ExpandChildren(width: false, height: false);
-                nameRow.Height(4.2f);
+                nameRow.Height(4.8f);
                 nameRow.ExpandWidth();
-                var platIcon = new XcIcon(r.Icon, 2.8f)
+                var platIcon = new XcIcon(r.Icon, 3.0f)
                     .Color(p => r.Icon == XcIconId.Meta ? p.AccentSecondary : p.TextSecondary);
                 var nameText = new XcText(r.Name, XcTextStyle.Body).Bold().Wrap(false).Color(p => p.TextPrimary);
                 nameText.ExpandWidth();
                 nameRow.Add(platIcon, nameText);
 
-                var platText = new XcText(r.Platform, XcTextStyle.Caption).FontSize(2.35f).Wrap(false).Color(p => r.Host ? p.Warning : p.TextMuted);
+                var platText = new XcText(r.Platform, XcTextStyle.Caption).FontSize(2.65f).Wrap(false).Color(p => r.Host ? p.Warning : p.TextMuted);
                 platText.ExpandWidth();
                 nameStack.Add(nameRow, platText);
                 playerCell.Add(
-                    new XcIcon(r.Host ? XcIconId.Crown : (r.Ready ? XcIconId.Check : XcIconId.User), 2.9f)
+                    new XcIcon(r.Host ? XcIconId.Crown : (r.Ready ? XcIconId.Check : XcIconId.User), 3.1f)
                         .Color(p => r.Host ? p.Warning : (r.Ready ? p.Success : p.TextMuted)),
                     nameStack);
 
@@ -160,7 +160,7 @@ namespace XC.UI.Showcase.MultiplayerLobby
                     .ExpandChildren(width: true, height: false);
                 var songText = new XcText(r.Song, XcTextStyle.Body).Wrap(false).Color(p => r.Song == "—" ? p.TextMuted : p.TextPrimary);
                 songText.ExpandWidth();
-                var diffText = new XcText(r.Diff, XcTextStyle.Caption).FontSize(2.35f).Wrap(false).Color(p => p.TextMuted);
+                var diffText = new XcText(r.Diff, XcTextStyle.Caption).FontSize(2.65f).Wrap(false).Color(p => p.TextMuted);
                 diffText.ExpandWidth();
                 mapCell.Add(songText, diffText);
 

@@ -431,7 +431,7 @@ namespace XC.UI.Components
             _prevBtn.Size(5.2f, 5.2f);
 
             _valueText = new XcText(CurrentLabel, XcTextStyle.Label, Rect)
-                .FontSize(3.05f)
+                .FontSize(3.55f)
                 .Bold()
                 .Align(TextAlignmentOptions.Midline);
             _valueText.ExpandWidth();
