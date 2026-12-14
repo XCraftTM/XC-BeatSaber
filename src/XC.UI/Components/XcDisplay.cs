@@ -317,8 +317,8 @@ namespace XC.UI.Components
                 _ => p.TextSecondary,
             };
 
-            _bg.color = XcPalette.WithAlpha(accent, _variant == XcBadgeVariant.Neutral ? 0.16f : 0.22f);
-            _border.color = XcPalette.WithAlpha(accent, 0.58f);
+            _bg.color = XcPalette.WithAlpha(accent, _variant == XcBadgeVariant.Neutral ? 0.14f : 0.18f);
+            _border.color = Color.clear;
             _label.Color(accent);
             if (_dot != null)
             {
@@ -394,23 +394,17 @@ namespace XC.UI.Components
 
         private void ApplyTheme(XcPalette p)
         {
-            _track.color = XcPalette.WithAlpha(p.ControlBg, 0.92f);
-            if (_variant == XcBadgeVariant.Accent)
+            _track.color = XcPalette.WithAlpha(p.ControlBg, 0.95f);
+            Color c = _variant switch
             {
-                ApplyGradient(_fill, p.AccentPrimary, p.AccentSecondary, horizontal: true);
-            }
-            else
-            {
-                Color c = _variant switch
-                {
-                    XcBadgeVariant.Success => p.Success,
-                    XcBadgeVariant.Warning => p.Warning,
-                    XcBadgeVariant.Danger => p.Danger,
-                    XcBadgeVariant.Info => p.Info,
-                    _ => p.TextSecondary,
-                };
-                ClearGradient(_fill, c);
-            }
+                XcBadgeVariant.Accent => p.AccentPrimary,
+                XcBadgeVariant.Success => p.Success,
+                XcBadgeVariant.Warning => p.Warning,
+                XcBadgeVariant.Danger => p.Danger,
+                XcBadgeVariant.Info => p.Info,
+                _ => p.TextSecondary,
+            };
+            ClearGradient(_fill, c);
         }
     }
 
@@ -470,8 +464,8 @@ namespace XC.UI.Components
         private void ApplyTheme(XcPalette p)
         {
             Color accent = _accentSelector(p);
-            _bg.color = p.SurfaceElevated;
-            _border.color = XcPalette.WithAlpha(accent, 0.45f);
+            _bg.color = p.ControlBg;
+            _border.color = p.Border;
             _valueText.Color(accent);
             _labelText.Color(p.TextMuted);
         }

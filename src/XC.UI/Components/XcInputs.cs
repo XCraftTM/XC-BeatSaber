@@ -121,16 +121,8 @@ namespace XC.UI.Components
 
             if (_value)
             {
-                if (disabled)
-                {
-                    ClearGradient(_track, XcPalette.WithAlpha(p.AccentPrimary, 0.35f));
-                }
-                else
-                {
-                    ApplyGradient(_track, p.AccentPrimary, p.AccentSecondary, horizontal: true);
-                }
-
-                _border.color = XcPalette.WithAlpha(Color.white, _hovered ? 0.65f : 0.25f);
+                ClearGradient(_track, disabled ? XcPalette.WithAlpha(p.AccentPrimary, 0.35f) : p.AccentPrimary);
+                _border.color = _hovered ? XcPalette.WithAlpha(Color.white, 0.45f) : Color.clear;
                 _thumbRect.anchorMin = new Vector2(1f, 0.5f);
                 _thumbRect.anchorMax = new Vector2(1f, 0.5f);
                 _thumbRect.pivot = new Vector2(1f, 0.5f);
@@ -384,17 +376,9 @@ namespace XC.UI.Components
         {
             float alpha = _interactable ? 1f : 0.42f;
             _trackBg.color = XcPalette.WithAlpha(p.ControlBg, alpha);
-            if (_interactable)
-            {
-                ApplyGradient(_fill, p.AccentPrimary, p.AccentSecondary, horizontal: true);
-            }
-            else
-            {
-                ClearGradient(_fill, XcPalette.WithAlpha(p.AccentPrimary, 0.35f));
-            }
-
+            ClearGradient(_fill, _interactable ? p.AccentPrimary : XcPalette.WithAlpha(p.AccentPrimary, 0.35f));
             _knob.color = XcPalette.WithAlpha(p.TextPrimary, alpha);
-            _valueText.Color(XcPalette.WithAlpha(p.AccentSecondary, alpha));
+            _valueText.Color(XcPalette.WithAlpha(p.TextPrimary, alpha));
             UpdateGeometry();
         }
     }

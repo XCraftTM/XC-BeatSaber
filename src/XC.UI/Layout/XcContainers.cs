@@ -379,27 +379,27 @@ namespace XC.UI.Layout
             {
                 case XcCardVariant.Elevated:
                     ClearGradient(_bg, p.SurfaceElevated);
-                    _border.color = XcPalette.WithAlpha(p.Border, 0.85f);
-                    break;
-                case XcCardVariant.Outlined:
-                    ClearGradient(_bg, XcPalette.WithAlpha(p.Surface, 0.25f));
                     _border.color = p.Border;
                     break;
+                case XcCardVariant.Outlined:
+                    ClearGradient(_bg, XcPalette.WithAlpha(p.Surface, 0.35f));
+                    _border.color = p.BorderHighlight;
+                    break;
                 case XcCardVariant.Accent:
-                    ApplyGradient(_bg, XcPalette.WithAlpha(p.AccentPrimary, 0.28f), XcPalette.WithAlpha(p.AccentSecondary, 0.22f), horizontal: true);
-                    _border.color = XcPalette.WithAlpha(p.BorderHighlight, 0.85f);
+                    ClearGradient(_bg, p.SurfaceElevated);
+                    _border.color = XcPalette.WithAlpha(p.AccentPrimary, 0.65f);
                     break;
                 case XcCardVariant.Glass:
-                    ClearGradient(_bg, XcPalette.WithAlpha(p.Canvas, 0.72f));
-                    _border.color = XcPalette.WithAlpha(p.Border, 0.55f);
+                    ClearGradient(_bg, XcPalette.WithAlpha(p.Canvas, 0.82f));
+                    _border.color = XcPalette.WithAlpha(p.Border, 0.70f);
                     break;
                 case XcCardVariant.Success:
-                    ClearGradient(_bg, XcPalette.WithAlpha(p.Success, 0.16f));
-                    _border.color = XcPalette.WithAlpha(p.Success, 0.65f);
+                    ClearGradient(_bg, XcPalette.WithAlpha(p.Success, 0.14f));
+                    _border.color = XcPalette.WithAlpha(p.Success, 0.55f);
                     break;
                 case XcCardVariant.Danger:
-                    ClearGradient(_bg, XcPalette.WithAlpha(p.Danger, 0.18f));
-                    _border.color = XcPalette.WithAlpha(p.Danger, 0.70f);
+                    ClearGradient(_bg, XcPalette.WithAlpha(p.Danger, 0.14f));
+                    _border.color = XcPalette.WithAlpha(p.Danger, 0.55f);
                     break;
                 default:
                     ClearGradient(_bg, p.Surface);

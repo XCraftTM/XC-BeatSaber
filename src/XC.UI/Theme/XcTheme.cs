@@ -28,10 +28,10 @@ namespace XC.UI.Theme
     /// <summary>Consistent typography scale for XC.UI text elements.</summary>
     public enum XcTextStyle
     {
-        /// <summary>Hero display heading (6.0).</summary>
+        /// <summary>Hero display heading (5.8).</summary>
         Hero,
 
-        /// <summary>Section or modal title (4.8).</summary>
+        /// <summary>Section or modal title (4.6).</summary>
         Title,
 
         /// <summary>Card or group heading (3.9).</summary>
@@ -43,90 +43,93 @@ namespace XC.UI.Theme
         /// <summary>Standard body copy (3.1).</summary>
         Body,
 
-        /// <summary>Muted helper text / badges (2.6).</summary>
+        /// <summary>Muted helper text / metadata (2.7).</summary>
         Caption,
     }
 
     /// <summary>Corner rounding size for XC.UI cards and buttons.</summary>
     public enum XcRadius
     {
-        /// <summary>Subtle rounding (compact buttons, inputs).</summary>
+        /// <summary>Subtle rounding (buttons, keys, inputs).</summary>
         Sm,
 
-        /// <summary>Medium rounding (standard cards, rows).</summary>
+        /// <summary>Medium rounding (cards, panels).</summary>
         Md,
 
-        /// <summary>Generous rounding (modals, hero cards).</summary>
+        /// <summary>Generous rounding (modals).</summary>
         Lg,
 
-        /// <summary>Full capsule/pill rounding (badges, tabs, toggles).</summary>
+        /// <summary>Full capsule/pill rounding (toggles, compact pills).</summary>
         Pill,
     }
 
-    /// <summary>Semantic visual color tokens defining a complete XC.UI theme.</summary>
+    /// <summary>
+    /// Disciplined, Beat-Saber-aligned visual tokens: neutral dark graphite surfaces,
+    /// subtle white hairline borders, and a single consistent solid accent color.
+    /// </summary>
     public sealed class XcPalette
     {
-        /// <summary>Unique preset identifier (e.g. <c>xc-neon</c>).</summary>
+        /// <summary>Unique preset identifier.</summary>
         public string Id { get; }
 
         /// <summary>Human-readable display name.</summary>
         public string Name { get; }
 
-        /// <summary>Base backdrop card fill.</summary>
+        /// <summary>Base panel fill (deep neutral dark charcoal).</summary>
         public Color Canvas { get; }
 
-        /// <summary>Primary card surface color.</summary>
+        /// <summary>Primary card surface fill.</summary>
         public Color Surface { get; }
 
-        /// <summary>Elevated card / modal surface color.</summary>
+        /// <summary>Elevated surface fill (modals, nested cards).</summary>
         public Color SurfaceElevated { get; }
 
-        /// <summary>Interactive surface resting color.</summary>
+        /// <summary>Interactive control resting fill.</summary>
         public Color ControlBg { get; }
 
-        /// <summary>Interactive surface hovered color.</summary>
+        /// <summary>Interactive control hovered fill.</summary>
         public Color ControlHover { get; }
 
-        /// <summary>Interactive surface pressed color.</summary>
+        /// <summary>Interactive control pressed fill.</summary>
         public Color ControlPressed { get; }
 
-        /// <summary>Subtle resting border color.</summary>
+        /// <summary>Subtle resting hairline border.</summary>
         public Color Border { get; }
 
-        /// <summary>Highlighted / focused luminous border color.</summary>
+        /// <summary>Focused / hovered border.</summary>
         public Color BorderHighlight { get; }
 
-        /// <summary>Primary XC brand accent color.</summary>
+        /// <summary>Single primary solid accent color.</summary>
         public Color AccentPrimary { get; }
 
-        /// <summary>Secondary XC brand accent color (gradient end).</summary>
+        /// <summary>Slightly brighter accent highlight (text/hover tint).</summary>
         public Color AccentSecondary { get; }
 
-        /// <summary>Primary crisp foreground text color.</summary>
+        /// <summary>Primary crisp white text.</summary>
         public Color TextPrimary { get; }
 
-        /// <summary>Secondary subtitle/label text color.</summary>
+        /// <summary>Secondary neutral grey text.</summary>
         public Color TextSecondary { get; }
 
-        /// <summary>Muted hint/disabled text color.</summary>
+        /// <summary>Muted caption/disabled text.</summary>
         public Color TextMuted { get; }
 
-        /// <summary>Positive / Ready / Connected semantic color.</summary>
+        /// <summary>Positive / Ready / Confirm color.</summary>
         public Color Success { get; }
 
-        /// <summary>Warning / Pending / Host-accent semantic color.</summary>
+        /// <summary>Warning / Host color.</summary>
         public Color Warning { get; }
 
-        /// <summary>Destructive / Error / Ban semantic color.</summary>
+        /// <summary>Destructive / Danger / Error color.</summary>
         public Color Danger { get; }
 
-        /// <summary>Informational semantic color.</summary>
+        /// <summary>Informational accent color.</summary>
         public Color Info { get; }
 
-        /// <summary>Modal backdrop dim color.</summary>
+        /// <summary>Modal backdrop veil.</summary>
         public Color OverlayDim { get; }
 
-        /// <summary>Creates a complete theme palette.</summary>
+        /// <summary>Creates a theme palette.</summary>
         public XcPalette(
             string id,
             string name,
@@ -188,150 +191,81 @@ namespace XC.UI.Theme
         /// <summary>Returns the font size for a semantic <see cref="XcTextStyle"/>.</summary>
         public static float FontSizeFor(XcTextStyle style) => style switch
         {
-            XcTextStyle.Hero => 5.8f,
-            XcTextStyle.Title => 4.6f,
+            XcTextStyle.Hero => 5.6f,
+            XcTextStyle.Title => 4.5f,
             XcTextStyle.Subtitle => 3.8f,
-            XcTextStyle.Label => 3.35f,
-            XcTextStyle.Body => 3.05f,
-            XcTextStyle.Caption => 2.55f,
+            XcTextStyle.Label => 3.4f,
+            XcTextStyle.Body => 3.1f,
+            XcTextStyle.Caption => 2.7f,
             _ => 3.2f,
         };
     }
 
-    /// <summary>Built-in curated XC.UI brand themes.</summary>
+    /// <summary>
+    /// Built-in consistent XC themes: all share the same calm Beat Saber dark graphite surfaces
+    /// and subtle neutral borders, changing only the single solid accent hue cleanly.
+    /// </summary>
     public static class XcThemePresets
     {
-        /// <summary>Default distinctive XC brand theme: deep obsidian slate + electric violet-to-cyan neon accents.</summary>
-        public static XcPalette XcNeon { get; } = new XcPalette(
-            id: "xc-neon",
-            name: "XC Neon",
-            canvas: XcPalette.Hex("#0B0E1AF2"),
-            surface: XcPalette.Hex("#13182CF5"),
-            surfaceElevated: XcPalette.Hex("#1A223CFF"),
-            controlBg: XcPalette.Hex("#1F2845E8"),
-            controlHover: XcPalette.Hex("#2B3861F5"),
-            controlPressed: XcPalette.Hex("#161D35FF"),
-            border: XcPalette.Hex("#354572AA"),
-            borderHighlight: XcPalette.Hex("#7C5CFFFF"),
-            accentPrimary: XcPalette.Hex("#7C5CFFFF"),
-            accentSecondary: XcPalette.Hex("#00D4FFFF"),
-            textPrimary: XcPalette.Hex("#F4F7FFFF"),
-            textSecondary: XcPalette.Hex("#B3C0DEFF"),
-            textMuted: XcPalette.Hex("#7482A6FF"),
-            success: XcPalette.Hex("#2EE6A6FF"),
-            warning: XcPalette.Hex("#FFC857FF"),
-            danger: XcPalette.Hex("#FF4D6DFF"),
-            info: XcPalette.Hex("#38BDF8FF"),
-            overlayDim: XcPalette.Hex("#04060CF6"));
+        private static XcPalette BuildSolidTheme(string id, string name, string accentHex, string accentBrightHex) =>
+            new XcPalette(
+                id: id,
+                name: name,
+                canvas: XcPalette.Hex("#0B0D12F2"),
+                surface: XcPalette.Hex("#12151EF5"),
+                surfaceElevated: XcPalette.Hex("#191D28FF"),
+                controlBg: XcPalette.Hex("#212634F5"),
+                controlHover: XcPalette.Hex("#2C3346FF"),
+                controlPressed: XcPalette.Hex("#171B26FF"),
+                border: XcPalette.Hex("#FFFFFF1E"),
+                borderHighlight: XcPalette.Hex("#FFFFFF52"),
+                accentPrimary: XcPalette.Hex(accentHex),
+                accentSecondary: XcPalette.Hex(accentBrightHex),
+                textPrimary: XcPalette.Hex("#F5F7FAFF"),
+                textSecondary: XcPalette.Hex("#B8C0CEFF"),
+                textMuted: XcPalette.Hex("#7D8698FF"),
+                success: XcPalette.Hex("#28C77BFF"),
+                warning: XcPalette.Hex("#EAB338FF"),
+                danger: XcPalette.Hex("#E54858FF"),
+                info: XcPalette.Hex("#38BDF8FF"),
+                overlayDim: XcPalette.Hex("#05070BF6"));
 
-        /// <summary>Deep carbon dark surfaces with pure cyber-cyan &amp; cobalt accents.</summary>
-        public static XcPalette ObsidianCyan { get; } = new XcPalette(
-            id: "obsidian-cyan",
-            name: "Obsidian Cyan",
-            canvas: XcPalette.Hex("#080D16F2"),
-            surface: XcPalette.Hex("#0F1826F5"),
-            surfaceElevated: XcPalette.Hex("#162336FF"),
-            controlBg: XcPalette.Hex("#1A2B42E8"),
-            controlHover: XcPalette.Hex("#233B5CF5"),
-            controlPressed: XcPalette.Hex("#111D2EFF"),
-            border: XcPalette.Hex("#25486EAA"),
-            borderHighlight: XcPalette.Hex("#00E5FFFF"),
-            accentPrimary: XcPalette.Hex("#00C2FFFF"),
-            accentSecondary: XcPalette.Hex("#007CF0FF"),
-            textPrimary: XcPalette.Hex("#F0FAFFFF"),
-            textSecondary: XcPalette.Hex("#9EC0DCFF"),
-            textMuted: XcPalette.Hex("#63829EFF"),
-            success: XcPalette.Hex("#2EE6A6FF"),
-            warning: XcPalette.Hex("#FFD166FF"),
-            danger: XcPalette.Hex("#FF5470FF"),
-            info: XcPalette.Hex("#38BDF8FF"),
-            overlayDim: XcPalette.Hex("#03060BF6"));
+        /// <summary>Default Beat Saber Blue: blends seamlessly with Beat Saber's own UI and SongCore.</summary>
+        public static XcPalette BeatSaberBlue { get; } =
+            BuildSolidTheme("bs-blue", "Beat Saber Blue", "#0099F5FF", "#38C0FFFF");
 
-        /// <summary>Dark charcoal with energetic crimson-to-amber accents.</summary>
-        public static XcPalette CrimsonPulse { get; } = new XcPalette(
-            id: "crimson-pulse",
-            name: "Crimson Pulse",
-            canvas: XcPalette.Hex("#130C12F2"),
-            surface: XcPalette.Hex("#1D131CF5"),
-            surfaceElevated: XcPalette.Hex("#291A27FF"),
-            controlBg: XcPalette.Hex("#331F30E8"),
-            controlHover: XcPalette.Hex("#472A43F5"),
-            controlPressed: XcPalette.Hex("#21131FFF"),
-            border: XcPalette.Hex("#663455AA"),
-            borderHighlight: XcPalette.Hex("#FF3366FF"),
-            accentPrimary: XcPalette.Hex("#FF2E63FF"),
-            accentSecondary: XcPalette.Hex("#FF8A4CFF"),
-            textPrimary: XcPalette.Hex("#FFF4F7FF"),
-            textSecondary: XcPalette.Hex("#DFB4C4FF"),
-            textMuted: XcPalette.Hex("#9A7082FF"),
-            success: XcPalette.Hex("#34D399FF"),
-            warning: XcPalette.Hex("#FBBF24FF"),
-            danger: XcPalette.Hex("#FF4D6DFF"),
-            info: XcPalette.Hex("#60A5FAFF"),
-            overlayDim: XcPalette.Hex("#0B050AF6"));
+        /// <summary>Clean Steel Cyan accent on neutral dark graphite.</summary>
+        public static XcPalette SteelCyan { get; } =
+            BuildSolidTheme("steel-cyan", "Steel Cyan", "#00B4CCFF", "#3AD8EBFF");
 
-        /// <summary>Deep emerald-slate surfaces with vibrant mint-to-teal glow.</summary>
-        public static XcPalette EmeraldMatrix { get; } = new XcPalette(
-            id: "emerald-matrix",
-            name: "Emerald Matrix",
-            canvas: XcPalette.Hex("#081310F2"),
-            surface: XcPalette.Hex("#0F1F1BF5"),
-            surfaceElevated: XcPalette.Hex("#162D27FF"),
-            controlBg: XcPalette.Hex("#1A3830E8"),
-            controlHover: XcPalette.Hex("#244E43F5"),
-            controlPressed: XcPalette.Hex("#10241FFF"),
-            border: XcPalette.Hex("#2B6353AA"),
-            borderHighlight: XcPalette.Hex("#00E699FF"),
-            accentPrimary: XcPalette.Hex("#00D98BFF"),
-            accentSecondary: XcPalette.Hex("#00B8D4FF"),
-            textPrimary: XcPalette.Hex("#EEFFF8FF"),
-            textSecondary: XcPalette.Hex("#9ED6C3FF"),
-            textMuted: XcPalette.Hex("#5F9483FF"),
-            success: XcPalette.Hex("#34D399FF"),
-            warning: XcPalette.Hex("#FACC15FF"),
-            danger: XcPalette.Hex("#F87171FF"),
-            info: XcPalette.Hex("#38BDF8FF"),
-            overlayDim: XcPalette.Hex("#030A08F6"));
+        /// <summary>Beat Saber Saber-Red accent on neutral dark graphite.</summary>
+        public static XcPalette SaberRed { get; } =
+            BuildSolidTheme("saber-red", "Saber Red", "#E0384EFF", "#FF6678FF");
 
-        /// <summary>Clean minimalist monochrome dark slate with cool frost highlights.</summary>
-        public static XcPalette MidnightSlate { get; } = new XcPalette(
-            id: "midnight-slate",
-            name: "Midnight Slate",
-            canvas: XcPalette.Hex("#0D0F14F2"),
-            surface: XcPalette.Hex("#151821F5"),
-            surfaceElevated: XcPalette.Hex("#1E222EFF"),
-            controlBg: XcPalette.Hex("#252B3BE8"),
-            controlHover: XcPalette.Hex("#333B50F5"),
-            controlPressed: XcPalette.Hex("#191D29FF"),
-            border: XcPalette.Hex("#47516BAA"),
-            borderHighlight: XcPalette.Hex("#CBD5E1FF"),
-            accentPrimary: XcPalette.Hex("#94A3B8FF"),
-            accentSecondary: XcPalette.Hex("#E2E8F0FF"),
-            textPrimary: XcPalette.Hex("#F8FAFCFF"),
-            textSecondary: XcPalette.Hex("#CBD5E1FF"),
-            textMuted: XcPalette.Hex("#7B879EFF"),
-            success: XcPalette.Hex("#4ADE80FF"),
-            warning: XcPalette.Hex("#FBBF24FF"),
-            danger: XcPalette.Hex("#FB7185FF"),
-            info: XcPalette.Hex("#7DD3FCFF"),
-            overlayDim: XcPalette.Hex("#05060AF6"));
+        /// <summary>Calm Emerald accent on neutral dark graphite.</summary>
+        public static XcPalette Emerald { get; } =
+            BuildSolidTheme("emerald", "Emerald", "#1FB878FF", "#4AD99BFF");
+
+        /// <summary>Minimalist neutral monochrome white/silver accent.</summary>
+        public static XcPalette Graphite { get; } =
+            BuildSolidTheme("graphite", "Graphite", "#6E7B91FF", "#D8E0ECFF");
 
         /// <summary>All built-in theme presets in display order.</summary>
         public static IReadOnlyList<XcPalette> All { get; } = new[]
         {
-            XcNeon,
-            ObsidianCyan,
-            CrimsonPulse,
-            EmeraldMatrix,
-            MidnightSlate,
+            BeatSaberBlue,
+            SteelCyan,
+            SaberRed,
+            Emerald,
+            Graphite,
         };
 
-        /// <summary>Finds a theme by id or display name, falling back to <see cref="XcNeon"/>.</summary>
+        /// <summary>Finds a theme by id or display name, falling back to <see cref="BeatSaberBlue"/>.</summary>
         public static XcPalette Find(string? idOrName)
         {
             if (string.IsNullOrWhiteSpace(idOrName))
             {
-                return XcNeon;
+                return BeatSaberBlue;
             }
 
             foreach (XcPalette preset in All)
@@ -343,17 +277,16 @@ namespace XC.UI.Theme
                 }
             }
 
-            return XcNeon;
+            return BeatSaberBlue;
         }
     }
 
     /// <summary>
-    /// Global active theme coordinator for XC.UI. Calling <see cref="SetTheme(XcPalette)"/> immediately
-    /// refreshes every mounted <c>XcElement</c> across all screens.
+    /// Global active theme coordinator for XC.UI. Switching themes refreshes all mounted elements live.
     /// </summary>
     public static class XcThemeManager
     {
-        private static XcPalette _current = XcThemePresets.XcNeon;
+        private static XcPalette _current = XcThemePresets.BeatSaberBlue;
 
         /// <summary>Currently active XC.UI palette.</summary>
         public static XcPalette Current => _current;

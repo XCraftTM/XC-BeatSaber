@@ -180,6 +180,13 @@ namespace XC.UI.Components
             return this;
         }
 
+        /// <summary>Overrides the button label font size.</summary>
+        public XcButton FontSize(float size)
+        {
+            _label?.FontSize(size);
+            return this;
+        }
+
         /// <summary>Changes the button visual variant.</summary>
         public XcButton Variant(XcButtonVariant variant)
         {
@@ -242,9 +249,9 @@ namespace XC.UI.Components
                     }
                     else
                     {
-                        float mult = pressed ? 0.80f : (hovered ? 1.15f : 1f);
-                        ApplyGradient(_bg, ScaleRgb(p.AccentPrimary, mult), ScaleRgb(p.AccentSecondary, mult), horizontal: true);
-                        _border.color = XcPalette.WithAlpha(Color.white, hovered ? 0.65f : 0.28f);
+                        float mult = pressed ? 0.80f : (hovered ? 1.14f : 1f);
+                        ClearGradient(_bg, ScaleRgb(p.AccentPrimary, mult));
+                        _border.color = hovered ? XcPalette.WithAlpha(Color.white, 0.45f) : Color.clear;
                     }
 
                     break;
@@ -260,19 +267,19 @@ namespace XC.UI.Components
                 case XcButtonVariant.Outline:
                     ClearGradient(_bg, disabled
                         ? XcPalette.WithAlpha(p.Surface, 0.2f)
-                        : (pressed ? XcPalette.WithAlpha(p.AccentPrimary, 0.34f)
-                            : (hovered ? XcPalette.WithAlpha(p.AccentPrimary, 0.22f) : XcPalette.WithAlpha(p.Surface, 0.35f))));
+                        : (pressed ? XcPalette.WithAlpha(p.AccentPrimary, 0.28f)
+                            : (hovered ? XcPalette.WithAlpha(p.AccentPrimary, 0.16f) : XcPalette.WithAlpha(p.ControlBg, 0.45f))));
                     _border.color = disabled
                         ? XcPalette.WithAlpha(p.Border, 0.4f)
-                        : (hovered ? p.AccentSecondary : p.BorderHighlight);
+                        : (hovered ? p.AccentSecondary : XcPalette.WithAlpha(p.AccentPrimary, 0.72f));
                     fg = XcPalette.WithAlpha(hovered ? p.TextPrimary : p.AccentSecondary, fgAlpha);
                     break;
 
                 case XcButtonVariant.Ghost:
                     ClearGradient(_bg, disabled
                         ? Color.clear
-                        : (pressed ? p.ControlPressed : (hovered ? XcPalette.WithAlpha(p.ControlHover, 0.85f) : XcPalette.WithAlpha(p.ControlBg, 0.25f))));
-                    _border.color = hovered ? XcPalette.WithAlpha(p.Border, 0.85f) : Color.clear;
+                        : (pressed ? p.ControlPressed : (hovered ? p.ControlHover : Color.clear)));
+                    _border.color = Color.clear;
                     fg = XcPalette.WithAlpha(hovered ? p.TextPrimary : p.TextSecondary, fgAlpha);
                     break;
 
@@ -281,7 +288,7 @@ namespace XC.UI.Components
                         ? XcPalette.WithAlpha(p.ControlBg, 0.45f)
                         : (pressed ? p.ControlPressed : (hovered ? p.ControlHover : p.ControlBg)));
                     _border.color = disabled
-                        ? XcPalette.WithAlpha(p.Border, 0.35f)
+                        ? Color.clear
                         : (hovered ? p.BorderHighlight : p.Border);
                     break;
             }
@@ -340,7 +347,7 @@ namespace XC.UI.Components
             _variant = variant;
             _selectedIndex = labels.Count > 0 ? Mathf.Clamp(initialIndex, 0, labels.Count - 1) : 0;
 
-            XcRadius radius = variant == XcTabVariant.Pill ? XcRadius.Pill : XcRadius.Md;
+            XcRadius radius = variant == XcTabVariant.Pill ? XcRadius.Sm : XcRadius.Sm;
             _bg = CreateImageView(GameObject, XcUiAssets.GetRoundedRect(radius), Color.white, Image.Type.Sliced);
 
             var borderGo = new GameObject("Border", typeof(RectTransform));
@@ -427,7 +434,7 @@ namespace XC.UI.Components
             go.layer = 5;
             go.transform.SetParent(Rect, false);
 
-            XcRadius radius = _variant == XcTabVariant.Pill ? XcRadius.Pill : XcRadius.Sm;
+            XcRadius radius = _variant == XcTabVariant.Pill ? XcRadius.Sm : XcRadius.Sm;
             ImageView bg = CreateImageView(go, XcUiAssets.GetRoundedRect(radius), Color.clear, Image.Type.Sliced);
             bg.raycastTarget = true;
 
@@ -489,13 +496,13 @@ namespace XC.UI.Components
                 {
                     if (active)
                     {
-                        ApplyGradient(slot.Bg, p.AccentPrimary, p.AccentSecondary, horizontal: true);
+                        ClearGradient(slot.Bg, p.AccentPrimary);
                         slot.Label.Color(p.TextPrimary);
                         slot.Icon?.Color(p.TextPrimary);
                     }
                     else
                     {
-                        ClearGradient(slot.Bg, slot.Hovered ? XcPalette.WithAlpha(p.ControlHover, 0.70f) : Color.clear);
+                        ClearGradient(slot.Bg, slot.Hovered ? p.ControlHover : Color.clear);
                         Color fg = slot.Hovered ? p.TextPrimary : p.TextSecondary;
                         slot.Label.Color(fg);
                         slot.Icon?.Color(fg);
