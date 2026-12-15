@@ -172,6 +172,7 @@ namespace XC.Gamepad.Tests
                 new[] { upperBlock, topBlock }, null, -0.42f, 1.15f, noteAimOffset: 0.05f);
 
             Assert.True(orderA.IsMultiBlockCluster);
+            Assert.True(orderA.LockClusterUntilCleared);
             Assert.Equal(-0.30f, orderA.TargetX, 3);
             Assert.Equal(orderA.TargetX, orderB.TargetX, 4);
             Assert.Equal(orderA.TargetY, orderB.TargetY, 4);
@@ -248,18 +249,32 @@ namespace XC.Gamepad.Tests
         }
 
         [Fact]
-        public void AutoPosSmoothTimeTightensForFastNotesAndStaysCalmForFarNotes()
+        public void AutoPosGlideRateAndCappedStepAreSilkyAndNeverOvershoot()
         {
-            float far = GamepadMath.ComputeAutoPosSmoothTime(0.80f, 1.0f, isUrgentPattern: false);
-            float mid = GamepadMath.ComputeAutoPosSmoothTime(0.30f, 1.0f, isUrgentPattern: false);
-            float fast = GamepadMath.ComputeAutoPosSmoothTime(0.14f, 1.0f, isUrgentPattern: false);
-            float urgent = GamepadMath.ComputeAutoPosSmoothTime(0.14f, 1.0f, isUrgentPattern: true);
-            float fasterSetting = GamepadMath.ComputeAutoPosSmoothTime(0.30f, 1.5f, isUrgentPattern: false);
+            float far = GamepadMath.ComputeAutoPosGlideRate(1.50f, 1.0f, isUrgentPattern: false);
+            float mid = GamepadMath.ComputeAutoPosGlideRate(0.55f, 1.0f, isUrgentPattern: false);
+            float near = GamepadMath.ComputeAutoPosGlideRate(0.10f, 1.0f, isUrgentPattern: false);
+            float urgent = GamepadMath.ComputeAutoPosGlideRate(0.10f, 1.0f, isUrgentPattern: true);
 
-            Assert.True(far > mid && mid > fast && fast > urgent);
-            Assert.True(fasterSetting < mid);
-            Assert.InRange(far, 0.15f, 0.18f);
-            Assert.InRange(urgent, 0.015f, 0.022f);
+            Assert.True(far < mid && mid < near && near < urgent);
+            Assert.InRange(far, 2.0f, 2.5f);
+            Assert.InRange(near, 11.0f, 12.0f);
+
+            // Hard velocity cap prevents teleporting on large sudden jumps
+            (float nx, float ny) = GamepadMath.StepSmoothCappedPosition(
+                currentX: -0.90f, currentY: 0.85f,
+                targetX: 0.90f, targetY: 1.95f,
+                glideRate: 18f, maxMetersPerSecond: 8.5f, deltaTime: 0.016f);
+            float moved = (float)System.Math.Sqrt((nx + 0.90f) * (nx + 0.90f) + (ny - 0.85f) * (ny - 0.85f));
+            Assert.InRange(moved, 0.130f, 0.137f); // <= 8.5 * 0.016 = 0.136 m
+
+            // Zero overshoot when already close to target
+            (float cx, float cy) = GamepadMath.StepSmoothCappedPosition(
+                currentX: 0.25f, currentY: 1.38f,
+                targetX: 0.30f, targetY: 1.40f,
+                glideRate: 12f, maxMetersPerSecond: 8.5f, deltaTime: 0.016f);
+            Assert.InRange(cx, 0.25f, 0.30f);
+            Assert.InRange(cy, 1.38f, 1.40f);
         }
     }
 }

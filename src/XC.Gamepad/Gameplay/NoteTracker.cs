@@ -12,7 +12,7 @@ namespace XC.Gamepad.Gameplay
     internal sealed class NoteTracker : IDisposable
     {
         private const float PastToleranceSeconds = 0.06f;
-        private const float LookaheadSeconds = 2.5f;
+        private const float LookaheadSeconds = 3.0f;
         private const float SimultaneousClusterWindowSeconds = 0.018f;
         private const float FollowNoteWindowSeconds = 0.11f;
 
@@ -110,13 +110,15 @@ namespace XC.Gamepad.Gameplay
             color == ColorType.ColorA ? _lastLeftCutTime : _lastRightCutTime;
 
         /// <summary>
-        /// Evaluates imminent bombs around <paramref name="localTarget"/> and returns both an XY evasion
-        /// vector and a Z retraction factor (<c>0..1</c>) to pull the 1m blade clear of approaching bombs.
+        /// Evaluates imminent bombs directly near <paramref name="localTarget"/> and returns a gentle,
+        /// bounded XY evasion vector plus a Z retraction factor (<c>0..1</c>) to pull the blade clear
+        /// without causing sudden sideways jumping.
         /// </summary>
         public (Vector2 OffsetXY, float RetractZ) ComputeBombAvoidance(Vector3 localTarget, float songTime, bool preferLeft)
         {
-            const float BombRadius = 0.72f;
-            const float BombLookaheadSec = 0.55f;
+            const float BombRadius = 0.48f;
+            const float BombLookaheadSec = 0.42f;
+            const float MaxAvoidXY = 0.35f;
 
             Vector2 avoid = Vector2.zero;
             float maxRetract = 0f;
@@ -131,7 +133,7 @@ namespace XC.Gamepad.Gameplay
                 }
 
                 float dt = bomb.noteTime - songTime;
-                if (dt < -0.10f)
+                if (dt < -0.08f)
                 {
                     _bombs.RemoveAt(i);
                     continue;
@@ -147,32 +149,30 @@ namespace XC.Gamepad.Gameplay
                 float dist = delta.magnitude;
                 if (dist < BombRadius)
                 {
-                    // Urgency rises smoothly as the bomb nears the cut plane.
                     float timeWeight = Mathf.Clamp01(1f - Mathf.Max(0f, dt) / BombLookaheadSec);
-                    float strength = (BombRadius - dist) * (0.65f + 0.85f * timeWeight);
+                    float prox = Mathf.Clamp01(1f - dist / BombRadius);
+                    float strength = (BombRadius - dist) * (0.45f + 0.55f * timeWeight);
 
-                    // If dead-on with the bomb, dodge toward the hand's natural outer side & slightly up/down.
                     Vector2 dir = dist > 0.04f
                         ? delta / dist
                         : new Vector2(preferLeft ? -0.85f : 0.85f, localTarget.y > 1.35f ? 0.52f : -0.52f);
 
                     avoid += dir * strength;
-                    float prox = Mathf.Clamp01(1f - dist / BombRadius);
                     maxRetract = Mathf.Max(maxRetract, prox * (0.45f + 0.55f * timeWeight));
                 }
             }
 
-            if (avoid.magnitude > 0.95f)
+            if (avoid.magnitude > MaxAvoidXY)
             {
-                avoid = avoid.normalized * 0.95f;
+                avoid = avoid.normalized * MaxAvoidXY;
             }
 
             return (avoid, Mathf.Clamp01(maxRetract));
         }
 
         /// <summary>
-        /// Checks imminent opposite-color notes so an idle or nearby saber smoothly steps out of the
-        /// other color's path (preventing wrong-color bad cuts and saber tangling).
+        /// Minimal wrong-color clearance: only gently pulls an idle saber back in Z (with a tiny XY nudge)
+        /// when an opposite-color block is directly overlapping the idle blade. Never yanks sabers across the lanes.
         /// </summary>
         public (Vector2 OffsetXY, float RetractZ) ComputeWrongColorAvoidance(
             ColorType myColor,
@@ -180,8 +180,9 @@ namespace XC.Gamepad.Gameplay
             float songTime,
             bool preferLeft)
         {
-            const float ClearRadius = 0.62f;
-            const float LookaheadSec = 0.48f;
+            const float ClearRadius = 0.36f;
+            const float LookaheadSec = 0.32f;
+            const float MaxNudgeXY = 0.15f;
 
             List<NoteController> otherList = myColor == ColorType.ColorA ? _rightNotes : _leftNotes;
             Vector2 avoid = Vector2.zero;
@@ -197,7 +198,7 @@ namespace XC.Gamepad.Gameplay
                 }
 
                 float dt = note.noteTime - songTime;
-                if (dt < -0.08f)
+                if (dt < -0.06f)
                 {
                     otherList.RemoveAt(i);
                     continue;
@@ -214,21 +215,19 @@ namespace XC.Gamepad.Gameplay
                 if (dist < ClearRadius)
                 {
                     float timeWeight = Mathf.Clamp01(1f - Mathf.Max(0f, dt) / LookaheadSec);
-                    float strength = (ClearRadius - dist) * (0.60f + 0.70f * timeWeight);
-                    // Prefer moving outward toward this saber's own side so Red doesn't block Blue and vice versa.
-                    Vector2 dir = dist > 0.08f
-                        ? (delta / dist + new Vector2(preferLeft ? -0.55f : 0.55f, 0f)).normalized
+                    float prox = Mathf.Clamp01(1f - dist / ClearRadius);
+                    Vector2 dir = dist > 0.06f
+                        ? delta / dist
                         : new Vector2(preferLeft ? -1f : 1f, 0f);
 
-                    avoid += dir * strength;
-                    float prox = Mathf.Clamp01(1f - dist / ClearRadius);
-                    maxRetract = Mathf.Max(maxRetract, prox * (0.35f + 0.55f * timeWeight));
+                    avoid += dir * (prox * MaxNudgeXY * timeWeight);
+                    maxRetract = Mathf.Max(maxRetract, prox * (0.40f + 0.60f * timeWeight));
                 }
             }
 
-            if (avoid.magnitude > 0.85f)
+            if (avoid.magnitude > MaxNudgeXY)
             {
-                avoid = avoid.normalized * 0.85f;
+                avoid = avoid.normalized * MaxNudgeXY;
             }
 
             return (avoid, Mathf.Clamp01(maxRetract));

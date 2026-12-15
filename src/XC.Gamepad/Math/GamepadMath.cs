@@ -69,12 +69,18 @@ namespace XC.Gamepad.Math
     public readonly struct GamepadAutoAimResult
     {
         /// <summary>Creates an auto-aim targeting result.</summary>
-        public GamepadAutoAimResult(float targetX, float targetY, bool isMultiBlockCluster, bool isUrgentFollowThrough)
+        public GamepadAutoAimResult(
+            float targetX,
+            float targetY,
+            bool isMultiBlockCluster,
+            bool isUrgentFollowThrough,
+            bool lockClusterUntilCleared = false)
         {
             TargetX = targetX;
             TargetY = targetY;
             IsMultiBlockCluster = isMultiBlockCluster;
             IsUrgentFollowThrough = isUrgentFollowThrough;
+            LockClusterUntilCleared = lockClusterUntilCleared;
         }
 
         /// <summary>Target horizontal pivot X in local track meters.</summary>
@@ -86,8 +92,15 @@ namespace XC.Gamepad.Math
         /// <summary>True when two or more simultaneous notes formed this cluster.</summary>
         public bool IsMultiBlockCluster { get; }
 
-        /// <summary>True when a stack, chain, or inline slider benefits from tighter follow-through tracking.</summary>
+        /// <summary>True when a wide split, chain, or inline slider benefits from slightly brisker tracking.</summary>
         public bool IsUrgentFollowThrough { get; }
+
+        /// <summary>
+        /// True when one single sweep covers all blocks in this beat cluster (stack/tower/window/double),
+        /// so the saber should hold steady on the midpoint until the entire beat cluster is cleared
+        /// instead of jumping mid-swing after the first block is cut.
+        /// </summary>
+        public bool LockClusterUntilCleared { get; }
     }
 
     /// <summary>
@@ -505,7 +518,12 @@ namespace XC.Gamepad.Math
                     midY -= dirY * clusterApproach;
                 }
 
-                return new GamepadAutoAimResult(midX, midY, isMultiBlockCluster: true, isUrgentFollowThrough: true);
+                return new GamepadAutoAimResult(
+                    midX,
+                    midY,
+                    isMultiBlockCluster: true,
+                    isUrgentFollowThrough: false,
+                    lockClusterUntilCleared: true);
             }
 
             // Wide split chord (> 0.72m perpendicular to cut): target the best first note cleanly.
@@ -539,25 +557,65 @@ namespace XC.Gamepad.Math
         }
 
         /// <summary>
-        /// Computes a time-to-cut-plane critically-damped <c>SmoothDamp</c> time constant (seconds) for saber
-        /// auto-positioning. Keeps transitions silky and calm when notes are far away, yet tightens smoothly
-        /// for fast streams, crossovers, stacks, and chains so the blade ALWAYS arrives before the cut plane.
+        /// Computes a calm, progressive exponential glide rate (<c>1/s</c>) for saber auto-positioning.
+        /// Recognizes upcoming notes as soon as they spawn so the saber glides smoothly early, ramps up
+        /// cleanly as the note nears the cut plane ("kurz vor knapp"), and NEVER overshoots or teleports.
         /// </summary>
-        public static float ComputeAutoPosSmoothTime(
+        public static float ComputeAutoPosGlideRate(
             float noteDtSeconds,
             float saberMovementSpeed,
             bool isUrgentPattern)
         {
             float speedMult = Clamp(saberMovementSpeed, 0.2f, 2.5f);
-            // Aim to be ~95% settled ~45ms before noteTime (when the block enters the 1m blade sweet spot).
-            float timeToCut = System.Math.Max(0.015f, noteDtSeconds - 0.045f);
-            float baseSmooth = Clamp(timeToCut * 0.26f, 0.022f, 0.175f);
+            float dt = Clamp(noteDtSeconds, 0f, 3.0f);
+
+            // Smooth S-shaped ramp from gentle early anticipation (2.2/s at >= 1.2s out)
+            // up to crisp arrival right before the cut plane (11.5/s at <= 0.10s out).
+            float closeness = Clamp(1f - (dt - 0.10f) / 1.10f, 0f, 1f);
+            float eased = closeness * closeness * (3f - 2f * closeness);
+            float rate = 2.2f + 9.3f * eased;
+
             if (isUrgentPattern)
             {
-                baseSmooth = System.Math.Max(0.016f, baseSmooth * 0.68f);
+                rate *= 1.35f;
             }
 
-            return Clamp(baseSmooth / speedMult, 0.015f, 0.350f);
+            return Clamp(rate * speedMult, 0.8f, 18.0f);
+        }
+
+        /// <summary>
+        /// Advances a 2D position toward <paramref name="targetX"/>/<paramref name="targetY"/> using
+        /// zero-overshoot exponential smoothing combined with a hard maximum linear speed cap
+        /// (<paramref name="maxMetersPerSecond"/>) so sabers can never jump or teleport uncontrollably.
+        /// </summary>
+        public static (float X, float Y) StepSmoothCappedPosition(
+            float currentX,
+            float currentY,
+            float targetX,
+            float targetY,
+            float glideRate,
+            float maxMetersPerSecond,
+            float deltaTime)
+        {
+            if (deltaTime <= 0f || glideRate <= 0f || maxMetersPerSecond <= 0f)
+            {
+                return (currentX, currentY);
+            }
+
+            float alpha = SmoothLerpFactor(glideRate, deltaTime);
+            float stepX = (targetX - currentX) * alpha;
+            float stepY = (targetY - currentY) * alpha;
+
+            float maxStep = maxMetersPerSecond * deltaTime;
+            float stepLenSq = stepX * stepX + stepY * stepY;
+            if (stepLenSq > maxStep * maxStep)
+            {
+                float scale = maxStep / (float)System.Math.Sqrt(stepLenSq);
+                stepX *= scale;
+                stepY *= scale;
+            }
+
+            return (currentX + stepX, currentY + stepY);
         }
 
         /// <summary>Clamps <paramref name="value"/> to <c>[min, max]</c>.</summary>

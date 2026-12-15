@@ -30,21 +30,23 @@ namespace XC.Gamepad.Gameplay
         private const float RestOffsetX = 0.42f;
         private const float RestHeightY = 1.15f;
         private const float ControllableBaseMoveSpeed = 7.5f;
+        // Hard linear velocity ceiling (at 1.0x movement speed) so AutoPos glides silkily and can NEVER jump/teleport.
+        private const float BaseMaxAutoPosMetersPerSec = 8.5f;
         // ±88° gives a full 176° swing arc — comfortably exceeding Beat Saber's 100° pre-swing + 60° post-swing (160°) requirement.
         private const float MaxSwingAngleDeg = 88f;
 
         private static readonly FieldInfo? NoteMovementField = AccessTools.Field(typeof(NoteController), "_noteMovement");
         private static readonly FieldInfo? NoteMovementJumpField = AccessTools.Field(typeof(NoteMovement), "_jump");
-        private static readonly FieldInfo? NoteJumpStartPosField = AccessTools.Field(typeof(NoteJump), "_startPos");
-        private static readonly FieldInfo? NoteJumpEndPosField = AccessTools.Field(typeof(NoteJump), "_endPos");
-        private static readonly FieldInfo? NoteJumpGravityField = AccessTools.Field(typeof(NoteJump), "_gravity");
-        private static readonly FieldInfo? NoteJumpHalfDurationField = AccessTools.Field(typeof(NoteJump), "_halfJumpDuration");
+        private static readonly FieldInfo? NoteJumpStartOffsetField = AccessTools.Field(typeof(NoteJump), "_startOffset");
+        private static readonly FieldInfo? NoteJumpEndOffsetField = AccessTools.Field(typeof(NoteJump), "_endOffset");
+        private static readonly FieldInfo? NoteJumpGravityBaseField = AccessTools.Field(typeof(NoteJump), "_gravityBase");
+        private static readonly FieldInfo? NoteJumpMovementProviderField = AccessTools.Field(typeof(NoteJump), "_variableMovementDataProvider");
 
         private sealed class HandMotionState
         {
             public Vector3 AutoPos;
-            public float AutoPosVelX;
-            public float AutoPosVelY;
+            public float LockedClusterTime = float.NegativeInfinity;
+            public Vector2 LockedClusterTarget;
             public Vector2 HeldAim;
             public float CurrentPitch;
             public float CurrentYaw;
@@ -59,8 +61,8 @@ namespace XC.Gamepad.Gameplay
             public void Reset(bool isLeft, Vector3 restPos, float saberZ, float armRadius)
             {
                 AutoPos = new Vector3(restPos.x, restPos.y, 0f);
-                AutoPosVelX = 0f;
-                AutoPosVelY = 0f;
+                LockedClusterTime = float.NegativeInfinity;
+                LockedClusterTarget = new Vector2(restPos.x, restPos.y);
                 // Relaxed natural downward ready stance (like real VR players waiting for the first note).
                 HeldAim = new Vector2(isLeft ? -0.18f : 0.18f, -0.75f);
                 CurrentPitch = -HeldAim.y * MaxSwingAngleDeg;
@@ -378,8 +380,7 @@ namespace XC.Gamepad.Gameplay
             if (isLeft && _isOneSaber)
             {
                 hand.AutoPos = new Vector3(-0.95f, 0.85f, 0f);
-                hand.AutoPosVelX = 0f;
-                hand.AutoPosVelY = 0f;
+                hand.LockedClusterTime = float.NegativeInfinity;
                 hand.Rotation = Quaternion.Euler(70f, -20f, 0f);
                 hand.Position = new Vector3(-0.95f, 0.85f, -0.25f);
                 return;
@@ -436,33 +437,52 @@ namespace XC.Gamepad.Gameplay
             {
                 if (_runtime.Config.AutoMoveSabers)
                 {
-                    _targetBuffer.Clear();
-                    for (int i = 0; i < clusterNotes.Count; i++)
+                    float clusterTime = clusterNotes[0].noteTime;
+                    bool sameLockedBeat = Mathf.Abs(clusterTime - hand.LockedClusterTime) <= 0.018f;
+
+                    // If we already locked a single-sweep stack/tower/window midpoint for this exact beat,
+                    // hold steady on that midpoint until ALL blocks at this beat are cleared (zero mid-swing jump!).
+                    if (sameLockedBeat)
                     {
-                        if (TryBuildNoteTarget(clusterNotes[i], out GamepadNoteTarget t))
+                        desiredAutoPos = new Vector3(hand.LockedClusterTarget.x, hand.LockedClusterTarget.y, 0f);
+                    }
+                    else
+                    {
+                        hand.LockedClusterTime = float.NegativeInfinity;
+                        _targetBuffer.Clear();
+                        for (int i = 0; i < clusterNotes.Count; i++)
                         {
-                            _targetBuffer.Add(t);
+                            if (TryBuildNoteTarget(clusterNotes[i], out GamepadNoteTarget t))
+                            {
+                                _targetBuffer.Add(t);
+                            }
                         }
-                    }
 
-                    GamepadNoteTarget? followTarget = null;
-                    if (followNote != null && TryBuildNoteTarget(followNote, out GamepadNoteTarget ft))
-                    {
-                        followTarget = ft;
-                    }
+                        GamepadNoteTarget? followTarget = null;
+                        if (followNote != null && TryBuildNoteTarget(followNote, out GamepadNoteTarget ft))
+                        {
+                            followTarget = ft;
+                        }
 
-                    if (_targetBuffer.Count > 0)
-                    {
-                        GamepadAutoAimResult aim = GamepadMath.ComputeClusterAutoTarget(
-                            _targetBuffer,
-                            followTarget,
-                            hand.AutoPos.x,
-                            hand.AutoPos.y,
-                            _runtime.Config.NoteAimOffset);
+                        if (_targetBuffer.Count > 0)
+                        {
+                            GamepadAutoAimResult aim = GamepadMath.ComputeClusterAutoTarget(
+                                _targetBuffer,
+                                followTarget,
+                                hand.AutoPos.x,
+                                hand.AutoPos.y,
+                                _runtime.Config.NoteAimOffset);
 
-                        desiredAutoPos = new Vector3(aim.TargetX, aim.TargetY, 0f);
-                        bool justCutSameBeat = Mathf.Abs(clusterNotes[0].noteTime - _noteTracker.GetLastCutNoteTime(color)) < 0.018f;
-                        isUrgentPattern = aim.IsUrgentFollowThrough || justCutSameBeat;
+                            desiredAutoPos = new Vector3(aim.TargetX, aim.TargetY, 0f);
+                            if (aim.LockClusterUntilCleared)
+                            {
+                                hand.LockedClusterTime = clusterTime;
+                                hand.LockedClusterTarget = new Vector2(aim.TargetX, aim.TargetY);
+                            }
+
+                            bool justCutSameBeat = Mathf.Abs(clusterTime - _noteTracker.GetLastCutNoteTime(color)) < 0.018f;
+                            isUrgentPattern = aim.IsUrgentFollowThrough || justCutSameBeat;
+                        }
                     }
 
                     if (_runtime.Config.OnlyMoveOnInput && stickMag <= 0.08f)
@@ -472,6 +492,7 @@ namespace XC.Gamepad.Gameplay
                 }
                 else
                 {
+                    hand.LockedClusterTime = float.NegativeInfinity;
                     desiredAutoPos = new Vector3(
                         Mathf.Clamp(baseX + targetAim.x * 0.75f, -1.20f, 1.20f),
                         Mathf.Clamp(1.30f + targetAim.y * 0.62f, 0.65f, 2.05f),
@@ -481,16 +502,18 @@ namespace XC.Gamepad.Gameplay
             }
             else if (!_runtime.Config.OnlyMoveOnInput || stickMag > 0.1f)
             {
+                hand.LockedClusterTime = float.NegativeInfinity;
                 desiredAutoPos = restAutoPos;
-                effectiveNoteDt = 0.65f;
+                effectiveNoteDt = 0.90f;
             }
             else
             {
+                hand.LockedClusterTime = float.NegativeInfinity;
                 shouldMoveAutoPos = false;
             }
 
-            // Evaluate hazard avoidance against desiredAutoPos (NOT hand.AutoPos!) so the dodged target
-            // is completely stable with zero feedback oscillation.
+            // Minimal, calm hazard clearance (primarily Z-retraction; NO hand-to-hand sideways shoving
+            // and NO sudden panic speed boosts that cause sabers to jump around!).
             float targetRetractZ = 0f;
             Vector2 dodgeOffset = Vector2.zero;
             if (_runtime.Config.AvoidHazards)
@@ -498,80 +521,54 @@ namespace XC.Gamepad.Gameplay
                 (Vector2 bombXY, float bombRetract) = _noteTracker.ComputeBombAvoidance(desiredAutoPos, songTime, preferLeft: isLeft);
                 if (bombXY.sqrMagnitude > 1e-5f || bombRetract > 1e-4f)
                 {
-                    // When our own note is right at the cut plane next to a bomb (bomb-reset), favor Z-retract
-                    // over pushing the blade off-target in XY.
-                    float xyAuthority = ownNoteDt < 0.10f ? 0.35f : 1f;
+                    float xyAuthority = ownNoteDt < 0.12f ? 0.30f : 0.85f;
                     dodgeOffset += bombXY * xyAuthority;
-                    targetRetractZ = Mathf.Max(targetRetractZ, bombRetract * (ownNoteDt < 0.10f ? 0.32f : 0.42f));
-                    isUrgentPattern = true;
-                    effectiveNoteDt = Mathf.Min(effectiveNoteDt, 0.18f);
+                    targetRetractZ = Mathf.Max(targetRetractZ, bombRetract * 0.36f);
                 }
 
-                // Only step out of opposite-color notes when this hand is NOT about to cut its own note.
-                if (ownNoteDt > 0.20f)
+                // Only gently pull back an idle hand when a wrong-color note is right on top of it.
+                if (ownNoteDt > 0.45f)
                 {
-                    float idleWeight = Mathf.Clamp01((ownNoteDt - 0.20f) / 0.25f);
+                    float idleWeight = Mathf.Clamp01((ownNoteDt - 0.45f) / 0.25f);
                     (Vector2 wrongXY, float wrongRetract) = _noteTracker.ComputeWrongColorAvoidance(color, desiredAutoPos, songTime, preferLeft: isLeft);
                     if (wrongXY.sqrMagnitude > 1e-5f || wrongRetract > 1e-4f)
                     {
-                        dodgeOffset += wrongXY * (0.85f * idleWeight);
-                        targetRetractZ = Mathf.Max(targetRetractZ, wrongRetract * 0.28f * idleWeight);
-                        effectiveNoteDt = Mathf.Min(effectiveNoteDt, 0.24f);
-                    }
-                }
-
-                // Keep natural shoulder separation ONLY for an idle/waiting hand (never push a hand off an
-                // imminent block, crossover, or Red-over-Blue vertical stack!).
-                const float MinHorizontalGap = 0.32f;
-                const float SameHeightBandY = 0.42f;
-                if (ownNoteDt > 0.22f)
-                {
-                    float dx = desiredAutoPos.x - otherHand.AutoPos.x;
-                    bool sameHeightBand = Mathf.Abs(desiredAutoPos.y - otherHand.AutoPos.y) < SameHeightBandY;
-                    bool otherIsMoreUrgent = otherNoteDt + 0.08f < ownNoteDt;
-                    if (sameHeightBand && Mathf.Abs(dx) < MinHorizontalGap)
-                    {
-                        float pushShare = otherIsMoreUrgent ? 1.0f : 0.5f;
-                        float homeSign = isLeft ? -1f : 1f;
-                        dodgeOffset.x += homeSign * (MinHorizontalGap - Mathf.Abs(dx)) * pushShare;
-                        if (otherIsMoreUrgent)
-                        {
-                            targetRetractZ = Mathf.Max(targetRetractZ, 0.18f);
-                        }
+                        dodgeOffset += wrongXY * idleWeight;
+                        targetRetractZ = Mathf.Max(targetRetractZ, wrongRetract * 0.22f * idleWeight);
                     }
                 }
             }
 
             Vector3 finalTarget = new Vector3(
-                Mathf.Clamp(desiredAutoPos.x + dodgeOffset.x, -1.50f, 1.50f),
-                Mathf.Clamp(desiredAutoPos.y + dodgeOffset.y, 0.50f, 2.25f),
+                Mathf.Clamp(desiredAutoPos.x + dodgeOffset.x, -1.45f, 1.45f),
+                Mathf.Clamp(desiredAutoPos.y + dodgeOffset.y, 0.55f, 2.20f),
                 0f);
 
-            // Critically-damped SmoothDamp on AutoPos: silky C1-continuous glide when notes are far away,
-            // smoothly tightening by time-to-cut-plane so fast streams, jumps, stacks, and crossovers
-            // ALWAYS arrive cleanly before the block enters the blade!
+            // Silky, zero-overshoot exponential glide with a hard linear speed ceiling:
+            // Starts drifting early as notes spawn, glides cleanly into the cut plane "kurz vor knapp",
+            // and can NEVER overshoot, sling, or teleport.
             if (shouldMoveAutoPos && safeDt > 1e-5f)
             {
                 float inputScale = _runtime.Config.OnlyMoveOnInput
-                    ? Mathf.Clamp(stickMag * 1.6f, 0.35f, 1.25f)
+                    ? Mathf.Clamp(stickMag * 1.5f, 0.35f, 1.25f)
                     : 1f;
-                float posSmoothTime = GamepadMath.ComputeAutoPosSmoothTime(
-                    effectiveNoteDt,
-                    _runtime.Config.SaberMovementSpeed * inputScale,
-                    isUrgentPattern);
+                float speedSetting = _runtime.Config.SaberMovementSpeed * inputScale;
+                float glideRate = GamepadMath.ComputeAutoPosGlideRate(effectiveNoteDt, speedSetting, isUrgentPattern);
+                float maxSpeed = BaseMaxAutoPosMetersPerSec * Mathf.Clamp(speedSetting, 0.3f, 2.5f);
 
-                hand.AutoPos.x = Mathf.SmoothDamp(hand.AutoPos.x, finalTarget.x, ref hand.AutoPosVelX, posSmoothTime, float.PositiveInfinity, safeDt);
-                hand.AutoPos.y = Mathf.SmoothDamp(hand.AutoPos.y, finalTarget.y, ref hand.AutoPosVelY, posSmoothTime, float.PositiveInfinity, safeDt);
-            }
-            else if (safeDt > 1e-5f)
-            {
-                // Dampen velocity smoothly when holding still in OnlyMoveOnInput mode.
-                float damp = GamepadMath.SmoothLerpFactor(12f, safeDt);
-                hand.AutoPosVelX = Mathf.Lerp(hand.AutoPosVelX, 0f, damp);
-                hand.AutoPosVelY = Mathf.Lerp(hand.AutoPosVelY, 0f, damp);
+                (float nx, float ny) = GamepadMath.StepSmoothCappedPosition(
+                    hand.AutoPos.x,
+                    hand.AutoPos.y,
+                    finalTarget.x,
+                    finalTarget.y,
+                    glideRate,
+                    maxSpeed,
+                    safeDt);
+                hand.AutoPos.x = nx;
+                hand.AutoPos.y = ny;
             }
 
-            float retractRate = targetRetractZ > hand.HazardRetractZ ? baseMoveSpeed * 1.8f : baseMoveSpeed * 1.1f;
+            float retractRate = targetRetractZ > hand.HazardRetractZ ? baseMoveSpeed * 1.15f : baseMoveSpeed * 0.85f;
             hand.HazardRetractZ = Mathf.Lerp(hand.HazardRetractZ, targetRetractZ, GamepadMath.SmoothLerpFactor(retractRate, dt));
 
             // Critically-damped S-curve rotational smoothing along pitch/yaw/roll axes:
@@ -651,26 +648,35 @@ namespace XC.Gamepad.Gameplay
             }
 
             if (jump != null
-                && NoteJumpStartPosField != null
-                && NoteJumpEndPosField != null
-                && NoteJumpGravityField != null
-                && NoteJumpHalfDurationField != null)
+                && NoteJumpStartOffsetField != null
+                && NoteJumpEndOffsetField != null
+                && NoteJumpGravityBaseField != null
+                && NoteJumpMovementProviderField != null)
             {
-                float halfDur = (float)NoteJumpHalfDurationField.GetValue(jump);
-                if (halfDur > 0.01f)
+                // Compute directly from NoteJump.Init fields (_startOffset, _endOffset, _gravityBase)
+                // plus _variableMovementDataProvider so recycled pooled notes NEVER expose stale
+                // _startPos/_endPos/_gravity values during NoteFloorMovement!
+                if (NoteJumpMovementProviderField.GetValue(jump) is IVariableMovementDataProvider provider)
                 {
-                    Vector3 startPos = (Vector3)NoteJumpStartPosField.GetValue(jump);
-                    Vector3 endPos = (Vector3)NoteJumpEndPosField.GetValue(jump);
-                    float gravity = (float)NoteJumpGravityField.GetValue(jump);
-                    // NoteJump.ManualUpdate at num == halfDur: y = startPos.y + 0.5 * gravity * halfDur^2
-                    float apexY = startPos.y + 0.5f * gravity * halfDur * halfDur;
-                    if (apexY > 0.35f && apexY < 2.65f)
+                    float halfDur = provider.halfJumpDuration;
+                    if (halfDur > 0.01f)
                     {
-                        // Guard for Noodle/dynamic-track maps that move noteTransform.position dynamically near cut plane.
-                        float targetX = (noteLocal.z < 3.5f && Mathf.Abs(noteLocal.x - endPos.x) > 0.35f)
-                            ? noteLocal.x
-                            : endPos.x;
-                        return new Vector2(targetX, apexY);
+                        Vector3 startOffset = (Vector3)NoteJumpStartOffsetField.GetValue(jump);
+                        Vector3 endOffset = (Vector3)NoteJumpEndOffsetField.GetValue(jump);
+                        float gravityBase = (float)NoteJumpGravityBaseField.GetValue(jump);
+                        float gravity = provider.CalculateCurrentNoteJumpGravity(gravityBase);
+
+                        Vector3 startPos = provider.moveEndPosition + startOffset;
+                        Vector3 endPos = provider.jumpEndPosition + endOffset;
+                        float apexY = startPos.y + 0.5f * gravity * halfDur * halfDur;
+
+                        if (apexY > 0.35f && apexY < 2.65f)
+                        {
+                            float targetX = (noteLocal.z < 3.5f && Mathf.Abs(noteLocal.x - endPos.x) > 0.35f)
+                                ? noteLocal.x
+                                : endPos.x;
+                            return new Vector2(targetX, apexY);
+                        }
                     }
                 }
             }
