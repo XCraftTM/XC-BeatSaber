@@ -22,7 +22,7 @@ namespace XC.Multiplayer.Gameplay
     {
         private const float RefreshIntervalSec = 0.25f;
         private const float FontSize = 3.8f;
-        private const int PanelSortingOrder = -50;
+        private const int PanelSortingOrder = -500;
         private static readonly Vector2 ScreenSize = new Vector2(58f, 46f);
         private static readonly Vector2 TextSize = new Vector2(54f, 42f);
 

@@ -60,12 +60,19 @@ namespace XC.Multiplayer.UI
         protected override void BuildUi(XcVStack root)
         {
             float panelWidth = Mathf.Min(SafeContentWidth, 96f);
-            root.Spacing(1.4f).Padding(0, 0, 1, 1);
+            float innerWidth = panelWidth - 6f;
+            root.Spacing(0f).Padding(0, 0, 1, 1);
+
+            // Solid opaque Elevated card so the live 3D scoreboard (sortingOrder = -500) never bleeds through behind the UI.
+            var frame = new XcCard(XcCardVariant.Elevated, XcRadius.Md, name: "ScoreboardPreviewFrame")
+                .Padding(3, 3, 2, 2)
+                .Spacing(1.4f);
+            frame.Width(panelWidth);
 
             var header = new XcHStack(name: "ScoreboardPreviewHeader")
                 .Spacing(2f)
                 .Align(TextAnchor.MiddleLeft);
-            header.Size(panelWidth, 7.5f);
+            header.Size(innerWidth, 7.5f);
             header.Layout.minHeight = 7.5f;
             header.Layout.flexibleHeight = 0f;
 
@@ -80,12 +87,12 @@ namespace XC.Multiplayer.UI
                 new XcIcon(XcIconId.Sliders, 3.8f).Color(p => p.AccentSecondary),
                 title,
                 doneBtn);
-            root.Add(header);
+            frame.Add(header);
 
             var dockRow = new XcHStack(name: "ScoreboardPreviewDock")
                 .Spacing(2f)
                 .Align(TextAnchor.MiddleLeft);
-            dockRow.Size(panelWidth, 7.2f);
+            dockRow.Size(innerWidth, 7.2f);
             dockRow.Layout.minHeight = 7.2f;
             dockRow.Layout.flexibleHeight = 0f;
 
@@ -104,13 +111,13 @@ namespace XC.Multiplayer.UI
                     };
                     DockChanged?.Invoke(_dock);
                 });
-            _dockTabs.Size(panelWidth - 22f, 6.8f);
+            _dockTabs.Size(innerWidth - 22f, 6.8f);
             dockRow.Add(dockLabel, _dockTabs);
-            root.Add(dockRow);
+            frame.Add(dockRow);
 
-            var scroll = new XcScrollArea(height: 46f, showBackground: true, autoHeight: true);
+            var scroll = new XcScrollArea(height: 45f, showBackground: false, autoHeight: true);
             scroll.Content.Spacing(1.0f);
-            scroll.Width(panelWidth);
+            scroll.Width(innerWidth);
 
             _presetChoice = new XcChoice(LiveRankingPlacement.PresetLabels, 0).OnChange((idx, _) =>
             {
@@ -190,7 +197,8 @@ namespace XC.Multiplayer.UI
                 new XcSettingRow("HUD guides", _hudGuidesToggle, "Show Beat Saber Combo, Multiplier, and Energy reference markers"),
                 new XcSettingRow("Reset relative offsets", resetBtn));
 
-            root.Add(scroll);
+            frame.Add(scroll);
+            root.Add(frame);
             RefreshFromConfig();
         }
 

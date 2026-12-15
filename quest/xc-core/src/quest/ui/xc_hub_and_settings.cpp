@@ -580,7 +580,7 @@ UnityEngine::GameObject* createOccludedWorldCanvas(const char* objName,
         canvas->set_scaleFactor(1.0f);
         canvas->set_referencePixelsPerUnit(10.0f);
         canvas->set_overrideSorting(true);
-        canvas->set_sortingOrder(-50);
+        canvas->set_sortingOrder(-500);
     }
     go->AddComponent<UnityEngine::CanvasRenderer*>();
     if (auto* scaler = go->AddComponent<UnityEngine::UI::CanvasScaler*>()) {
@@ -4579,9 +4579,13 @@ void XCQuestUI::XcScoreboardPreviewViewController::DidActivate(bool, bool, bool)
     try {
         using namespace xc::quest::ui;
         if (!gScoreboardEditorRoot.isAlive()) {
-            gScoreboardEditorRoot = createViewRoot(this, XcScreenSide::Left, 2.0f, 1.5f, 1.4f);
+            gScoreboardEditorRoot = createViewRoot(this, XcScreenSide::Left, 2.0f, 1.0f, 0.0f);
 
-            auto* header = createHStack(gScoreboardEditorRoot.ptr(), "ScoreboardPreviewHeader", 2.0f, 0, 0,
+            // Solid opaque Elevated card so the live 3D scoreboard (sortingOrder = -500) never bleeds through behind the UI.
+            auto frameCard = createCard(gScoreboardEditorRoot.ptr(), XcCardVariant::Elevated, XcRadius::Md, 3, 2, 1.2f, "ScoreboardPreviewFrame");
+            setLayoutSize(frameCard.go.ptr(), 0.0f, -1.0f, 1.0f, 0.0f, -1.0f, 1.0f);
+
+            auto* header = createHStack(frameCard.rect.ptr(), "ScoreboardPreviewHeader", 2.0f, 0, 0,
                                         UnityEngine::TextAnchor::MiddleLeft, false, false);
             setLayoutSize(header->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 7.2f, 7.2f, 0.0f);
             createIcon(header, XcIconId::Sliders, 3.8f, [](const XcPalette& p) { return p.accentSecondary; });
@@ -4594,7 +4598,7 @@ void XCQuestUI::XcScoreboardPreviewViewController::DidActivate(bool, bool, bool)
             });
             setLayoutSize(doneBtn->go.ptr(), 22.0f, 22.0f, 0.0f, 6.4f, 6.4f, 0.0f);
 
-            auto* dockRow = createHStack(gScoreboardEditorRoot.ptr(), "ScoreboardPreviewDock", 2.0f, 0, 0,
+            auto* dockRow = createHStack(frameCard.rect.ptr(), "ScoreboardPreviewDock", 2.0f, 0, 0,
                                          UnityEngine::TextAnchor::MiddleLeft, false, false);
             setLayoutSize(dockRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 7.0f, 7.0f, 0.0f);
             auto* dockLbl = createText(dockRow, "Panel dock", XcTextStyle::Caption,
@@ -4607,9 +4611,7 @@ void XCQuestUI::XcScoreboardPreviewViewController::DidActivate(bool, bool, bool)
             });
             setLayoutSize(gScoreboardDockTabs->go.ptr(), 0.0f, -1.0f, 1.0f, 6.6f, 6.6f, 0.0f);
 
-            auto bodyCard = createCard(gScoreboardEditorRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 2, 2, 0.0f, "ScoreboardPreviewCard");
-            setLayoutSize(bodyCard.go.ptr(), 0.0f, -1.0f, 1.0f, 0.0f, -1.0f, 1.0f);
-            auto scroll = createScrollArea(bodyCard.rect.ptr(), 46.0f, true, 1.0f, 1, 1);
+            auto scroll = createScrollArea(frameCard.rect.ptr(), 45.0f, true, 1.0f, 1, 1);
             auto* sc = scroll->content.ptr();
 
             std::vector<std::string> presetLabels;
