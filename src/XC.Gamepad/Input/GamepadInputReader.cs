@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
@@ -13,9 +14,13 @@ namespace XC.Gamepad.Input
     /// </summary>
     internal sealed class GamepadInputReader : IDisposable
     {
+        private readonly Win32TouchInput _touchInput = new Win32TouchInput();
+        private readonly TouchHandTracker _touchHands = new TouchHandTracker();
         private XInputButtons _previousButtons;
         private int _lastActiveSlot = -1;
         private bool _lastConnected;
+        private float _lastTouchTime = -100f;
+        private float _lastNonTouchTime = -100f;
 
         private float _leftMotorStrength;
         private float _leftMotorEndTime;
@@ -31,6 +36,21 @@ namespace XC.Gamepad.Input
 
         /// <summary>Bitmask of connected XInput slots (bits 0..3).</summary>
         public int ConnectedSlotMask { get; private set; }
+
+        /// <summary>True when Windows reports touchscreen hardware or Unity exposes a Touchscreen device.</summary>
+        public bool IsTouchscreenPresent => _touchInput.IsTouchscreenPresent;
+
+        /// <summary>Maximum simultaneous touch contacts supported by the Windows touchscreen.</summary>
+        public int MaxTouchContacts => _touchInput.MaxTouchContacts;
+
+        /// <summary>True if touch was the most recently used input device (or a touch is active right now).</summary>
+        public bool IsTouchPrimary => _lastTouchTime >= _lastNonTouchTime && (Time.unscaledTime - _lastTouchTime) < 30f;
+
+        /// <summary>True if a touch contact was active within the last <paramref name="windowSeconds"/>.</summary>
+        public bool WasTouchActiveRecently(float windowSeconds = 0.5f) => (Time.unscaledTime - _lastTouchTime) <= windowSeconds;
+
+        /// <summary>Resets per-hand touch locks (call on gameplay start/pause transitions).</summary>
+        public void ResetTouchHands() => _touchHands.Reset();
 
         /// <summary>Polls the configured XInput controller plus keyboard/mouse state.</summary>
         public GamepadSnapshot Poll(GamepadConfig config)
@@ -134,6 +154,53 @@ namespace XC.Gamepad.Input
                 mouseScroll = TryReadLegacyMouseScroll();
             }
 
+            // Native Windows multi-touch (WM_POINTER + InputSystem Touchscreen fallback).
+            IReadOnlyList<TouchContact> contacts = _touchInput.Poll(config.EnableTouchControls);
+            _touchHands.Update(
+                contacts,
+                out bool hasLeftTouch,
+                out TouchContact leftTouch,
+                out bool hasRightTouch,
+                out TouchContact rightTouch,
+                out bool touchPauseDown);
+
+            int activeTouchCount = 0;
+            bool hasPrimaryTouch = false;
+            TouchContact primaryTouch = default;
+            for (int i = 0; i < contacts.Count; i++)
+            {
+                TouchContact c = contacts[i];
+                if (c.IsActive)
+                {
+                    activeTouchCount++;
+                }
+
+                if (!hasPrimaryTouch)
+                {
+                    hasPrimaryTouch = true;
+                    primaryTouch = c;
+                }
+            }
+
+            float now = Time.unscaledTime;
+            if (contacts.Count > 0)
+            {
+                _lastTouchTime = now;
+            }
+
+            bool hasRealControllerInput = connected
+                && (leftStick.sqrMagnitude > 0.01f
+                    || rightStick.sqrMagnitude > 0.01f
+                    || leftTrigger > 0.05f
+                    || rightTrigger > 0.05f
+                    || buttons != XInputButtons.None);
+            bool hasRealMouseInput = (now - _lastTouchTime) > 0.45f
+                && (mouseDelta.sqrMagnitude > 4f || mouseLeftDown || Mathf.Abs(mouseScroll) > 0.01f);
+            if (hasRealControllerInput || hasRealMouseInput)
+            {
+                _lastNonTouchTime = now;
+            }
+
             var snapshot = new GamepadSnapshot(
                 connected,
                 desiredSlot,
@@ -153,7 +220,17 @@ namespace XC.Gamepad.Input
                 mouseLeftDown,
                 mouseRight,
                 mouseDelta,
-                mouseScroll);
+                mouseScroll,
+                _touchInput.IsTouchscreenPresent,
+                _touchInput.MaxTouchContacts,
+                activeTouchCount,
+                hasLeftTouch,
+                leftTouch,
+                hasRightTouch,
+                rightTouch,
+                hasPrimaryTouch,
+                primaryTouch,
+                touchPauseDown);
 
             _previousButtons = buttons;
             Current = snapshot;
@@ -214,7 +291,11 @@ namespace XC.Gamepad.Input
             }
         }
 
-        public void Dispose() => StopAllRumble();
+        public void Dispose()
+        {
+            StopAllRumble();
+            _touchInput.Dispose();
+        }
 
         private void UpdateRumble(GamepadConfig config)
         {

@@ -1,5 +1,6 @@
 #nullable enable
 using UnityEngine;
+using XC.Gamepad.Math;
 
 namespace XC.Gamepad.Input
 {
@@ -25,7 +26,17 @@ namespace XC.Gamepad.Input
             bool mouseLeftDown,
             bool mouseRightHeld,
             Vector2 mouseDelta,
-            float mouseScroll)
+            float mouseScroll,
+            bool isTouchscreenPresent = false,
+            int maxTouchContacts = 0,
+            int activeTouchCount = 0,
+            bool hasLeftTouch = false,
+            TouchContact leftTouch = default,
+            bool hasRightTouch = false,
+            TouchContact rightTouch = default,
+            bool hasPrimaryTouch = false,
+            TouchContact primaryTouch = default,
+            bool touchPauseDown = false)
         {
             IsControllerConnected = isControllerConnected;
             ControllerSlot = controllerSlot;
@@ -46,6 +57,16 @@ namespace XC.Gamepad.Input
             MouseRightHeld = mouseRightHeld;
             MouseDelta = mouseDelta;
             MouseScroll = mouseScroll;
+            IsTouchscreenPresent = isTouchscreenPresent;
+            MaxTouchContacts = maxTouchContacts;
+            ActiveTouchCount = activeTouchCount;
+            HasLeftTouch = hasLeftTouch;
+            LeftTouch = leftTouch;
+            HasRightTouch = hasRightTouch;
+            RightTouch = rightTouch;
+            HasPrimaryTouch = hasPrimaryTouch;
+            PrimaryTouch = primaryTouch;
+            TouchPauseDown = touchPauseDown;
         }
 
         public bool IsControllerConnected { get; }
@@ -86,6 +107,28 @@ namespace XC.Gamepad.Input
 
         public float MouseScroll { get; }
 
+        public bool IsTouchscreenPresent { get; }
+
+        public int MaxTouchContacts { get; }
+
+        public int ActiveTouchCount { get; }
+
+        public bool HasLeftTouch { get; }
+
+        public TouchContact LeftTouch { get; }
+
+        public bool HasRightTouch { get; }
+
+        public TouchContact RightTouch { get; }
+
+        public bool HasPrimaryTouch { get; }
+
+        public TouchContact PrimaryTouch { get; }
+
+        public bool TouchPauseDown { get; }
+
+        public bool HasAnyTouch => ActiveTouchCount > 0 || HasPrimaryTouch;
+
         public bool IsHeld(XInputButtons button) => (Buttons & button) != 0;
 
         public bool WasPressed(XInputButtons button) => (Buttons & button) != 0 && (PreviousButtons & button) == 0;
@@ -94,7 +137,7 @@ namespace XC.Gamepad.Input
             KeyboardPauseHeld || IsHeld(XInputButtons.Start) || IsHeld(XInputButtons.Back);
 
         public bool PauseDown =>
-            KeyboardPauseDown || WasPressed(XInputButtons.Start) || WasPressed(XInputButtons.Back);
+            KeyboardPauseDown || TouchPauseDown || WasPressed(XInputButtons.Start) || WasPressed(XInputButtons.Back);
 
         public bool MenuSelectHeld =>
             RightTrigger > 0.35f

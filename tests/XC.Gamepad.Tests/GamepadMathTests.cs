@@ -156,5 +156,126 @@ namespace XC.Gamepad.Tests
             // Invalid note speed leaves deviation untouched
             Assert.Equal(0.05f, GamepadMath.CompensateCutTimeDeviation(0.05f, 1.0f, 0f));
         }
+
+        [Fact]
+        public void TouchHandTrackerLocksLeftAndRightAcrossCrossovers()
+        {
+            var tracker = new TouchHandTracker();
+
+            // Frame 1: Left finger touches left side (0.2), Right finger touches right side (0.8)
+            tracker.Update(
+                new[]
+                {
+                    new TouchContact(10, 0.2f, 0.5f, 0.2f, 0.5f, 0f, 0f, beganThisFrame: true, endedThisFrame: false),
+                    new TouchContact(20, 0.8f, 0.5f, 0.8f, 0.5f, 0f, 0f, beganThisFrame: true, endedThisFrame: false),
+                },
+                out bool hasL, out TouchContact left,
+                out bool hasR, out TouchContact right,
+                out bool pauseDown);
+
+            Assert.True(hasL && hasR);
+            Assert.Equal(10, left.Id);
+            Assert.Equal(20, right.Id);
+            Assert.False(pauseDown);
+
+            // Frame 2: Crossover! Finger 10 crosses to right (0.75), finger 20 crosses to left (0.25) -> locks MUST hold!
+            tracker.Update(
+                new[]
+                {
+                    new TouchContact(10, 0.75f, 0.6f, 0.2f, 0.5f, 0.55f, 0.1f, beganThisFrame: false, endedThisFrame: false),
+                    new TouchContact(20, 0.25f, 0.4f, 0.8f, 0.5f, -0.55f, -0.1f, beganThisFrame: false, endedThisFrame: false),
+                },
+                out hasL, out left,
+                out hasR, out right,
+                out pauseDown);
+
+            Assert.True(hasL && hasR);
+            Assert.Equal(10, left.Id);
+            Assert.Equal(20, right.Id);
+            Assert.False(pauseDown);
+
+            // Frame 3: Left finger lifts -> Left hand releases, Right stays locked
+            tracker.Update(
+                new[]
+                {
+                    new TouchContact(10, 0.75f, 0.6f, 0.2f, 0.5f, 0f, 0f, beganThisFrame: false, endedThisFrame: true),
+                    new TouchContact(20, 0.30f, 0.4f, 0.8f, 0.5f, 0.05f, 0f, beganThisFrame: false, endedThisFrame: false),
+                },
+                out hasL, out _,
+                out hasR, out right,
+                out pauseDown);
+
+            Assert.False(hasL);
+            Assert.True(hasR);
+            Assert.Equal(20, right.Id);
+            Assert.Null(tracker.LeftPointerId);
+            Assert.Equal(20, tracker.RightPointerId);
+        }
+
+        [Fact]
+        public void TouchHandTrackerAssignsSecondSameSideFingerToFreeHandAndDetectsThreeFingerPause()
+        {
+            var tracker = new TouchHandTracker();
+
+            // Two fingers both touch the left half -> first claims Left, second falls back to Right
+            tracker.Update(
+                new[]
+                {
+                    new TouchContact(1, 0.2f, 0.5f, 0.2f, 0.5f, 0f, 0f, true, false),
+                    new TouchContact(2, 0.35f, 0.5f, 0.35f, 0.5f, 0f, 0f, true, false),
+                },
+                out bool hasL, out TouchContact left,
+                out bool hasR, out TouchContact right,
+                out bool pauseDown);
+
+            Assert.True(hasL && hasR);
+            Assert.Equal(1, left.Id);
+            Assert.Equal(2, right.Id);
+            Assert.False(pauseDown);
+
+            // 3rd finger touches down -> triggers pause on that frame only
+            tracker.Update(
+                new[]
+                {
+                    new TouchContact(1, 0.2f, 0.5f, 0.2f, 0.5f, 0f, 0f, false, false),
+                    new TouchContact(2, 0.35f, 0.5f, 0.35f, 0.5f, 0f, 0f, false, false),
+                    new TouchContact(3, 0.5f, 0.8f, 0.5f, 0.8f, 0f, 0f, true, false),
+                },
+                out _, out _, out _, out _, out pauseDown);
+            Assert.True(pauseDown);
+
+            // Next frame with all 3 still held (none began) -> does NOT re-fire pause
+            tracker.Update(
+                new[]
+                {
+                    new TouchContact(1, 0.2f, 0.5f, 0.2f, 0.5f, 0f, 0f, false, false),
+                    new TouchContact(2, 0.35f, 0.5f, 0.35f, 0.5f, 0f, 0f, false, false),
+                    new TouchContact(3, 0.5f, 0.8f, 0.5f, 0.8f, 0f, 0f, false, false),
+                },
+                out _, out _, out _, out _, out pauseDown);
+            Assert.False(pauseDown);
+        }
+
+        [Fact]
+        public void TouchPlayfieldMappingAndSwipeAimBehavePredictably()
+        {
+            (float cx, float cy) = GamepadMath.MapTouchToPlayfieldXY(0.5f, 0.5f);
+            Assert.InRange(cx, -0.001f, 0.001f);
+            Assert.InRange(cy, 1.34f, 1.36f);
+
+            (float lx, float by) = GamepadMath.MapTouchToPlayfieldXY(-0.5f, -0.5f);
+            Assert.Equal(-1.35f, lx, 3);
+            Assert.Equal(0.65f, by, 3);
+
+            // Stationary finger -> no swipe
+            (bool swiped, _, _) = GamepadMath.ComputeTouchSwipeAim(0.0005f, 0f, 0.016f);
+            Assert.False(swiped);
+
+            // Fast downward swipe -> strong negative AimY
+            (bool downSwiped, float ax, float ay) = GamepadMath.ComputeTouchSwipeAim(0f, -0.05f, 0.016f, sensitivity: 1.0f);
+            Assert.True(downSwiped);
+            Assert.InRange(ax, -0.001f, 0.001f);
+            Assert.InRange(ay, -1f, -0.95f);
+        }
     }
 }

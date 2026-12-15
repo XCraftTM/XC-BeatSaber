@@ -43,6 +43,11 @@ namespace XC.Gamepad.UI
         // General controls
         private XcSlider? _controllerIndex;
         private XcToggle? _useMouseMode;
+        private XcToggle? _enableTouchControls;
+        private XcChoice? _touchMode;
+        private XcSlider? _touchSensitivity;
+        private XcToggle? _touchAutoAim;
+        private XcToggle? _touchDisableWalls;
         private XcSlider? _deadzone;
         private XcSlider? _lookSpeed;
         private XcToggle? _enableRumble;
@@ -139,6 +144,37 @@ namespace XC.Gamepad.UI
                 _runtime.Config.UseMouseMode = v;
                 _runtime.SaveConfig();
             });
+            _enableTouchControls = new XcToggle(true).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                _runtime.Config.EnableTouchControls = v;
+                _runtime.SaveConfig();
+            });
+            _touchMode = new XcChoice(new[] { "Direct (2 Fingers)", "Swipe (Auto-Aim)" }, 0).OnChange((idx, _) =>
+            {
+                if (_suppressCallbacks) return;
+                _runtime.Config.TouchMode = idx == 1 ? TouchGameplayMode.Swipe : TouchGameplayMode.Direct;
+                _runtime.SaveConfig();
+            });
+            _touchSensitivity = new XcSlider(0.4f, 2.5f, GamepadConfig.DefaultTouchSensitivity, step: 0.1f, integerOnly: false, v => $"{v.ToString("0.0", CultureInfo.InvariantCulture)}x")
+                .OnChange(v =>
+                {
+                    if (_suppressCallbacks) return;
+                    _runtime.Config.TouchSensitivity = v;
+                    _runtime.SaveConfig();
+                });
+            _touchAutoAim = new XcToggle(false).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                _runtime.Config.TouchAutoAim = v;
+                _runtime.SaveConfig();
+            });
+            _touchDisableWalls = new XcToggle(true).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                _runtime.Config.TouchDisableWalls = v;
+                _runtime.SaveConfig();
+            });
             _deadzone = new XcSlider(5f, 50f, 15f, step: 1f, integerOnly: true, v => $"{v:0} %")
                 .OnChange(v =>
                 {
@@ -168,6 +204,11 @@ namespace XC.Gamepad.UI
                 });
 
             _generalScroll.Add(
+                new XcSettingRow("Touchscreen controls", _enableTouchControls, "Native Windows multi-touch: 2 fingers = 2 sabers, direct menu tap & 3-finger pause"),
+                new XcSettingRow("Touch gameplay mode", _touchMode, "Direct tracks each finger on the cut plane; Swipe glides to notes and slashes on swipe"),
+                new XcSettingRow("Touch sensitivity", _touchSensitivity, "Swipe slash rotation speed and menu drag speed"),
+                new XcSettingRow("Touch note assist", _touchAutoAim, "Gently magnetize sabers toward nearby notes in Direct touch mode"),
+                new XcSettingRow("Touch disable wall hits", _touchDisableWalls, "Disable head-in-wall hits while playing on a touchscreen (no crouch triggers needed)"),
                 new XcSettingRow("Controller slot", _controllerIndex, "XInput controller index (1-4)"),
                 new XcSettingRow("Mouse & keyboard mode", _useMouseMode, "Control sabers and menus without an XInput gamepad"),
                 new XcSettingRow("Stick deadzone", _deadzone),
@@ -441,6 +482,11 @@ namespace XC.Gamepad.UI
                 _tabs?.Select(_activeTab, notify: false);
 
                 // General
+                _enableTouchControls?.SetValue(_runtime.Config.EnableTouchControls, notify: false);
+                _touchMode?.Select(_runtime.Config.TouchMode == TouchGameplayMode.Swipe ? 1 : 0, notify: false);
+                _touchSensitivity?.SetValue(_runtime.Config.TouchSensitivity, notify: false);
+                _touchAutoAim?.SetValue(_runtime.Config.TouchAutoAim, notify: false);
+                _touchDisableWalls?.SetValue(_runtime.Config.TouchDisableWalls, notify: false);
                 _controllerIndex?.SetValue(_runtime.Config.ControllerIndex, notify: false);
                 _useMouseMode?.SetValue(_runtime.Config.UseMouseMode, notify: false);
                 _deadzone?.SetValue(Mathf.Round(_runtime.Config.Deadzone * 100f), notify: false);

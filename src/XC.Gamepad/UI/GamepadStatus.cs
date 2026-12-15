@@ -33,9 +33,24 @@ namespace XC.Gamepad.UI
                     return "<color=#9AA5AD>Dormant (VR headset active)</color>";
                 }
 
+                if (_runtime.IsUsingTouch)
+                {
+                    return _runtime.Config.TouchMode == Config.TouchGameplayMode.Direct
+                        ? "<color=#7CFC8A>Active</color> - Touchscreen (2-Finger Direct)"
+                        : "<color=#7CFC8A>Active</color> - Touchscreen (Swipe)";
+                }
+
                 if (_runtime.IsControllerConnected)
                 {
                     return $"<color=#7CFC8A>Active</color> - Controller {_runtime.Config.ControllerIndex} connected";
+                }
+
+                if (_runtime.Config.EnableTouchControls && _runtime.IsTouchscreenPresent)
+                {
+                    int pts = _runtime.MaxTouchContacts;
+                    return pts > 0
+                        ? $"<color=#7CFC8A>Active</color> - Windows Touchscreen ({pts} pts)"
+                        : "<color=#7CFC8A>Active</color> - Windows Touchscreen";
                 }
 
                 if (_runtime.Config.UseMouseMode)

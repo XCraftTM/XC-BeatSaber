@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 
 namespace XC.Gamepad.Math
 {
@@ -254,8 +255,265 @@ namespace XC.Gamepad.Math
             return rawTimeDeviation - expectedLeadSeconds;
         }
 
+        /// <summary>
+        /// Projects a normalized screen touch coordinate (<c>u: 0=left..1=right</c>, <c>v: 0=bottom..1=top</c>)
+        /// directly onto Beat Saber's 4x3 note playfield (<c>X: -1.35..1.35m</c>, <c>Y: 0.65..2.05m</c>).
+        /// Used as a deterministic fallback when a desktop camera ray intersection is unavailable.
+        /// </summary>
+        public static (float X, float Y) MapTouchToPlayfieldXY(float u, float v)
+        {
+            float cu = Clamp(u, 0f, 1f);
+            float cv = Clamp(v, 0f, 1f);
+            float x = (cu - 0.5f) * 2.70f;
+            float y = 0.65f + cv * 1.40f;
+            return (x, y);
+        }
+
+        /// <summary>
+        /// Converts a per-frame finger delta (<paramref name="deltaU"/>, <paramref name="deltaV"/>) into a
+        /// normalized <c>[-1, 1]</c> saber swing aim vector, ignoring sub-threshold jitter and finger lift frames.
+        /// Returns <c>HasSwipe = false</c> when the finger is stationary or below <paramref name="minSpeed"/>.
+        /// </summary>
+        public static (bool HasSwipe, float AimX, float AimY) ComputeTouchSwipeAim(
+            float deltaU,
+            float deltaV,
+            float deltaTime,
+            float sensitivity = 1.0f,
+            float minSpeed = 0.35f)
+        {
+            if (deltaTime <= 1e-5f)
+            {
+                return (false, 0f, 0f);
+            }
+
+            float sens = Clamp(sensitivity, 0.25f, 3.0f);
+            float vx = (deltaU / deltaTime) * sens;
+            float vy = (deltaV / deltaTime) * sens;
+            float speed = (float)System.Math.Sqrt(vx * vx + vy * vy);
+            if (speed < minSpeed)
+            {
+                return (false, 0f, 0f);
+            }
+
+            // Reach full circular swing rim (magnitude 1.0) at a brisk natural swipe speed (~1.6 screen-widths/sec).
+            float mag = Clamp((speed - minSpeed) / 1.25f + 0.55f, 0.55f, 1f);
+            return (true, Clamp((vx / speed) * mag, -1f, 1f), Clamp((vy / speed) * mag, -1f, 1f));
+        }
+
         /// <summary>Clamps <paramref name="value"/> to <c>[min, max]</c>.</summary>
         public static float Clamp(float value, float min, float max) =>
             value < min ? min : (value > max ? max : value);
+    }
+
+    /// <summary>
+    /// Normalized single-frame touch contact (<c>U: 0=left..1=right</c>, <c>V: 0=bottom..1=top</c>).
+    /// Pure value type shared between Win32 <c>WM_POINTER</c>, Unity InputSystem, and offline unit tests.
+    /// </summary>
+    public readonly struct TouchContact
+    {
+        /// <summary>Creates a normalized touch contact snapshot for one finger.</summary>
+        public TouchContact(
+            int id,
+            float u,
+            float v,
+            float startU,
+            float startV,
+            float deltaU,
+            float deltaV,
+            bool beganThisFrame,
+            bool endedThisFrame)
+        {
+            Id = id;
+            U = GamepadMath.Clamp(u, 0f, 1f);
+            V = GamepadMath.Clamp(v, 0f, 1f);
+            StartU = GamepadMath.Clamp(startU, 0f, 1f);
+            StartV = GamepadMath.Clamp(startV, 0f, 1f);
+            DeltaU = deltaU;
+            DeltaV = deltaV;
+            BeganThisFrame = beganThisFrame;
+            EndedThisFrame = endedThisFrame;
+        }
+
+        /// <summary>Platform-assigned unique touch pointer identifier.</summary>
+        public int Id { get; }
+
+        /// <summary>Current normalized horizontal coordinate (<c>0</c> = left, <c>1</c> = right).</summary>
+        public float U { get; }
+
+        /// <summary>Current normalized vertical coordinate (<c>0</c> = bottom, <c>1</c> = top).</summary>
+        public float V { get; }
+
+        /// <summary>Normalized horizontal touchdown coordinate.</summary>
+        public float StartU { get; }
+
+        /// <summary>Normalized vertical touchdown coordinate.</summary>
+        public float StartV { get; }
+
+        /// <summary>Horizontal movement since the previous frame in normalized screen units.</summary>
+        public float DeltaU { get; }
+
+        /// <summary>Vertical movement since the previous frame in normalized screen units.</summary>
+        public float DeltaV { get; }
+
+        /// <summary>True only on the frame this finger touched down.</summary>
+        public bool BeganThisFrame { get; }
+
+        /// <summary>True only on the frame this finger was lifted or cancelled.</summary>
+        public bool EndedThisFrame { get; }
+
+        /// <summary>True while this finger is currently touching the screen.</summary>
+        public bool IsActive => !EndedThisFrame;
+    }
+
+    /// <summary>
+    /// Deterministic 2-finger hand assignment tracker for multi-touch Beat Saber play.
+    /// Locks each touching finger to the Left (Red) or Right (Blue) saber based on its touchdown side
+    /// so crossovers keep their original saber until the finger is lifted, and detects 3-finger pause taps.
+    /// </summary>
+    public sealed class TouchHandTracker
+    {
+        private int? _leftId;
+        private int? _rightId;
+
+        /// <summary>Currently locked left-hand (Red saber) pointer ID, if any.</summary>
+        public int? LeftPointerId => _leftId;
+
+        /// <summary>Currently locked right-hand (Blue saber) pointer ID, if any.</summary>
+        public int? RightPointerId => _rightId;
+
+        /// <summary>Clears both hand locks (e.g. on scene transition or pause).</summary>
+        public void Reset()
+        {
+            _leftId = null;
+            _rightId = null;
+        }
+
+        /// <summary>
+        /// Assigns active contacts to Left/Right hands and reports whether a 3-finger pause gesture fired this frame.
+        /// </summary>
+        public void Update(
+            IReadOnlyList<TouchContact> contacts,
+            out bool hasLeft,
+            out TouchContact left,
+            out bool hasRight,
+            out TouchContact right,
+            out bool threeFingerPauseDown)
+        {
+            hasLeft = false;
+            left = default;
+            hasRight = false;
+            right = default;
+            threeFingerPauseDown = false;
+
+            if (contacts == null || contacts.Count == 0)
+            {
+                _leftId = null;
+                _rightId = null;
+                return;
+            }
+
+            // 1. Preserve existing locks for fingers that are still active this frame.
+            bool leftStillPresent = false;
+            bool rightStillPresent = false;
+            int activeCount = 0;
+            bool anyBegan = false;
+
+            for (int i = 0; i < contacts.Count; i++)
+            {
+                TouchContact c = contacts[i];
+                if (!c.IsActive)
+                {
+                    if (_leftId.HasValue && _leftId.Value == c.Id)
+                    {
+                        _leftId = null;
+                    }
+
+                    if (_rightId.HasValue && _rightId.Value == c.Id)
+                    {
+                        _rightId = null;
+                    }
+
+                    continue;
+                }
+
+                activeCount++;
+                if (c.BeganThisFrame)
+                {
+                    anyBegan = true;
+                }
+
+                if (_leftId.HasValue && _leftId.Value == c.Id)
+                {
+                    leftStillPresent = true;
+                    hasLeft = true;
+                    left = c;
+                }
+                else if (_rightId.HasValue && _rightId.Value == c.Id)
+                {
+                    rightStillPresent = true;
+                    hasRight = true;
+                    right = c;
+                }
+            }
+
+            if (!leftStillPresent)
+            {
+                _leftId = null;
+            }
+
+            if (!rightStillPresent)
+            {
+                _rightId = null;
+            }
+
+            // 2. Assign newly arrived (or unassigned) active fingers by touchdown half, with crossover fallback.
+            for (int i = 0; i < contacts.Count; i++)
+            {
+                TouchContact c = contacts[i];
+                if (!c.IsActive)
+                {
+                    continue;
+                }
+
+                if ((_leftId.HasValue && _leftId.Value == c.Id) || (_rightId.HasValue && _rightId.Value == c.Id))
+                {
+                    continue;
+                }
+
+                bool preferLeft = c.StartU < 0.5f;
+                if (preferLeft)
+                {
+                    if (!_leftId.HasValue)
+                    {
+                        _leftId = c.Id;
+                        hasLeft = true;
+                        left = c;
+                    }
+                    else if (!_rightId.HasValue)
+                    {
+                        _rightId = c.Id;
+                        hasRight = true;
+                        right = c;
+                    }
+                }
+                else
+                {
+                    if (!_rightId.HasValue)
+                    {
+                        _rightId = c.Id;
+                        hasRight = true;
+                        right = c;
+                    }
+                    else if (!_leftId.HasValue)
+                    {
+                        _leftId = c.Id;
+                        hasLeft = true;
+                        left = c;
+                    }
+                }
+            }
+
+            threeFingerPauseDown = activeCount >= 3 && anyBegan;
+        }
     }
 }
