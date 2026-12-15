@@ -199,6 +199,10 @@ void testMultiplayerConfig() {
     CHECK(def.replaceOnlineButton == true, "default replaceOnlineButton");
     CHECK(def.spectateView == SpectateViewMode::FromRight, "default spectateView");
     CHECK(def.liveRankingPosition == LiveRankingPosition::FarLeft, "default liveRankingPosition");
+    CHECK(std::fabs(def.liveRankingOffsetX) < 0.001f && std::fabs(def.liveRankingOffsetY) < 0.001f &&
+              std::fabs(def.liveRankingOffsetZ) < 0.001f && std::fabs(def.liveRankingTiltDeg) < 0.001f &&
+              std::fabs(def.liveRankingScale - 1.0f) < 0.001f,
+          "default live ranking offsets/tilt/scale");
     CHECK(def.hideSpectateAvatars == false, "default hideSpectateAvatars");
     CHECK(def.quickPlayDifficulties == 0, "default quickPlayDifficulties");
 
@@ -215,7 +219,12 @@ void testMultiplayerConfig() {
     custom.replaceOnlineButton = false;
     custom.compactMenus = true;
     custom.spectateView = SpectateViewMode::Pov;
-    custom.liveRankingPosition = LiveRankingPosition::FarRight;
+    custom.liveRankingPosition = LiveRankingPosition::Floor;
+    custom.liveRankingOffsetX = -0.35f;
+    custom.liveRankingOffsetY = 0.15f;
+    custom.liveRankingOffsetZ = 1.25f;
+    custom.liveRankingTiltDeg = -10.0f;
+    custom.liveRankingScale = 1.20f;
     custom.hideSpectateAvatars = true;
     custom.quickPlayDifficulties = 0x15;
     xc::protocol::RoomSettings savedDefaults;
@@ -247,7 +256,13 @@ void testMultiplayerConfig() {
     CHECK(!def.compactMenus && loaded.compactMenus, "compact menus default off and persist");
     CHECK(loaded.replaceOnlineButton == false, "loaded replaceOnlineButton matches");
     CHECK(loaded.spectateView == SpectateViewMode::Pov, "loaded spectateView matches");
-    CHECK(loaded.liveRankingPosition == LiveRankingPosition::FarRight, "loaded liveRankingPosition matches");
+    CHECK(loaded.liveRankingPosition == LiveRankingPosition::Floor, "loaded liveRankingPosition matches");
+    CHECK(std::fabs(loaded.liveRankingOffsetX - (-0.35f)) < 0.01f &&
+              std::fabs(loaded.liveRankingOffsetY - 0.15f) < 0.01f &&
+              std::fabs(loaded.liveRankingOffsetZ - 1.25f) < 0.01f &&
+              std::fabs(loaded.liveRankingTiltDeg - (-10.0f)) < 0.01f &&
+              std::fabs(loaded.liveRankingScale - 1.20f) < 0.01f,
+          "loaded live ranking offsets/tilt/scale match");
     CHECK(loaded.hideSpectateAvatars == true, "loaded hideSpectateAvatars matches");
     CHECK(loaded.quickPlayDifficulties == 0x15, "loaded quickPlayDifficulties matches");
     CHECK(!def.roomDefaults.has_value() && !def.roomForbiddenMods.has_value(), "room defaults start empty");
@@ -313,11 +328,19 @@ void testMultiplayerConfig() {
 
     // Live ranking position: names as the PC config writes them, the settings labels, numbers, garbage
     const std::pair<const char*, LiveRankingPosition> rankingValues[] = {
-        {"\"FarLeft\"", LiveRankingPosition::FarLeft}, {"\"Left\"", LiveRankingPosition::Left},
-        {"\"Right\"", LiveRankingPosition::Right},     {"\"FarRight\"", LiveRankingPosition::FarRight},
-        {"\"Top\"", LiveRankingPosition::Top},         {"\"Far right\"", LiveRankingPosition::FarRight},
-        {"\"top\"", LiveRankingPosition::Top},         {"3", LiveRankingPosition::FarRight},
-        {"42", LiveRankingPosition::FarLeft},          {"\"Nowhere\"", LiveRankingPosition::FarLeft},
+        {"\"FarLeft\"", LiveRankingPosition::FarLeft},         {"\"Left\"", LiveRankingPosition::Left},
+        {"\"Right\"", LiveRankingPosition::Right},             {"\"FarRight\"", LiveRankingPosition::FarRight},
+        {"\"Top\"", LiveRankingPosition::Top},                 {"\"TopLeft\"", LiveRankingPosition::TopLeft},
+        {"\"TopRight\"", LiveRankingPosition::TopRight},       {"\"BottomLeft\"", LiveRankingPosition::BottomLeft},
+        {"\"BottomRight\"", LiveRankingPosition::BottomRight}, {"\"BelowCombo\"", LiveRankingPosition::BelowCombo},
+        {"\"BelowMultiplier\"", LiveRankingPosition::BelowMultiplier},
+        {"\"Floor\"", LiveRankingPosition::Floor},             {"\"FloorLeft\"", LiveRankingPosition::FloorLeft},
+        {"\"FloorRight\"", LiveRankingPosition::FloorRight},   {"\"Off\"", LiveRankingPosition::Off},
+        {"\"Far right\"", LiveRankingPosition::FarRight},      {"\"Floor left\"", LiveRankingPosition::FloorLeft},
+        {"\"Below combo\"", LiveRankingPosition::BelowCombo},  {"\"Hidden\"", LiveRankingPosition::Off},
+        {"\"top\"", LiveRankingPosition::Top},                 {"3", LiveRankingPosition::FarRight},
+        {"11", LiveRankingPosition::Floor},                    {"14", LiveRankingPosition::Off},
+        {"42", LiveRankingPosition::FarLeft},                  {"\"Nowhere\"", LiveRankingPosition::FarLeft},
     };
     for (const auto& [json, expected] : rankingValues) {
         {
@@ -356,8 +379,31 @@ void testMultiplayerConfig() {
     const float hudColumnOuterEdgeDeg = 28.0f;
     CHECK(rightDeg > hudColumnOuterEdgeDeg, "Right starts outside the right HUD column");
     const LiveRankingPose top = liveRankingPose(LiveRankingPosition::Top);
-    CHECK(top.yM > 2.0f && top.pitchDeg < 0.0f && top.yawDeg == 0.0f && std::fabs(top.xM) < 0.5f,
-          "Top is above the lanes and tilted towards the player");
+    CHECK(top.yM > 2.0f && top.pitchDeg < 0.0f && top.yawDeg == 0.0f && std::fabs(top.xM) < 0.5f && top.centered,
+          "Top is above the lanes, centered, and tilted towards the player");
+
+    const LiveRankingPose floorBase = liveRankingPose(LiveRankingPosition::Floor);
+    CHECK(isFloorLiveRankingPosition(LiveRankingPosition::Floor) &&
+              isFloorLiveRankingPosition(LiveRankingPosition::FloorLeft) &&
+              isFloorLiveRankingPosition(LiveRankingPosition::FloorRight) &&
+              !isFloorLiveRankingPosition(LiveRankingPosition::FarLeft),
+          "isFloorLiveRankingPosition identifies Floor presets");
+    CHECK(floorBase.yM < 0.25f && floorBase.pitchDeg > 60.0f && floorBase.centered,
+          "Floor sits low on the floor angled upward and centered");
+
+    MultiplayerConfig floorCfg;
+    floorCfg.liveRankingPosition = LiveRankingPosition::Floor;
+    floorCfg.liveRankingOffsetX = 0.40f;
+    floorCfg.liveRankingOffsetY = -1.50f;  // must clamp above floor surface (0.04m)
+    floorCfg.liveRankingOffsetZ = 1.20f;   // slides further forward along the floor
+    floorCfg.liveRankingTiltDeg = 30.0f;   // must clamp to <= 90 deg
+    floorCfg.liveRankingScale = 1.30f;
+    const LiveRankingPose floorResolved = resolveLiveRankingPose(floorCfg);
+    CHECK(std::fabs(floorResolved.xM - (floorBase.xM + 0.40f)) < 0.01f, "Floor offsetX shifts laterally");
+    CHECK(std::fabs(floorResolved.yM - 0.04f) < 0.001f, "Floor offsetY clamps above floor (>= 0.04m)");
+    CHECK(std::fabs(floorResolved.zM - (floorBase.zM + 1.20f)) < 0.01f, "Floor offsetZ moves forward along floor");
+    CHECK(std::fabs(floorResolved.pitchDeg - 90.0f) < 0.01f, "Floor pitch clamps to <= 90 deg");
+    CHECK(std::fabs(floorResolved.scale - 1.30f) < 0.01f, "resolveLiveRankingPose propagates scale");
 
     // Corrupt JSON -> safe fallback to defaults
     {
@@ -377,6 +423,11 @@ void testMultiplayerConfig() {
     insane.lobbyMusicVolume = 5.0f;
     insane.spectateView = static_cast<SpectateViewMode>(99);
     insane.liveRankingPosition = static_cast<LiveRankingPosition>(99);
+    insane.liveRankingOffsetX = 99.0f;
+    insane.liveRankingOffsetY = -99.0f;
+    insane.liveRankingOffsetZ = 99.0f;
+    insane.liveRankingTiltDeg = -180.0f;
+    insane.liveRankingScale = 10.0f;
     insane.quickPlayDifficulties = 0xFF;
     insane.sanitize();
     CHECK(insane.serverUrl == xc::core::kDefaultServerUrl, "sanitize bad scheme -> default");
@@ -385,6 +436,12 @@ void testMultiplayerConfig() {
     CHECK(std::fabs(insane.lobbyMusicVolume - 1.0f) < 0.001f, "sanitize clamps lobbyMusicVolume");
     CHECK(insane.spectateView == SpectateViewMode::FromRight, "sanitize resets invalid spectateView");
     CHECK(insane.liveRankingPosition == LiveRankingPosition::FarLeft, "sanitize resets invalid liveRankingPosition");
+    CHECK(std::fabs(insane.liveRankingOffsetX - 2.5f) < 0.001f &&
+              std::fabs(insane.liveRankingOffsetY - (-2.0f)) < 0.001f &&
+              std::fabs(insane.liveRankingOffsetZ - 3.0f) < 0.001f &&
+              std::fabs(insane.liveRankingTiltDeg - (-45.0f)) < 0.001f &&
+              std::fabs(insane.liveRankingScale - 1.6f) < 0.001f,
+          "sanitize clamps live ranking offsets/tilt/scale");
     CHECK(insane.quickPlayDifficulties == 0x1F, "sanitize masks quickPlayDifficulties");
 
     std::filesystem::remove_all(root);

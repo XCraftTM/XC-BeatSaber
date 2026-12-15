@@ -12,7 +12,6 @@ namespace XC.Multiplayer.Installers
             Container.BindInterfacesAndSelfTo<ServerApiClient>().AsSingle();
             Container.Bind<Game.Abstractions.IPlatformUserSource>().To<Game.V1_40_8.PlatformUserSource>().AsSingle();
             Container.BindInterfacesAndSelfTo<MultiplayerSession>().AsSingle();
-            Container.Bind<Gameplay.LiveRankingDisplays>().AsSingle();
             Container.BindInterfacesAndSelfTo<UI.MultiplayerStatus>().AsSingle();
             // App context so levels and lobby views can share level data.
             Container.BindInterfacesAndSelfTo<Game.V1_40_8.LevelCatalog>().AsSingle();

@@ -8,12 +8,19 @@ using XC.Protocol.Models;
 namespace XC.Multiplayer.Gameplay
 {
     /// <summary>
-    /// Text of the live ranking (rank, name, score, accuracy, combo), shared by the floating
-    /// scoreboard and the Counters+ counter.
+    /// Text of the live ranking (rank, name, score, accuracy, combo) shown on the built-in
+    /// floating scoreboard and its in-menu placement preview.
     /// </summary>
     internal static class LiveRanking
     {
         private const int MaxPlayerNameChars = 16;
+
+        /// <summary>Sample preview text shown while placing the scoreboard in Settings.</summary>
+        public const string PreviewSampleText =
+            "<color=#00E5FF>XC</color> Live <color=#8892A6>(Preview)</color>\n" +
+            "1. <color=#00E5FF>You</color>  482910  96.4%  142x\n" +
+            "2. Player2  461200  94.1%  98x\n" +
+            "3. Player3  438540  91.8%  64x";
 
         public static string Build(MultiplayerSession session, bool withHeader)
         {
@@ -46,14 +53,5 @@ namespace XC.Multiplayer.Gameplay
 
             return text.ToString();
         }
-    }
-
-    /// <summary>
-    /// Whether another display (the Counters+ counter) shows the live ranking in this level,
-    /// so the floating scoreboard stays hidden.
-    /// </summary>
-    internal sealed class LiveRankingDisplays
-    {
-        public bool CounterActive { get; set; }
     }
 }

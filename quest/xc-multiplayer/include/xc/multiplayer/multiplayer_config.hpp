@@ -25,25 +25,48 @@ enum class LiveRankingPosition : uint8_t {
     Right = 2,
     FarRight = 3,
     Top = 4,
+    TopLeft = 5,
+    TopRight = 6,
+    BottomLeft = 7,
+    BottomRight = 8,
+    BelowCombo = 9,
+    BelowMultiplier = 10,
+    Floor = 11,
+    FloorLeft = 12,
+    FloorRight = 13,
+    Off = 14,
 };
 
-/// Pose of the live ranking panel: centre in metres (platform space) and rotation in degrees.
+/// Pose of the live ranking panel: centre in metres (platform space), rotation in degrees, scale & alignment.
 struct LiveRankingPose {
-    float xM;
-    float yM;
-    float zM;
-    float pitchDeg;
-    float yawDeg;
+    float xM = 0.0f;
+    float yM = 0.0f;
+    float zM = 0.0f;
+    float pitchDeg = 0.0f;
+    float yawDeg = 0.0f;
+    float scale = 1.0f;
+    bool centered = false;
 };
 
-/// Config name of a position, as the PC config writes it ("FarLeft", "Left", ...).
+struct MultiplayerConfig;
+
+/// Config name of a position, as the PC config writes it ("FarLeft", "Left", "Floor", ...).
 const char* liveRankingPositionName(LiveRankingPosition position) noexcept;
 
-/// Case-insensitive and ignoring spaces ("Far right" == "FarRight"); unknown names give FarLeft.
+/// Case-insensitive and ignoring spaces ("Far right" == "FarRight", "Hidden" == "Off"); unknown names give FarLeft.
 LiveRankingPosition parseLiveRankingPosition(const std::string& name) noexcept;
 
-/// Panel pose for a position; the same values as LiveRankingPlacement.cs on PC.
+/// True when position places the panel on the floor.
+bool isFloorLiveRankingPosition(LiveRankingPosition position) noexcept;
+
+/// True when text should be horizontally centered (Top / Floor presets).
+bool isCenteredLiveRankingPosition(LiveRankingPosition position) noexcept;
+
+/// Base panel pose for a preset (before relative offsets); matches LiveRankingPlacement.cs on PC.
 LiveRankingPose liveRankingPose(LiveRankingPosition position) noexcept;
+
+/// Final resolved pose after applying relative X/Y/Z, tilt, floor-Y clamp, and scale from config.
+LiveRankingPose resolveLiveRankingPose(const MultiplayerConfig& config) noexcept;
 
 /// Persisted XC Multiplayer settings (mirrors PC XC.Multiplayer.Config.MultiplayerConfig).
 /// Stored at ModData/com.beatgames.beatsaber/Configs/XC.Multiplayer.json.
@@ -84,8 +107,23 @@ struct MultiplayerConfig {
     /// Hide all multiplayer avatars while spectating a round.
     bool hideSpectateAvatars = false;
 
-    /// Where the live ranking panel floats during a round (Far left, Left, Right, Far right, Top).
+    /// Where the live ranking panel floats during a round (15 presets including Floor & Off).
     LiveRankingPosition liveRankingPosition = LiveRankingPosition::FarLeft;
+
+    /// Relative horizontal offset (left/right, metres, -2.5..+2.5) from the chosen preset.
+    float liveRankingOffsetX = 0.0f;
+
+    /// Relative vertical offset (down/up, metres, -2.0..+2.0) from the chosen preset.
+    float liveRankingOffsetY = 0.0f;
+
+    /// Relative depth offset (closer/further, metres, -2.0..+3.0) — also slides Floor presets forward/back.
+    float liveRankingOffsetZ = 0.0f;
+
+    /// Relative pitch tilt offset in degrees (-45..+45) added to the preset's base pitch.
+    float liveRankingTiltDeg = 0.0f;
+
+    /// Uniform scale multiplier for the live scoreboard (0.50..1.60; 1.0 = default).
+    float liveRankingScale = 1.0f;
 
     /// Personal in-level remote player placement (Front default, Lanes, or Gallery) — 1:1 parity with PC.
     xc::protocol::PlayerLayout arenaLayout = xc::protocol::PlayerLayout::Front;

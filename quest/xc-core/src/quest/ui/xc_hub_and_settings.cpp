@@ -19,6 +19,8 @@
 #include "GlobalNamespace/BeatmapKey.hpp"
 #include "GlobalNamespace/BeatmapLevel.hpp"
 #include "GlobalNamespace/BeatmapLevelPack.hpp"
+#include "GlobalNamespace/FadeInOutController.hpp"
+#include "GlobalNamespace/GameScenesManager.hpp"
 #include "GlobalNamespace/GameServerBrowserViewController.hpp"
 #include "GlobalNamespace/GameServerLobbyFlowCoordinator.hpp"
 #include "GlobalNamespace/GameplaySetupViewController.hpp"
@@ -28,13 +30,18 @@
 #include "GlobalNamespace/LevelSelectionNavigationController.hpp"
 #include "GlobalNamespace/LobbySetupViewController.hpp"
 #include "GlobalNamespace/MainFlowCoordinator.hpp"
+#include "GlobalNamespace/MenuEnvironmentManager.hpp"
+#include "GlobalNamespace/MenuShockwave.hpp"
+#include "GlobalNamespace/MenuTransitionsHelper.hpp"
 #include "GlobalNamespace/MultiplayerModeSelectionFlowCoordinator.hpp"
 #include "GlobalNamespace/MultiplayerModeSelectionViewController.hpp"
 #include "GlobalNamespace/MultiplayerModeSettings.hpp"
 #include "GlobalNamespace/MultiplayerResultsViewController.hpp"
 #include "GlobalNamespace/PlatformLeaderboardViewController.hpp"
+#include "GlobalNamespace/PlayerData.hpp"
 #include "GlobalNamespace/PlayerDataModel.hpp"
 #include "GlobalNamespace/PlayerSettingsPanelController.hpp"
+#include "GlobalNamespace/PlayerSpecificSettings.hpp"
 #include "GlobalNamespace/QuickPlaySetupData.hpp"
 #include "GlobalNamespace/QuickPlaySongPacksDropdown.hpp"
 #include "GlobalNamespace/SearchFilterParamsViewController.hpp"
@@ -44,6 +51,15 @@
 #include "GlobalNamespace/ServerPlayerListViewController.hpp"
 #include "GlobalNamespace/SimpleDialogPromptViewController.hpp"
 #include "GlobalNamespace/SoloFreePlayFlowCoordinator.hpp"
+#include "GlobalNamespace/SongPreviewPlayer.hpp"
+#ifdef XC_BS_1_45_3
+#include "GlobalNamespace/GameplayAdditionalInformation.hpp"
+#include "GlobalNamespace/PlaymodeOptions.hpp"
+#include "GlobalNamespace/TutorialScenesTransitionSetupData.hpp"
+#else
+#include "GlobalNamespace/TutorialScenesTransitionSetupDataSO.hpp"
+#endif
+#include "HMUI/CurvedCanvasSettings.hpp"
 #include "HMUI/FlowCoordinator.hpp"
 #include "HMUI/Screen.hpp"
 #include "HMUI/ScreenModeController.hpp"
@@ -55,19 +71,27 @@
 #include "System/Action.hpp"
 #include "System/Action_1.hpp"
 #include "System/Action_2.hpp"
+#include "System/Collections/Generic/HashSet_1.hpp"
 #include "System/Collections/Generic/IEnumerable_1.hpp"
 #include "System/Collections/Generic/IEnumerator_1.hpp"
 #include "System/Nullable_1.hpp"
 #include "TMPro/TextMeshProUGUI.hpp"
+#include "UnityEngine/Canvas.hpp"
+#include "UnityEngine/CanvasGroup.hpp"
+#include "UnityEngine/CanvasRenderer.hpp"
 #include "UnityEngine/Resources.hpp"
 #include "UnityEngine/SceneManagement/Scene.hpp"
 #include "UnityEngine/UI/Button.hpp"
+#include "UnityEngine/UI/CanvasScaler.hpp"
 #include "UnityEngine/UI/LayoutRebuilder.hpp"
 #include "UnityEngine/UI/RectMask2D.hpp"
 #include "UnityEngine/UI/Toggle.hpp"
+#include "VRUIControls/VRInputModule.hpp"
+#include "Zenject/DiContainer.hpp"
 #include "quest/bs_compat.hpp"
 #include "bsml/shared/BSML-Lite.hpp"
 #include "bsml/shared/BSML/Components/ModalView.hpp"
+#include "bsml/shared/BSML/FloatingScreen/FloatingScreen.hpp"
 #include "bsml/shared/BSML/MainThreadScheduler.hpp"
 #include "bsml/shared/Helpers/creation.hpp"
 #include "bsml/shared/Helpers/getters.hpp"
@@ -91,6 +115,8 @@ DEFINE_TYPE(XCQuestUI, XcVoiceSettingsViewController);
 DEFINE_TYPE(XCQuestUI, XcMpSettingsViewController);
 DEFINE_TYPE(XCQuestUI, XcModeSelectionViewController);
 DEFINE_TYPE(XCQuestUI, XcConnectingViewController);
+DEFINE_TYPE(XCQuestUI, XcBlankViewController);
+DEFINE_TYPE(XCQuestUI, XcScoreboardPreviewViewController);
 DEFINE_TYPE(XCQuestUI, XcMainFlowCoordinator);
 
 namespace xc::quest::ui {
@@ -112,6 +138,8 @@ SafePtrUnity<XCQuestUI::XcLobbyCenterViewController> gLobbyCenterVc;
 SafePtrUnity<XCQuestUI::XcPlayerListViewController> gPlayerListVc;
 SafePtrUnity<XCQuestUI::XcResultsViewController> gResultsVc;
 SafePtrUnity<XCQuestUI::XcConnectingViewController> gConnectingVc;
+SafePtrUnity<XCQuestUI::XcBlankViewController> gBlankVc;
+SafePtrUnity<XCQuestUI::XcScoreboardPreviewViewController> gScoreboardPreviewVc;
 
 // --- Connecting ViewController cached widgets & state ---
 SafePtrUnity<TMPro::TextMeshProUGUI> gConnectingTitleText;
@@ -243,9 +271,37 @@ SafePtrUnity<HMUI::CurvedTextMeshPro> gMpSettingsEnetText;
 SafePtrUnity<HMUI::CurvedTextMeshPro> gMpVoiceSyncInfoText;
 std::shared_ptr<XcServerHealthStripHandle> gMpHealth;
 std::shared_ptr<XcSegmentedTabsHandle> gMpTabBar;
-std::array<std::shared_ptr<XcScrollAreaHandle>, 3> gMpTabScrolls;
+std::array<std::shared_ptr<XcScrollAreaHandle>, 4> gMpTabScrolls;
 int gMpActiveTab = 0;
 bool gMpTabSyncing = false;
+bool gMpSettingsActive = false;
+bool gMpShowScoreboardPreview = false;
+SafePtrUnity<UnityEngine::GameObject> gMpScoreboardPreviewRoot;
+SafePtrUnity<HMUI::CurvedTextMeshPro> gMpScoreboardPreviewText;
+std::shared_ptr<XcButtonHandle> gMpSoloPreviewBtn;
+
+// --- Solo Environment Scoreboard Preview state (1:1 PC XcScoreboardPreviewFlowCoordinator) ---
+XcPage gScoreboardPreviewReturnPage = XcPage::MpHome;
+int gScoreboardPreviewDock = 0;  // 0 = Left, 1 = Bottom, 2 = Right
+bool gScoreboardShowHudGuides = true;
+bool gSoloPreviewActive = false;
+bool gSoloPreviewTransitioned = false;
+bool gSoloPreviewExiting = false;
+bool gSoloPreviewDisabledShockwave = false;
+bool gSoloPreviewDisabledVrInput = false;
+std::array<SafePtrUnity<UnityEngine::GameObject>, 3> gSoloHudGuideRoots;
+SafePtrUnity<UnityEngine::RectTransform> gScoreboardEditorRoot;
+std::shared_ptr<XcSegmentedTabsHandle> gScoreboardDockTabs;
+std::shared_ptr<XcChoiceHandle> gScoreboardPresetChoice;
+std::shared_ptr<XcSliderHandle> gScoreboardOffsetXSlider;
+std::shared_ptr<XcSliderHandle> gScoreboardOffsetYSlider;
+std::shared_ptr<XcSliderHandle> gScoreboardOffsetZSlider;
+std::shared_ptr<XcSliderHandle> gScoreboardTiltSlider;
+std::shared_ptr<XcSliderHandle> gScoreboardScaleSlider;
+std::shared_ptr<XcToggleHandle> gScoreboardHudGuidesToggle;
+bool gScoreboardEditorUpdatingUi = false;
+SafePtr<System::Action_1<Zenject::DiContainer*>> gSoloPushFinishDel;
+SafePtr<System::Action_1<Zenject::DiContainer*>> gSoloPopFinishDel;
 std::shared_ptr<XcToggleHandle> gMpCompactToggle;
 std::shared_ptr<XcToggleHandle> gMpOnlineBtnToggle;
 std::shared_ptr<XcToggleHandle> gMpShowAvatarsToggle;
@@ -253,6 +309,12 @@ std::shared_ptr<XcToggleHandle> gMpShowNotesToggle;
 std::shared_ptr<XcSliderHandle> gMpLobbyMusicSlider;
 std::shared_ptr<XcChoiceHandle> gMpArenaChoice;
 std::shared_ptr<XcChoiceHandle> gMpLiveRankingChoice;
+std::shared_ptr<XcSliderHandle> gMpScoreOffsetXSlider;
+std::shared_ptr<XcSliderHandle> gMpScoreOffsetYSlider;
+std::shared_ptr<XcSliderHandle> gMpScoreOffsetZSlider;
+std::shared_ptr<XcSliderHandle> gMpScoreTiltSlider;
+std::shared_ptr<XcSliderHandle> gMpScoreScaleSlider;
+std::shared_ptr<XcToggleHandle> gMpScorePreviewToggle;
 std::shared_ptr<XcChoiceHandle> gMpSpectateViewChoice;
 std::shared_ptr<XcToggleHandle> gMpHideSpecAvatarsToggle;
 std::shared_ptr<XcSliderHandle> gMpReplayDelaySlider;
@@ -431,14 +493,28 @@ std::string_view spectateViewLabel(xc::multiplayer::SpectateViewMode mode) noexc
     }
 }
 
-// Same labels and order as LiveRankingLabels in MultiplayerSettingsViewController.cs.
-constexpr std::array<std::string_view, 5> kLiveRankingLabels{"Far left", "Left", "Right", "Far right", "Top"};
-constexpr std::array<xc::multiplayer::LiveRankingPosition, 5> kLiveRankingValues{
+// Same labels and order as LiveRankingPlacement.PresetLabels on PC.
+constexpr std::array<std::string_view, 15> kLiveRankingLabels{
+    "Far left", "Left", "Right", "Far right", "Top",
+    "Top left", "Top right", "Bottom left", "Bottom right",
+    "Below combo", "Below multiplier",
+    "Floor", "Floor left", "Floor right", "Hidden"};
+constexpr std::array<xc::multiplayer::LiveRankingPosition, 15> kLiveRankingValues{
     xc::multiplayer::LiveRankingPosition::FarLeft,
     xc::multiplayer::LiveRankingPosition::Left,
     xc::multiplayer::LiveRankingPosition::Right,
     xc::multiplayer::LiveRankingPosition::FarRight,
     xc::multiplayer::LiveRankingPosition::Top,
+    xc::multiplayer::LiveRankingPosition::TopLeft,
+    xc::multiplayer::LiveRankingPosition::TopRight,
+    xc::multiplayer::LiveRankingPosition::BottomLeft,
+    xc::multiplayer::LiveRankingPosition::BottomRight,
+    xc::multiplayer::LiveRankingPosition::BelowCombo,
+    xc::multiplayer::LiveRankingPosition::BelowMultiplier,
+    xc::multiplayer::LiveRankingPosition::Floor,
+    xc::multiplayer::LiveRankingPosition::FloorLeft,
+    xc::multiplayer::LiveRankingPosition::FloorRight,
+    xc::multiplayer::LiveRankingPosition::Off,
 };
 
 std::string_view liveRankingLabel(xc::multiplayer::LiveRankingPosition position) noexcept {
@@ -486,15 +562,214 @@ void applyVoiceActiveTab() noexcept {
     }
 }
 
+UnityEngine::GameObject* createOccludedWorldCanvas(const char* objName,
+                                                   UnityEngine::Vector2 size,
+                                                   UnityEngine::Vector3 pos,
+                                                   UnityEngine::Quaternion rot) noexcept {
+    auto* go = UnityEngine::GameObject::New_ctor(StringW(objName));
+    if (!go) return nullptr;
+    go->set_layer(5);  // UI
+    auto* rt = go->AddComponent<UnityEngine::RectTransform*>();
+    rt->set_sizeDelta(size);
+    rt->set_localPosition(pos);
+    rt->set_localRotation(rot);
+    rt->set_localScale(UnityEngine::Vector3(0.02f, 0.02f, 0.02f));
+
+    if (auto* canvas = go->AddComponent<UnityEngine::Canvas*>()) {
+        canvas->set_renderMode(UnityEngine::RenderMode::WorldSpace);
+        canvas->set_scaleFactor(1.0f);
+        canvas->set_referencePixelsPerUnit(10.0f);
+        canvas->set_overrideSorting(true);
+        canvas->set_sortingOrder(-50);
+    }
+    go->AddComponent<UnityEngine::CanvasRenderer*>();
+    if (auto* scaler = go->AddComponent<UnityEngine::UI::CanvasScaler*>()) {
+        scaler->set_referencePixelsPerUnit(10.0f);
+        scaler->set_dynamicPixelsPerUnit(3.44f);
+    }
+    if (auto* curved = go->AddComponent<HMUI::CurvedCanvasSettings*>()) {
+        curved->SetRadius(0.0f);
+    }
+    if (auto* group = go->AddComponent<UnityEngine::CanvasGroup*>()) {
+        group->set_blocksRaycasts(false);
+        group->set_interactable(false);
+    }
+    return go;
+}
+
+void destroySoloHudGuides() noexcept {
+    try {
+        for (auto& g : gSoloHudGuideRoots) {
+            if (g.isAlive()) {
+                UnityEngine::Object::Destroy(g.ptr());
+            }
+            g = nullptr;
+        }
+    } catch (...) {
+    }
+}
+
+void rebuildSoloHudGuides() noexcept {
+    destroySoloHudGuides();
+    if (!gSoloPreviewActive || !gScoreboardShowHudGuides || gSoloPreviewExiting) return;
+    try {
+        struct GuideSpec {
+            const char* name;
+            UnityEngine::Vector3 pos;
+            UnityEngine::Vector3 euler;
+            UnityEngine::Vector2 size;
+            const char* text;
+        };
+        const std::array<GuideSpec, 3> specs = {{
+            {"XC_HudGuide_Combo", {-2.45f, 1.80f, 4.10f}, {0.0f, -22.0f, 0.0f}, {36.0f, 20.0f},
+             "<color=#7E94A888><size=75%>COMBO</size>\n<b>42</b></color>"},
+            {"XC_HudGuide_Multiplier", {2.45f, 1.80f, 4.10f}, {0.0f, 22.0f, 0.0f}, {44.0f, 22.0f},
+             "<color=#7E94A888><size=75%>MULTIPLIER / SCORE</size>\n<b>8x</b>  482,910</color>"},
+            {"XC_HudGuide_Energy", {0.00f, 0.30f, 4.10f}, {12.0f, 0.0f, 0.0f}, {68.0f, 10.0f},
+             "<color=#7E94A877><size=70%>----------  ENERGY  ----------</size></color>"},
+        }};
+        for (size_t i = 0; i < specs.size(); ++i) {
+            const auto& s = specs[i];
+            auto* root = createOccludedWorldCanvas(s.name, s.size, s.pos, UnityEngine::Quaternion::Euler(s.euler));
+            if (!root) continue;
+            auto* txt = BSML::Lite::CreateText(
+                root->get_transform(), s.text, TMPro::FontStyles::Normal, 4.4f,
+                UnityEngine::Vector2(0.0f, 0.0f), s.size);
+            if (txt) {
+                txt->set_alignment(TMPro::TextAlignmentOptions::Center);
+                txt->set_enableWordWrapping(false);
+                txt->set_raycastTarget(false);
+            }
+            gSoloHudGuideRoots[i] = root;
+        }
+    } catch (...) {
+    }
+}
+
+void destroyMpScoreboardPreview() noexcept {
+    try {
+        if (gMpScoreboardPreviewRoot.isAlive()) {
+            UnityEngine::Object::Destroy(gMpScoreboardPreviewRoot.ptr());
+        }
+    } catch (...) {
+    }
+    gMpScoreboardPreviewRoot = nullptr;
+    gMpScoreboardPreviewText = nullptr;
+}
+
+void updateMpScoreboardPreview() noexcept {
+    try {
+        auto mpCfg = xc::quest::MultiplayerBridge::instance().configSnapshot();
+        const bool shouldShow =
+            ((gSoloPreviewActive && !gSoloPreviewExiting) ||
+             (gMpSettingsActive && gMpActiveTab == 2 && gMpShowScoreboardPreview)) &&
+            mpCfg.liveRankingPosition != xc::multiplayer::LiveRankingPosition::Off;
+        if (!shouldShow) {
+            destroyMpScoreboardPreview();
+            return;
+        }
+        const auto pose = xc::multiplayer::resolveLiveRankingPose(mpCfg);
+        if (!gMpScoreboardPreviewRoot.isAlive()) {
+            auto* root = createOccludedWorldCanvas(
+                "XC_LiveScoreboardPreview",
+                UnityEngine::Vector2(58.0f, 46.0f),
+                UnityEngine::Vector3(pose.xM, pose.yM, pose.zM),
+                UnityEngine::Quaternion::Euler(pose.pitchDeg, pose.yawDeg, 0.0f));
+            if (!root) return;
+            auto* txt = BSML::Lite::CreateText(
+                root->get_transform(),
+                "<color=#00E5FF>XC</color> Live <color=#8892A6>(Preview)</color>\n"
+                "1. <color=#00E5FF>You</color>  482910  96.4%  142x\n"
+                "2. Player2  461200  94.1%  98x\n"
+                "3. Player3  438540  91.8%  64x",
+                TMPro::FontStyles::Normal,
+                3.8f,
+                UnityEngine::Vector2(0.0f, 0.0f),
+                UnityEngine::Vector2(58.0f, 46.0f));
+            if (txt) {
+                txt->set_enableWordWrapping(false);
+                txt->set_overflowMode(TMPro::TextOverflowModes::Ellipsis);
+                txt->set_raycastTarget(false);
+                gMpScoreboardPreviewText = txt;
+            }
+            gMpScoreboardPreviewRoot = root;
+        }
+        if (gMpScoreboardPreviewRoot.isAlive()) {
+            auto tf = gMpScoreboardPreviewRoot->get_transform();
+            tf->set_localPosition(UnityEngine::Vector3(pose.xM, pose.yM, pose.zM));
+            tf->set_localRotation(UnityEngine::Quaternion::Euler(pose.pitchDeg, pose.yawDeg, 0.0f));
+            const float s = 0.02f * pose.scale;
+            tf->set_localScale(UnityEngine::Vector3(s, s, s));
+        }
+        if (gMpScoreboardPreviewText.isAlive()) {
+            gMpScoreboardPreviewText->set_alignment(pose.centered ? TMPro::TextAlignmentOptions::Top
+                                                                  : TMPro::TextAlignmentOptions::TopLeft);
+        }
+    } catch (...) {
+    }
+}
+
+void syncScoreboardEditorWidgets() noexcept {
+    try {
+        auto mpCfg = xc::quest::MultiplayerBridge::instance().configSnapshot();
+        gScoreboardEditorUpdatingUi = true;
+        if (gScoreboardDockTabs) gScoreboardDockTabs->select(gScoreboardPreviewDock, false);
+        if (gScoreboardPresetChoice) gScoreboardPresetChoice->setIndex(static_cast<int>(mpCfg.liveRankingPosition), false);
+        if (gScoreboardOffsetXSlider) gScoreboardOffsetXSlider->setValue(mpCfg.liveRankingOffsetX, false);
+        if (gScoreboardOffsetYSlider) gScoreboardOffsetYSlider->setValue(mpCfg.liveRankingOffsetY, false);
+        if (gScoreboardOffsetZSlider) gScoreboardOffsetZSlider->setValue(mpCfg.liveRankingOffsetZ, false);
+        if (gScoreboardTiltSlider) gScoreboardTiltSlider->setValue(mpCfg.liveRankingTiltDeg, false);
+        if (gScoreboardScaleSlider) gScoreboardScaleSlider->setValue(mpCfg.liveRankingScale, false);
+        if (gScoreboardHudGuidesToggle) gScoreboardHudGuidesToggle->setValue(gScoreboardShowHudGuides, false);
+        gScoreboardEditorUpdatingUi = false;
+    } catch (...) {
+        gScoreboardEditorUpdatingUi = false;
+    }
+}
+
+void applyScoreboardEditorDock(int dock) noexcept {
+    gScoreboardPreviewDock = std::clamp(dock, 0, 2);
+    if (!gFlow.isAlive() || !gScoreboardPreviewVc.isAlive() || gCurrentPage != XcPage::ScoreboardPreview) return;
+    if (gFlow->get_isInTransition()) return;
+    auto* vc = static_cast<HMUI::ViewController*>(gScoreboardPreviewVc.ptr());
+    gFlow->SetLeftScreenViewController(gScoreboardPreviewDock == 0 ? vc : nullptr, HMUI::ViewController_AnimationType::None);
+    gFlow->SetBottomScreenViewController(gScoreboardPreviewDock == 1 ? vc : nullptr, HMUI::ViewController_AnimationType::None);
+    gFlow->SetRightScreenViewController(gScoreboardPreviewDock == 2 ? vc : nullptr, HMUI::ViewController_AnimationType::None);
+}
+
+void disableNonImportantTutorialChildren(UnityEngine::Transform* root, UnityEngine::Transform* current) noexcept {
+    if (!root || !current) return;
+    int count = current->get_childCount();
+    for (int i = 0; i < count; ++i) {
+        auto* child = safePtr(current->GetChild(i));
+        if (!child) continue;
+        std::string name = static_cast<std::string>(child->get_name());
+        if (name == "EventSystem" || name == "ControllerLeft" || name == "ControllerRight") {
+            auto* cursor = child;
+            while (cursor && cursor != root) {
+                cursor->get_gameObject()->SetActive(true);
+                cursor = safePtr(cursor->get_parent());
+            }
+        } else {
+            child->get_gameObject()->SetActive(false);
+            disableNonImportantTutorialChildren(root, child);
+        }
+    }
+}
+
+void enterSoloScoreboardPreview() noexcept;
+void exitSoloScoreboardPreview(bool navigateBack = true) noexcept;
+
 void applyMpActiveTab() noexcept {
     try {
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 4; ++i) {
             if (gMpTabScrolls[static_cast<size_t>(i)] && gMpTabScrolls[static_cast<size_t>(i)]->go.isAlive()) {
                 bool on = (i == gMpActiveTab);
                 gMpTabScrolls[static_cast<size_t>(i)]->go->SetActive(on);
                 if (on) gMpTabScrolls[static_cast<size_t>(i)]->refreshLayout();
             }
         }
+        updateMpScoreboardPreview();
     } catch (...) {
     }
 }
@@ -579,6 +854,7 @@ void restoreMenuLayout() {
 
 void updateMenuLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool enabled) {
     if (!enabled || page == XcPage::Hub || page == XcPage::VoiceSettings ||
+        page == XcPage::ScoreboardPreview ||
         (page == XcPage::MpSettings && gMpSettingsReturnPage == XcPage::Hub)) {
         restoreMenuLayout();
         return;
@@ -630,6 +906,17 @@ void syncMpSettingsWidgets() noexcept {
             gMpArenaChoice->setIndex(arenaIdx, false);
         }
         if (gMpLiveRankingChoice) gMpLiveRankingChoice->setIndex(static_cast<int>(mpCfg.liveRankingPosition), false);
+        if (gMpScoreOffsetXSlider) gMpScoreOffsetXSlider->setValue(mpCfg.liveRankingOffsetX, false);
+        if (gMpScoreOffsetYSlider) gMpScoreOffsetYSlider->setValue(mpCfg.liveRankingOffsetY, false);
+        if (gMpScoreOffsetZSlider) gMpScoreOffsetZSlider->setValue(mpCfg.liveRankingOffsetZ, false);
+        if (gMpScoreTiltSlider) gMpScoreTiltSlider->setValue(mpCfg.liveRankingTiltDeg, false);
+        if (gMpScoreScaleSlider) gMpScoreScaleSlider->setValue(mpCfg.liveRankingScale, false);
+        if (gMpScorePreviewToggle) gMpScorePreviewToggle->setValue(gMpShowScoreboardPreview, false);
+        if (gMpSoloPreviewBtn) {
+            const bool inRoom = xc::quest::MultiplayerBridge::instance().roomSnapshot().inRoom;
+            gMpSoloPreviewBtn->setInteractable(!inRoom);
+            gMpSoloPreviewBtn->setText(inRoom ? "Leave Room" : "Open Preview");
+        }
         if (gMpSpectateViewChoice) gMpSpectateViewChoice->setIndex(static_cast<int>(mpCfg.spectateView), false);
         if (gMpHideSpecAvatarsToggle) gMpHideSpecAvatarsToggle->setValue(mpCfg.hideSpectateAvatars, false);
         if (gMpReplayDelaySlider) gMpReplayDelaySlider->setValue(mpCfg.replayDelaySec, false);
@@ -1478,6 +1765,8 @@ void ensureViewControllersCreated() noexcept {
         if (!gPlayerListVc.isAlive()) gPlayerListVc = BSML::Helpers::CreateViewController<XCQuestUI::XcPlayerListViewController*>();
         if (!gResultsVc.isAlive()) gResultsVc = BSML::Helpers::CreateViewController<XCQuestUI::XcResultsViewController*>();
         if (!gConnectingVc.isAlive()) gConnectingVc = BSML::Helpers::CreateViewController<XCQuestUI::XcConnectingViewController*>();
+        if (!gBlankVc.isAlive()) gBlankVc = BSML::Helpers::CreateViewController<XCQuestUI::XcBlankViewController*>();
+        if (!gScoreboardPreviewVc.isAlive()) gScoreboardPreviewVc = BSML::Helpers::CreateViewController<XCQuestUI::XcScoreboardPreviewViewController*>();
     } catch (const std::exception& e) {
         UiLog.error("ensureViewControllersCreated exception: {}", e.what());
     } catch (...) {
@@ -1623,6 +1912,7 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
         HMUI::ViewController* center = nullptr;
         HMUI::ViewController* left = nullptr;
         HMUI::ViewController* right = nullptr;
+        HMUI::ViewController* bottom = nullptr;
         std::string title = "XC";
 
         auto snap = MultiplayerBridge::instance().roomSnapshot();
@@ -1710,6 +2000,15 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
                 left = nullptr;
                 right = nullptr;
                 break;
+            case XcPage::ScoreboardPreview: {
+                title = "Scoreboard Placement";
+                center = gBlankVc.isAlive() ? gBlankVc.ptr() : nullptr;
+                auto* ed = gScoreboardPreviewVc.isAlive() ? static_cast<HMUI::ViewController*>(gScoreboardPreviewVc.ptr()) : nullptr;
+                left = (gScoreboardPreviewDock == 0) ? ed : nullptr;
+                bottom = (gScoreboardPreviewDock == 1) ? ed : nullptr;
+                right = (gScoreboardPreviewDock == 2) ? ed : nullptr;
+                break;
+            }
         }
 
         if (!center) return;
@@ -1853,7 +2152,7 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
         if (initial) {
             // Inside DidActivate(addedToHierarchy=true): PresentFlowCoordinator immediately applies
             // _providedMainViewController / _providedLeftScreenViewController / _providedRightScreenViewController.
-            flow->ProvideInitialViewControllers(center, left, right, nullptr, nullptr);
+            flow->ProvideInitialViewControllers(center, left, right, bottom, nullptr);
             UiLog.info("applyPageLayout(initial) page={} center={} left={} right={} -> providedL={} providedR={}",
                        static_cast<int>(page),
                        static_cast<void*>(center),
@@ -1865,7 +2164,7 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
             flow->_providedMainViewController = center;
             flow->_providedLeftScreenViewController = left;
             flow->_providedRightScreenViewController = right;
-            flow->_providedBottomScreenViewController = nullptr;
+            flow->_providedBottomScreenViewController = bottom;
             flow->_providedTopScreenViewController = nullptr;
         } else {
             // Detach any side screen that holds the incoming center VC first, then replace the center
@@ -1873,11 +2172,15 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
             // is NEVER reparented to a side screen while still active as currentTop!
             auto* curLeft = safePtr(flow->_leftScreenViewController);
             auto* curRight = safePtr(flow->_rightScreenViewController);
+            auto* curBottom = safePtr(flow->_bottomScreenViewController);
             if (curLeft == center) {
                 flow->SetLeftScreenViewController(nullptr, HMUI::ViewController_AnimationType::None);
             }
             if (curRight == center) {
                 flow->SetRightScreenViewController(nullptr, HMUI::ViewController_AnimationType::None);
+            }
+            if (curBottom == center) {
+                flow->SetBottomScreenViewController(nullptr, HMUI::ViewController_AnimationType::None);
             }
             if (currentTop != center) {
                 flow->ReplaceTopViewController(center, nullptr, HMUI::ViewController_AnimationType::None,
@@ -1885,6 +2188,7 @@ void applyPageLayout(XCQuestUI::XcMainFlowCoordinator* flow, XcPage page, bool i
             }
             flow->SetLeftScreenViewController(left, HMUI::ViewController_AnimationType::None);
             flow->SetRightScreenViewController(right, HMUI::ViewController_AnimationType::None);
+            flow->SetBottomScreenViewController(bottom, HMUI::ViewController_AnimationType::None);
         }
 
         if (page == XcPage::MpLobby && useNativeLobby) {
@@ -1963,6 +2267,199 @@ void commitNativeModifiers() noexcept {
     } catch (const std::exception& e) {
         UiLog.error("commitNativeModifiers exception: {}", e.what());
     } catch (...) {
+    }
+}
+
+template <typename T>
+T* findFirstOfType() noexcept {
+    try {
+        auto all = UnityEngine::Resources::FindObjectsOfTypeAll<T*>();
+        if (!all) return nullptr;
+        for (int i = 0; i < all.size(); ++i) {
+            if (auto* item = all[i]; item && item->m_CachedPtr.m_value) return item;
+        }
+    } catch (...) {
+    }
+    return nullptr;
+}
+
+void enterSoloScoreboardPreview() noexcept {
+    try {
+        if (gSoloPreviewActive || gSoloPreviewExiting || !gFlow.isAlive() || !gFlowActive) return;
+        if (MultiplayerBridge::instance().roomSnapshot().inRoom) return;
+
+        gScoreboardPreviewReturnPage = gCurrentPage;
+        gScoreboardPreviewDock = 0;
+        gSoloPreviewActive = true;
+        gSoloPreviewExiting = false;
+
+        navigateTo(XcPage::ScoreboardPreview);
+        updateMpScoreboardPreview();
+        rebuildSoloHudGuides();
+
+        auto* gsm = findFirstOfType<GlobalNamespace::GameScenesManager>();
+#ifdef XC_BS_1_45_3
+        auto* mainFlow = BSML::Helpers::GetMainFlowCoordinator();
+        auto* mth = mainFlow ? mainFlow->_menuTransitionsHelper : nullptr;
+#else
+        auto* mth = findFirstOfType<GlobalNamespace::MenuTransitionsHelper>();
+#endif
+        auto* mem = findFirstOfType<GlobalNamespace::MenuEnvironmentManager>();
+        auto* pdm = findFirstOfType<GlobalNamespace::PlayerDataModel>();
+        if (!gsm || !mth || !mem || !pdm || !pdm->playerData || !pdm->playerData->playerSpecificSettings) {
+            UiLog.warn("Solo stage preview scene objects missing; continuing in menu space");
+            return;
+        }
+        auto* persistent = gsm->_neverUnloadScenes;
+#ifdef XC_BS_1_45_3
+        auto* tutorialSetup = mth->_tutorialScenesTransitionSetupData;
+#else
+        auto* tutorialSetup = safePtr(mth->_tutorialScenesTransitionSetupData);
+#endif
+        if (!persistent || !tutorialSetup) {
+            UiLog.warn("Solo stage preview tutorial setup missing; continuing in menu space");
+            return;
+        }
+
+        persistent->Add(StringW("MenuCore"));
+#ifdef XC_BS_1_45_3
+        auto* addInfo = GlobalNamespace::GameplayAdditionalInformation::New_ctor(
+            StringW(""), false, false, GlobalNamespace::PlaymodeOptions::Default, StringW(""), false, StringW(""), false);
+        tutorialSetup->Init(pdm->playerData->playerSpecificSettings, addInfo);
+#else
+        tutorialSetup->Init(pdm->playerData->playerSpecificSettings);
+#endif
+        gSoloPreviewTransitioned = true;
+        mem->ShowEnvironmentType(GlobalNamespace::MenuEnvironmentManager_MenuEnvironmentType::None);
+
+        gSoloPushFinishDel = custom_types::MakeDelegate<System::Action_1<Zenject::DiContainer*>*>(
+            std::function<void(Zenject::DiContainer*)>([](Zenject::DiContainer*) {
+                try {
+                    gSoloPushFinishDel = nullptr;
+                    if (gSoloPreviewExiting) return;
+                    if (auto* memNow = findFirstOfType<GlobalNamespace::MenuEnvironmentManager>()) {
+                        if (auto* tf = safePtr(memNow->get_transform())) {
+                            if (auto* root = safePtr(tf->get_root())) {
+                                root->get_gameObject()->SetActive(true);
+                            }
+                        }
+                    }
+                    if (auto* shock = findFirstOfType<GlobalNamespace::MenuShockwave>()) {
+                        if (shock->get_gameObject()->get_activeSelf()) {
+                            shock->get_gameObject()->SetActive(false);
+                            gSoloPreviewDisabledShockwave = true;
+                        }
+                    }
+                    if (auto* spp = findFirstOfType<GlobalNamespace::SongPreviewPlayer>()) {
+                        spp->CrossfadeToDefault();
+                    }
+                    if (auto* tutGo = safePtr(UnityEngine::GameObject::Find("TutorialGameplay"))) {
+                        if (auto* tutTf = safePtr(tutGo->get_transform())) {
+                            disableNonImportantTutorialChildren(tutTf, tutTf);
+                        }
+                    }
+                    if (auto* vrIn = findFirstOfType<VRUIControls::VRInputModule>()) {
+                        if (vrIn->get_gameObject()->get_activeSelf()) {
+                            vrIn->get_gameObject()->SetActive(false);
+                            gSoloPreviewDisabledVrInput = true;
+                        }
+                    }
+                    updateMpScoreboardPreview();
+                    rebuildSoloHudGuides();
+                    UiLog.info("Entered Solo stage preview environment for live scoreboard placement.");
+                } catch (const std::exception& e) {
+                    UiLog.warn("Solo stage preview push callback failed: {}", e.what());
+                } catch (...) {
+                }
+            }));
+
+        gsm->PushScenes(tutorialSetup, 0.25f, nullptr, gSoloPushFinishDel.ptr());
+    } catch (const std::exception& e) {
+        UiLog.warn("enterSoloScoreboardPreview failed: {}", e.what());
+        gSoloPreviewTransitioned = false;
+    } catch (...) {
+        gSoloPreviewTransitioned = false;
+    }
+}
+
+void exitSoloScoreboardPreview(bool navigateBack) noexcept {
+    try {
+        if (!gSoloPreviewActive && !gSoloPreviewTransitioned) return;
+        if (gSoloPreviewExiting) return;
+        gSoloPreviewExiting = true;
+        gSoloPreviewActive = false;
+
+        destroyMpScoreboardPreview();
+        destroySoloHudGuides();
+
+        if (gSoloPreviewDisabledVrInput) {
+            if (auto* vrIn = findFirstOfType<VRUIControls::VRInputModule>()) {
+                vrIn->get_gameObject()->SetActive(true);
+            }
+            gSoloPreviewDisabledVrInput = false;
+        }
+        if (gSoloPreviewDisabledShockwave) {
+            if (auto* shock = findFirstOfType<GlobalNamespace::MenuShockwave>()) {
+                shock->get_gameObject()->SetActive(true);
+            }
+            gSoloPreviewDisabledShockwave = false;
+        }
+
+        const XcPage returnPage = gScoreboardPreviewReturnPage;
+        if (!gSoloPreviewTransitioned) {
+            gSoloPreviewExiting = false;
+            if (navigateBack && gFlow.isAlive() && gFlowActive) {
+                navigateTo(returnPage);
+                syncMpSettingsWidgets();
+            }
+            return;
+        }
+
+        gSoloPreviewTransitioned = false;
+        auto* gsm = findFirstOfType<GlobalNamespace::GameScenesManager>();
+        if (!gsm) {
+            if (auto* mem = findFirstOfType<GlobalNamespace::MenuEnvironmentManager>()) {
+                mem->ShowEnvironmentType(GlobalNamespace::MenuEnvironmentManager_MenuEnvironmentType::Default);
+            }
+            gSoloPreviewExiting = false;
+            if (navigateBack && gFlow.isAlive() && gFlowActive) {
+                navigateTo(returnPage);
+                syncMpSettingsWidgets();
+            }
+            return;
+        }
+
+        gSoloPopFinishDel = custom_types::MakeDelegate<System::Action_1<Zenject::DiContainer*>*>(
+            std::function<void(Zenject::DiContainer*)>([navigateBack, returnPage](Zenject::DiContainer*) {
+                try {
+                    gSoloPopFinishDel = nullptr;
+                    if (auto* gsmNow = findFirstOfType<GlobalNamespace::GameScenesManager>()) {
+                        if (auto* persistent = gsmNow->_neverUnloadScenes) {
+                            persistent->Remove(StringW("MenuCore"));
+                        }
+                    }
+                    if (auto* mem = findFirstOfType<GlobalNamespace::MenuEnvironmentManager>()) {
+                        mem->ShowEnvironmentType(GlobalNamespace::MenuEnvironmentManager_MenuEnvironmentType::Default);
+                    }
+                    if (auto* fade = findFirstOfType<GlobalNamespace::FadeInOutController>()) {
+                        fade->FadeIn();
+                    }
+                    if (auto* spp = findFirstOfType<GlobalNamespace::SongPreviewPlayer>()) {
+                        spp->CrossfadeToDefault();
+                    }
+                } catch (...) {
+                }
+                gSoloPreviewExiting = false;
+                if (navigateBack && gFlow.isAlive() && gFlowActive) {
+                    navigateTo(returnPage);
+                    syncMpSettingsWidgets();
+                }
+            }));
+
+        gsm->PopScenes(0.25f, nullptr, gSoloPopFinishDel.ptr());
+    } catch (...) {
+        gSoloPreviewExiting = false;
+        gSoloPreviewTransitioned = false;
     }
 }
 
@@ -2223,7 +2720,7 @@ bool selectSettingsTab(int index) noexcept {
             applyVoiceActiveTab();
             return true;
         }
-        if ((gCurrentPage == XcPage::MpSettings || gCurrentPage == XcPage::MpHome) && gMpTabBar && index <= 2) {
+        if ((gCurrentPage == XcPage::MpSettings || gCurrentPage == XcPage::MpHome) && gMpTabBar && index <= 3) {
             gMpActiveTab = index;
             gMpTabBar->select(index, false);
             applyMpActiveTab();
@@ -2543,6 +3040,28 @@ void resetAllUiHandles() noexcept {
     if (gMpHealth) gMpHealth->unbindLive();
     gMpHealth.reset();
     gMpTabBar.reset();
+    gMpSoloPreviewBtn.reset();
+    destroyMpScoreboardPreview();
+    destroySoloHudGuides();
+    gSoloPreviewActive = false;
+    gSoloPreviewTransitioned = false;
+    gSoloPreviewExiting = false;
+    gSoloPreviewDisabledShockwave = false;
+    gSoloPreviewDisabledVrInput = false;
+    gSoloPushFinishDel = nullptr;
+    gSoloPopFinishDel = nullptr;
+    gBlankVc = nullptr;
+    gScoreboardPreviewVc = nullptr;
+    gScoreboardEditorRoot = nullptr;
+    gScoreboardDockTabs.reset();
+    gScoreboardPresetChoice.reset();
+    gScoreboardOffsetXSlider.reset();
+    gScoreboardOffsetYSlider.reset();
+    gScoreboardOffsetZSlider.reset();
+    gScoreboardTiltSlider.reset();
+    gScoreboardScaleSlider.reset();
+    gScoreboardHudGuidesToggle.reset();
+    gMpSettingsActive = false;
     for (auto& s : gMpTabScrolls) s.reset();
     gMpActiveTab = 0;
     gMpTabSyncing = false;
@@ -2553,6 +3072,12 @@ void resetAllUiHandles() noexcept {
     gMpLobbyMusicSlider.reset();
     gMpArenaChoice.reset();
     gMpLiveRankingChoice.reset();
+    gMpScoreOffsetXSlider.reset();
+    gMpScoreOffsetYSlider.reset();
+    gMpScoreOffsetZSlider.reset();
+    gMpScoreTiltSlider.reset();
+    gMpScoreScaleSlider.reset();
+    gMpScorePreviewToggle.reset();
     gMpSpectateViewChoice.reset();
     gMpHideSpecAvatarsToggle.reset();
     gMpReplayDelaySlider.reset();
@@ -2797,6 +3322,7 @@ void XCQuestUI::XcMainFlowCoordinator::DidDeactivate(bool removedFromHierarchy,
         xc::quest::ui::NativeLobbyUi::instance().hideHostModal(false);
         xc::quest::ui::setQuickPlayXcOverrides(false);
         if (removedFromHierarchy) {
+            xc::quest::ui::exitSoloScoreboardPreview(false);
             xc::quest::ui::UiLog.info("XcMainFlowCoordinator::DidDeactivate(removed=true)");
             xc::quest::ui::gEnteredViaOnlineButton = false;
             xc::quest::ui::gLeaveDialogOpen = false;
@@ -2867,6 +3393,9 @@ void XCQuestUI::XcMainFlowCoordinator::BackButtonWasPressed(HMUI::ViewController
             }
             case XcPage::MpSettings:
                 navigateTo(gMpSettingsReturnPage);
+                return;
+            case XcPage::ScoreboardPreview:
+                exitSoloScoreboardPreview(true);
                 return;
             case XcPage::MpHome:
                 if (gEnteredViaOnlineButton) {
@@ -3692,8 +4221,8 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
                            [](const XcPalette& p) { return p.textPrimary; }, false, true);
             }
 
-            // 3 Pill Tabs
-            gMpTabBar = createSegmentedTabs(gMpSettingsRoot.ptr(), {"General", "Gameplay", "Server"}, gMpActiveTab, [](int idx) {
+            // 4 Pill Tabs (1:1 PC parity: General | Gameplay | Scoreboard | Server)
+            gMpTabBar = createSegmentedTabs(gMpSettingsRoot.ptr(), {"General", "Gameplay", "Scoreboard", "Server"}, gMpActiveTab, [](int idx) {
                 gMpActiveTab = idx;
                 applyMpActiveTab();
             });
@@ -3702,7 +4231,7 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
             setLayoutSize(bodyCard.go.ptr(), 0.0f, -1.0f, 1.0f, 16.0f, -1.0f, 1.0f);
 
             float scrollMaxH = (desiredSide == XcScreenSide::Left) ? 54.0f : 58.0f;
-            for (int i = 0; i < 3; ++i) {
+            for (int i = 0; i < 4; ++i) {
                 gMpTabScrolls[static_cast<size_t>(i)] = createScrollArea(bodyCard.rect.ptr(), scrollMaxH, true, 1.1f, 1, 1);
             }
 
@@ -3790,15 +4319,6 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
                         xc::quest::MultiplayerBridge::instance().saveConfig(c);
                     });
 
-                gMpLiveRankingChoice = createChoice(
-                    createSettingRow(sc, "Live Ranking", "Position of the floating live ranking panel during a song."),
-                    {"Far Left", "Left", "Right", "Far Right", "Top"}, 0, [](int idx) {
-                        if (gMpSettingsUpdatingUi) return;
-                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
-                        c.liveRankingPosition = static_cast<xc::multiplayer::LiveRankingPosition>(std::clamp(idx, 0, 4));
-                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
-                    });
-
                 gMpReplayDelaySlider = createSlider(
                     createSettingRow(sc, "Replay Delay", "Buffer applied to remote avatars and lanes for smooth playback."),
                     0.10f, 1.50f, 0.05f, 0.35f,
@@ -3822,9 +4342,130 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
                     });
             }
 
-            // Tab 2: Server
+            // Tab 2: Scoreboard (Solo stage preview + 15 presets incl. Floor + relative X/Y/Z, tilt, scale)
             {
                 auto* sc = gMpTabScrolls[2]->content.ptr();
+                std::vector<std::string> presetLabels;
+                presetLabels.reserve(kLiveRankingLabels.size());
+                for (auto lbl : kLiveRankingLabels) presetLabels.emplace_back(lbl);
+
+                auto* soloSlot = createSettingRow(
+                    sc, "Solo stage preview",
+                    "Step into Beat Saber's solo environment with HUD guides to place the scoreboard.");
+                gMpSoloPreviewBtn = createButton(
+                    soloSlot, "Open Preview", XcButtonVariant::Primary, XcButtonSize::Sm, XcIconId::Play, []() {
+                        if (xc::quest::MultiplayerBridge::instance().roomSnapshot().inRoom) return;
+                        destroyMpScoreboardPreview();
+                        enterSoloScoreboardPreview();
+                    });
+                setLayoutSize(gMpSoloPreviewBtn->go.ptr(), 28.0f, 28.0f, 0.0f, 5.8f, 5.8f, 0.0f);
+
+                gMpLiveRankingChoice = createChoice(
+                    createSettingRow(sc, "Preset position", "Anchor position (sides, top, bottom, floor, or hidden)."),
+                    presetLabels, 0, [](int idx) {
+                        if (gMpSettingsUpdatingUi) return;
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        int clamped = std::clamp(idx, 0, static_cast<int>(kLiveRankingValues.size()) - 1);
+                        c.liveRankingPosition = kLiveRankingValues[static_cast<size_t>(clamped)];
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                        updateMpScoreboardPreview();
+                    });
+
+                auto fmtMeters = [](float v) {
+                    char b[24];
+                    std::snprintf(b, sizeof(b), "%+.2f m", v);
+                    return std::string(b);
+                };
+
+                gMpScoreOffsetXSlider = createSlider(
+                    createSettingRow(sc, "Left / Right", "Relative horizontal shift from the selected preset."),
+                    -2.50f, 2.50f, 0.05f, 0.0f, fmtMeters,
+                    [](float v) {
+                        if (gMpSettingsUpdatingUi) return;
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        c.liveRankingOffsetX = v;
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                        updateMpScoreboardPreview();
+                    });
+
+                gMpScoreOffsetYSlider = createSlider(
+                    createSettingRow(sc, "Up / Down", "Relative height shift (floor presets stay above the floor)."),
+                    -2.00f, 2.00f, 0.05f, 0.0f, fmtMeters,
+                    [](float v) {
+                        if (gMpSettingsUpdatingUi) return;
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        c.liveRankingOffsetY = v;
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                        updateMpScoreboardPreview();
+                    });
+
+                gMpScoreOffsetZSlider = createSlider(
+                    createSettingRow(sc, "Forward / Back", "Move closer or further away (slides Floor presets along the track)."),
+                    -2.00f, 3.00f, 0.05f, 0.0f, fmtMeters,
+                    [](float v) {
+                        if (gMpSettingsUpdatingUi) return;
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        c.liveRankingOffsetZ = v;
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                        updateMpScoreboardPreview();
+                    });
+
+                gMpScoreTiltSlider = createSlider(
+                    createSettingRow(sc, "Tilt angle", "Adjust upward/downward pitch tilt relative to the preset."),
+                    -45.0f, 45.0f, 3.0f, 0.0f,
+                    [](float v) {
+                        char b[16];
+                        std::snprintf(b, sizeof(b), "%+.0f deg", v);
+                        return std::string(b);
+                    },
+                    [](float v) {
+                        if (gMpSettingsUpdatingUi) return;
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        c.liveRankingTiltDeg = v;
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                        updateMpScoreboardPreview();
+                    });
+
+                gMpScoreScaleSlider = createSlider(
+                    createSettingRow(sc, "Size", "Uniform scale of the live scoreboard."),
+                    0.50f, 1.60f, 0.05f, 1.0f,
+                    [](float v) {
+                        return std::to_string(static_cast<int>(std::lround(v * 100.0f))) + "%";
+                    },
+                    [](float v) {
+                        if (gMpSettingsUpdatingUi) return;
+                        auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                        c.liveRankingScale = v;
+                        xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                        updateMpScoreboardPreview();
+                    });
+
+                gMpScorePreviewToggle = createToggle(
+                    createSettingRow(sc, "In-menu 3D preview", "Also float a sample scoreboard right in the normal menu while adjusting."),
+                    gMpShowScoreboardPreview, [](bool v) {
+                        if (gMpSettingsUpdatingUi) return;
+                        gMpShowScoreboardPreview = v;
+                        updateMpScoreboardPreview();
+                    });
+
+                auto* resetSlot = createSettingRow(sc, "Reset relative offsets", "Reset X/Y/Z offsets, tilt angle, and size back to defaults.");
+                auto resetBtn = createButton(resetSlot, "Reset Offsets", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Refresh, []() {
+                    auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                    c.liveRankingOffsetX = 0.0f;
+                    c.liveRankingOffsetY = 0.0f;
+                    c.liveRankingOffsetZ = 0.0f;
+                    c.liveRankingTiltDeg = 0.0f;
+                    c.liveRankingScale = 1.0f;
+                    xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                    syncMpSettingsWidgets();
+                    updateMpScoreboardPreview();
+                });
+                setLayoutSize(resetBtn->go.ptr(), 24.0f, 24.0f, 0.0f, 5.8f, 5.8f, 0.0f);
+            }
+
+            // Tab 3: Server
+            {
+                auto* sc = gMpTabScrolls[3]->content.ptr();
 
                 // Live Server Health Card
                 auto hCard = createCard(sc, XcCardVariant::Outlined, XcRadius::Sm, 2, 1, 0.8f, "MpHealthCard");
@@ -3901,6 +4542,7 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
             }
         }
 
+        gMpSettingsActive = true;
         if (desiredSide == XcScreenSide::Center) {
             XcErrorPresenter::setActiveHostRoot(gMpSettingsRoot.ptr());
         }
@@ -3915,6 +4557,8 @@ void XCQuestUI::XcMpSettingsViewController::DidActivate(bool firstActivation, bo
 }
 
 void XCQuestUI::XcMpSettingsViewController::DidDeactivate(bool, bool) {
+    xc::quest::ui::gMpSettingsActive = false;
+    xc::quest::ui::destroyMpScoreboardPreview();
     xc::quest::ServerHealthMonitor::instance().removeConsumer();
 }
 
@@ -3928,5 +4572,165 @@ void XCQuestUI::XcMpSettingsViewController::RefreshStatus() {
             gMpSettingsEnetText->set_text(StringW(sanitizeTekoText(gLastEnetProbe)));
         }
     } catch (...) {
+    }
+}
+
+void XCQuestUI::XcScoreboardPreviewViewController::DidActivate(bool, bool, bool) {
+    try {
+        using namespace xc::quest::ui;
+        if (!gScoreboardEditorRoot.isAlive()) {
+            gScoreboardEditorRoot = createViewRoot(this, XcScreenSide::Left, 2.0f, 1.5f, 1.4f);
+
+            auto* header = createHStack(gScoreboardEditorRoot.ptr(), "ScoreboardPreviewHeader", 2.0f, 0, 0,
+                                        UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(header->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 7.2f, 7.2f, 0.0f);
+            createIcon(header, XcIconId::Sliders, 3.8f, [](const XcPalette& p) { return p.accentSecondary; });
+            createText(header, "Scoreboard Preview", XcTextStyle::Subtitle,
+                       TMPro::TextAlignmentOptions::MidlineLeft,
+                       [](const XcPalette& p) { return p.textPrimary; }, false, true);
+            createSpacer(header, 1.0f, 0.0f);
+            auto doneBtn = createButton(header, "Done", XcButtonVariant::Primary, XcButtonSize::Sm, XcIconId::Check, []() {
+                exitSoloScoreboardPreview(true);
+            });
+            setLayoutSize(doneBtn->go.ptr(), 22.0f, 22.0f, 0.0f, 6.4f, 6.4f, 0.0f);
+
+            auto* dockRow = createHStack(gScoreboardEditorRoot.ptr(), "ScoreboardPreviewDock", 2.0f, 0, 0,
+                                         UnityEngine::TextAnchor::MiddleLeft, false, false);
+            setLayoutSize(dockRow->get_gameObject().ptr(), 0.0f, -1.0f, 1.0f, 7.0f, 7.0f, 0.0f);
+            auto* dockLbl = createText(dockRow, "Panel dock", XcTextStyle::Caption,
+                                       TMPro::TextAlignmentOptions::MidlineLeft,
+                                       [](const XcPalette& p) { return p.textSecondary; }, false, false);
+            setLayoutSize(dockLbl->get_gameObject().ptr(), 20.0f, 20.0f, 0.0f, 6.4f, 6.4f, 0.0f);
+            gScoreboardDockTabs = createSegmentedTabs(dockRow, {"Left", "Bottom", "Right"}, gScoreboardPreviewDock, [](int idx) {
+                if (gScoreboardEditorUpdatingUi) return;
+                applyScoreboardEditorDock(idx);
+            });
+            setLayoutSize(gScoreboardDockTabs->go.ptr(), 0.0f, -1.0f, 1.0f, 6.6f, 6.6f, 0.0f);
+
+            auto bodyCard = createCard(gScoreboardEditorRoot.ptr(), XcCardVariant::Surface, XcRadius::Md, 2, 2, 0.0f, "ScoreboardPreviewCard");
+            setLayoutSize(bodyCard.go.ptr(), 0.0f, -1.0f, 1.0f, 0.0f, -1.0f, 1.0f);
+            auto scroll = createScrollArea(bodyCard.rect.ptr(), 46.0f, true, 1.0f, 1, 1);
+            auto* sc = scroll->content.ptr();
+
+            std::vector<std::string> presetLabels;
+            presetLabels.reserve(kLiveRankingLabels.size());
+            for (auto lbl : kLiveRankingLabels) presetLabels.emplace_back(lbl);
+
+            gScoreboardPresetChoice = createChoice(
+                createSettingRow(sc, "Preset position", "Anchor position (sides, top, bottom, floor, or hidden)."),
+                presetLabels, 0, [](int idx) {
+                    if (gScoreboardEditorUpdatingUi) return;
+                    auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                    int clamped = std::clamp(idx, 0, static_cast<int>(kLiveRankingValues.size()) - 1);
+                    c.liveRankingPosition = kLiveRankingValues[static_cast<size_t>(clamped)];
+                    xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                    updateMpScoreboardPreview();
+                });
+
+            auto fmtMeters = [](float v) {
+                char b[24];
+                std::snprintf(b, sizeof(b), "%+.2f m", v);
+                return std::string(b);
+            };
+
+            gScoreboardOffsetXSlider = createSlider(
+                createSettingRow(sc, "Left / Right", "Relative horizontal shift from the selected preset."),
+                -2.50f, 2.50f, 0.05f, 0.0f, fmtMeters,
+                [](float v) {
+                    if (gScoreboardEditorUpdatingUi) return;
+                    auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                    c.liveRankingOffsetX = v;
+                    xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                    updateMpScoreboardPreview();
+                });
+
+            gScoreboardOffsetYSlider = createSlider(
+                createSettingRow(sc, "Up / Down", "Relative height shift (floor presets stay above the floor)."),
+                -2.00f, 2.00f, 0.05f, 0.0f, fmtMeters,
+                [](float v) {
+                    if (gScoreboardEditorUpdatingUi) return;
+                    auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                    c.liveRankingOffsetY = v;
+                    xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                    updateMpScoreboardPreview();
+                });
+
+            gScoreboardOffsetZSlider = createSlider(
+                createSettingRow(sc, "Forward / Back", "Move closer or further away (slides Floor presets along the track)."),
+                -2.00f, 3.00f, 0.05f, 0.0f, fmtMeters,
+                [](float v) {
+                    if (gScoreboardEditorUpdatingUi) return;
+                    auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                    c.liveRankingOffsetZ = v;
+                    xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                    updateMpScoreboardPreview();
+                });
+
+            gScoreboardTiltSlider = createSlider(
+                createSettingRow(sc, "Tilt angle", "Adjust upward/downward pitch tilt relative to the preset."),
+                -45.0f, 45.0f, 3.0f, 0.0f,
+                [](float v) {
+                    char b[16];
+                    std::snprintf(b, sizeof(b), "%+.0f deg", v);
+                    return std::string(b);
+                },
+                [](float v) {
+                    if (gScoreboardEditorUpdatingUi) return;
+                    auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                    c.liveRankingTiltDeg = v;
+                    xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                    updateMpScoreboardPreview();
+                });
+
+            gScoreboardScaleSlider = createSlider(
+                createSettingRow(sc, "Size", "Uniform scale of the live scoreboard."),
+                0.50f, 1.60f, 0.05f, 1.0f,
+                [](float v) {
+                    return std::to_string(static_cast<int>(std::lround(v * 100.0f))) + "%";
+                },
+                [](float v) {
+                    if (gScoreboardEditorUpdatingUi) return;
+                    auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                    c.liveRankingScale = v;
+                    xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                    updateMpScoreboardPreview();
+                });
+
+            gScoreboardHudGuidesToggle = createToggle(
+                createSettingRow(sc, "HUD guides", "Show Beat Saber Combo, Multiplier, and Energy reference markers."),
+                gScoreboardShowHudGuides, [](bool v) {
+                    if (gScoreboardEditorUpdatingUi) return;
+                    gScoreboardShowHudGuides = v;
+                    rebuildSoloHudGuides();
+                });
+
+            auto* resetSlot = createSettingRow(sc, "Reset relative offsets", "Reset X/Y/Z offsets, tilt angle, and size back to defaults.");
+            auto resetBtn = createButton(resetSlot, "Reset Offsets", XcButtonVariant::Secondary, XcButtonSize::Sm, XcIconId::Refresh, []() {
+                auto c = xc::quest::MultiplayerBridge::instance().configSnapshot();
+                c.liveRankingOffsetX = 0.0f;
+                c.liveRankingOffsetY = 0.0f;
+                c.liveRankingOffsetZ = 0.0f;
+                c.liveRankingTiltDeg = 0.0f;
+                c.liveRankingScale = 1.0f;
+                xc::quest::MultiplayerBridge::instance().saveConfig(c);
+                syncScoreboardEditorWidgets();
+                updateMpScoreboardPreview();
+            });
+            setLayoutSize(resetBtn->go.ptr(), 24.0f, 24.0f, 0.0f, 5.8f, 5.8f, 0.0f);
+        }
+
+        syncScoreboardEditorWidgets();
+        updateMpScoreboardPreview();
+        rebuildSoloHudGuides();
+    } catch (const std::exception& e) {
+        xc::quest::ui::UiLog.error("XcScoreboardPreviewViewController::DidActivate exception: {}", e.what());
+    } catch (...) {
+    }
+}
+
+void XCQuestUI::XcScoreboardPreviewViewController::DidDeactivate(bool removedFromHierarchy, bool) {
+    if (removedFromHierarchy && !xc::quest::ui::gSoloPreviewActive) {
+        xc::quest::ui::destroyMpScoreboardPreview();
+        xc::quest::ui::destroySoloHudGuides();
     }
 }

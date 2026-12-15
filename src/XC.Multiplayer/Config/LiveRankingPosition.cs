@@ -4,12 +4,12 @@ using Newtonsoft.Json.Converters;
 
 namespace XC.Multiplayer.Config
 {
-    /// <summary>Where the floating live ranking panel sits during a round, relative to the player's platform.</summary>
-    /// <remarks>Names and numbers match <c>LiveRankingPosition</c> in the Quest config, so one file works on both.</remarks>
+    /// <summary>Predefined anchor positions for the built-in floating live scoreboard during a round.</summary>
+    /// <remarks>Names and integer values match <c>LiveRankingPosition</c> in the Quest config, so one config works on both.</remarks>
     [JsonConverter(typeof(StringEnumConverter))]
     internal enum LiveRankingPosition
     {
-        /// <summary>Far to the left of the lanes; the position before the setting existed.</summary>
+        /// <summary>Far to the left of the lanes (legacy default).</summary>
         FarLeft = 0,
 
         /// <summary>Left of the lanes, just outside the game's left HUD column.</summary>
@@ -21,7 +21,37 @@ namespace XC.Multiplayer.Config
         /// <summary>Far to the right of the lanes.</summary>
         FarRight = 3,
 
-        /// <summary>Above the lanes, tilted down towards the player.</summary>
+        /// <summary>Centered above the highway, tilted down toward the player.</summary>
         Top = 4,
+
+        /// <summary>Upper-left above the left HUD column, tilted toward the player.</summary>
+        TopLeft = 5,
+
+        /// <summary>Upper-right above the right HUD column, tilted toward the player.</summary>
+        TopRight = 6,
+
+        /// <summary>Lower-left beside the track, angled slightly upward.</summary>
+        BottomLeft = 7,
+
+        /// <summary>Lower-right beside the track, angled slightly upward.</summary>
+        BottomRight = 8,
+
+        /// <summary>Directly below the vanilla Combo counter on the left.</summary>
+        BelowCombo = 9,
+
+        /// <summary>Directly below the vanilla Multiplier ring on the right.</summary>
+        BelowMultiplier = 10,
+
+        /// <summary>Centered on the track floor in front of the player, tilted up so it reads cleanly while looking ahead.</summary>
+        Floor = 11,
+
+        /// <summary>On the floor to the left of the track, angled up toward the player.</summary>
+        FloorLeft = 12,
+
+        /// <summary>On the floor to the right of the track, angled up toward the player.</summary>
+        FloorRight = 13,
+
+        /// <summary>Hide the live scoreboard during gameplay.</summary>
+        Off = 14,
     }
 }

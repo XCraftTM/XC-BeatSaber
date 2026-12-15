@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,6 +9,7 @@ using UnityEngine;
 using XC.Core.Config;
 using XC.Core.Networking;
 using XC.Multiplayer.Config;
+using XC.Multiplayer.Gameplay;
 using XC.Multiplayer.Session;
 using XC.Protocol.Models;
 using XC.UI.Assets;
@@ -29,26 +31,30 @@ namespace XC.Multiplayer.UI
         private const float PercentPerUnit = 100f;
         private const string MainScreenName = "MainScreen";
 
-        private static readonly string[] TabLabels = { "General", "Gameplay", "Server" };
+        private static readonly string[] TabLabels = { "General", "Gameplay", "Scoreboard", "Server" };
         private static readonly PlayerLayout[] ArenaLayouts = { PlayerLayout.Front, PlayerLayout.Lanes, PlayerLayout.Gallery };
         private static readonly string[] ArenaLabels = { "Front", "Lanes", "Gallery" };
         private static readonly string[] SpectateViewLabels = { "Right", "Left", "Back", "POV" };
-        private static readonly string[] LiveRankingLabels = { "Far left", "Left", "Right", "Far right", "Top" };
 
         private MultiplayerSession _session = null!;
         private IXcServerSettings _serverSettings = null!;
         private IXcServerHealthService _health = null!;
+        private XcScoreboardPreviewFlowCoordinator? _scoreboardPreviewFlow;
         private IDisposable? _healthWatch;
         private CancellationTokenSource? _probe;
         private bool _built;
         private bool _suppressCallbacks;
         private int _activeTab;
+        private bool _showPreview;
+        private GameObject? _previewScreen;
+        private TextMeshProUGUI? _previewText;
         private string _probeStatus = "Auto-checking server every 12s";
 
         private XcHStack? _headingRow;
         private XcSegmentedTabs? _tabs;
         private XcScrollArea? _generalCard;
         private XcScrollArea? _gameplayCard;
+        private XcScrollArea? _scoreboardCard;
         private XcScrollArea? _serverCard;
 
         // General controls
@@ -60,9 +66,18 @@ namespace XC.Multiplayer.UI
 
         // Gameplay controls
         private XcChoice? _arenaLayout;
-        private XcChoice? _liveRanking;
         private XcChoice? _spectateView;
         private XcToggle? _hideSpectateAvatars;
+
+        // Scoreboard controls
+        private XcButton? _soloPreviewBtn;
+        private XcChoice? _liveRanking;
+        private XcSlider? _offsetX;
+        private XcSlider? _offsetY;
+        private XcSlider? _offsetZ;
+        private XcSlider? _tiltDeg;
+        private XcSlider? _scale;
+        private XcToggle? _previewToggle;
 
         // Server controls
         private XcServerHealthStrip? _serverHealthStrip;
@@ -75,11 +90,16 @@ namespace XC.Multiplayer.UI
         private XcButton? _testEnetBtn;
 
         [Inject]
-        public void Construct(MultiplayerSession session, IXcServerSettings serverSettings, IXcServerHealthService health)
+        public void Construct(
+            MultiplayerSession session,
+            IXcServerSettings serverSettings,
+            IXcServerHealthService health,
+            [InjectOptional] XcScoreboardPreviewFlowCoordinator? scoreboardPreviewFlow = null)
         {
             _session = session;
             _serverSettings = serverSettings;
             _health = health;
+            _scoreboardPreviewFlow = scoreboardPreviewFlow;
         }
 
         /// <summary>Raised when Compact Menus is toggled so the active flow coordinator updates screen rig scale.</summary>
@@ -165,13 +185,6 @@ namespace XC.Multiplayer.UI
             });
             _arenaLayout.Width(30f);
 
-            _liveRanking = new XcChoice(LiveRankingLabels, 0).OnChange((idx, _) =>
-            {
-                if (_suppressCallbacks || idx < 0 || idx >= LiveRankingLabels.Length) return;
-                Change(() => _session.Config.LiveRankingPosition = (LiveRankingPosition)idx);
-            });
-            _liveRanking.Width(30f);
-
             _spectateView = new XcChoice(SpectateViewLabels, 0).OnChange((idx, _) =>
             {
                 if (_suppressCallbacks) return;
@@ -194,11 +207,106 @@ namespace XC.Multiplayer.UI
 
             _gameplayCard.Add(
                 new XcSettingRow("My arena view", _arenaLayout, "Personal avatar arrangement during levels"),
-                new XcSettingRow("Live ranking", _liveRanking, "Floating live scoreboard position (when Counters+ is off)"),
                 new XcSettingRow("Spectator view", _spectateView, "Camera angle while spectating another player"),
                 new XcSettingRow("Hide avatars (spectate)", _hideSpectateAvatars, "Hide multiplayer avatars while spectating"));
 
-            // TAB 2: SERVER
+            // TAB 2: SCOREBOARD (built-in placement with 15 presets including Floor + relative X/Y/Z, tilt, scale & live 3D preview)
+            _scoreboardCard = new XcScrollArea(height: 55f, showBackground: true, autoHeight: true);
+            _scoreboardCard.Content.Spacing(1.1f);
+            _scoreboardCard.Width(panelWidth);
+
+            _liveRanking = new XcChoice(LiveRankingPlacement.PresetLabels, 0).OnChange((idx, _) =>
+            {
+                if (_suppressCallbacks || idx < 0 || idx >= LiveRankingPlacement.OrderedPresets.Length) return;
+                Change(() => _session.Config.LiveRankingPosition = LiveRankingPlacement.OrderedPresets[idx]);
+                UpdateScoreboardPreview();
+            });
+            _liveRanking.Width(32f);
+
+            static string FormatMeters(float v) => (v >= 0f ? "+" : string.Empty) + v.ToString("0.00", CultureInfo.InvariantCulture) + " m";
+
+            _offsetX = new XcSlider(LiveRankingPlacement.MinOffsetX, LiveRankingPlacement.MaxOffsetX, 0f, step: 0.05f, integerOnly: false, FormatMeters)
+                .OnChange(v =>
+                {
+                    if (_suppressCallbacks) return;
+                    Change(() => _session.Config.LiveRankingOffsetX = v);
+                    UpdateScoreboardPreview();
+                });
+            _offsetY = new XcSlider(LiveRankingPlacement.MinOffsetY, LiveRankingPlacement.MaxOffsetY, 0f, step: 0.05f, integerOnly: false, FormatMeters)
+                .OnChange(v =>
+                {
+                    if (_suppressCallbacks) return;
+                    Change(() => _session.Config.LiveRankingOffsetY = v);
+                    UpdateScoreboardPreview();
+                });
+            _offsetZ = new XcSlider(LiveRankingPlacement.MinOffsetZ, LiveRankingPlacement.MaxOffsetZ, 0f, step: 0.05f, integerOnly: false, FormatMeters)
+                .OnChange(v =>
+                {
+                    if (_suppressCallbacks) return;
+                    Change(() => _session.Config.LiveRankingOffsetZ = v);
+                    UpdateScoreboardPreview();
+                });
+            _tiltDeg = new XcSlider(LiveRankingPlacement.MinTiltDeg, LiveRankingPlacement.MaxTiltDeg, 0f, step: 3f, integerOnly: true, v => (v >= 0f ? "+" : string.Empty) + $"{v:0}°")
+                .OnChange(v =>
+                {
+                    if (_suppressCallbacks) return;
+                    Change(() => _session.Config.LiveRankingTiltDeg = v);
+                    UpdateScoreboardPreview();
+                });
+            _scale = new XcSlider(LiveRankingPlacement.MinScale * 100f, LiveRankingPlacement.MaxScale * 100f, 100f, step: 5f, integerOnly: true, v => $"{v:0} %")
+                .OnChange(v =>
+                {
+                    if (_suppressCallbacks) return;
+                    Change(() => _session.Config.LiveRankingScale = v / 100f);
+                    UpdateScoreboardPreview();
+                });
+            _previewToggle = new XcToggle(false).OnChange(v =>
+            {
+                if (_suppressCallbacks) return;
+                _showPreview = v;
+                UpdateScoreboardPreview();
+            });
+            _soloPreviewBtn = new XcButton("Open Preview", XcButtonVariant.Primary, XcButtonSize.Sm)
+                .OnClick(() =>
+                {
+                    if (_session.Room != null || _scoreboardPreviewFlow == null) return;
+                    DestroyScoreboardPreview();
+                    _scoreboardPreviewFlow.Open(() =>
+                    {
+                        RefreshVisuals();
+                        UpdateScoreboardPreview();
+                    });
+                });
+            _soloPreviewBtn.Width(28f);
+
+            var resetOffsetsBtn = new XcButton("Reset Offsets", XcButtonVariant.Secondary, XcButtonSize.Sm)
+                .OnClick(() =>
+                {
+                    Change(() =>
+                    {
+                        _session.Config.LiveRankingOffsetX = 0f;
+                        _session.Config.LiveRankingOffsetY = 0f;
+                        _session.Config.LiveRankingOffsetZ = 0f;
+                        _session.Config.LiveRankingTiltDeg = 0f;
+                        _session.Config.LiveRankingScale = 1.0f;
+                    });
+                    RefreshVisuals();
+                    UpdateScoreboardPreview();
+                });
+            resetOffsetsBtn.Width(26f);
+
+            _scoreboardCard.Add(
+                new XcSettingRow("Solo stage preview", _soloPreviewBtn, "Step into Beat Saber's solo environment with HUD guides to place the scoreboard"),
+                new XcSettingRow("Preset position", _liveRanking, "Anchor position (sides, top, bottom, floor, or hidden)"),
+                new XcSettingRow("Left / Right", _offsetX, "Relative horizontal shift from the selected preset"),
+                new XcSettingRow("Up / Down", _offsetY, "Relative height shift (floor presets stay above the floor)"),
+                new XcSettingRow("Forward / Back", _offsetZ, "Move closer or further away (slides Floor presets along the track)"),
+                new XcSettingRow("Tilt angle", _tiltDeg, "Adjust upward/downward pitch tilt relative to the preset"),
+                new XcSettingRow("Size", _scale, "Uniform scale of the live scoreboard"),
+                new XcSettingRow("In-menu 3D preview", _previewToggle, "Also float a sample scoreboard right in the normal menu while adjusting"),
+                new XcSettingRow("Reset relative offsets", resetOffsetsBtn));
+
+            // TAB 3: SERVER
             _serverCard = new XcScrollArea(height: 55f, showBackground: true, autoHeight: true);
             _serverCard.Content.Spacing(1.4f);
             _serverCard.Width(panelWidth);
@@ -270,7 +378,7 @@ namespace XC.Multiplayer.UI
                 probeRow,
                 _probeStatusText);
 
-            root.Add(_headingRow, _tabs, _generalCard, _gameplayCard, _serverCard);
+            root.Add(_headingRow, _tabs, _generalCard, _gameplayCard, _scoreboardCard, _serverCard);
 
             _built = true;
             RefreshVisuals();
@@ -300,7 +408,15 @@ namespace XC.Multiplayer.UI
             _serverSettings.SyncVoiceServerChanged -= OnSyncChanged;
             _healthWatch?.Dispose();
             _healthWatch = null;
+            DestroyScoreboardPreview();
             ResetProbe();
+        }
+
+        /// <inheritdoc />
+        protected override void OnDestroy()
+        {
+            DestroyScoreboardPreview();
+            base.OnDestroy();
         }
 
         private void OnSyncChanged(bool _)
@@ -344,8 +460,46 @@ namespace XC.Multiplayer.UI
         {
             _generalCard?.Visible(_activeTab == 0);
             _gameplayCard?.Visible(_activeTab == 1);
-            _serverCard?.Visible(_activeTab == 2);
+            _scoreboardCard?.Visible(_activeTab == 2);
+            _serverCard?.Visible(_activeTab == 3);
+            UpdateScoreboardPreview();
             RebuildAllLayouts();
+        }
+
+        private void UpdateScoreboardPreview()
+        {
+            bool shouldShow = isActivated
+                && _activeTab == 2
+                && _showPreview
+                && _session.Config.LiveRankingPosition != LiveRankingPosition.Off;
+
+            if (!shouldShow)
+            {
+                DestroyScoreboardPreview();
+                return;
+            }
+
+            if (_previewScreen == null)
+            {
+                (_previewScreen, _previewText) = LiveScoreboard.CreatePanel(
+                    _session.Config,
+                    "XC.Multiplayer.LiveScoreboardPreview",
+                    LiveRanking.PreviewSampleText);
+            }
+            else
+            {
+                LiveScoreboard.ApplyPose(_previewScreen, _previewText, _session.Config);
+            }
+        }
+
+        private void DestroyScoreboardPreview()
+        {
+            if (_previewScreen != null)
+            {
+                Destroy(_previewScreen);
+                _previewScreen = null;
+                _previewText = null;
+            }
         }
 
         private void RefreshVisuals()
@@ -372,8 +526,17 @@ namespace XC.Multiplayer.UI
                 int arenaIdx = Array.IndexOf(ArenaLayouts, _session.Config.ArenaLayout);
                 _arenaLayout?.Select(arenaIdx >= 0 ? arenaIdx : 0, notify: false);
 
-                int rankIdx = (int)_session.Config.LiveRankingPosition;
-                _liveRanking?.Select(rankIdx >= 0 && rankIdx < LiveRankingLabels.Length ? rankIdx : 0, notify: false);
+                int rankIdx = Array.IndexOf(LiveRankingPlacement.OrderedPresets, _session.Config.LiveRankingPosition);
+                _liveRanking?.Select(rankIdx >= 0 ? rankIdx : 0, notify: false);
+                _offsetX?.SetValue(_session.Config.LiveRankingOffsetX, notify: false);
+                _offsetY?.SetValue(_session.Config.LiveRankingOffsetY, notify: false);
+                _offsetZ?.SetValue(_session.Config.LiveRankingOffsetZ, notify: false);
+                _tiltDeg?.SetValue(_session.Config.LiveRankingTiltDeg, notify: false);
+                _scale?.SetValue(Mathf.Round((_session.Config.LiveRankingScale <= 0.01f ? 1.0f : _session.Config.LiveRankingScale) * 100f), notify: false);
+                _previewToggle?.SetValue(_showPreview, notify: false);
+                bool canOpenSoloPreview = _scoreboardPreviewFlow != null && _session.Room == null;
+                _soloPreviewBtn?.Interactable(canOpenSoloPreview);
+                _soloPreviewBtn?.SetText(_session.Room != null ? "Leave Room" : "Open Preview");
 
                 int specIdx = _session.Config.SpectateView switch
                 {

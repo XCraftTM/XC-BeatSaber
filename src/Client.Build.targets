@@ -19,19 +19,12 @@
   </Target>
 
   <!--
-    Rewrite the embedded BSIPA manifest.json in IntermediateOutputPath when:
-    - building for a non-default GameVersion (1.44.1), so gameVersion and BeatMods ranges match; or
-    - building XC.Multiplayer without Counters+.dll present, so the manifest never advertises
-      a CountersPlusLiveCounter type that was excluded from compilation (which would crash Zenject
-      inside CountersPlus.Installers.CountersInstaller on gameplay scene load!).
+    Rewrite the embedded BSIPA manifest.json in IntermediateOutputPath when
+    building for a non-default GameVersion (1.44.1), so gameVersion and BeatMods ranges match.
   -->
   <PropertyGroup>
-    <_XcHasCountersPlus>false</_XcHasCountersPlus>
-    <_XcHasCountersPlus Condition="Exists('$(BeatSaberDir)/Plugins/Counters+.dll')">true</_XcHasCountersPlus>
-    <_XcStripCountersFeature>false</_XcStripCountersFeature>
-    <_XcStripCountersFeature Condition="'$(MSBuildProjectName)' == 'XC.Multiplayer' And '$(_XcHasCountersPlus)' != 'true'">true</_XcStripCountersFeature>
     <_XcNeedsManifestRewrite>false</_XcNeedsManifestRewrite>
-    <_XcNeedsManifestRewrite Condition="('$(GameVersion)' == '1.44.1' Or '$(_XcStripCountersFeature)' == 'true') And Exists('$(MSBuildProjectDirectory)/manifest.json')">true</_XcNeedsManifestRewrite>
+    <_XcNeedsManifestRewrite Condition="'$(GameVersion)' == '1.44.1' And Exists('$(MSBuildProjectDirectory)/manifest.json')">true</_XcNeedsManifestRewrite>
   </PropertyGroup>
 
   <Target Name="XcPrepareVersionedManifest"
@@ -44,7 +37,6 @@
       <_XcManifest Condition="'$(GameVersion)' == '1.44.1'">$(_XcManifest.Replace('"SiraUtil": "^3.2.1"', '"SiraUtil": "^3.3.1"'))</_XcManifest>
       <_XcManifest Condition="'$(GameVersion)' == '1.44.1'">$(_XcManifest.Replace('"BeatSaberMarkupLanguage": "^1.12.5"', '"BeatSaberMarkupLanguage": "^1.14.1"'))</_XcManifest>
       <_XcManifest Condition="'$(GameVersion)' == '1.44.1'">$(_XcManifest.Replace('"SongCore": "^3.15.3"', '"SongCore": "^3.16.0"'))</_XcManifest>
-      <_XcManifest Condition="'$(_XcStripCountersFeature)' == 'true'">$([System.Text.RegularExpressions.Regex]::Replace($(_XcManifest), ',\s*"features"\s*:\s*\{[\s\S]*\}\s*\}$', '&#x0A;}'))</_XcManifest>
       <_XcVersionedManifestPath>$(IntermediateOutputPath)manifest.$(GameVersion).json</_XcVersionedManifestPath>
     </PropertyGroup>
     <MakeDir Directories="$(IntermediateOutputPath)" />

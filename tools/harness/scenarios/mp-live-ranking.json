@@ -1,6 +1,6 @@
 {
   "name": "mp-live-ranking",
-  "description": "The \"Live ranking\" setting moves the floating live ranking panel: pick Left, play a round with a bot, the panel is created at that place; then the default is restored. Needs the Counters+ \"XC Live\" counter switched off (or no Counters+), because with it the ranking is a Counters+ counter and the floating panel is not created.",
+  "description": "The built-in \"Live ranking\" scoreboard placement in the Scoreboard tab moves the floating live ranking panel: pick Left, play a round with a bot, the panel is created at that place; then the default is restored.",
   "steps": [
     {
       "name": "main menu",
@@ -27,15 +27,15 @@
       }
     },
     {
-      "name": "Gameplay settings on the left screen",
-      "do": "select-segment",
-      "text": "Gameplay"
+      "name": "Scoreboard settings on the left screen",
+      "do": "click",
+      "text": "Scoreboard"
     },
     {
       "expect": {
         "texts_contain": [
-          "Live ranking",
-          "Spectate view"
+          "Preset position",
+          "Forward / Back"
         ]
       },
       "timeout": 5
@@ -144,7 +144,7 @@
     },
     {
       "name": "panel created at the chosen place",
-      "expect_log": "Live ranking panel placed: Left\\.",
+      "expect_log": "Live ranking panel placed: Left",
       "timeout": 15
     },
     {

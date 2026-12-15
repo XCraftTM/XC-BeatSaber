@@ -130,6 +130,16 @@ DECLARE_CLASS_CODEGEN(XCQuestUI, XcConnectingViewController, HMUI::ViewControlle
     DECLARE_INSTANCE_METHOD(void, RefreshContent);
 };
 
+DECLARE_CLASS_CODEGEN(XCQuestUI, XcBlankViewController, HMUI::ViewController) {
+};
+
+DECLARE_CLASS_CODEGEN(XCQuestUI, XcScoreboardPreviewViewController, HMUI::ViewController) {
+    DECLARE_OVERRIDE_METHOD_MATCH(void, DidActivate, &HMUI::ViewController::DidActivate,
+                                  bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling);
+    DECLARE_OVERRIDE_METHOD_MATCH(void, DidDeactivate, &HMUI::ViewController::DidDeactivate,
+                                  bool removedFromHierarchy, bool screenSystemDisabling);
+};
+
 DECLARE_CLASS_CODEGEN(XCQuestUI, XcMainFlowCoordinator, HMUI::FlowCoordinator) {
     DECLARE_OVERRIDE_METHOD_MATCH(void, DidActivate, &HMUI::FlowCoordinator::DidActivate,
                                   bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling);
@@ -151,8 +161,9 @@ enum class XcPage {
     MpCodeEntry,  // Native ServerCodeEntryViewController
     MpBrowser,    // Native GameServerBrowserViewController (with BSML fallback)
     MpLobby,      // Native 3-screen Active Lobby (Left GameplaySetup/RoomSettings, Center LobbySetup, Right Players/Leaderboard)
-    MpModifiers,  // Native SelectModifiersViewController
-    MpResults,    // Native MultiplayerResultsViewController (with BSML fallback)
+    MpModifiers,       // Native SelectModifiersViewController
+    MpResults,         // Native MultiplayerResultsViewController (with BSML fallback)
+    ScoreboardPreview, // Real Solo Environment + HUD guides + dockable Scoreboard editor
 };
 
 /// Navigation & lifecycle hooks (main-thread only).

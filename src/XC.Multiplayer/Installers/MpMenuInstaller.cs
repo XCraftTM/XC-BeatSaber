@@ -44,6 +44,9 @@ namespace XC.Multiplayer.Installers
             Container.Bind<StatusViewController>().FromNewComponentAsViewController().AsSingle();
             Container.Bind<RoomSettingsViewController>().FromNewComponentAsViewController().AsSingle();
             Container.Bind<MultiplayerSettingsViewController>().FromNewComponentAsViewController().AsSingle();
+            Container.Bind<XcBlankViewController>().FromNewComponentAsViewController().AsSingle();
+            Container.Bind<XcScoreboardPreviewViewController>().FromNewComponentAsViewController().AsSingle();
+            Container.Bind<XcScoreboardPreviewFlowCoordinator>().FromNewComponentOnNewGameObject().AsSingle();
             Container.Bind<XcModeSelectionViewController>().FromNewComponentAsViewController().AsSingle();
             Container.Bind<XcServerBrowserViewController>().FromNewComponentAsViewController().AsSingle();
             Container.Bind<XcLobbyCenterViewController>().FromNewComponentAsViewController().AsSingle();

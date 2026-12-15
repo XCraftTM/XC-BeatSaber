@@ -57,11 +57,24 @@ for tab in ("General", "Audio", "HUD", "Server"):
     if f'"{tab}"' not in quest_hub:
         errors.append(f"Quest XcVoiceSettingsViewController missing tab '{tab}'")
 
-for tab in ("General", "Gameplay", "Server"):
+for tab in ("General", "Gameplay", "Scoreboard", "Server"):
     if f'"{tab}"' not in pc_mpset:
         errors.append(f"PC MultiplayerSettingsViewController missing tab '{tab}'")
     if f'"{tab}"' not in quest_hub:
         errors.append(f"Quest XcMpSettingsViewController missing tab '{tab}'")
+
+pc_placement = read("src/XC.Multiplayer/Gameplay/LiveRankingPlacement.cs")
+quest_mp_cfg = read("quest/xc-multiplayer/src/multiplayer_config.cpp")
+for preset_token in ("Floor", "FloorLeft", "FloorRight", "BelowCombo", "BelowMultiplier", "Off"):
+    if preset_token not in pc_placement:
+        errors.append(f"PC LiveRankingPlacement.cs missing preset '{preset_token}'")
+    if preset_token not in quest_mp_cfg:
+        errors.append(f"Quest multiplayer_config.cpp missing preset '{preset_token}'")
+for offset_token in ("Forward / Back", "Tilt angle", "Reset Offsets", "Solo stage preview", "Panel dock"):
+    if offset_token not in pc_mpset and offset_token not in read("src/XC.Multiplayer/UI/XcScoreboardPreviewViewController.cs"):
+        errors.append(f"PC Scoreboard UI missing control '{offset_token}'")
+    if offset_token not in quest_hub:
+        errors.append(f"Quest xc_hub_and_settings.cpp missing scoreboard control '{offset_token}'")
 
 for token in ("Sync with Multiplayer", "createServerHealthStrip"):
     if token == "Sync with Multiplayer" and token not in pc_voice:

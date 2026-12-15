@@ -12,21 +12,5 @@
     "BeatSaberMarkupLanguage": "^1.12.5",
     "SongCore": "^3.15.3",
     "XC.Core": "^0.3.0"
-  },
-  "loadAfter": [
-    "Counters+"
-  ],
-  "features": {
-    "CountersPlus.CustomCounter": {
-      "Name": "XC Live",
-      "Description": "Live ranking of the XC Multiplayer round (rank, name, score, accuracy, combo).",
-      "CounterLocation": "XC.Multiplayer.Game.V1_40_8.ModAdapters.CountersPlusLiveCounter",
-      "MultiplayerReady": false,
-      "ConfigDefaults": {
-        "Enabled": true,
-        "Position": "AboveHighway",
-        "Distance": 0
-      }
-    }
   }
 }

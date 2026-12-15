@@ -75,8 +75,23 @@ namespace XC.Multiplayer.Config
         /// <summary>Hide all multiplayer avatars while spectating a round.</summary>
         public bool HideSpectateAvatars { get; set; } = false;
 
-        /// <summary>Where the live ranking panel floats during a round (not used while Counters+ shows it).</summary>
+        /// <summary>Predefined anchor position for the built-in floating live scoreboard during a round.</summary>
         public LiveRankingPosition LiveRankingPosition { get; set; } = LiveRankingPosition.FarLeft;
+
+        /// <summary>Relative horizontal offset (left/right, in metres, -2.5..+2.5) from the selected scoreboard preset.</summary>
+        public float LiveRankingOffsetX { get; set; }
+
+        /// <summary>Relative vertical offset (down/up, in metres, -2.0..+2.0) from the selected scoreboard preset.</summary>
+        public float LiveRankingOffsetY { get; set; }
+
+        /// <summary>Relative depth offset (closer/further, in metres, -2.0..+3.0) — also slides Floor presets forward/back.</summary>
+        public float LiveRankingOffsetZ { get; set; }
+
+        /// <summary>Relative pitch tilt adjustment in degrees (-45..+45) added to the preset's base tilt.</summary>
+        public float LiveRankingTiltDeg { get; set; }
+
+        /// <summary>Uniform scale multiplier for the live scoreboard (0.50..1.60; 1.0 = default).</summary>
+        public float LiveRankingScale { get; set; } = 1.0f;
 
         /// <summary>Last Quick Play difficulty filter (bit mask Easy = 1 … Expert+ = 16, 0 = all).</summary>
         public byte QuickPlayDifficulties { get; set; }

@@ -3,8 +3,6 @@
   <Import Project="../Client.Build.props" />
 
   <PropertyGroup>
-    <!-- Counters+ targets net48; the game runs everything on Mono, so the reference is fine. -->
-    <ResolveAssemblyReferenceIgnoreTargetFrameworkAttributeVersionMismatch>true</ResolveAssemblyReferenceIgnoreTargetFrameworkAttributeVersionMismatch>
     <AssemblyName>XC.Multiplayer</AssemblyName>
     <RootNamespace>XC.Multiplayer</RootNamespace>
   </PropertyGroup>
@@ -36,8 +34,6 @@
     <Reference Include="BGLib.UnityExtension" HintPath="$(BeatSaberManaged)/BGLib.UnityExtension.dll" Private="false" />
     <Reference Include="HMUI" HintPath="$(BeatSaberManaged)/HMUI.dll" Private="false" />
     <Reference Include="VRUI" HintPath="$(BeatSaberManaged)/VRUI.dll" Private="false" />
-    <!-- Optional: Counters+ (live ranking as a counter). Only used when installed. -->
-    <Reference Include="Counters+" HintPath="$(BeatSaberDir)/Plugins/Counters+.dll" Private="false" Condition="Exists('$(BeatSaberDir)/Plugins/Counters+.dll')" />
     <Reference Include="SegmentedControl" HintPath="$(BeatSaberManaged)/SegmentedControl.dll" Private="false" />
     <Reference Include="SaberTrail" HintPath="$(BeatSaberManaged)/SaberTrail.dll" Private="false" />
     <Reference Include="Unity.Addressables" HintPath="$(BeatSaberManaged)/Unity.Addressables.dll" Private="false" />
@@ -72,8 +68,5 @@
     <Reference Include="SiraUtil" HintPath="$(BeatSaberDir)/Plugins/SiraUtil.dll" Private="false" />
     <Reference Include="BSML" HintPath="$(BeatSaberDir)/Plugins/BSML.dll" Private="false" />
     <Reference Include="SongCore" HintPath="$(BeatSaberDir)/Plugins/SongCore.dll" Private="false" />
-  </ItemGroup>
-  <ItemGroup Condition="!Exists('$(BeatSaberDir)/Plugins/Counters+.dll')">
-    <Compile Remove="Game/V1_40_8/ModAdapters/CountersPlusLiveCounter.cs" />
   </ItemGroup>
 </Project>

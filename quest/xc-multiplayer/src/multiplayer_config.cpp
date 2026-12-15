@@ -401,6 +401,16 @@ constexpr const char* kLiveRankingLeft = "Left";
 constexpr const char* kLiveRankingRight = "Right";
 constexpr const char* kLiveRankingFarRight = "FarRight";
 constexpr const char* kLiveRankingTop = "Top";
+constexpr const char* kLiveRankingTopLeft = "TopLeft";
+constexpr const char* kLiveRankingTopRight = "TopRight";
+constexpr const char* kLiveRankingBottomLeft = "BottomLeft";
+constexpr const char* kLiveRankingBottomRight = "BottomRight";
+constexpr const char* kLiveRankingBelowCombo = "BelowCombo";
+constexpr const char* kLiveRankingBelowMultiplier = "BelowMultiplier";
+constexpr const char* kLiveRankingFloor = "Floor";
+constexpr const char* kLiveRankingFloorLeft = "FloorLeft";
+constexpr const char* kLiveRankingFloorRight = "FloorRight";
+constexpr const char* kLiveRankingOff = "Off";
 
 }  // namespace
 
@@ -410,6 +420,16 @@ const char* liveRankingPositionName(LiveRankingPosition position) noexcept {
         case LiveRankingPosition::Right: return kLiveRankingRight;
         case LiveRankingPosition::FarRight: return kLiveRankingFarRight;
         case LiveRankingPosition::Top: return kLiveRankingTop;
+        case LiveRankingPosition::TopLeft: return kLiveRankingTopLeft;
+        case LiveRankingPosition::TopRight: return kLiveRankingTopRight;
+        case LiveRankingPosition::BottomLeft: return kLiveRankingBottomLeft;
+        case LiveRankingPosition::BottomRight: return kLiveRankingBottomRight;
+        case LiveRankingPosition::BelowCombo: return kLiveRankingBelowCombo;
+        case LiveRankingPosition::BelowMultiplier: return kLiveRankingBelowMultiplier;
+        case LiveRankingPosition::Floor: return kLiveRankingFloor;
+        case LiveRankingPosition::FloorLeft: return kLiveRankingFloorLeft;
+        case LiveRankingPosition::FloorRight: return kLiveRankingFloorRight;
+        case LiveRankingPosition::Off: return kLiveRankingOff;
         case LiveRankingPosition::FarLeft:
         default: return kLiveRankingFarLeft;
     }
@@ -419,28 +439,79 @@ LiveRankingPosition parseLiveRankingPosition(const std::string& name) noexcept {
     std::string lower;
     lower.reserve(name.size());
     for (char ch : name) {
-        if (ch == ' ') continue;
+        if (ch == ' ' || ch == '_' || ch == '-') continue;
         lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
     }
     if (lower == "left") return LiveRankingPosition::Left;
     if (lower == "right") return LiveRankingPosition::Right;
     if (lower == "farright") return LiveRankingPosition::FarRight;
     if (lower == "top") return LiveRankingPosition::Top;
+    if (lower == "topleft") return LiveRankingPosition::TopLeft;
+    if (lower == "topright") return LiveRankingPosition::TopRight;
+    if (lower == "bottomleft") return LiveRankingPosition::BottomLeft;
+    if (lower == "bottomright") return LiveRankingPosition::BottomRight;
+    if (lower == "belowcombo") return LiveRankingPosition::BelowCombo;
+    if (lower == "belowmultiplier") return LiveRankingPosition::BelowMultiplier;
+    if (lower == "floor") return LiveRankingPosition::Floor;
+    if (lower == "floorleft") return LiveRankingPosition::FloorLeft;
+    if (lower == "floorright") return LiveRankingPosition::FloorRight;
+    if (lower == "off" || lower == "hidden" || lower == "none") return LiveRankingPosition::Off;
     return LiveRankingPosition::FarLeft;
 }
 
+bool isFloorLiveRankingPosition(LiveRankingPosition position) noexcept {
+    return position == LiveRankingPosition::Floor ||
+           position == LiveRankingPosition::FloorLeft ||
+           position == LiveRankingPosition::FloorRight;
+}
+
+bool isCenteredLiveRankingPosition(LiveRankingPosition position) noexcept {
+    return position == LiveRankingPosition::Top || isFloorLiveRankingPosition(position);
+}
+
 LiveRankingPose liveRankingPose(LiveRankingPosition position) noexcept {
-    // The ranking is written from the panel's top-left corner, so the poses place that text, not the
-    // panel: "Left"/"Right" put it just outside the game's HUD columns (about 25 degrees off-centre),
-    // the far ones another 9 degrees out, "Top" above the lanes. All are turned towards the player.
+    // 1:1 parity with PC LiveRankingPlacement.cs.
+    LiveRankingPose p{};
+    p.scale = 1.0f;
+    p.centered = isCenteredLiveRankingPosition(position);
     switch (position) {
-        case LiveRankingPosition::Left: return {-1.75f, 1.6f, 3.1f, 0.0f, -29.0f};
-        case LiveRankingPosition::Right: return {2.4f, 1.6f, 3.0f, 0.0f, 35.0f};
-        case LiveRankingPosition::FarRight: return {2.8f, 1.6f, 2.6f, 0.0f, 47.0f};
-        case LiveRankingPosition::Top: return {0.2f, 2.65f, 3.6f, -15.0f, 0.0f};
+        case LiveRankingPosition::Left:            p.xM = -1.75f; p.yM = 1.60f; p.zM = 3.10f; p.pitchDeg =  0.0f; p.yawDeg = -29.0f; break;
+        case LiveRankingPosition::Right:           p.xM =  2.40f; p.yM = 1.60f; p.zM = 3.00f; p.pitchDeg =  0.0f; p.yawDeg =  35.0f; break;
+        case LiveRankingPosition::FarRight:        p.xM =  2.80f; p.yM = 1.60f; p.zM = 2.60f; p.pitchDeg =  0.0f; p.yawDeg =  47.0f; break;
+        case LiveRankingPosition::Top:             p.xM =  0.00f; p.yM = 2.65f; p.zM = 3.60f; p.pitchDeg = -15.0f; p.yawDeg =  0.0f; break;
+        case LiveRankingPosition::TopLeft:         p.xM = -1.75f; p.yM = 2.45f; p.zM = 3.30f; p.pitchDeg = -14.0f; p.yawDeg = -26.0f; break;
+        case LiveRankingPosition::TopRight:        p.xM =  1.95f; p.yM = 2.45f; p.zM = 3.30f; p.pitchDeg = -14.0f; p.yawDeg =  28.0f; break;
+        case LiveRankingPosition::BottomLeft:      p.xM = -1.75f; p.yM = 0.80f; p.zM = 3.00f; p.pitchDeg =  12.0f; p.yawDeg = -28.0f; break;
+        case LiveRankingPosition::BottomRight:     p.xM =  1.95f; p.yM = 0.80f; p.zM = 3.00f; p.pitchDeg =  12.0f; p.yawDeg =  30.0f; break;
+        case LiveRankingPosition::BelowCombo:      p.xM = -2.05f; p.yM = 0.95f; p.zM = 3.20f; p.pitchDeg =   8.0f; p.yawDeg = -30.0f; break;
+        case LiveRankingPosition::BelowMultiplier: p.xM =  2.15f; p.yM = 0.95f; p.zM = 3.20f; p.pitchDeg =   8.0f; p.yawDeg =  30.0f; break;
+        case LiveRankingPosition::Floor:           p.xM =  0.00f; p.yM = 0.08f; p.zM = 2.85f; p.pitchDeg =  78.0f; p.yawDeg =   0.0f; break;
+        case LiveRankingPosition::FloorLeft:       p.xM = -1.55f; p.yM = 0.08f; p.zM = 2.85f; p.pitchDeg =  75.0f; p.yawDeg = -24.0f; break;
+        case LiveRankingPosition::FloorRight:      p.xM =  1.55f; p.yM = 0.08f; p.zM = 2.85f; p.pitchDeg =  75.0f; p.yawDeg =  24.0f; break;
         case LiveRankingPosition::FarLeft:
-        default: return {-2.4f, 1.6f, 3.0f, 0.0f, -35.0f};
+        default:                                   p.xM = -2.40f; p.yM = 1.60f; p.zM = 3.00f; p.pitchDeg =  0.0f; p.yawDeg = -35.0f; break;
     }
+    return p;
+}
+
+LiveRankingPose resolveLiveRankingPose(const MultiplayerConfig& config) noexcept {
+    LiveRankingPose p = liveRankingPose(config.liveRankingPosition);
+    const float ox = std::isfinite(config.liveRankingOffsetX) ? std::clamp(config.liveRankingOffsetX, -2.50f, 2.50f) : 0.0f;
+    const float oy = std::isfinite(config.liveRankingOffsetY) ? std::clamp(config.liveRankingOffsetY, -2.00f, 2.00f) : 0.0f;
+    const float oz = std::isfinite(config.liveRankingOffsetZ) ? std::clamp(config.liveRankingOffsetZ, -2.00f, 3.00f) : 0.0f;
+    const float tilt = std::isfinite(config.liveRankingTiltDeg) ? std::clamp(config.liveRankingTiltDeg, -45.0f, 45.0f) : 0.0f;
+    const float rawScale = (std::isfinite(config.liveRankingScale) && config.liveRankingScale > 0.01f) ? config.liveRankingScale : 1.0f;
+    const float scale = std::clamp(rawScale, 0.50f, 1.60f);
+
+    p.xM += ox;
+    p.yM += oy;
+    p.zM = std::max(0.75f, p.zM + oz);
+    if (isFloorLiveRankingPosition(config.liveRankingPosition) && p.yM < 0.04f) {
+        p.yM = 0.04f;
+    }
+    p.pitchDeg = std::clamp(p.pitchDeg + tilt, -65.0f, 90.0f);
+    p.scale = scale;
+    return p;
 }
 
 bool hasRememberedRoomSettingsChanged(const xc::protocol::RoomSettings& a,
@@ -557,9 +628,24 @@ void MultiplayerConfig::sanitize() noexcept {
         spectateView = SpectateViewMode::FromRight;
     }
 
-    if (static_cast<uint8_t>(liveRankingPosition) > static_cast<uint8_t>(LiveRankingPosition::Top)) {
+    if (static_cast<uint8_t>(liveRankingPosition) > static_cast<uint8_t>(LiveRankingPosition::Off)) {
         liveRankingPosition = LiveRankingPosition::FarLeft;
     }
+
+    if (!std::isfinite(liveRankingOffsetX)) liveRankingOffsetX = 0.0f;
+    liveRankingOffsetX = std::clamp(liveRankingOffsetX, -2.50f, 2.50f);
+
+    if (!std::isfinite(liveRankingOffsetY)) liveRankingOffsetY = 0.0f;
+    liveRankingOffsetY = std::clamp(liveRankingOffsetY, -2.00f, 2.00f);
+
+    if (!std::isfinite(liveRankingOffsetZ)) liveRankingOffsetZ = 0.0f;
+    liveRankingOffsetZ = std::clamp(liveRankingOffsetZ, -2.00f, 3.00f);
+
+    if (!std::isfinite(liveRankingTiltDeg)) liveRankingTiltDeg = 0.0f;
+    liveRankingTiltDeg = std::clamp(liveRankingTiltDeg, -45.0f, 45.0f);
+
+    if (!std::isfinite(liveRankingScale) || liveRankingScale <= 0.01f) liveRankingScale = 1.0f;
+    liveRankingScale = std::clamp(liveRankingScale, 0.50f, 1.60f);
 
     if (static_cast<uint8_t>(arenaLayout) > static_cast<uint8_t>(xc::protocol::PlayerLayout::Gallery)) {
         arenaLayout = xc::protocol::PlayerLayout::Front;
@@ -718,9 +804,44 @@ MultiplayerConfig loadMultiplayerConfig(const std::string& filePath) noexcept {
                     } else if (cur.parseNumber(num)) {
                         // sanitize() maps anything outside the enum back to the default.
                         const long v = std::lround(num);
-                        parsed.liveRankingPosition = (v >= 0 && v <= static_cast<long>(LiveRankingPosition::Top))
+                        parsed.liveRankingPosition = (v >= 0 && v <= static_cast<long>(LiveRankingPosition::Off))
                                                          ? static_cast<LiveRankingPosition>(v)
                                                          : LiveRankingPosition::FarLeft;
+                    } else if (!cur.skipValue()) {
+                        return defaults;
+                    }
+                } else if (key == "LiveRankingOffsetX" || key == "liveRankingOffsetX") {
+                    double num = 0.0;
+                    if (cur.parseNumber(num)) {
+                        parsed.liveRankingOffsetX = static_cast<float>(num);
+                    } else if (!cur.skipValue()) {
+                        return defaults;
+                    }
+                } else if (key == "LiveRankingOffsetY" || key == "liveRankingOffsetY") {
+                    double num = 0.0;
+                    if (cur.parseNumber(num)) {
+                        parsed.liveRankingOffsetY = static_cast<float>(num);
+                    } else if (!cur.skipValue()) {
+                        return defaults;
+                    }
+                } else if (key == "LiveRankingOffsetZ" || key == "liveRankingOffsetZ") {
+                    double num = 0.0;
+                    if (cur.parseNumber(num)) {
+                        parsed.liveRankingOffsetZ = static_cast<float>(num);
+                    } else if (!cur.skipValue()) {
+                        return defaults;
+                    }
+                } else if (key == "LiveRankingTiltDeg" || key == "liveRankingTiltDeg") {
+                    double num = 0.0;
+                    if (cur.parseNumber(num)) {
+                        parsed.liveRankingTiltDeg = static_cast<float>(num);
+                    } else if (!cur.skipValue()) {
+                        return defaults;
+                    }
+                } else if (key == "LiveRankingScale" || key == "liveRankingScale") {
+                    double num = 0.0;
+                    if (cur.parseNumber(num)) {
+                        parsed.liveRankingScale = static_cast<float>(num);
                     } else if (!cur.skipValue()) {
                         return defaults;
                     }
@@ -831,6 +952,11 @@ bool saveMultiplayerConfig(const std::string& filePath, const MultiplayerConfig&
             arenaLayoutStr = "Gallery";
         }
         out << "  \"LiveRankingPosition\": \"" << liveRankingPositionName(sanitized.liveRankingPosition) << "\",\n";
+        out << "  \"LiveRankingOffsetX\": " << formatFloat(sanitized.liveRankingOffsetX) << ",\n";
+        out << "  \"LiveRankingOffsetY\": " << formatFloat(sanitized.liveRankingOffsetY) << ",\n";
+        out << "  \"LiveRankingOffsetZ\": " << formatFloat(sanitized.liveRankingOffsetZ) << ",\n";
+        out << "  \"LiveRankingTiltDeg\": " << formatFloat(sanitized.liveRankingTiltDeg) << ",\n";
+        out << "  \"LiveRankingScale\": " << formatFloat(sanitized.liveRankingScale) << ",\n";
         out << "  \"ArenaLayout\": \"" << arenaLayoutStr << "\",\n";
         out << "  \"QuickPlayDifficulties\": " << static_cast<unsigned>(sanitized.quickPlayDifficulties) << ",\n";
         if (sanitized.roomDefaults.has_value()) {

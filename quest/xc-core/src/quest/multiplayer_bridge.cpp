@@ -4054,11 +4054,12 @@ void MultiplayerBridge::hideWaitingBanner() noexcept {
 
 namespace {
 
-/// Pose of the live ranking panel for the player's "Live ranking" setting.
+/// Pose of the live ranking panel for the player's "Scoreboard" settings (preset + relative offsets + tilt + scale).
 xc::multiplayer::LiveRankingPose liveRankingPanelPose() noexcept {
-    const auto position = gMpSession ? gMpSession->config().liveRankingPosition
-                                     : xc::multiplayer::LiveRankingPosition::FarLeft;
-    return xc::multiplayer::liveRankingPose(position);
+    if (gMpSession) {
+        return xc::multiplayer::resolveLiveRankingPose(gMpSession->config());
+    }
+    return xc::multiplayer::liveRankingPose(xc::multiplayer::LiveRankingPosition::FarLeft);
 }
 
 }  // namespace
@@ -4066,10 +4067,12 @@ xc::multiplayer::LiveRankingPose liveRankingPanelPose() noexcept {
 void MultiplayerBridge::createLiveScoreboard() noexcept {
     try {
         if (gLiveHudRoot.isAlive()) return;
-        // A Qounters++ counter already shows the ranking in this level (parity with the
-        // Counters+ counter on PC, which also replaces the floating panel).
+        // A Qounters++ counter already shows the ranking in this level.
         if (gQountersShowsRanking) return;
-        // Same size, styling and (configurable) pose as LiveScoreboard.cs on PC.
+        if (gMpSession && gMpSession->config().liveRankingPosition == xc::multiplayer::LiveRankingPosition::Off) {
+            return;
+        }
+        // Same size, styling, preset + relative offsets, tilt, scale, and alignment as LiveScoreboard.cs on PC.
         const auto pose = liveRankingPanelPose();
         auto* screen = BSML::FloatingScreen::CreateFloatingScreen(
             UnityEngine::Vector2(58.0f, 46.0f),
@@ -4080,6 +4083,8 @@ void MultiplayerBridge::createLiveScoreboard() noexcept {
             false);
         if (!screen) return;
         screen->get_gameObject()->set_name("XC_LiveScoreboard");
+        const float s = 0.02f * pose.scale;
+        screen->get_transform()->set_localScale(UnityEngine::Vector3(s, s, s));
 
         auto* txt = BSML::Lite::CreateText(
             screen->get_transform(),
@@ -4089,7 +4094,7 @@ void MultiplayerBridge::createLiveScoreboard() noexcept {
             UnityEngine::Vector2(0.0f, 0.0f),
             UnityEngine::Vector2(58.0f, 46.0f));
         if (txt) {
-            txt->set_alignment(TMPro::TextAlignmentOptions::TopLeft);
+            txt->set_alignment(pose.centered ? TMPro::TextAlignmentOptions::Top : TMPro::TextAlignmentOptions::TopLeft);
             txt->set_enableWordWrapping(false);
             txt->set_overflowMode(TMPro::TextOverflowModes::Ellipsis);
             gLiveHudText = txt;
