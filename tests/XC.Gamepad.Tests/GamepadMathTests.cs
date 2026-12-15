@@ -156,5 +156,110 @@ namespace XC.Gamepad.Tests
             // Invalid note speed leaves deviation untouched
             Assert.Equal(0.05f, GamepadMath.CompensateCutTimeDeviation(0.05f, 1.0f, 0f));
         }
+
+        [Fact]
+        public void VerticalTwoBlockStackAimsAtMidpointRegardlessOfSpawnOrder()
+        {
+            // Two blocks top-to-bottom (Down arrow): Top (y=1.90) + Upper (y=1.40) at x=-0.30
+            var topBlock = new GamepadNoteTarget(10.0f, -0.30f, 1.90f, 3.0f, 0f, -1f, true, false);
+            var upperBlock = new GamepadNoteTarget(10.0f, -0.30f, 1.40f, 3.0f, 0f, -1f, true, false);
+
+            // Spawn order A: top first, upper second
+            GamepadAutoAimResult orderA = GamepadMath.ComputeClusterAutoTarget(
+                new[] { topBlock, upperBlock }, null, -0.42f, 1.15f, noteAimOffset: 0.05f);
+            // Spawn order B: upper first, top second
+            GamepadAutoAimResult orderB = GamepadMath.ComputeClusterAutoTarget(
+                new[] { upperBlock, topBlock }, null, -0.42f, 1.15f, noteAimOffset: 0.05f);
+
+            Assert.True(orderA.IsMultiBlockCluster);
+            Assert.Equal(-0.30f, orderA.TargetX, 3);
+            Assert.Equal(orderA.TargetX, orderB.TargetX, 4);
+            Assert.Equal(orderA.TargetY, orderB.TargetY, 4);
+            // Midpoint (1.65) + gentle upward entry bias (+0.035) = 1.685
+            Assert.InRange(orderA.TargetY, 1.67f, 1.70f);
+        }
+
+        [Fact]
+        public void VerticalUpStackTowerWindowAndDiagonalDoubleCenterCleanly()
+        {
+            // Upward 2-block stack: Base (0.85) + Upper (1.40) pointing Up (0, +1)
+            var upStack = new[]
+            {
+                new GamepadNoteTarget(5.0f, 0.30f, 0.85f, 2.5f, 0f, 1f, true, false),
+                new GamepadNoteTarget(5.0f, 0.30f, 1.40f, 2.5f, 0f, 1f, true, false),
+            };
+            GamepadAutoAimResult upRes = GamepadMath.ComputeClusterAutoTarget(upStack, null, 0.42f, 1.15f, 0.05f);
+            Assert.Equal(0.30f, upRes.TargetX, 3);
+            // Midpoint (1.125) - gentle entry bias (0.035) = 1.09
+            Assert.InRange(upRes.TargetY, 1.08f, 1.11f);
+
+            // 3-block vertical tower (Base 0.85 + Upper 1.40 + Top 1.95) pointing Down
+            var tower = new[]
+            {
+                new GamepadNoteTarget(6.0f, -0.30f, 0.85f, 2.5f, 0f, -1f, true, false),
+                new GamepadNoteTarget(6.0f, -0.30f, 1.40f, 2.5f, 0f, -1f, true, false),
+                new GamepadNoteTarget(6.0f, -0.30f, 1.95f, 2.5f, 0f, -1f, true, false),
+            };
+            GamepadAutoAimResult towerRes = GamepadMath.ComputeClusterAutoTarget(tower, null, -0.30f, 1.15f, 0.05f);
+            Assert.InRange(towerRes.TargetY, 1.42f, 1.45f);
+
+            // 2-block vertical window (Top 1.95 + Base 0.85, empty Upper)
+            var window = new[]
+            {
+                new GamepadNoteTarget(7.0f, 0.30f, 1.95f, 2.5f, 0f, -1f, true, false),
+                new GamepadNoteTarget(7.0f, 0.30f, 0.85f, 2.5f, 0f, -1f, true, false),
+            };
+            GamepadAutoAimResult windowRes = GamepadMath.ComputeClusterAutoTarget(window, null, 0.30f, 1.15f, 0.05f);
+            Assert.InRange(windowRes.TargetY, 1.42f, 1.45f);
+
+            // 2-block diagonal window: (-0.90, 1.95) + (-0.30, 0.85) pointing DownRight
+            float invSqrt2 = 0.70710678f;
+            var diag = new[]
+            {
+                new GamepadNoteTarget(8.0f, -0.90f, 1.95f, 2.5f, invSqrt2, -invSqrt2, true, true),
+                new GamepadNoteTarget(8.0f, -0.30f, 0.85f, 2.5f, invSqrt2, -invSqrt2, true, true),
+            };
+            GamepadAutoAimResult diagRes = GamepadMath.ComputeClusterAutoTarget(diag, null, -0.42f, 1.15f, 0.05f);
+            Assert.InRange(diagRes.TargetX, -0.63f, -0.59f);
+            Assert.InRange(diagRes.TargetY, 1.41f, 1.44f);
+        }
+
+        [Fact]
+        public void WideSplitChordPicksNearestBlockAndSlidersLeadIntoFollowNote()
+        {
+            // Wide split double: col 0 (-0.90) & col 3 (+0.90), both Down -> 1.80m perpendicular span!
+            var wide = new[]
+            {
+                new GamepadNoteTarget(9.0f, -0.90f, 1.40f, 2.5f, 0f, -1f, true, false),
+                new GamepadNoteTarget(9.0f, 0.90f, 1.40f, 2.5f, 0f, -1f, true, false),
+            };
+            // Current hand near left (-0.70) -> picks left note instead of empty center (0.0)
+            GamepadAutoAimResult wideRes = GamepadMath.ComputeClusterAutoTarget(wide, null, -0.70f, 1.40f, 0.05f);
+            Assert.Equal(-0.90f, wideRes.TargetX, 3);
+            Assert.Equal(1.45f, wideRes.TargetY, 3);
+
+            // Inline 2-note sequential slider: head at (0.30, 1.90) Down -> tail 0.05s later at (0.30, 0.85)
+            var head = new GamepadNoteTarget(12.00f, 0.30f, 1.90f, 2.5f, 0f, -1f, true, false);
+            var tail = new GamepadNoteTarget(12.05f, 0.30f, 0.85f, 3.4f, 0f, -1f, true, false);
+            GamepadAutoAimResult sliderRes = GamepadMath.ComputeClusterAutoTarget(new[] { head }, tail, 0.30f, 1.40f, 0.05f);
+            Assert.True(sliderRes.IsUrgentFollowThrough);
+            // Head (1.90) shifted 22% toward tail (0.85) = 1.669, plus approach offset (+0.05) = 1.719
+            Assert.InRange(sliderRes.TargetY, 1.70f, 1.74f);
+        }
+
+        [Fact]
+        public void AutoPosSmoothTimeTightensForFastNotesAndStaysCalmForFarNotes()
+        {
+            float far = GamepadMath.ComputeAutoPosSmoothTime(0.80f, 1.0f, isUrgentPattern: false);
+            float mid = GamepadMath.ComputeAutoPosSmoothTime(0.30f, 1.0f, isUrgentPattern: false);
+            float fast = GamepadMath.ComputeAutoPosSmoothTime(0.14f, 1.0f, isUrgentPattern: false);
+            float urgent = GamepadMath.ComputeAutoPosSmoothTime(0.14f, 1.0f, isUrgentPattern: true);
+            float fasterSetting = GamepadMath.ComputeAutoPosSmoothTime(0.30f, 1.5f, isUrgentPattern: false);
+
+            Assert.True(far > mid && mid > fast && fast > urgent);
+            Assert.True(fasterSetting < mid);
+            Assert.InRange(far, 0.15f, 0.18f);
+            Assert.InRange(urgent, 0.015f, 0.022f);
+        }
     }
 }

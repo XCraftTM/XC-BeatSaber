@@ -1,8 +1,95 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 
 namespace XC.Gamepad.Math
 {
+    /// <summary>
+    /// Snapshot of an upcoming uncut note in local track coordinates for deterministic auto-positioning.
+    /// </summary>
+    public readonly struct GamepadNoteTarget
+    {
+        /// <summary>Creates a note target snapshot in local track space.</summary>
+        public GamepadNoteTarget(
+            float time,
+            float x,
+            float y,
+            float z,
+            float cutDirX,
+            float cutDirY,
+            bool hasCutDirection,
+            bool isDiagonal,
+            bool isChainHead = false,
+            bool isChainElement = false)
+        {
+            Time = time;
+            X = x;
+            Y = y;
+            Z = z;
+            CutDirX = cutDirX;
+            CutDirY = cutDirY;
+            HasCutDirection = hasCutDirection;
+            IsDiagonal = isDiagonal;
+            IsChainHead = isChainHead;
+            IsChainElement = isChainElement;
+        }
+
+        /// <summary>Beat time of the note in seconds.</summary>
+        public float Time { get; }
+
+        /// <summary>Horizontal cut-plane position in local track meters.</summary>
+        public float X { get; }
+
+        /// <summary>Vertical cut-plane apex height in local track meters.</summary>
+        public float Y { get; }
+
+        /// <summary>Current forward distance to the player in local track meters.</summary>
+        public float Z { get; }
+
+        /// <summary>Normalized X component of the cut arrow direction.</summary>
+        public float CutDirX { get; }
+
+        /// <summary>Normalized Y component of the cut arrow direction.</summary>
+        public float CutDirY { get; }
+
+        /// <summary>True when the note has an explicit directional arrow (not Any/Dot/None).</summary>
+        public bool HasCutDirection { get; }
+
+        /// <summary>True when the note's cut arrow is diagonal.</summary>
+        public bool IsDiagonal { get; }
+
+        /// <summary>True when the note is the head of a burst slider (chain).</summary>
+        public bool IsChainHead { get; }
+
+        /// <summary>True when the note is a burst slider (chain) link element.</summary>
+        public bool IsChainElement { get; }
+    }
+
+    /// <summary>Result of multi-block / pattern auto-position targeting for one hand.</summary>
+    public readonly struct GamepadAutoAimResult
+    {
+        /// <summary>Creates an auto-aim targeting result.</summary>
+        public GamepadAutoAimResult(float targetX, float targetY, bool isMultiBlockCluster, bool isUrgentFollowThrough)
+        {
+            TargetX = targetX;
+            TargetY = targetY;
+            IsMultiBlockCluster = isMultiBlockCluster;
+            IsUrgentFollowThrough = isUrgentFollowThrough;
+        }
+
+        /// <summary>Target horizontal pivot X in local track meters.</summary>
+        public float TargetX { get; }
+
+        /// <summary>Target vertical pivot Y in local track meters.</summary>
+        public float TargetY { get; }
+
+        /// <summary>True when two or more simultaneous notes formed this cluster.</summary>
+        public bool IsMultiBlockCluster { get; }
+
+        /// <summary>True when a stack, chain, or inline slider benefits from tighter follow-through tracking.</summary>
+        public bool IsUrgentFollowThrough { get; }
+    }
+
     /// <summary>
     /// Pure deterministic math and policy helpers for XC.Gamepad (no Unity or Beat Saber dependencies,
     /// so every formula is directly covered by offline unit tests).
@@ -252,6 +339,225 @@ namespace XC.Gamepad.Math
 
             float expectedLeadSeconds = Clamp(idealCutPlaneZ / noteSpeedZ, 0f, 0.11f);
             return rawTimeDeviation - expectedLeadSeconds;
+        }
+
+        /// <summary>
+        /// Computes the optimal XY auto-position target for one hand from all simultaneous notes
+        /// in the upcoming beat cluster (<c>|dt| &lt;= 18 ms</c>) plus an optional immediate follow-up
+        /// note (chain link or inline slider within <c>95 ms</c>).
+        /// <list type="bullet">
+        ///   <item>Single note: aims at exact cut-plane XY, biased opposite the cut arrow by <paramref name="noteAimOffset"/>.</item>
+        ///   <item>Vertical stack / tower / window / diagonal double / inline double: aims at the geometric
+        ///         bounding midpoint of the cluster with a gentle entry bias so a single natural stick sweep
+        ///         slices through every block cleanly without snapping mid-swing.</item>
+        ///   <item>Wide perpendicular split double (&gt; 0.72 m perpendicular to the cut axis): targets the best
+        ///         first block (entry order or nearest to current hand) and flags urgent follow-through.</item>
+        ///   <item>Chain head / inline 2-note slider: subtly leads (22%) into the next link/note so the sweep
+        ///         flows directly through the slider/chain.</item>
+        /// </list>
+        /// </summary>
+        public static GamepadAutoAimResult ComputeClusterAutoTarget(
+            IReadOnlyList<GamepadNoteTarget> clusterNotes,
+            GamepadNoteTarget? followNote,
+            float currentAutoX,
+            float currentAutoY,
+            float noteAimOffset)
+        {
+            if (clusterNotes == null || clusterNotes.Count == 0)
+            {
+                return new GamepadAutoAimResult(currentAutoX, currentAutoY, isMultiBlockCluster: false, isUrgentFollowThrough: false);
+            }
+
+            float clampedOffset = Clamp(noteAimOffset, 0f, 0.40f);
+
+            if (clusterNotes.Count == 1)
+            {
+                GamepadNoteTarget n = clusterNotes[0];
+                float tx = n.X;
+                float ty = n.Y;
+                bool urgent = n.IsChainElement;
+
+                if (followNote.HasValue)
+                {
+                    GamepadNoteTarget next = followNote.Value;
+                    float dtFollow = next.Time - n.Time;
+                    if (dtFollow > 0.001f && dtFollow <= 0.095f)
+                    {
+                        float dx = next.X - n.X;
+                        float dy = next.Y - n.Y;
+                        float dist = (float)System.Math.Sqrt(dx * dx + dy * dy);
+                        bool isChainPair = n.IsChainHead || next.IsChainElement;
+                        bool isInlineSlider = !isChainPair
+                            && dist > 0.05f
+                            && dist <= 1.25f
+                            && (!n.HasCutDirection || (dx * n.CutDirX + dy * n.CutDirY) > dist * 0.25f);
+
+                        if (isChainPair || isInlineSlider)
+                        {
+                            // Gently bias ~20% toward the next link/slider tail so one continuous sweep catches both.
+                            float blend = isChainPair ? 0.18f : 0.22f;
+                            tx += dx * blend;
+                            ty += dy * blend;
+                            urgent = true;
+                        }
+                    }
+                }
+
+                if (!n.IsChainElement && n.HasCutDirection && clampedOffset > 0.001f)
+                {
+                    float approach = n.IsDiagonal ? clampedOffset * 0.80f : clampedOffset;
+                    tx -= n.CutDirX * approach;
+                    ty -= n.CutDirY * approach;
+                }
+
+                return new GamepadAutoAimResult(tx, ty, isMultiBlockCluster: false, isUrgentFollowThrough: urgent);
+            }
+
+            // Multi-block simultaneous cluster (vertical stacks, 3-block towers, windows, diagonal/horizontal doubles).
+            // Determine dominant cut axis from arrowed notes in the cluster.
+            float sumDirX = 0f;
+            float sumDirY = 0f;
+            bool anyArrow = false;
+            bool anyDiagonal = false;
+            float minX = float.MaxValue;
+            float maxX = float.MinValue;
+            float minY = float.MaxValue;
+            float maxY = float.MinValue;
+
+            for (int i = 0; i < clusterNotes.Count; i++)
+            {
+                GamepadNoteTarget n = clusterNotes[i];
+                if (n.X < minX) minX = n.X;
+                if (n.X > maxX) maxX = n.X;
+                if (n.Y < minY) minY = n.Y;
+                if (n.Y > maxY) maxY = n.Y;
+
+                if (n.HasCutDirection)
+                {
+                    sumDirX += n.CutDirX;
+                    sumDirY += n.CutDirY;
+                    anyArrow = true;
+                    if (n.IsDiagonal) anyDiagonal = true;
+                }
+            }
+
+            float dirX = 0f;
+            float dirY = 0f;
+            float dirLen = (float)System.Math.Sqrt(sumDirX * sumDirX + sumDirY * sumDirY);
+            if (anyArrow && dirLen > 0.01f)
+            {
+                dirX = sumDirX / dirLen;
+                dirY = sumDirY / dirLen;
+            }
+            else
+            {
+                // All dot notes (or opposing arrows): derive axis from the cluster's longest bounding vector.
+                float bx = maxX - minX;
+                float by = maxY - minY;
+                float bLen = (float)System.Math.Sqrt(bx * bx + by * by);
+                if (bLen > 0.01f)
+                {
+                    dirX = bx / bLen;
+                    dirY = by / bLen;
+                }
+                else
+                {
+                    dirX = 0f;
+                    dirY = -1f;
+                }
+            }
+
+            // Project cluster onto cut axis (along) and perpendicular axis (perp).
+            float minAlong = float.MaxValue;
+            float maxAlong = float.MinValue;
+            float minPerp = float.MaxValue;
+            float maxPerp = float.MinValue;
+
+            for (int i = 0; i < clusterNotes.Count; i++)
+            {
+                GamepadNoteTarget n = clusterNotes[i];
+                float along = n.X * dirX + n.Y * dirY;
+                float perp = -n.X * dirY + n.Y * dirX;
+                if (along < minAlong) minAlong = along;
+                if (along > maxAlong) maxAlong = along;
+                if (perp < minPerp) minPerp = perp;
+                if (perp > maxPerp) maxPerp = perp;
+            }
+
+            float spanAlong = maxAlong - minAlong;
+            float spanPerp = maxPerp - minPerp;
+            float diagSpan = (float)System.Math.Sqrt((maxX - minX) * (maxX - minX) + (maxY - minY) * (maxY - minY));
+
+            // One single 1m saber sweep cleanly covers stacks, 3-towers, windows, diagonal doubles,
+            // and adjacent side-by-side doubles (col spacing = 0.60m <= 0.72m).
+            bool singleSweepCoversAll = (spanPerp <= 0.72f && spanAlong <= 1.45f) || diagSpan <= 1.25f;
+            if (singleSweepCoversAll)
+            {
+                float midX = (minX + maxX) * 0.5f;
+                float midY = (minY + maxY) * 0.5f;
+
+                if (anyArrow && dirLen > 0.01f && clampedOffset > 0.001f)
+                {
+                    // Gentle entry bias toward the first block without pulling the exit block out of the blade arc.
+                    float clusterApproach = System.Math.Min(clampedOffset, 0.035f);
+                    if (anyDiagonal) clusterApproach *= 0.80f;
+                    midX -= dirX * clusterApproach;
+                    midY -= dirY * clusterApproach;
+                }
+
+                return new GamepadAutoAimResult(midX, midY, isMultiBlockCluster: true, isUrgentFollowThrough: true);
+            }
+
+            // Wide split chord (> 0.72m perpendicular to cut): target the best first note cleanly.
+            int bestIdx = 0;
+            float bestScore = float.MaxValue;
+            bool orderByEntry = anyArrow && dirLen > 0.01f && spanAlong > 0.25f;
+            for (int i = 0; i < clusterNotes.Count; i++)
+            {
+                GamepadNoteTarget n = clusterNotes[i];
+                float score = orderByEntry
+                    ? (n.X * dirX + n.Y * dirY)
+                    : ((n.X - currentAutoX) * (n.X - currentAutoX) + (n.Y - currentAutoY) * (n.Y - currentAutoY));
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    bestIdx = i;
+                }
+            }
+
+            GamepadNoteTarget primary = clusterNotes[bestIdx];
+            float px = primary.X;
+            float py = primary.Y;
+            if (!primary.IsChainElement && primary.HasCutDirection && clampedOffset > 0.001f)
+            {
+                float approach = primary.IsDiagonal ? clampedOffset * 0.80f : clampedOffset;
+                px -= primary.CutDirX * approach;
+                py -= primary.CutDirY * approach;
+            }
+
+            return new GamepadAutoAimResult(px, py, isMultiBlockCluster: true, isUrgentFollowThrough: true);
+        }
+
+        /// <summary>
+        /// Computes a time-to-cut-plane critically-damped <c>SmoothDamp</c> time constant (seconds) for saber
+        /// auto-positioning. Keeps transitions silky and calm when notes are far away, yet tightens smoothly
+        /// for fast streams, crossovers, stacks, and chains so the blade ALWAYS arrives before the cut plane.
+        /// </summary>
+        public static float ComputeAutoPosSmoothTime(
+            float noteDtSeconds,
+            float saberMovementSpeed,
+            bool isUrgentPattern)
+        {
+            float speedMult = Clamp(saberMovementSpeed, 0.2f, 2.5f);
+            // Aim to be ~95% settled ~45ms before noteTime (when the block enters the 1m blade sweet spot).
+            float timeToCut = System.Math.Max(0.015f, noteDtSeconds - 0.045f);
+            float baseSmooth = Clamp(timeToCut * 0.26f, 0.022f, 0.175f);
+            if (isUrgentPattern)
+            {
+                baseSmooth = System.Math.Max(0.016f, baseSmooth * 0.68f);
+            }
+
+            return Clamp(baseSmooth / speedMult, 0.015f, 0.350f);
         }
 
         /// <summary>Clamps <paramref name="value"/> to <c>[min, max]</c>.</summary>

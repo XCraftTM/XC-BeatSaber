@@ -13,6 +13,8 @@ namespace XC.Gamepad.Gameplay
     {
         private const float PastToleranceSeconds = 0.06f;
         private const float LookaheadSeconds = 2.5f;
+        private const float SimultaneousClusterWindowSeconds = 0.018f;
+        private const float FollowNoteWindowSeconds = 0.11f;
 
         private readonly BeatmapObjectManager _objectManager;
         private readonly List<NoteController> _leftNotes = new List<NoteController>(16);
@@ -32,13 +34,22 @@ namespace XC.Gamepad.Gameplay
         }
 
         /// <summary>
-        /// Finds the earliest upcoming uncut note for <paramref name="color"/> within the approach window.
+        /// Collects all earliest upcoming simultaneous uncut notes for <paramref name="color"/>
+        /// (within <c>18 ms</c> of the earliest note: vertical stacks, towers, windows, doubles)
+        /// into <paramref name="clusterOut"/>, and also returns the immediate next follow-up note
+        /// (within <c>110 ms</c>) for chain / inline-slider flow.
         /// </summary>
-        public NoteController? GetNextNote(ColorType color, float songTime)
+        public float GetNextNoteCluster(
+            ColorType color,
+            float songTime,
+            List<NoteController> clusterOut,
+            out NoteController? followNote)
         {
+            clusterOut.Clear();
+            followNote = null;
+
             List<NoteController> list = color == ColorType.ColorA ? _leftNotes : _rightNotes;
-            NoteController? best = null;
-            float bestTime = float.MaxValue;
+            float earliestTime = float.MaxValue;
 
             for (int i = list.Count - 1; i >= 0; i--)
             {
@@ -56,14 +67,42 @@ namespace XC.Gamepad.Gameplay
                     continue;
                 }
 
-                if (dt <= LookaheadSeconds && note.noteTime < bestTime)
+                if (dt <= LookaheadSeconds && note.noteTime < earliestTime)
                 {
-                    bestTime = note.noteTime;
-                    best = note;
+                    earliestTime = note.noteTime;
                 }
             }
 
-            return best;
+            if (earliestTime == float.MaxValue)
+            {
+                return float.PositiveInfinity;
+            }
+
+            float clusterCutoff = earliestTime + SimultaneousClusterWindowSeconds;
+            float followCutoff = earliestTime + FollowNoteWindowSeconds;
+            float bestFollowTime = float.MaxValue;
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                NoteController note = list[i];
+                if (note == null || note.dissolving || !note.gameObject.activeInHierarchy)
+                {
+                    continue;
+                }
+
+                float t = note.noteTime;
+                if (t <= clusterCutoff)
+                {
+                    clusterOut.Add(note);
+                }
+                else if (t <= followCutoff && t < bestFollowTime)
+                {
+                    bestFollowTime = t;
+                    followNote = note;
+                }
+            }
+
+            return earliestTime - songTime;
         }
 
         /// <summary>Returns the beat time of the most recently cut note for <paramref name="color"/>.</summary>
