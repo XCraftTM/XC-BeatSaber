@@ -2,16 +2,6 @@
 
 namespace XC.Gamepad.Config
 {
-    /// <summary>Gameplay control mode when playing on a Windows touchscreen.</summary>
-    internal enum TouchGameplayMode
-    {
-        /// <summary>2-finger direct saber positioning on the playfield + swipe-driven swing rotation.</summary>
-        Direct = 0,
-
-        /// <summary>Auto-aim sabers to notes while left/right finger swipes drive directional slashes.</summary>
-        Swipe = 1,
-    }
-
     /// <summary>
     /// Persisted user configuration for XC.Gamepad (stored in <c>UserData/XC/XC.Gamepad.json</c>).
     /// </summary>
@@ -30,7 +20,6 @@ namespace XC.Gamepad.Config
         public const float DefaultCameraHeight = 1.65f;
         public const float DefaultCameraZOffset = -0.55f;
         public const float DefaultCameraFov = 90f;
-        public const float DefaultTouchSensitivity = 1.0f;
 
         /// <summary>Schema revision used for one-time tuning migrations without overwriting user edits.</summary>
         public int TuningVersion { get; set; } = 5;
@@ -40,21 +29,6 @@ namespace XC.Gamepad.Config
 
         /// <summary>Enable mouse and keyboard control even when no XInput controller is connected.</summary>
         public bool UseMouseMode { get; set; }
-
-        /// <summary>Enable native Windows multi-touch control (2 fingers = 2 sabers, direct menu tap/drag).</summary>
-        public bool EnableTouchControls { get; set; } = true;
-
-        /// <summary>Touchscreen gameplay mode: Direct (2 fingers position &amp; slash sabers) or Swipe (auto-aim + swipe slash).</summary>
-        public TouchGameplayMode TouchMode { get; set; } = TouchGameplayMode.Direct;
-
-        /// <summary>In Direct touch mode, gently magnetize sabers toward nearby notes while touching.</summary>
-        public bool TouchAutoAim { get; set; }
-
-        /// <summary>Touch swipe rotation &amp; menu drag sensitivity multiplier (0.4..2.5).</summary>
-        public float TouchSensitivity { get; set; } = DefaultTouchSensitivity;
-
-        /// <summary>Automatically disable head-in-wall collision while playing on a touchscreen (no triggers needed).</summary>
-        public bool TouchDisableWalls { get; set; } = true;
 
         /// <summary>Radial analog stick deadzone (0.05..0.50).</summary>
         public float Deadzone { get; set; } = DefaultDeadzone;
@@ -148,11 +122,6 @@ namespace XC.Gamepad.Config
             CameraHeight = ClampFloat(CameraHeight, 1.20f, 2.10f);
             CameraZOffset = ClampFloat(CameraZOffset, -1.50f, 0.40f);
             CameraFov = ClampFloat(CameraFov, 60f, 120f);
-            TouchSensitivity = ClampFloat(TouchSensitivity, 0.4f, 2.5f);
-            if (TouchMode != TouchGameplayMode.Direct && TouchMode != TouchGameplayMode.Swipe)
-            {
-                TouchMode = TouchGameplayMode.Direct;
-            }
         }
 
         private static int ClampInt(int value, int min, int max) => value < min ? min : (value > max ? max : value);

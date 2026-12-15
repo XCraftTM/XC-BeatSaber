@@ -102,26 +102,8 @@ namespace XC.Gamepad.Core
         /// <summary>Latest per-frame input snapshot.</summary>
         public GamepadSnapshot Snapshot => _inputReader.Current;
 
-        /// <summary>True when Windows reports touchscreen hardware or Unity exposes a Touchscreen device.</summary>
-        public bool IsTouchscreenPresent => _inputReader.IsTouchscreenPresent;
-
-        /// <summary>Maximum simultaneous touch contacts supported by the Windows touchscreen.</summary>
-        public int MaxTouchContacts => _inputReader.MaxTouchContacts;
-
-        /// <summary>True when touch controls are enabled and touch was the most recently used input device.</summary>
-        public bool IsUsingTouch => Config.EnableTouchControls && _inputReader.IsTouchPrimary;
-
-        /// <summary>True if touch controls are enabled and a touch contact occurred within <paramref name="windowSeconds"/>.</summary>
-        public bool WasTouchActiveRecently(float windowSeconds = 0.5f) =>
-            Config.EnableTouchControls && _inputReader.WasTouchActiveRecently(windowSeconds);
-
-        /// <summary>Clears per-hand touch pointer locks (call on gameplay start/pause).</summary>
-        public void ResetTouchHands() => _inputReader.ResetTouchHands();
-
         /// <summary>Human-readable device label for BeatLeader replay metadata.</summary>
-        public string ActiveControllerLabel => IsUsingTouch
-            ? "Touchscreen"
-            : (IsControllerConnected ? "Gamepad" : "Mouse + Keyboard");
+        public string ActiveControllerLabel => IsControllerConnected ? "Gamepad" : "Mouse + Keyboard";
 
         /// <summary>True when a gameplay scene is active and driving gameplay poses.</summary>
         public bool IsInGameplay { get; set; }

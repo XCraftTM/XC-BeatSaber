@@ -14,13 +14,9 @@ namespace XC.Gamepad.Patches
         private static bool Prefix()
         {
             GamepadRuntime? runtime = GamepadRuntime.Current;
-            if (runtime != null && runtime.IsActive && runtime.IsInGameplay)
+            if (runtime != null && runtime.IsActive && runtime.IsInGameplay && !runtime.Config.MovePlayerWithTriggers)
             {
-                bool disableForTouch = runtime.IsUsingTouch && runtime.Config.TouchDisableWalls;
-                if (!runtime.Config.MovePlayerWithTriggers || disableForTouch)
-                {
-                    return false;
-                }
+                return false;
             }
 
             return true;

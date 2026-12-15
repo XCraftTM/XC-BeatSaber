@@ -5,7 +5,6 @@ using HarmonyLib;
 using SiraUtil.Submissions;
 using UnityEngine;
 using XC.Gamepad.CameraControl;
-using XC.Gamepad.Config;
 using XC.Gamepad.Core;
 using XC.Gamepad.Input;
 using XC.Gamepad.Math;
@@ -91,9 +90,6 @@ namespace XC.Gamepad.Gameplay
         private float _pauseYaw;
         private float _pausePitch;
         private Vector2 _mouseSaberCursor;
-        private Vector3 _lastPauseTouchDir = Vector3.forward;
-        private bool _hasPauseTouchDir;
-        private bool _wasPaused;
 
         public GamepadGameplayController(
             GamepadRuntime runtime,
@@ -147,9 +143,6 @@ namespace XC.Gamepad.Gameplay
             _pauseYaw = 0f;
             _pausePitch = 0f;
             _mouseSaberCursor = Vector2.zero;
-            _hasPauseTouchDir = false;
-            _wasPaused = false;
-            _runtime.ResetTouchHands();
 
             _logger.Info($"XC.Gamepad gameplay started (characteristic={charName}, oneSaber={_isOneSaber}, controller={_runtime.ActiveControllerLabel}, camera={GamepadCameraBridge.DescribeCameraPipeline(_runtime.Config)}).");
         }
@@ -171,21 +164,8 @@ namespace XC.Gamepad.Gameplay
 
             if (paused)
             {
-                if (!_wasPaused)
-                {
-                    _wasPaused = true;
-                    _hasPauseTouchDir = false;
-                    _runtime.ResetTouchHands();
-                }
-
                 UpdatePausePointer(input);
                 return;
-            }
-
-            if (_wasPaused)
-            {
-                _wasPaused = false;
-                _runtime.ResetTouchHands();
             }
 
             UpdateGameplayPoses(input);
@@ -250,39 +230,11 @@ namespace XC.Gamepad.Gameplay
             Vector3 headPos = new Vector3(0f, _runtime.Config.CameraHeight, _runtime.Config.CameraZOffset);
             _runtime.HeadPosition = headPos;
             _runtime.HeadRotation = rot;
-
-            bool touchSelect = false;
-            bool touchRecent = _runtime.WasTouchActiveRecently(0.5f);
-            if (_runtime.Config.EnableTouchControls && input.HasPrimaryTouch && input.PrimaryTouch.IsActive)
-            {
-                Camera? cam = _mainCamera != null ? _mainCamera.camera : Camera.main;
-                if (cam != null)
-                {
-                    Ray ray = cam.ScreenPointToRay(new Vector3(input.PrimaryTouch.U * Screen.width, input.PrimaryTouch.V * Screen.height, 0f));
-                    if (ray.direction.sqrMagnitude > 1e-4f)
-                    {
-                        _lastPauseTouchDir = ray.direction.normalized;
-                        _hasPauseTouchDir = true;
-                        touchSelect = true;
-                    }
-                }
-            }
-
-            if (_hasPauseTouchDir && touchRecent)
-            {
-                _runtime.RightHandPosition = headPos + (_lastPauseTouchDir * 0.25f);
-                _runtime.RightHandRotation = Quaternion.LookRotation(_lastPauseTouchDir, Vector3.up);
-            }
-            else
-            {
-                _runtime.RightHandPosition = headPos + (rot * new Vector3(0.08f, -0.14f, 0.25f));
-                _runtime.RightHandRotation = rot;
-            }
-
+            _runtime.RightHandPosition = headPos + (rot * new Vector3(0.08f, -0.14f, 0.25f));
+            _runtime.RightHandRotation = rot;
             _runtime.LeftHandPosition = new Vector3(0f, -100f, 0f);
             _runtime.LeftHandRotation = Quaternion.identity;
-            bool mouseSelect = !touchRecent && Application.isFocused && input.MouseLeftHeld;
-            _runtime.RightTriggerValue = (input.MenuSelectHeld || mouseSelect || touchSelect) ? 1f : 0f;
+            _runtime.RightTriggerValue = (input.MenuSelectHeld || (Application.isFocused && input.MouseLeftHeld)) ? 1f : 0f;
             _runtime.LeftTriggerValue = 0f;
             _runtime.MenuScrollValue = Vector2.zero;
 
@@ -314,7 +266,7 @@ namespace XC.Gamepad.Gameplay
             }
 
             Vector3 targetHeadOffset = Vector3.zero;
-            if (_runtime.Config.MovePlayerWithTriggers && !(_runtime.IsUsingTouch && _runtime.Config.TouchDisableWalls))
+            if (_runtime.Config.MovePlayerWithTriggers)
             {
                 (float ox, float oy) = GamepadMath.ComputeTriggerHeadOffset(lt, rt);
                 targetHeadOffset = new Vector3(ox, oy, 0f);
@@ -322,40 +274,11 @@ namespace XC.Gamepad.Gameplay
 
             _headOffset = Vector3.Lerp(_headOffset, targetHeadOffset, GamepadMath.SmoothLerpFactor(12f, dt));
 
-            // Derive per-hand stick vectors (supports dual-stick gamepad, 2-finger Windows touchscreen, and mouse fallback).
+            // Derive per-hand stick vectors (supports dual-stick gamepad AND mouse fallback).
             Vector2 leftStick = input.LeftStick;
             Vector2 rightStick = input.RightStick;
-            bool touchEnabled = _runtime.Config.EnableTouchControls;
-            bool touchRecent = _runtime.WasTouchActiveRecently(0.55f);
 
-            bool hasLeftTouch = touchEnabled && input.HasLeftTouch;
-            bool hasRightTouch = touchEnabled && input.HasRightTouch;
-
-            // In Swipe touch mode, finger swipe velocity drives the directional stick swing directly.
-            if (touchEnabled && _runtime.Config.TouchMode == TouchGameplayMode.Swipe)
-            {
-                if (hasLeftTouch)
-                {
-                    (bool swiped, float ax, float ay) = GamepadMath.ComputeTouchSwipeAim(
-                        input.LeftTouch.DeltaU, input.LeftTouch.DeltaV, dt, _runtime.Config.TouchSensitivity);
-                    if (swiped)
-                    {
-                        leftStick = new Vector2(ax, ay);
-                    }
-                }
-
-                if (hasRightTouch)
-                {
-                    (bool swiped, float ax, float ay) = GamepadMath.ComputeTouchSwipeAim(
-                        input.RightTouch.DeltaU, input.RightTouch.DeltaV, dt, _runtime.Config.TouchSensitivity);
-                    if (swiped)
-                    {
-                        rightStick = new Vector2(ax, ay);
-                    }
-                }
-            }
-
-            if (!touchRecent && (!input.IsControllerConnected || _runtime.Config.UseMouseMode))
+            if (!input.IsControllerConnected || _runtime.Config.UseMouseMode)
             {
                 _mouseSaberCursor.x = Mathf.Clamp(_mouseSaberCursor.x + input.MouseDelta.x * 0.005f * _runtime.Config.MouseLookSpeed, -1f, 1f);
                 _mouseSaberCursor.y = Mathf.Clamp(_mouseSaberCursor.y + input.MouseDelta.y * 0.005f * _runtime.Config.MouseLookSpeed, -1f, 1f);
@@ -377,29 +300,8 @@ namespace XC.Gamepad.Gameplay
             NoteController? nextLeftNote = _noteTracker.GetNextNote(ColorType.ColorA, songTime);
             NoteController? nextRightNote = _noteTracker.GetNextNote(ColorType.ColorB, songTime);
 
-            bool directTouchMode = touchEnabled && _runtime.Config.TouchMode == TouchGameplayMode.Direct;
-            UpdateHand(
-                isLeft: true,
-                stick: leftStick,
-                songTime: songTime,
-                dt: dt,
-                _leftHand,
-                nextLeftNote,
-                _rightHand,
-                nextRightNote,
-                hasDirectTouch: directTouchMode && hasLeftTouch,
-                directTouch: input.LeftTouch);
-            UpdateHand(
-                isLeft: false,
-                stick: rightStick,
-                songTime: songTime,
-                dt: dt,
-                _rightHand,
-                nextRightNote,
-                _leftHand,
-                nextLeftNote,
-                hasDirectTouch: directTouchMode && hasRightTouch,
-                directTouch: input.RightTouch);
+            UpdateHand(isLeft: true, stick: leftStick, songTime: songTime, dt: dt, _leftHand, nextLeftNote, _rightHand, nextRightNote);
+            UpdateHand(isLeft: false, stick: rightStick, songTime: songTime, dt: dt, _rightHand, nextRightNote, _leftHand, nextLeftNote);
 
             // Subtle camera motion follows the midpoint of both sabers slightly for natural depth perception.
             Vector3 headPos = new Vector3(
@@ -437,31 +339,12 @@ namespace XC.Gamepad.Gameplay
             HandMotionState hand,
             NoteController? nextNote,
             HandMotionState otherHand,
-            NoteController? otherNextNote,
-            bool hasDirectTouch = false,
-            TouchContact directTouch = default)
+            NoteController? otherNextNote)
         {
             ColorType color = isLeft ? ColorType.ColorA : ColorType.ColorB;
             float baseX = isLeft ? -RestOffsetX : RestOffsetX;
             Vector3 restAutoPos = new Vector3(baseX, RestHeightY, 0f);
             float baseMoveSpeed = ControllableBaseMoveSpeed * _runtime.Config.SaberMovementSpeed;
-
-            // In Direct 2-finger touchscreen mode, finger swipe velocity drives the saber's swing rotation
-            // while the finger's screen coordinate directly positions the saber on the Beat Saber cut plane.
-            if (hasDirectTouch)
-            {
-                (bool swiped, float ax, float ay) = GamepadMath.ComputeTouchSwipeAim(
-                    directTouch.DeltaU,
-                    directTouch.DeltaV,
-                    dt,
-                    _runtime.Config.TouchSensitivity,
-                    minSpeed: 0.22f);
-                if (swiped)
-                {
-                    stick = new Vector2(ax, ay);
-                }
-            }
-
             float stickMag = Mathf.Clamp01(stick.magnitude);
 
             float ownNoteDt = nextNote != null ? (nextNote.noteTime - songTime) : float.PositiveInfinity;
@@ -505,26 +388,7 @@ namespace XC.Gamepad.Gameplay
             Vector3 desiredAutoPos = hand.AutoPos;
             float glideRate = baseMoveSpeed * 0.70f;
 
-            if (hasDirectTouch)
-            {
-                Vector2 touchXY = ProjectTouchToCutPlane(directTouch);
-                if (_runtime.Config.TouchAutoAim && nextNote != null && nextNote.noteTransform != null && nextNote.noteData != null)
-                {
-                    Vector3 noteLocal = nextNote.inverseWorldRotation * nextNote.noteTransform.position;
-                    Vector2 noteXY = ResolveNoteCutPlaneXY(nextNote, noteLocal);
-                    if (Vector2.Distance(touchXY, noteXY) < 0.65f)
-                    {
-                        touchXY = Vector2.Lerp(touchXY, noteXY, 0.45f);
-                    }
-                }
-
-                desiredAutoPos = new Vector3(
-                    Mathf.Clamp(touchXY.x, -1.45f, 1.45f),
-                    Mathf.Clamp(touchXY.y, 0.55f, 2.20f),
-                    0f);
-                glideRate = Mathf.Max(baseMoveSpeed * 2.8f, 18f);
-            }
-            else if (nextNote != null && nextNote.noteTransform != null && nextNote.noteData != null)
+            if (nextNote != null && nextNote.noteTransform != null && nextNote.noteData != null)
             {
                 if (_runtime.Config.AutoMoveSabers)
                 {
@@ -588,7 +452,7 @@ namespace XC.Gamepad.Gameplay
             // into the SAME desired target so movement stays 100% silky and never snaps.
             float targetRetractZ = 0f;
             Vector2 dodgeOffset = Vector2.zero;
-            if (!hasDirectTouch && _runtime.Config.AvoidHazards)
+            if (_runtime.Config.AvoidHazards)
             {
                 (Vector2 bombXY, float bombRetract) = _noteTracker.ComputeBombAvoidance(hand.AutoPos, songTime, preferLeft: isLeft);
                 if (bombXY.sqrMagnitude > 1e-5f || bombRetract > 1e-4f)
@@ -713,28 +577,6 @@ namespace XC.Gamepad.Gameplay
             }
 
             return new Vector2(noteLocal.x, noteLocal.y);
-        }
-
-        private Vector2 ProjectTouchToCutPlane(TouchContact touch)
-        {
-            Camera? cam = _mainCamera != null ? _mainCamera.camera : Camera.main;
-            if (cam != null && Screen.width > 0 && Screen.height > 0)
-            {
-                Ray ray = cam.ScreenPointToRay(new Vector3(touch.U * Screen.width, touch.V * Screen.height, 0f));
-                float cutPlaneZ = DefaultSaberZ + _runtime.Config.SaberZOffset + 0.45f;
-                if (Mathf.Abs(ray.direction.z) > 0.05f)
-                {
-                    float t = (cutPlaneZ - ray.origin.z) / ray.direction.z;
-                    if (t > 0.05f && t < 8.0f)
-                    {
-                        Vector3 hit = ray.origin + ray.direction * t;
-                        return new Vector2(hit.x, hit.y);
-                    }
-                }
-            }
-
-            (float fx, float fy) = GamepadMath.MapTouchToPlayfieldXY(touch.U, touch.V);
-            return new Vector2(fx, fy);
         }
 
         private void ApplyDesktopCamera(Vector3 headPos, Quaternion headRot) =>
